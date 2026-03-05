@@ -1,0 +1,166 @@
+# Hadron
+
+AI Agent Work Management System — Jira reimagined for AI coding agents.
+
+Hadron manages the full lifecycle of software work from specification through implementation when the implementer is an AI agent. It provides machine-readable task specifications, structured acceptance criteria, cost tracking, execution logs, and automated quality gates.
+
+## Why Hadron
+
+Traditional issue trackers were designed for human workflows: sprint planning, story points, daily standups. AI agents need something different. The industry sees a ~67% AI-generated PR rejection rate because specifications lack context and acceptance criteria are vague.
+
+Hadron addresses this by making **specs first-class entities**. A spec captures architecture decisions, constraints, design rationale, and success criteria. When a spec spawns tickets, each ticket inherits that context. When an agent picks up a ticket, it reads the full spec.
+
+### Design Principles
+
+1. **Spec-Driven Development** — Specs are the unit of planning. Tickets are the unit of execution.
+2. **API-First** — Every feature accessible via REST API. The UI is a client of the API.
+3. **Agent-Native** — Designed for AI agents as primary consumers.
+4. **Human Oversight** — Humans write specs, approve architecture, review PRs. Agents implement bounded tasks.
+5. **Standalone** — Single binary + PostgreSQL. Zero shared dependencies.
+6. **Observable** — Every agent action is logged. Cost per ticket. Success rate per agent.
+
+## Tech Stack
+
+| Component | Technology |
+|-----------|-----------|
+| Backend | Go 1.23 + chi v5 |
+| Database | PostgreSQL 16 |
+| Frontend | React 18 + TypeScript + Tailwind + shadcn/ui |
+| Agent Integration | MCP Server + CLI + REST API |
+
+## Quick Start
+
+### Docker (recommended)
+
+```bash
+docker compose up -d
+```
+
+This starts PostgreSQL and the API server. The React frontend is embedded in the Go binary.
+
+| Service | Port |
+|---------|------|
+| PostgreSQL | 18880 |
+| API + Frontend | 18881 |
+
+Open http://localhost:18881 in your browser.
+
+### Development Mode
+
+For frontend hot-reload:
+
+```bash
+docker compose --profile dev up -d
+```
+
+This adds a Vite dev server on port 18882.
+
+### Local Build (requires Go 1.23+ and Node 20+)
+
+```bash
+make build          # Build binary
+make dev            # Run with hot-reload
+make migrate-up     # Run database migrations
+make test           # Run tests
+```
+
+## Data Model
+
+```
+Project
+├── Sub-Project (optional grouping)
+├── Spec (planning document)
+│   └── Ticket (unit of work)
+│       ├── Acceptance Criteria
+│       ├── Execution Log
+│       └── Cost Tracking
+└── API Key (per-project auth)
+```
+
+Tickets have display IDs like `HDN-1`, `CAT-19` for easy reference across all APIs.
+
+## Agent Integration
+
+Hadron provides three integration paths for AI agents:
+
+### REST API
+
+```bash
+export HADRON_API_KEY=hdn_proj_...
+export HADRON_API_URL=http://localhost:18881
+
+# Get next ready ticket
+curl -H "X-API-Key: $HADRON_API_KEY" $HADRON_API_URL/api/v1/projects/myproject/tickets/next
+
+# Get ticket by display ID
+curl -H "X-API-Key: $HADRON_API_KEY" $HADRON_API_URL/api/v1/projects/myproject/tickets/HDN-1
+
+# Claim a ticket
+curl -X POST -H "X-API-Key: $HADRON_API_KEY" \
+  $HADRON_API_URL/api/v1/projects/myproject/tickets/HDN-1/claim \
+  -d '{"assigned_to": "claude-code"}'
+```
+
+All ticket endpoints accept either a UUID or a display ID (e.g. `HDN-1`).
+
+### CLI
+
+```bash
+export HADRON_API_URL=http://localhost:18881
+export HADRON_API_KEY=hdn_proj_...
+export HADRON_PROJECT=myproject
+
+hadron next                    # Get next ready ticket
+hadron claim HDN-1             # Claim a ticket
+hadron ticket HDN-1            # View ticket details
+hadron note HDN-1 "Started work on auth module"
+hadron criterion HDN-1 ac-1 pass "All tests passing"
+hadron cost HDN-1 1000 500 0.05 claude-sonnet-4
+hadron done HDN-1              # Mark complete
+hadron log HDN-1 progress "Implemented login endpoint"
+```
+
+### MCP Server (for Claude Code)
+
+```bash
+hadron mcp-server
+```
+
+Exposes 11 tools over JSON-RPC stdio: `hadron_list_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_log`.
+
+## API Overview
+
+All endpoints are under `/api/v1` and require an `X-API-Key` header (except project creation).
+
+| Resource | Endpoints |
+|----------|-----------|
+| Projects | CRUD, key rotation |
+| Sub-Projects | CRUD under project |
+| Specs | CRUD, status transitions, list tickets |
+| Tickets | CRUD, transitions, next, claim, complete, cost, notes, criteria, log |
+| Analytics | Overview, velocity, costs, agents, CSV export |
+| Onboarding | Getting-started guide |
+
+### Ticket Statuses
+
+```
+backlog → ready → assigned → in_progress → in_review → done
+                                    ↓              ↓
+                                 blocked    changes_requested
+```
+
+## Configuration
+
+Environment variables for the API server:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DATABASE_URL` | — | PostgreSQL connection string (required) |
+| `PORT` | 18881 | API server port |
+| `ENV` | production | `development` enables debug logging |
+| `CORS_ORIGINS` | — | Comma-separated allowed origins |
+| `LOG_LEVEL` | info | Log level |
+
+## License
+
+Copyright 2026 SplittingAtom. All rights reserved.
