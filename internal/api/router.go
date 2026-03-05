@@ -1,0 +1,131 @@
+package api
+
+import (
+	"io/fs"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"github.com/splittingatom/hadron/internal/api/handlers"
+	"github.com/splittingatom/hadron/internal/api/middleware"
+	"github.com/splittingatom/hadron/internal/service"
+	"github.com/splittingatom/hadron/internal/spa"
+)
+
+type RouterConfig struct {
+	ProjectSvc    *service.ProjectService
+	SpecSvc       *service.SpecService
+	TicketSvc     *service.TicketService
+	ProjectHandler      *handlers.ProjectHandler
+	SubProjectHandler   *handlers.SubProjectHandler
+	SpecHandler         *handlers.SpecHandler
+	TicketHandler       *handlers.TicketHandler
+	AnalyticsHandler    *handlers.AnalyticsHandler
+	OnboardingHandler   *handlers.OnboardingHandler
+	StaticFS            fs.FS // Embedded React SPA (nil in dev mode)
+}
+
+func NewRouter(cfg RouterConfig) *chi.Mux {
+	r := chi.NewRouter()
+
+	// Global middleware
+	r.Use(chimw.Recoverer)
+	r.Use(middleware.RequestID)
+	r.Use(middleware.Logging)
+
+	// CORS
+	origins := os.Getenv("CORS_ORIGINS")
+	if origins == "" {
+		origins = "http://localhost:18882"
+	}
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   strings.Split(origins, ","),
+		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key", "X-Request-ID"},
+		ExposedHeaders:   []string{"X-Request-ID"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+
+	// Health check
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	r.Route("/api/v1", func(r chi.Router) {
+		// Public endpoints (no auth required)
+		r.Post("/projects", cfg.ProjectHandler.Create)
+		r.Get("/projects", cfg.ProjectHandler.List)
+		r.Get("/onboarding", cfg.OnboardingHandler.Get)
+
+		// Project-scoped routes (auth required)
+		r.Route("/projects/{slug}", func(r chi.Router) {
+			r.Use(middleware.APIKeyAuth(cfg.ProjectSvc))
+
+			// Project management
+			r.Get("/", cfg.ProjectHandler.Get)
+			r.Patch("/", cfg.ProjectHandler.Update)
+			r.Delete("/", cfg.ProjectHandler.Delete)
+			r.Post("/rotate-key", cfg.ProjectHandler.RotateKey)
+
+			// Sub-projects
+			r.Route("/sub-projects", func(r chi.Router) {
+				r.Post("/", cfg.SubProjectHandler.Create)
+				r.Get("/", cfg.SubProjectHandler.List)
+				r.Get("/{subSlug}", cfg.SubProjectHandler.Get)
+				r.Patch("/{subSlug}", cfg.SubProjectHandler.Update)
+				r.Delete("/{subSlug}", cfg.SubProjectHandler.Delete)
+			})
+
+			// Specs
+			r.Route("/specs", func(r chi.Router) {
+				r.Post("/", cfg.SpecHandler.Create)
+				r.Get("/", cfg.SpecHandler.List)
+				r.Get("/{specID}", cfg.SpecHandler.Get)
+				r.Patch("/{specID}", cfg.SpecHandler.Update)
+				r.Post("/{specID}/transition", cfg.SpecHandler.Transition)
+				r.Get("/{specID}/tickets", cfg.SpecHandler.ListTickets)
+				r.Delete("/{specID}", cfg.SpecHandler.Delete)
+			})
+
+			// Analytics
+			r.Route("/analytics", func(r chi.Router) {
+				r.Get("/", cfg.AnalyticsHandler.GetSummary)
+				r.Get("/export", cfg.AnalyticsHandler.ExportCSV)
+			})
+
+			// Tickets
+			r.Route("/tickets", func(r chi.Router) {
+				r.Post("/", cfg.TicketHandler.Create)
+				r.Get("/", cfg.TicketHandler.List)
+				r.Get("/next", cfg.TicketHandler.GetNext)
+				r.Get("/{ticketID}", cfg.TicketHandler.Get)
+				r.Patch("/{ticketID}", cfg.TicketHandler.Update)
+				r.Post("/{ticketID}/transition", cfg.TicketHandler.Transition)
+				r.Delete("/{ticketID}", cfg.TicketHandler.Delete)
+
+				// Agent endpoints
+				r.Post("/{ticketID}/claim", cfg.TicketHandler.Claim)
+				r.Post("/{ticketID}/complete", cfg.TicketHandler.Complete)
+				r.Post("/{ticketID}/cost", cfg.TicketHandler.ReportCost)
+				r.Post("/{ticketID}/notes", cfg.TicketHandler.PostNotes)
+				r.Post("/{ticketID}/criteria/{criterionID}", cfg.TicketHandler.ReportCriterion)
+
+				// Execution log
+				r.Get("/{ticketID}/log", cfg.TicketHandler.GetLog)
+				r.Post("/{ticketID}/log", cfg.TicketHandler.AppendLog)
+			})
+		})
+	})
+
+	// Serve React SPA for non-API routes (production only)
+	if cfg.StaticFS != nil {
+		r.NotFound(spa.Handler(cfg.StaticFS))
+	}
+
+	return r
+}

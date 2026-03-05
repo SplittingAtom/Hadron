@@ -1,0 +1,372 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func Run(args []string) error {
+	if len(args) == 0 {
+		printUsage()
+		return nil
+	}
+
+	client, err := NewClient()
+	if err != nil {
+		return err
+	}
+
+	slug := projectSlug()
+	if slug == "" {
+		return fmt.Errorf("HADRON_PROJECT environment variable is required")
+	}
+
+	base := fmt.Sprintf("/api/v1/projects/%s", slug)
+
+	switch args[0] {
+	case "next":
+		return cmdNext(client, base, args[1:])
+	case "claim":
+		return cmdClaim(client, base, args[1:])
+	case "spec":
+		return cmdSpec(client, base, args[1:])
+	case "note":
+		return cmdNote(client, base, args[1:])
+	case "criterion":
+		return cmdCriterion(client, base, args[1:])
+	case "cost":
+		return cmdCost(client, base, args[1:])
+	case "done":
+		return cmdDone(client, base, args[1:])
+	case "log":
+		return cmdLog(client, base, args[1:])
+	case "tickets":
+		return cmdTickets(client, base, args[1:])
+	case "ticket":
+		return cmdTicket(client, base, args[1:])
+	default:
+		return fmt.Errorf("unknown command: %s", args[0])
+	}
+}
+
+func printUsage() {
+	fmt.Println(`Hadron CLI - AI Agent Work Management
+
+Usage: hadron <command> [args]
+
+Server commands:
+  serve                     Start the API server
+  migrate <up|down>         Run database migrations
+  mcp-server                Start the MCP server
+
+Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
+  next [--type=T] [--priority=P]   Get next ready ticket
+  claim <ticket-id>                 Claim a ticket
+  spec <spec-id>                    Read a spec
+  ticket <ticket-id>                Read a ticket
+  tickets [--status=S]              List tickets
+  note <ticket-id> "message"        Post agent notes
+  criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
+  cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
+  done <ticket-id> [--branch=B] [--pr=URL]  Mark ticket complete
+  log <ticket-id> "message"         Append execution log entry`)
+}
+
+func cmdNext(c *Client, base string, args []string) error {
+	query := ""
+	params := parseFlags(args)
+	var parts []string
+	if v, ok := params["type"]; ok {
+		parts = append(parts, "type="+v)
+	}
+	if v, ok := params["priority"]; ok {
+		parts = append(parts, "priority="+v)
+	}
+	if len(parts) > 0 {
+		query = "?" + strings.Join(parts, "&")
+	}
+
+	data, err := c.Get(base + "/tickets/next" + query)
+	if err != nil {
+		return err
+	}
+
+	return printTicketSummary(data)
+}
+
+func cmdClaim(c *Client, base string, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: hadron claim <ticket-id>")
+	}
+
+	agentID, _ := os.Hostname()
+	data, err := c.Post(base+"/tickets/"+args[0]+"/claim", map[string]string{
+		"agent_id":       "claude-code-" + agentID,
+		"agent_provider": "claude-code",
+	})
+	if err != nil {
+		return err
+	}
+
+	return printTicketSummary(data)
+}
+
+func cmdSpec(c *Client, base string, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: hadron spec <spec-id>")
+	}
+
+	data, err := c.Get(base + "/specs/" + args[0])
+	if err != nil {
+		return err
+	}
+
+	return printJSON(data)
+}
+
+func cmdTicket(c *Client, base string, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: hadron ticket <ticket-id>")
+	}
+
+	data, err := c.Get(base + "/tickets/" + args[0])
+	if err != nil {
+		return err
+	}
+
+	return printJSON(data)
+}
+
+func cmdTickets(c *Client, base string, args []string) error {
+	query := ""
+	params := parseFlags(args)
+	if v, ok := params["status"]; ok {
+		query = "?status=" + v
+	}
+
+	data, err := c.Get(base + "/tickets" + query)
+	if err != nil {
+		return err
+	}
+
+	var resp struct {
+		Items []struct {
+			ID         string `json:"id"`
+			Title      string `json:"title"`
+			Status     string `json:"status"`
+			TicketType string `json:"ticket_type"`
+			Priority   string `json:"priority"`
+			AssignedTo string `json:"assigned_to"`
+		} `json:"items"`
+		Pagination struct {
+			Total int `json:"total"`
+		} `json:"pagination"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return printJSON(data)
+	}
+
+	fmt.Printf("Tickets (%d total):\n", resp.Pagination.Total)
+	for _, t := range resp.Items {
+		assigned := ""
+		if t.AssignedTo != "" {
+			assigned = " -> " + t.AssignedTo
+		}
+		fmt.Printf("  %s  [%s] %s  (%s/%s)%s\n", t.ID[:8], t.Status, t.Title, t.TicketType, t.Priority, assigned)
+	}
+	return nil
+}
+
+func cmdNote(c *Client, base string, args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("usage: hadron note <ticket-id> \"message\"")
+	}
+
+	_, err := c.Post(base+"/tickets/"+args[0]+"/notes", map[string]string{
+		"notes": strings.Join(args[1:], " "),
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("Notes updated.")
+	return nil
+}
+
+func cmdCriterion(c *Client, base string, args []string) error {
+	if len(args) < 3 {
+		return fmt.Errorf("usage: hadron criterion <ticket-id> <criterion-id> <pass|fail> [\"notes\"]")
+	}
+
+	passed := args[2] == "pass" || args[2] == "true"
+	body := map[string]any{
+		"passed": passed,
+	}
+	if len(args) > 3 {
+		body["notes"] = strings.Join(args[3:], " ")
+	}
+
+	_, err := c.Post(base+"/tickets/"+args[0]+"/criteria/"+args[1], body)
+	if err != nil {
+		return err
+	}
+
+	result := "PASSED"
+	if !passed {
+		result = "FAILED"
+	}
+	fmt.Printf("Criterion %s: %s\n", args[1], result)
+	return nil
+}
+
+func cmdCost(c *Client, base string, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: hadron cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]")
+	}
+
+	params := parseFlags(args[1:])
+	body := map[string]any{}
+
+	if v, ok := params["tokens-in"]; ok {
+		var n int64
+		fmt.Sscanf(v, "%d", &n)
+		body["tokens_in"] = n
+	}
+	if v, ok := params["tokens-out"]; ok {
+		var n int64
+		fmt.Sscanf(v, "%d", &n)
+		body["tokens_out"] = n
+	}
+	if v, ok := params["dollars"]; ok {
+		var f float64
+		fmt.Sscanf(v, "%f", &f)
+		body["dollars"] = f
+	}
+	if v, ok := params["model"]; ok {
+		body["model"] = v
+	}
+
+	_, err := c.Post(base+"/tickets/"+args[0]+"/cost", body)
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("Cost reported.")
+	return nil
+}
+
+func cmdDone(c *Client, base string, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: hadron done <ticket-id> [--branch=B] [--pr=URL]")
+	}
+
+	params := parseFlags(args[1:])
+	body := map[string]string{}
+	if v, ok := params["branch"]; ok {
+		body["branch"] = v
+	}
+	if v, ok := params["pr"]; ok {
+		body["pr_url"] = v
+	}
+
+	data, err := c.Post(base+"/tickets/"+args[0]+"/complete", body)
+	if err != nil {
+		return err
+	}
+
+	return printTicketSummary(data)
+}
+
+func cmdLog(c *Client, base string, args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("usage: hadron log <ticket-id> \"message\"")
+	}
+
+	data, err := c.Post(base+"/tickets/"+args[0]+"/log", map[string]string{
+		"event_type": "progress",
+		"message":    strings.Join(args[1:], " "),
+	})
+	if err != nil {
+		return err
+	}
+	_ = data
+	fmt.Println("Log entry added.")
+	return nil
+}
+
+// helpers
+
+func parseFlags(args []string) map[string]string {
+	result := make(map[string]string)
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--") {
+			parts := strings.SplitN(arg[2:], "=", 2)
+			if len(parts) == 2 {
+				result[parts[0]] = parts[1]
+			}
+		}
+	}
+	return result
+}
+
+func printJSON(data json.RawMessage) error {
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, data, "", "  "); err != nil {
+		fmt.Println(string(data))
+		return nil
+	}
+	fmt.Println(pretty.String())
+	return nil
+}
+
+func printTicketSummary(data json.RawMessage) error {
+	var t struct {
+		ID         string `json:"id"`
+		Title      string `json:"title"`
+		Status     string `json:"status"`
+		TicketType string `json:"ticket_type"`
+		Priority   string `json:"priority"`
+		Effort     string `json:"effort"`
+		SpecID     string `json:"spec_id"`
+		AssignedTo string `json:"assigned_to"`
+		Branch     string `json:"branch"`
+		Attempts   int    `json:"attempts"`
+		Cost       *struct {
+			Dollars float64 `json:"dollars"`
+		} `json:"cost"`
+		AcceptanceCriteria []struct {
+			ID          string `json:"id"`
+			Description string `json:"description"`
+		} `json:"acceptance_criteria"`
+	}
+
+	if err := json.Unmarshal(data, &t); err != nil {
+		return printJSON(data)
+	}
+
+	fmt.Printf("Ticket: %s\n", t.ID)
+	fmt.Printf("Title:  %s\n", t.Title)
+	fmt.Printf("Status: %s  Type: %s  Priority: %s  Effort: %s\n", t.Status, t.TicketType, t.Priority, t.Effort)
+	if t.SpecID != "" {
+		fmt.Printf("Spec:   %s\n", t.SpecID)
+	}
+	if t.AssignedTo != "" {
+		fmt.Printf("Agent:  %s\n", t.AssignedTo)
+	}
+	if t.Branch != "" {
+		fmt.Printf("Branch: %s\n", t.Branch)
+	}
+	if t.Cost != nil {
+		fmt.Printf("Cost:   $%.2f\n", t.Cost.Dollars)
+	}
+	if len(t.AcceptanceCriteria) > 0 {
+		fmt.Println("Acceptance Criteria:")
+		for _, ac := range t.AcceptanceCriteria {
+			fmt.Printf("  [%s] %s\n", ac.ID, ac.Description)
+		}
+	}
+	return nil
+}

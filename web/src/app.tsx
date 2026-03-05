@@ -1,0 +1,34 @@
+import { Routes, Route, Navigate } from "react-router-dom";
+import { ProjectListPage } from "@/pages/project-list";
+import { ProjectLayout } from "@/pages/project-layout";
+import { DashboardPage } from "@/pages/dashboard";
+import { SpecListPage } from "@/pages/spec-list";
+import { SpecDetailPage } from "@/pages/spec-detail";
+import { BoardPage } from "@/pages/board";
+import { SubProjectsPage } from "@/pages/sub-projects";
+import { TicketDetailPage } from "@/pages/ticket-detail";
+import { ActivityPage } from "@/pages/activity";
+import { AnalyticsPage } from "@/pages/analytics";
+import { OnboardingPage } from "@/pages/onboarding";
+
+export function App() {
+  return (
+    <div className="min-h-screen bg-background">
+      <Routes>
+        <Route path="/" element={<Navigate to="/projects" replace />} />
+        <Route path="/projects" element={<ProjectListPage />} />
+        <Route path="/onboarding" element={<OnboardingPage />} />
+        <Route path="/projects/:slug" element={<ProjectLayout />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="specs" element={<SpecListPage />} />
+          <Route path="specs/:specId" element={<SpecDetailPage />} />
+          <Route path="board" element={<BoardPage />} />
+          <Route path="sub-projects" element={<SubProjectsPage />} />
+          <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
+          <Route path="activity" element={<ActivityPage />} />
+          <Route path="analytics" element={<AnalyticsPage />} />
+        </Route>
+      </Routes>
+    </div>
+  );
+}

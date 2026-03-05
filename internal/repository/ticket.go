@@ -1,0 +1,517 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/splittingatom/hadron/internal/models"
+)
+
+type TicketRepo struct {
+	pool *pgxpool.Pool
+}
+
+func NewTicketRepo(pool *pgxpool.Pool) *TicketRepo {
+	return &TicketRepo{pool: pool}
+}
+
+const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, parent_ticket_id,
+	title, description, acceptance_criteria, ticket_type, priority, effort, labels,
+	git_issue_url, branch, pull_request_url, target_branch, repository,
+	status, assigned_to, agent_provider, started_at, completed_at, agent_notes, attempts, cost,
+	criteria_results, tests_passed, review_status, reviewer, review_notes,
+	created_at, updated_at`
+
+func scanTicket(row pgx.Row) (*models.Ticket, error) {
+	t := &models.Ticket{}
+	var acJSON, labelsJSON, costJSON, criteriaJSON []byte
+	var effort, reviewStatus *string
+	var displayID *string
+	var gitIssueURL, branch, prURL, targetBranch, repository *string
+	var assignedTo, agentProvider, agentNotes *string
+	var reviewer, reviewNotes *string
+
+	err := row.Scan(
+		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
+		&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
+		&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
+		&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
+		&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
+		&t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	_ = json.Unmarshal(acJSON, &t.AcceptanceCriteria)
+	_ = json.Unmarshal(labelsJSON, &t.Labels)
+	_ = json.Unmarshal(criteriaJSON, &t.CriteriaResults)
+	if len(costJSON) > 0 && string(costJSON) != "null" {
+		t.Cost = &models.AgentCost{}
+		_ = json.Unmarshal(costJSON, t.Cost)
+	}
+	if effort != nil {
+		t.Effort = models.Effort(*effort)
+	}
+	if reviewStatus != nil {
+		t.ReviewStatus = models.ReviewStatus(*reviewStatus)
+	}
+
+	// Assign nullable strings
+	if gitIssueURL != nil { t.GitIssueURL = *gitIssueURL }
+	if branch != nil { t.Branch = *branch }
+	if prURL != nil { t.PullRequestURL = *prURL }
+	if targetBranch != nil { t.TargetBranch = *targetBranch }
+	if repository != nil { t.Repository = *repository }
+	if assignedTo != nil { t.AssignedTo = *assignedTo }
+	if agentProvider != nil { t.AgentProvider = *agentProvider }
+	if agentNotes != nil { t.AgentNotes = *agentNotes }
+	if reviewer != nil { t.Reviewer = *reviewer }
+	if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
+	if displayID != nil { t.DisplayID = *displayID }
+
+	return t, nil
+}
+
+func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
+	var tickets []models.Ticket
+	for rows.Next() {
+		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
+		var effort, reviewStatus *string
+		var displayID *string
+		var gitIssueURL, branch, prURL, targetBranch, repository *string
+		var assignedTo, agentProvider, agentNotes *string
+		var reviewer, reviewNotes *string
+		t := models.Ticket{}
+		if err := rows.Scan(
+			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
+			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
+			&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
+			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
+			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
+			&t.CreatedAt, &t.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(acJSON, &t.AcceptanceCriteria)
+		_ = json.Unmarshal(labelsJSON, &t.Labels)
+		_ = json.Unmarshal(criteriaJSON, &t.CriteriaResults)
+		if len(costJSON) > 0 && string(costJSON) != "null" {
+			t.Cost = &models.AgentCost{}
+			_ = json.Unmarshal(costJSON, t.Cost)
+		}
+		if effort != nil { t.Effort = models.Effort(*effort) }
+		if reviewStatus != nil { t.ReviewStatus = models.ReviewStatus(*reviewStatus) }
+		if gitIssueURL != nil { t.GitIssueURL = *gitIssueURL }
+		if branch != nil { t.Branch = *branch }
+		if prURL != nil { t.PullRequestURL = *prURL }
+		if targetBranch != nil { t.TargetBranch = *targetBranch }
+		if repository != nil { t.Repository = *repository }
+		if assignedTo != nil { t.AssignedTo = *assignedTo }
+		if agentProvider != nil { t.AgentProvider = *agentProvider }
+		if agentNotes != nil { t.AgentNotes = *agentNotes }
+		if reviewer != nil { t.Reviewer = *reviewer }
+		if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
+		if displayID != nil { t.DisplayID = *displayID }
+		tickets = append(tickets, t)
+	}
+	return tickets, nil
+}
+
+func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.Ticket) error {
+	t.ProjectID = projectID
+	acJSON, _ := json.Marshal(t.AcceptanceCriteria)
+	labelsJSON, _ := json.Marshal(t.Labels)
+
+	var effortPtr *string
+	if t.Effort != "" {
+		s := string(t.Effort)
+		effortPtr = &s
+	}
+
+	var displayID *string
+	if t.DisplayID != "" {
+		displayID = &t.DisplayID
+	}
+
+	return r.pool.QueryRow(ctx,
+		`INSERT INTO tickets (project_id, sub_project_id, spec_id, parent_ticket_id,
+			title, description, acceptance_criteria, ticket_type, priority, effort, labels,
+			target_branch, repository, display_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		 RETURNING id, status, attempts, review_status, created_at, updated_at`,
+		projectID, t.SubProjectID, t.SpecID, t.ParentID,
+		t.Title, t.Description, acJSON, string(t.TicketType), string(t.Priority), effortPtr, labelsJSON,
+		t.TargetBranch, t.Repository, displayID,
+	).Scan(&t.ID, &t.Status, &t.Attempts, &t.ReviewStatus, &t.CreatedAt, &t.UpdatedAt)
+}
+
+func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {
+	row := r.pool.QueryRow(ctx,
+		fmt.Sprintf(`SELECT %s FROM tickets WHERE id = $1 AND project_id = $2`, ticketColumns),
+		ticketID, projectID,
+	)
+	t, err := scanTicket(row)
+	if err != nil {
+		return nil, err
+	}
+
+	// Load dependencies
+	t.Blocks, _ = r.getBlocks(ctx, ticketID)
+	t.BlockedBy, _ = r.getBlockedBy(ctx, ticketID)
+
+	return t, nil
+}
+
+func (r *TicketRepo) GetIDByDisplayID(ctx context.Context, projectID uuid.UUID, displayID string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.pool.QueryRow(ctx,
+		`SELECT id FROM tickets WHERE display_id = $1 AND project_id = $2`,
+		displayID, projectID,
+	).Scan(&id)
+	return id, err
+}
+
+func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+	where := []string{"project_id = $1"}
+	args := []any{projectID}
+	argIdx := 2
+
+	if len(filter.Status) > 0 {
+		placeholders := make([]string, len(filter.Status))
+		for i, s := range filter.Status {
+			placeholders[i] = fmt.Sprintf("$%d", argIdx)
+			args = append(args, string(s))
+			argIdx++
+		}
+		where = append(where, fmt.Sprintf("status IN (%s)", strings.Join(placeholders, ",")))
+	}
+	if len(filter.TicketType) > 0 {
+		placeholders := make([]string, len(filter.TicketType))
+		for i, t := range filter.TicketType {
+			placeholders[i] = fmt.Sprintf("$%d", argIdx)
+			args = append(args, string(t))
+			argIdx++
+		}
+		where = append(where, fmt.Sprintf("ticket_type IN (%s)", strings.Join(placeholders, ",")))
+	}
+	if len(filter.Priority) > 0 {
+		placeholders := make([]string, len(filter.Priority))
+		for i, p := range filter.Priority {
+			placeholders[i] = fmt.Sprintf("$%d", argIdx)
+			args = append(args, string(p))
+			argIdx++
+		}
+		where = append(where, fmt.Sprintf("priority IN (%s)", strings.Join(placeholders, ",")))
+	}
+	if filter.SpecID != nil {
+		where = append(where, fmt.Sprintf("spec_id = $%d", argIdx))
+		args = append(args, *filter.SpecID)
+		argIdx++
+	}
+	if filter.SubProjectID != nil {
+		where = append(where, fmt.Sprintf("sub_project_id = $%d", argIdx))
+		args = append(args, *filter.SubProjectID)
+		argIdx++
+	}
+	if filter.AssignedTo != nil {
+		where = append(where, fmt.Sprintf("assigned_to = $%d", argIdx))
+		args = append(args, *filter.AssignedTo)
+		argIdx++
+	}
+	if filter.Search != "" {
+		where = append(where, fmt.Sprintf("(title ILIKE $%d OR display_id ILIKE $%d)", argIdx, argIdx))
+		args = append(args, "%"+filter.Search+"%")
+		argIdx++
+	}
+
+	whereClause := strings.Join(where, " AND ")
+
+	var total int
+	err := r.pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM tickets WHERE %s`, whereClause), args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	orderBy := "created_at"
+	if filter.Sort != "" {
+		allowed := map[string]bool{"priority": true, "created_at": true, "updated_at": true, "status": true, "ticket_type": true, "display_id": true, "title": true}
+		if allowed[filter.Sort] {
+			orderBy = filter.Sort
+		}
+	}
+	order := "DESC"
+	if filter.Order == "asc" {
+		order = "ASC"
+	}
+
+	args = append(args, params.PerPage, params.Offset())
+	query := fmt.Sprintf(`SELECT %s FROM tickets WHERE %s ORDER BY %s %s LIMIT $%d OFFSET $%d`,
+		ticketColumns, whereClause, orderBy, order, argIdx, argIdx+1)
+
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	tickets, err := scanTicketRows(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return tickets, total, nil
+}
+
+func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {
+	t, err := r.GetByID(ctx, projectID, ticketID)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.SubProjectID != nil {
+		t.SubProjectID = req.SubProjectID
+	}
+	if req.Title != nil {
+		t.Title = *req.Title
+	}
+	if req.Description != nil {
+		t.Description = *req.Description
+	}
+	if req.AcceptanceCriteria != nil {
+		t.AcceptanceCriteria = req.AcceptanceCriteria
+	}
+	if req.TicketType != nil {
+		t.TicketType = *req.TicketType
+	}
+	if req.Priority != nil {
+		t.Priority = *req.Priority
+	}
+	if req.Effort != nil {
+		t.Effort = *req.Effort
+	}
+	if req.Labels != nil {
+		t.Labels = req.Labels
+	}
+	if req.TargetBranch != nil {
+		t.TargetBranch = *req.TargetBranch
+	}
+	if req.Repository != nil {
+		t.Repository = *req.Repository
+	}
+	if req.Reviewer != nil {
+		t.Reviewer = *req.Reviewer
+	}
+	if req.ReviewNotes != nil {
+		t.ReviewNotes = *req.ReviewNotes
+	}
+
+	acJSON, _ := json.Marshal(t.AcceptanceCriteria)
+	labelsJSON, _ := json.Marshal(t.Labels)
+	var effortPtr *string
+	if t.Effort != "" {
+		s := string(t.Effort)
+		effortPtr = &s
+	}
+
+	err = r.pool.QueryRow(ctx,
+		`UPDATE tickets SET sub_project_id=$1, title=$2, description=$3, acceptance_criteria=$4,
+		 ticket_type=$5, priority=$6, effort=$7, labels=$8, target_branch=$9, repository=$10,
+		 reviewer=$11, review_notes=$12
+		 WHERE id=$13 AND project_id=$14 RETURNING updated_at`,
+		t.SubProjectID, t.Title, t.Description, acJSON,
+		string(t.TicketType), string(t.Priority), effortPtr, labelsJSON, t.TargetBranch, t.Repository,
+		t.Reviewer, t.ReviewNotes,
+		ticketID, projectID,
+	).Scan(&t.UpdatedAt)
+
+	return t, err
+}
+
+func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.UUID, status models.TicketStatus) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET status=$1 WHERE id=$2 AND project_id=$3`,
+		string(status), ticketID, projectID,
+	)
+	return err
+}
+
+func (r *TicketRepo) Claim(ctx context.Context, projectID, ticketID uuid.UUID, assignedTo, agentProvider string) error {
+	now := time.Now()
+	_, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET status='in_progress', assigned_to=$1, agent_provider=$2, started_at=$3, attempts=attempts+1
+		 WHERE id=$4 AND project_id=$5`,
+		assignedTo, agentProvider, now, ticketID, projectID,
+	)
+	return err
+}
+
+func (r *TicketRepo) Complete(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) error {
+	now := time.Now()
+	_, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET status='in_review', completed_at=$1, agent_notes=COALESCE(agent_notes, '') || $2, branch=$3, pull_request_url=$4
+		 WHERE id=$5 AND project_id=$6`,
+		now, req.Summary, req.Branch, req.PullRequestURL, ticketID, projectID,
+	)
+	return err
+}
+
+func (r *TicketRepo) UpdateCost(ctx context.Context, projectID, ticketID uuid.UUID, cost models.AgentCost) error {
+	costJSON, _ := json.Marshal(cost)
+	_, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET cost=$1 WHERE id=$2 AND project_id=$3`,
+		costJSON, ticketID, projectID,
+	)
+	return err
+}
+
+func (r *TicketRepo) UpdateCriterion(ctx context.Context, projectID, ticketID uuid.UUID, result models.CriterionResult) error {
+	t, err := r.GetByID(ctx, projectID, ticketID)
+	if err != nil {
+		return err
+	}
+
+	found := false
+	for i, cr := range t.CriteriaResults {
+		if cr.CriterionID == result.CriterionID {
+			t.CriteriaResults[i] = result
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.CriteriaResults = append(t.CriteriaResults, result)
+	}
+
+	criteriaJSON, _ := json.Marshal(t.CriteriaResults)
+	_, err = r.pool.Exec(ctx,
+		`UPDATE tickets SET criteria_results=$1 WHERE id=$2 AND project_id=$3`,
+		criteriaJSON, ticketID, projectID,
+	)
+	return err
+}
+
+func (r *TicketRepo) UpdateNotes(ctx context.Context, projectID, ticketID uuid.UUID, notes string) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET agent_notes=$1 WHERE id=$2 AND project_id=$3`,
+		notes, ticketID, projectID,
+	)
+	return err
+}
+
+func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, ticketType *models.TicketType, priority *models.Priority) (*models.Ticket, error) {
+	where := []string{"project_id = $1", "status = 'ready'"}
+	args := []any{projectID}
+	argIdx := 2
+
+	if ticketType != nil {
+		where = append(where, fmt.Sprintf("ticket_type = $%d", argIdx))
+		args = append(args, string(*ticketType))
+		argIdx++
+	}
+	if priority != nil {
+		where = append(where, fmt.Sprintf("priority = $%d", argIdx))
+		args = append(args, string(*priority))
+		argIdx++
+	}
+
+	whereClause := strings.Join(where, " AND ")
+	query := fmt.Sprintf(`SELECT %s FROM tickets WHERE %s
+		ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END,
+		created_at ASC LIMIT 1`, ticketColumns, whereClause)
+
+	row := r.pool.QueryRow(ctx, query, args...)
+	return scanTicket(row)
+}
+
+func (r *TicketRepo) ListBySpec(ctx context.Context, projectID, specID uuid.UUID) ([]models.Ticket, error) {
+	rows, err := r.pool.Query(ctx,
+		fmt.Sprintf(`SELECT %s FROM tickets WHERE project_id = $1 AND spec_id = $2 ORDER BY created_at ASC`, ticketColumns),
+		projectID, specID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	tickets, err := scanTicketRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	return tickets, nil
+}
+
+func (r *TicketRepo) Delete(ctx context.Context, projectID, ticketID uuid.UUID) error {
+	ct, err := r.pool.Exec(ctx, `DELETE FROM tickets WHERE id = $1 AND project_id = $2`, ticketID, projectID)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+// Dependency management
+
+func (r *TicketRepo) AddDependency(ctx context.Context, blockerID, blockedID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO ticket_dependencies (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		blockerID, blockedID,
+	)
+	return err
+}
+
+func (r *TicketRepo) RemoveDependency(ctx context.Context, blockerID, blockedID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx,
+		`DELETE FROM ticket_dependencies WHERE blocker_id = $1 AND blocked_id = $2`,
+		blockerID, blockedID,
+	)
+	return err
+}
+
+func (r *TicketRepo) getBlocks(ctx context.Context, ticketID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT blocked_id FROM ticket_dependencies WHERE blocker_id = $1`, ticketID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (r *TicketRepo) getBlockedBy(ctx context.Context, ticketID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT blocker_id FROM ticket_dependencies WHERE blocked_id = $1`, ticketID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}

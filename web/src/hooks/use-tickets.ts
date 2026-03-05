@@ -1,0 +1,91 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { tickets } from "@/lib/api";
+import type { PaginatedData } from "@/lib/api";
+import type { Ticket } from "@/lib/types";
+
+export function useTickets(slug: string, params?: Record<string, string>) {
+  return useQuery({
+    queryKey: ["tickets", slug, params],
+    queryFn: () => tickets.list(slug, params),
+    enabled: !!slug,
+  });
+}
+
+export function useTicketsPaginated(slug: string, params?: Record<string, string>) {
+  return useQuery<PaginatedData<Ticket>>({
+    queryKey: ["tickets-paginated", slug, params],
+    queryFn: () => tickets.listPaginated(slug, params),
+    enabled: !!slug,
+  });
+}
+
+export function useTicket(slug: string, ticketId: string) {
+  return useQuery({
+    queryKey: ["tickets", slug, ticketId],
+    queryFn: () => tickets.get(slug, ticketId),
+    enabled: !!slug && !!ticketId,
+  });
+}
+
+export function useTicketLog(slug: string, ticketId: string) {
+  return useQuery({
+    queryKey: ["tickets", slug, ticketId, "log"],
+    queryFn: () => tickets.getLog(slug, ticketId),
+    enabled: !!slug && !!ticketId,
+    refetchInterval: 10000,
+  });
+}
+
+export function useCreateTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ slug, data }: { slug: string; data: Partial<Ticket> }) =>
+      tickets.create(slug, data),
+    onSuccess: (_d, vars) =>
+      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+  });
+}
+
+export function useUpdateTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      slug,
+      ticketId,
+      data,
+    }: {
+      slug: string;
+      ticketId: string;
+      data: Partial<Ticket>;
+    }) => tickets.update(slug, ticketId, data),
+    onSuccess: (_d, vars) =>
+      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+  });
+}
+
+export function useTransitionTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      slug,
+      ticketId,
+      status,
+    }: {
+      slug: string;
+      ticketId: string;
+      status: string;
+    }) => tickets.transition(slug, ticketId, status),
+    onSuccess: (_d, vars) =>
+      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+  });
+}
+
+export function useDeleteTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ slug, ticketId }: { slug: string; ticketId: string }) =>
+      tickets.delete(slug, ticketId),
+    onSuccess: (_d, vars) =>
+      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+  });
+}

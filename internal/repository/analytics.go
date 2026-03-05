@@ -1,0 +1,292 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/splittingatom/hadron/internal/models"
+)
+
+type AnalyticsRepo struct {
+	pool *pgxpool.Pool
+}
+
+func NewAnalyticsRepo(pool *pgxpool.Pool) *AnalyticsRepo {
+	return &AnalyticsRepo{pool: pool}
+}
+
+func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*models.AnalyticsOverview, error) {
+	o := &models.AnalyticsOverview{}
+
+	// Ticket counts
+	err := r.pool.QueryRow(ctx,
+		`SELECT
+			COUNT(*) FILTER (WHERE status != 'done'),
+			COUNT(*) FILTER (WHERE status = 'done'),
+			COUNT(*)
+		 FROM tickets WHERE project_id = $1`, projectID,
+	).Scan(&o.TicketsOpen, &o.TicketsDone, &o.TicketsTotal)
+	if err != nil {
+		return nil, err
+	}
+
+	// Spec counts
+	err = r.pool.QueryRow(ctx,
+		`SELECT
+			COUNT(*) FILTER (WHERE status IN ('approved', 'in_progress')),
+			COUNT(*) FILTER (WHERE status = 'draft'),
+			COUNT(*)
+		 FROM specs WHERE project_id = $1`, projectID,
+	).Scan(&o.SpecsActive, &o.SpecsDraft, &o.SpecsTotal)
+	if err != nil {
+		return nil, err
+	}
+
+	// Active agents
+	err = r.pool.QueryRow(ctx,
+		`SELECT COUNT(DISTINCT assigned_to)
+		 FROM tickets WHERE project_id = $1 AND status IN ('assigned', 'in_progress') AND assigned_to IS NOT NULL`,
+		projectID,
+	).Scan(&o.ActiveAgents)
+	if err != nil {
+		return nil, err
+	}
+
+	// Total cost
+	err = r.pool.QueryRow(ctx,
+		`SELECT COALESCE(SUM((cost->>'dollars')::numeric), 0)
+		 FROM tickets WHERE project_id = $1 AND cost IS NOT NULL`,
+		projectID,
+	).Scan(&o.TotalCost)
+	if err != nil {
+		return nil, err
+	}
+
+	// Weekly cost (last 7 days)
+	weekAgo := time.Now().AddDate(0, 0, -7)
+	err = r.pool.QueryRow(ctx,
+		`SELECT COALESCE(SUM((cost->>'dollars')::numeric), 0)
+		 FROM tickets WHERE project_id = $1 AND cost IS NOT NULL AND updated_at >= $2`,
+		projectID, weekAgo,
+	).Scan(&o.WeeklyCost)
+	if err != nil {
+		return nil, err
+	}
+
+	return o, nil
+}
+
+func (r *AnalyticsRepo) GetVelocity(ctx context.Context, projectID uuid.UUID, days int) ([]models.VelocityPoint, error) {
+	if days <= 0 {
+		days = 30
+	}
+	since := time.Now().AddDate(0, 0, -days)
+
+	rows, err := r.pool.Query(ctx,
+		`SELECT completed_at::date AS day, COUNT(*) AS cnt
+		 FROM tickets
+		 WHERE project_id = $1 AND status = 'done' AND completed_at >= $2
+		 GROUP BY day ORDER BY day`,
+		projectID, since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var points []models.VelocityPoint
+	for rows.Next() {
+		var day time.Time
+		var count int
+		if err := rows.Scan(&day, &count); err != nil {
+			return nil, err
+		}
+		points = append(points, models.VelocityPoint{
+			Date:  day.Format("2006-01-02"),
+			Count: count,
+		})
+	}
+	return points, nil
+}
+
+func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT ticket_type::text, COALESCE(SUM((cost->>'dollars')::numeric), 0), COUNT(*)
+		 FROM tickets WHERE project_id = $1
+		 GROUP BY ticket_type ORDER BY SUM((cost->>'dollars')::numeric) DESC NULLS LAST`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []models.CostBreakdown
+	for rows.Next() {
+		var b models.CostBreakdown
+		if err := rows.Scan(&b.Label, &b.Dollars, &b.Count); err != nil {
+			return nil, err
+		}
+		result = append(result, b)
+	}
+	return result, nil
+}
+
+func (r *AnalyticsRepo) GetCostByAgent(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT COALESCE(assigned_to, 'unassigned'), COALESCE(SUM((cost->>'dollars')::numeric), 0), COUNT(*)
+		 FROM tickets WHERE project_id = $1
+		 GROUP BY assigned_to ORDER BY SUM((cost->>'dollars')::numeric) DESC NULLS LAST`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []models.CostBreakdown
+	for rows.Next() {
+		var b models.CostBreakdown
+		if err := rows.Scan(&b.Label, &b.Dollars, &b.Count); err != nil {
+			return nil, err
+		}
+		result = append(result, b)
+	}
+	return result, nil
+}
+
+func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) ([]models.AgentStats, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT
+			assigned_to,
+			COUNT(*),
+			COUNT(*) FILTER (WHERE status = 'done'),
+			COALESCE(SUM((cost->>'dollars')::numeric), 0),
+			MIN(completed_at) FILTER (WHERE status = 'done'),
+			MAX(completed_at) FILTER (WHERE status = 'done')
+		 FROM tickets
+		 WHERE project_id = $1 AND assigned_to IS NOT NULL
+		 GROUP BY assigned_to ORDER BY COUNT(*) DESC`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []models.AgentStats
+	for rows.Next() {
+		var a models.AgentStats
+		if err := rows.Scan(&a.Agent, &a.Total, &a.Done, &a.TotalCost, &a.FirstDone, &a.LastDone); err != nil {
+			return nil, err
+		}
+		if a.Total > 0 {
+			a.SuccessRate = float64(a.Done) / float64(a.Total) * 100
+		}
+		if a.Done > 0 {
+			a.AvgCost = a.TotalCost / float64(a.Done)
+		}
+		result = append(result, a)
+	}
+	return result, nil
+}
+
+func (r *AnalyticsRepo) GetSpecProgress(ctx context.Context, projectID uuid.UUID) ([]models.SpecProgress, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT s.id, s.title, s.status::text,
+			COUNT(t.id),
+			COUNT(t.id) FILTER (WHERE t.status = 'done')
+		 FROM specs s
+		 LEFT JOIN tickets t ON t.spec_id = s.id
+		 WHERE s.project_id = $1 AND s.status IN ('approved', 'in_progress')
+		 GROUP BY s.id, s.title, s.status
+		 ORDER BY s.updated_at DESC`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []models.SpecProgress
+	for rows.Next() {
+		var sp models.SpecProgress
+		if err := rows.Scan(&sp.SpecID, &sp.Title, &sp.Status, &sp.Total, &sp.Done); err != nil {
+			return nil, err
+		}
+		if sp.Total > 0 {
+			sp.Progress = float64(sp.Done) / float64(sp.Total) * 100
+		}
+		result = append(result, sp)
+	}
+	return result, nil
+}
+
+func (r *AnalyticsRepo) GetAcceptanceRate(ctx context.Context, projectID uuid.UUID) (totalDone, firstAttempt int, rate float64, err error) {
+	err = r.pool.QueryRow(ctx,
+		`SELECT
+			COUNT(*) FILTER (WHERE status = 'done'),
+			COUNT(*) FILTER (WHERE status = 'done' AND attempts <= 1)
+		 FROM tickets WHERE project_id = $1`,
+		projectID,
+	).Scan(&totalDone, &firstAttempt)
+	if err != nil {
+		return
+	}
+	if totalDone > 0 {
+		rate = float64(firstAttempt) / float64(totalDone) * 100
+	}
+	return
+}
+
+func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUID) ([][]string, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, title, ticket_type::text, priority::text, COALESCE(effort::text, ''),
+			status::text, COALESCE(assigned_to, ''), COALESCE(agent_provider, ''),
+			attempts, COALESCE((cost->>'dollars')::text, '0'),
+			COALESCE((cost->>'tokens_in')::text, '0'), COALESCE((cost->>'tokens_out')::text, '0'),
+			COALESCE(branch, ''), COALESCE(pull_request_url, ''),
+			COALESCE(review_status::text, 'pending'),
+			created_at, updated_at, COALESCE(started_at::text, ''), COALESCE(completed_at::text, '')
+		 FROM tickets WHERE project_id = $1 ORDER BY created_at`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	result := [][]string{
+		{"id", "title", "type", "priority", "effort", "status", "assigned_to", "agent_provider",
+			"attempts", "cost_dollars", "tokens_in", "tokens_out", "branch", "pull_request_url",
+			"review_status", "created_at", "updated_at", "started_at", "completed_at"},
+	}
+
+	for rows.Next() {
+		var id uuid.UUID
+		var title, ticketType, priority, effort, status, assignedTo, agentProvider string
+		var attempts int
+		var costDollars, tokensIn, tokensOut, branch, prURL, reviewStatus string
+		var createdAt, updatedAt time.Time
+		var startedAt, completedAt string
+
+		if err := rows.Scan(&id, &title, &ticketType, &priority, &effort,
+			&status, &assignedTo, &agentProvider, &attempts,
+			&costDollars, &tokensIn, &tokensOut, &branch, &prURL, &reviewStatus,
+			&createdAt, &updatedAt, &startedAt, &completedAt); err != nil {
+			return nil, err
+		}
+
+		row := []string{
+			id.String(), title, ticketType, priority, effort, status, assignedTo, agentProvider,
+			fmt.Sprintf("%d", attempts), costDollars, tokensIn, tokensOut, branch, prURL,
+			reviewStatus, createdAt.Format(time.RFC3339), updatedAt.Format(time.RFC3339),
+			startedAt, completedAt,
+		}
+		result = append(result, row)
+	}
+	return result, nil
+}

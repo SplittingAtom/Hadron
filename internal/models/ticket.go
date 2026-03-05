@@ -1,0 +1,192 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type TicketStatus string
+
+const (
+	TicketStatusBacklog          TicketStatus = "backlog"
+	TicketStatusReady            TicketStatus = "ready"
+	TicketStatusAssigned         TicketStatus = "assigned"
+	TicketStatusInProgress       TicketStatus = "in_progress"
+	TicketStatusInReview         TicketStatus = "in_review"
+	TicketStatusDone             TicketStatus = "done"
+	TicketStatusBlocked          TicketStatus = "blocked"
+	TicketStatusChangesRequested TicketStatus = "changes_requested"
+)
+
+var ValidTicketTransitions = map[TicketStatus][]TicketStatus{
+	TicketStatusBacklog:          {TicketStatusReady},
+	TicketStatusReady:            {TicketStatusAssigned},
+	TicketStatusAssigned:         {TicketStatusInProgress, TicketStatusReady},
+	TicketStatusInProgress:       {TicketStatusInReview, TicketStatusBlocked},
+	TicketStatusInReview:         {TicketStatusDone, TicketStatusChangesRequested},
+	TicketStatusBlocked:          {TicketStatusInProgress, TicketStatusReady},
+	TicketStatusChangesRequested: {TicketStatusInProgress, TicketStatusReady},
+}
+
+type TicketType string
+
+const (
+	TicketTypeFeature      TicketType = "feature"
+	TicketTypeEnhancement  TicketType = "enhancement"
+	TicketTypeOptimization TicketType = "optimization"
+	TicketTypeBug          TicketType = "bug"
+)
+
+type Priority string
+
+const (
+	PriorityCritical Priority = "critical"
+	PriorityHigh     Priority = "high"
+	PriorityMedium   Priority = "medium"
+	PriorityLow      Priority = "low"
+)
+
+type Effort string
+
+const (
+	EffortTrivial Effort = "trivial"
+	EffortSmall   Effort = "small"
+	EffortMedium  Effort = "medium"
+	EffortLarge   Effort = "large"
+	EffortEpic    Effort = "epic"
+)
+
+type ReviewStatus string
+
+const (
+	ReviewPending  ReviewStatus = "pending"
+	ReviewApproved ReviewStatus = "approved"
+	ReviewRejected ReviewStatus = "rejected"
+)
+
+type Ticket struct {
+	ID           uuid.UUID    `json:"id"`
+	DisplayID    string       `json:"display_id,omitempty"`
+	ProjectID    uuid.UUID    `json:"project_id"`
+	SubProjectID *uuid.UUID   `json:"sub_project_id,omitempty"`
+	SpecID       *uuid.UUID   `json:"spec_id,omitempty"`
+	ParentID     *uuid.UUID   `json:"parent_ticket_id,omitempty"`
+
+	Title              string                `json:"title"`
+	Description        string                `json:"description"`
+	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria"`
+	TicketType         TicketType            `json:"ticket_type"`
+	Priority           Priority              `json:"priority"`
+	Effort             Effort                `json:"effort,omitempty"`
+	Labels             []string              `json:"labels,omitempty"`
+
+	GitIssueURL    string `json:"git_issue_url,omitempty"`
+	Branch         string `json:"branch,omitempty"`
+	PullRequestURL string `json:"pull_request_url,omitempty"`
+	TargetBranch   string `json:"target_branch,omitempty"`
+	Repository     string `json:"repository,omitempty"`
+
+	Status        TicketStatus `json:"status"`
+	AssignedTo    string       `json:"assigned_to,omitempty"`
+	AgentProvider string       `json:"agent_provider,omitempty"`
+	StartedAt     *time.Time   `json:"started_at,omitempty"`
+	CompletedAt   *time.Time   `json:"completed_at,omitempty"`
+	AgentNotes    string       `json:"agent_notes,omitempty"`
+	Attempts      int          `json:"attempts"`
+	Cost          *AgentCost   `json:"cost,omitempty"`
+
+	CriteriaResults []CriterionResult `json:"criteria_results,omitempty"`
+	TestsPassed     *bool             `json:"tests_passed,omitempty"`
+	ReviewStatus    ReviewStatus      `json:"review_status,omitempty"`
+	Reviewer        string            `json:"reviewer,omitempty"`
+	ReviewNotes     string            `json:"review_notes,omitempty"`
+
+	Blocks    []uuid.UUID `json:"blocks,omitempty"`
+	BlockedBy []uuid.UUID `json:"blocked_by,omitempty"`
+
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type CreateTicketRequest struct {
+	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
+	SpecID             *uuid.UUID            `json:"spec_id,omitempty"`
+	ParentID           *uuid.UUID            `json:"parent_ticket_id,omitempty"`
+	Title              string                `json:"title"`
+	Description        string                `json:"description"`
+	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	TicketType         TicketType            `json:"ticket_type"`
+	Priority           Priority              `json:"priority"`
+	Effort             Effort                `json:"effort,omitempty"`
+	Labels             []string              `json:"labels,omitempty"`
+	TargetBranch       string                `json:"target_branch,omitempty"`
+	Repository         string                `json:"repository,omitempty"`
+	Blocks             []uuid.UUID           `json:"blocks,omitempty"`
+	BlockedBy          []uuid.UUID           `json:"blocked_by,omitempty"`
+}
+
+type UpdateTicketRequest struct {
+	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
+	Title              *string               `json:"title,omitempty"`
+	Description        *string               `json:"description,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	TicketType         *TicketType           `json:"ticket_type,omitempty"`
+	Priority           *Priority             `json:"priority,omitempty"`
+	Effort             *Effort               `json:"effort,omitempty"`
+	Labels             []string              `json:"labels,omitempty"`
+	TargetBranch       *string               `json:"target_branch,omitempty"`
+	Repository         *string               `json:"repository,omitempty"`
+	Reviewer           *string               `json:"reviewer,omitempty"`
+	ReviewNotes        *string               `json:"review_notes,omitempty"`
+}
+
+type TransitionTicketRequest struct {
+	Status TicketStatus `json:"status"`
+}
+
+type ClaimTicketRequest struct {
+	AgentID       string `json:"agent_id"`
+	AgentProvider string `json:"agent_provider"`
+}
+
+type CompleteTicketRequest struct {
+	Summary        string `json:"summary,omitempty"`
+	Branch         string `json:"branch,omitempty"`
+	PullRequestURL string `json:"pr_url,omitempty"`
+}
+
+type ReportCostRequest struct {
+	TokensIn  int64   `json:"tokens_in"`
+	TokensOut int64   `json:"tokens_out"`
+	Dollars   float64 `json:"dollars"`
+	Model     string  `json:"model,omitempty"`
+}
+
+type ReportCriterionRequest struct {
+	Passed bool   `json:"passed"`
+	Notes  string `json:"notes,omitempty"`
+}
+
+type PostNotesRequest struct {
+	Notes string `json:"notes"`
+}
+
+type AppendLogRequest struct {
+	EventType string `json:"event_type"`
+	Message   string `json:"message"`
+	Metadata  any    `json:"metadata,omitempty"`
+}
+
+type TicketFilter struct {
+	Status       []TicketStatus
+	TicketType   []TicketType
+	Priority     []Priority
+	SpecID       *uuid.UUID
+	SubProjectID *uuid.UUID
+	AssignedTo   *string
+	Labels       []string
+	Search       string
+	Sort         string
+	Order        string
+}

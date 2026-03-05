@@ -1,0 +1,193 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/splittingatom/hadron/internal/models"
+)
+
+type SpecRepo struct {
+	pool *pgxpool.Pool
+}
+
+func NewSpecRepo(pool *pgxpool.Pool) *SpecRepo {
+	return &SpecRepo{pool: pool}
+}
+
+func scanSpec(row pgx.Row) (*models.Spec, error) {
+	s := &models.Spec{}
+	var goalsJSON, constraintsJSON, acJSON, reviewersJSON []byte
+
+	err := row.Scan(
+		&s.ID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
+		&goalsJSON, &s.Architecture, &constraintsJSON, &acJSON,
+		&s.Status, &s.Author, &reviewersJSON, &s.ApprovedBy, &s.ApprovedAt,
+		&s.CreatedAt, &s.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	_ = json.Unmarshal(goalsJSON, &s.Goals)
+	_ = json.Unmarshal(constraintsJSON, &s.Constraints)
+	_ = json.Unmarshal(acJSON, &s.AcceptanceCriteria)
+	_ = json.Unmarshal(reviewersJSON, &s.Reviewers)
+
+	return s, nil
+}
+
+const specColumns = `id, project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers, approved_by, approved_at, created_at, updated_at`
+
+func (r *SpecRepo) Create(ctx context.Context, projectID uuid.UUID, s *models.Spec) error {
+	s.ProjectID = projectID
+	goalsJSON, _ := json.Marshal(s.Goals)
+	constraintsJSON, _ := json.Marshal(s.Constraints)
+	acJSON, _ := json.Marshal(s.AcceptanceCriteria)
+	reviewersJSON, _ := json.Marshal(s.Reviewers)
+
+	return r.pool.QueryRow(ctx,
+		`INSERT INTO specs (project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
+		 RETURNING id, created_at, updated_at`,
+		projectID, s.SubProjectID, s.Title, s.Description, goalsJSON, s.Architecture, constraintsJSON, acJSON, s.Author, reviewersJSON,
+	).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+}
+
+func (r *SpecRepo) GetByID(ctx context.Context, projectID, specID uuid.UUID) (*models.Spec, error) {
+	row := r.pool.QueryRow(ctx,
+		fmt.Sprintf(`SELECT %s FROM specs WHERE id = $1 AND project_id = $2`, specColumns),
+		specID, projectID,
+	)
+	return scanSpec(row)
+}
+
+func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.SpecFilter, params models.PaginationParams) ([]models.Spec, int, error) {
+	where := []string{"project_id = $1"}
+	args := []any{projectID}
+	argIdx := 2
+
+	if filter.Status != nil {
+		where = append(where, fmt.Sprintf("status = $%d", argIdx))
+		args = append(args, string(*filter.Status))
+		argIdx++
+	}
+	if filter.SubProjectID != nil {
+		where = append(where, fmt.Sprintf("sub_project_id = $%d", argIdx))
+		args = append(args, *filter.SubProjectID)
+		argIdx++
+	}
+
+	whereClause := strings.Join(where, " AND ")
+
+	var total int
+	err := r.pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM specs WHERE %s`, whereClause), args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, params.PerPage, params.Offset())
+	query := fmt.Sprintf(`SELECT %s FROM specs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
+		specColumns, whereClause, argIdx, argIdx+1)
+
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var specs []models.Spec
+	for rows.Next() {
+		s := models.Spec{}
+		var goalsJSON, constraintsJSON, acJSON, reviewersJSON []byte
+		if err := rows.Scan(
+			&s.ID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
+			&goalsJSON, &s.Architecture, &constraintsJSON, &acJSON,
+			&s.Status, &s.Author, &reviewersJSON, &s.ApprovedBy, &s.ApprovedAt,
+			&s.CreatedAt, &s.UpdatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		_ = json.Unmarshal(goalsJSON, &s.Goals)
+		_ = json.Unmarshal(constraintsJSON, &s.Constraints)
+		_ = json.Unmarshal(acJSON, &s.AcceptanceCriteria)
+		_ = json.Unmarshal(reviewersJSON, &s.Reviewers)
+		specs = append(specs, s)
+	}
+
+	return specs, total, nil
+}
+
+func (r *SpecRepo) Update(ctx context.Context, projectID, specID uuid.UUID, req models.UpdateSpecRequest) (*models.Spec, error) {
+	s, err := r.GetByID(ctx, projectID, specID)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.Title != nil {
+		s.Title = *req.Title
+	}
+	if req.Description != nil {
+		s.Description = *req.Description
+	}
+	if req.Goals != nil {
+		s.Goals = req.Goals
+	}
+	if req.Architecture != nil {
+		s.Architecture = req.Architecture
+	}
+	if req.Constraints != nil {
+		s.Constraints = req.Constraints
+	}
+	if req.AcceptanceCriteria != nil {
+		s.AcceptanceCriteria = req.AcceptanceCriteria
+	}
+	if req.Reviewers != nil {
+		s.Reviewers = req.Reviewers
+	}
+
+	goalsJSON, _ := json.Marshal(s.Goals)
+	constraintsJSON, _ := json.Marshal(s.Constraints)
+	acJSON, _ := json.Marshal(s.AcceptanceCriteria)
+	reviewersJSON, _ := json.Marshal(s.Reviewers)
+
+	err = r.pool.QueryRow(ctx,
+		`UPDATE specs SET title=$1, description=$2, goals=$3, architecture=$4, constraints=$5, acceptance_criteria=$6, reviewers=$7
+		 WHERE id=$8 AND project_id=$9 RETURNING updated_at`,
+		s.Title, s.Description, goalsJSON, s.Architecture, constraintsJSON, acJSON, reviewersJSON, specID, projectID,
+	).Scan(&s.UpdatedAt)
+
+	return s, err
+}
+
+func (r *SpecRepo) UpdateStatus(ctx context.Context, projectID, specID uuid.UUID, status models.SpecStatus, approvedBy string) error {
+	if status == models.SpecStatusApproved && approvedBy != "" {
+		_, err := r.pool.Exec(ctx,
+			`UPDATE specs SET status=$1, approved_by=$2, approved_at=NOW() WHERE id=$3 AND project_id=$4`,
+			string(status), approvedBy, specID, projectID,
+		)
+		return err
+	}
+
+	_, err := r.pool.Exec(ctx,
+		`UPDATE specs SET status=$1 WHERE id=$2 AND project_id=$3`,
+		string(status), specID, projectID,
+	)
+	return err
+}
+
+func (r *SpecRepo) Delete(ctx context.Context, projectID, specID uuid.UUID) error {
+	ct, err := r.pool.Exec(ctx, `DELETE FROM specs WHERE id = $1 AND project_id = $2`, specID, projectID)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}

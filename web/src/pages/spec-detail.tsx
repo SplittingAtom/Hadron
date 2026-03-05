@@ -1,0 +1,224 @@
+import { useState } from "react";
+import { useParams, Link } from "react-router-dom";
+import { useSpec, useSpecTickets, useUpdateSpec, useTransitionSpec } from "@/hooks/use-specs";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { SpecStatusBadge, TicketStatusBadge } from "@/components/shared/status-badge";
+import { TypeBadge } from "@/components/shared/type-badge";
+import { CostDisplay } from "@/components/shared/cost-display";
+import { Markdown } from "@/components/shared/markdown";
+import { Save, ArrowRight } from "lucide-react";
+import type { SpecStatus } from "@/lib/types";
+
+const transitions: Record<SpecStatus, SpecStatus[]> = {
+  draft: ["review"],
+  review: ["draft", "approved"],
+  approved: ["in_progress"],
+  in_progress: ["complete"],
+  complete: [],
+};
+
+export function SpecDetailPage() {
+  const { slug, specId } = useParams<{ slug: string; specId: string }>();
+  const { data: spec, isLoading } = useSpec(slug!, specId!);
+  const { data: linkedTickets } = useSpecTickets(slug!, specId!);
+  const updateMutation = useUpdateSpec();
+  const transitionMutation = useTransitionSpec();
+
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [architecture, setArchitecture] = useState("");
+
+  function startEditing() {
+    if (!spec) return;
+    setTitle(spec.title);
+    setDescription(spec.description);
+    setArchitecture(spec.architecture);
+    setEditing(true);
+  }
+
+  function handleSave() {
+    updateMutation.mutate(
+      { slug: slug!, specId: specId!, data: { title, description, architecture } },
+      { onSuccess: () => setEditing(false) },
+    );
+  }
+
+  function handleTransition(status: SpecStatus) {
+    transitionMutation.mutate({ slug: slug!, specId: specId!, status });
+  }
+
+  if (isLoading) return <p className="text-muted-foreground">Loading spec...</p>;
+  if (!spec) return <p className="text-muted-foreground">Spec not found.</p>;
+
+  const nextStatuses = transitions[spec.status] ?? [];
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold">
+            {editing ? (
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} className="text-xl font-semibold" />
+            ) : (
+              spec.title
+            )}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            by {spec.author} &middot; Updated {new Date(spec.updated_at).toLocaleDateString()}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <SpecStatusBadge status={spec.status} />
+          {nextStatuses.map((s) => (
+            <Button
+              key={s}
+              size="sm"
+              variant="outline"
+              onClick={() => handleTransition(s)}
+              disabled={transitionMutation.isPending}
+            >
+              <ArrowRight className="mr-1 h-3 w-3" />
+              {s.replace(/_/g, " ")}
+            </Button>
+          ))}
+          {editing ? (
+            <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
+              <Save className="mr-1 h-4 w-4" />
+              Save
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" onClick={startEditing}>
+              Edit
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Content: split pane for editing, single view for reading */}
+      <div className={editing ? "grid gap-6 lg:grid-cols-2" : ""}>
+        {/* Editor / Description */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Description</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {editing ? (
+              <Textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={15}
+                className="font-mono text-sm"
+                placeholder="Markdown description..."
+              />
+            ) : spec.description ? (
+              <Markdown>{spec.description}</Markdown>
+            ) : (
+              <p className="text-sm text-muted-foreground">No description yet.</p>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Architecture (shown in edit mode as second pane, or as separate card) */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Architecture</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {editing ? (
+              <Textarea
+                value={architecture}
+                onChange={(e) => setArchitecture(e.target.value)}
+                rows={15}
+                className="font-mono text-sm"
+                placeholder="Architecture notes, diagrams..."
+              />
+            ) : spec.architecture ? (
+              <Markdown>{spec.architecture}</Markdown>
+            ) : (
+              <p className="text-sm text-muted-foreground">No architecture notes yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Goals */}
+      {spec.goals?.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Goals</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="list-inside list-disc space-y-1 text-sm">
+              {spec.goals.map((g, i) => (
+                <li key={i}>{g}</li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Acceptance Criteria */}
+      {spec.acceptance_criteria?.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Acceptance Criteria</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-2">
+              {spec.acceptance_criteria.map((ac) => (
+                <li key={ac.id} className="flex items-start gap-2 text-sm">
+                  <span className="font-mono text-xs text-muted-foreground">{ac.id}</span>
+                  <span>{ac.description}</span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      <Separator />
+
+      {/* Linked Tickets */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            Linked Tickets ({linkedTickets?.length ?? 0})
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!linkedTickets?.length ? (
+            <p className="text-sm text-muted-foreground">No tickets linked to this spec.</p>
+          ) : (
+            <div className="space-y-2">
+              {linkedTickets.map((t) => (
+                <Link
+                  key={t.id}
+                  to={`/projects/${slug}/tickets/${t.id}`}
+                  className="flex items-center justify-between rounded-md p-2 hover:bg-accent"
+                >
+                  <div className="flex items-center gap-2">
+                    {t.display_id && (
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">{t.display_id}</span>
+                    )}
+                    <TypeBadge type={t.ticket_type} />
+                    <span className="text-sm">{t.title}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CostDisplay cost={t.cost} />
+                    <TicketStatusBadge status={t.status} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

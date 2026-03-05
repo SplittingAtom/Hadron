@@ -1,0 +1,278 @@
+package handlers
+
+import "net/http"
+
+// OnboardingHandler serves the project onboarding guide.
+type OnboardingHandler struct{}
+
+func NewOnboardingHandler() *OnboardingHandler {
+	return &OnboardingHandler{}
+}
+
+const onboardingMarkdown = `# Hadron — Project Onboarding Guide
+
+## What is Hadron?
+
+Hadron is an AI Agent Work Management system — Jira reimagined for AI coding agents. It manages the full lifecycle of software work from specification through implementation when the implementer is an AI agent (primarily Claude Code).
+
+## Quick Start
+
+### 1. Create a Project
+
+` + "```" + `bash
+curl -X POST http://192.0.2.10:18881/api/v1/projects \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "My Project",
+    "slug": "my-project",
+    "description": "Description of your project",
+    "repository": "https://github.com/org/repo",
+    "default_branch": "main"
+  }'
+` + "```" + `
+
+**Save the API key from the response** — it is shown only once.
+
+### 2. Set Your API Key
+
+**In the Web UI:** Click "Set API Key" on the project list page and paste your key.
+
+**For CLI/agents:** Set environment variables:
+` + "```" + `bash
+export HADRON_API_URL=http://192.0.2.10:18881
+export HADRON_API_KEY=hdn_proj_...
+export HADRON_PROJECT=my-project
+` + "```" + `
+
+### 3. Write a Specification
+
+Specs are the unit of planning. Create one before creating tickets:
+
+` + "```" + `bash
+curl -X POST http://192.0.2.10:18881/api/v1/projects/my-project/specs \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $HADRON_API_KEY" \
+  -d '{
+    "title": "Add User Authentication",
+    "description": "Implement OAuth2 login flow with Google and GitHub providers.",
+    "goals": ["Users can sign in with Google", "Users can sign in with GitHub", "Sessions persist across browser restarts"],
+    "architecture": "Use next-auth with JWT sessions stored in httpOnly cookies.",
+    "acceptance_criteria": [
+      {"id": "ac-1", "description": "Google OAuth login works end-to-end"},
+      {"id": "ac-2", "description": "GitHub OAuth login works end-to-end"},
+      {"id": "ac-3", "description": "Session persists after browser restart"}
+    ],
+    "author": "your-name",
+    "status": "draft"
+  }'
+` + "```" + `
+
+Then transition it through the workflow: **draft → review → approved**.
+
+### 4. Create Tickets from the Spec
+
+Each ticket is an atomic unit of work for an agent:
+
+` + "```" + `bash
+curl -X POST http://192.0.2.10:18881/api/v1/projects/my-project/tickets \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $HADRON_API_KEY" \
+  -d '{
+    "title": "Implement Google OAuth provider",
+    "description": "Add Google OAuth2 provider using next-auth. Configure client ID/secret from env vars.",
+    "ticket_type": "feature",
+    "priority": "high",
+    "spec_id": "<spec-uuid>",
+    "acceptance_criteria": [
+      {"id": "ac-1", "description": "Google sign-in redirects correctly"},
+      {"id": "ac-2", "description": "Callback creates user session"},
+      {"id": "ac-3", "description": "Sign-out clears session"}
+    ]
+  }'
+` + "```" + `
+
+Set ticket status to **ready** when it is ready for an agent to pick up.
+
+### 5. Configure Your Agent
+
+#### Claude Code (MCP Server)
+
+Add to your project's ` + "`" + `.claude/settings.json` + "`" + `:
+
+` + "```" + `json
+{
+  "mcpServers": {
+    "hadron": {
+      "command": "hadron",
+      "args": ["mcp-server"],
+      "env": {
+        "HADRON_API_URL": "http://192.0.2.10:18881",
+        "HADRON_API_KEY": "hdn_proj_...",
+        "HADRON_PROJECT": "my-project"
+      }
+    }
+  }
+}
+` + "```" + `
+
+#### Claude Code (CLI)
+
+Add to your project's ` + "`" + `CLAUDE.md` + "`" + `:
+
+` + "```" + `markdown
+## Work Management
+
+This project uses Hadron for work management. Before starting work:
+
+1. Run ` + "`" + `hadron next` + "`" + ` to get the highest-priority ready ticket
+2. Run ` + "`" + `hadron claim <ticket-id>` + "`" + ` to claim it
+3. Run ` + "`" + `hadron spec <spec-id>` + "`" + ` to read the full specification
+4. Work on the ticket, reporting progress with ` + "`" + `hadron note <ticket-id> "message"` + "`" + `
+5. Report acceptance criteria: ` + "`" + `hadron criterion <ticket-id> <criterion-id> pass "notes"` + "`" + `
+6. When done: ` + "`" + `hadron done <ticket-id> --branch fix/thing --summary "what was done"` + "`" + `
+7. Report cost: ` + "`" + `hadron cost <ticket-id> --tokens-in 50000 --tokens-out 10000 --dollars 0.45` + "`" + `
+` + "```" + `
+
+### 6. Agent Workflow
+
+Once configured, an agent follows this flow:
+
+` + "```" + `
+1. GET  /tickets/next          → Get highest-priority ready ticket
+2. POST /tickets/{id}/claim    → Claim the ticket (status → in_progress)
+3. GET  /specs/{id}            → Read the full spec for context
+4. POST /tickets/{id}/notes    → Report progress notes
+5. POST /tickets/{id}/log      → Append execution log entries
+6. POST /tickets/{id}/criteria/{cid} → Report pass/fail on acceptance criteria
+7. POST /tickets/{id}/complete → Mark done (status → in_review)
+8. POST /tickets/{id}/cost     → Report token usage and cost
+` + "```" + `
+
+### 7. Monitor in the Web UI
+
+Open **http://192.0.2.10:18881** in your browser:
+
+- **Dashboard** — Summary cards, recent tickets, cost breakdown
+- **Specs** — View and edit specifications, track linked tickets
+- **Board** — Kanban view of all tickets by status
+- **Activity** — Real-time feed of agent actions
+- **Analytics** — Velocity charts, cost tracking, agent performance, spec progress
+
+### 8. Export Data
+
+Export ticket data as CSV:
+
+` + "```" + `bash
+curl http://192.0.2.10:18881/api/v1/projects/my-project/analytics/export \
+  -H "X-API-Key: $HADRON_API_KEY" \
+  -o tickets.csv
+` + "```" + `
+
+## Concepts
+
+| Concept | Description |
+|---------|-------------|
+| **Project** | A codebase or repository. Has its own API key. |
+| **Sub-Project** | Optional grouping within a project (module, service). |
+| **Spec** | A feature design or architecture decision. The unit of planning. |
+| **Ticket** | An atomic unit of work. The unit of execution. |
+| **Execution Log** | Timestamped agent action log per ticket. |
+
+## Ticket Types
+
+| Type | Description |
+|------|-------------|
+| ` + "`" + `feature` + "`" + ` | New capability or behavior |
+| ` + "`" + `enhancement` + "`" + ` | Improve existing functionality |
+| ` + "`" + `optimization` + "`" + ` | Performance, efficiency, cleanup |
+| ` + "`" + `bug` + "`" + ` | Defect fix |
+
+## Ticket Status Flow
+
+` + "```" + `
+backlog → ready → assigned → in_progress → in_review → done
+                                         ↘ blocked
+                              changes_requested ↗
+` + "```" + `
+
+## Spec Status Flow
+
+` + "```" + `
+draft → review → approved → in_progress → complete
+` + "```" + `
+
+## API Reference
+
+All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints require ` + "`" + `X-API-Key` + "`" + ` header.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | /projects | Create project (returns API key) |
+| GET | /projects | List all projects |
+| GET | /projects/{slug} | Get project details |
+| PATCH | /projects/{slug} | Update project |
+| DELETE | /projects/{slug} | Delete project |
+| POST | /projects/{slug}/rotate-key | Rotate API key |
+| POST | /projects/{slug}/specs | Create spec |
+| GET | /projects/{slug}/specs | List specs |
+| GET | /projects/{slug}/specs/{id} | Get spec |
+| PATCH | /projects/{slug}/specs/{id} | Update spec |
+| POST | /projects/{slug}/specs/{id}/transition | Change spec status |
+| GET | /projects/{slug}/specs/{id}/tickets | List spec's tickets |
+| POST | /projects/{slug}/tickets | Create ticket |
+| GET | /projects/{slug}/tickets | List tickets (filterable) |
+| GET | /projects/{slug}/tickets/next | Get next ready ticket |
+| GET | /projects/{slug}/tickets/{id} | Get ticket |
+| PATCH | /projects/{slug}/tickets/{id} | Update ticket |
+| POST | /projects/{slug}/tickets/{id}/transition | Change ticket status |
+| POST | /projects/{slug}/tickets/{id}/claim | Agent claims ticket |
+| POST | /projects/{slug}/tickets/{id}/complete | Agent completes ticket |
+| POST | /projects/{slug}/tickets/{id}/cost | Report agent cost |
+| POST | /projects/{slug}/tickets/{id}/notes | Post agent notes |
+| POST | /projects/{slug}/tickets/{id}/criteria/{cid} | Report criterion result |
+| GET | /projects/{slug}/tickets/{id}/log | Get execution log |
+| POST | /projects/{slug}/tickets/{id}/log | Append log entry |
+| GET | /projects/{slug}/analytics | Get analytics summary |
+| GET | /projects/{slug}/analytics/export | Export tickets as CSV |
+| GET | /onboarding | This document |
+
+## CLI Commands
+
+| Command | Description |
+|---------|-------------|
+| ` + "`" + `hadron serve` + "`" + ` | Start the API server |
+| ` + "`" + `hadron migrate up/down` + "`" + ` | Run database migrations |
+| ` + "`" + `hadron mcp-server` + "`" + ` | Start MCP server for Claude Code |
+| ` + "`" + `hadron next` + "`" + ` | Get next ready ticket |
+| ` + "`" + `hadron claim <id>` + "`" + ` | Claim a ticket |
+| ` + "`" + `hadron spec <id>` + "`" + ` | Read a spec |
+| ` + "`" + `hadron ticket <id>` + "`" + ` | Read a ticket |
+| ` + "`" + `hadron tickets` + "`" + ` | List tickets |
+| ` + "`" + `hadron note <id> "msg"` + "`" + ` | Post agent notes |
+| ` + "`" + `hadron criterion <id> <cid> pass/fail "notes"` + "`" + ` | Report criterion |
+| ` + "`" + `hadron cost <id> --dollars 0.50` + "`" + ` | Report cost |
+| ` + "`" + `hadron done <id> --branch name --summary "msg"` + "`" + ` | Complete ticket |
+| ` + "`" + `hadron log <id> "event_type" "message"` + "`" + ` | Append log entry |
+
+## Tips
+
+- **Specs before tickets**: Always write a spec first. Tickets without specs lack context, which causes agent failures.
+- **Clear acceptance criteria**: Each criterion should be independently verifiable. Use IDs like ` + "`" + `ac-1` + "`" + `, ` + "`" + `ac-2` + "`" + `.
+- **Set tickets to ready**: Agents can only pick up tickets in ` + "`" + `ready` + "`" + ` status. Transition tickets when they are well-specified.
+- **Monitor costs**: Check the Analytics dashboard to track spend per agent and per ticket type.
+- **Use labels**: Add labels to tickets for filtering (e.g., ` + "`" + `["backend", "auth"]` + "`" + `).
+`
+
+func (h *OnboardingHandler) Get(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	if format == "json" {
+		writeJSON(w, r, http.StatusOK, map[string]string{
+			"content": onboardingMarkdown,
+			"format":  "markdown",
+		})
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Write([]byte(onboardingMarkdown))
+}

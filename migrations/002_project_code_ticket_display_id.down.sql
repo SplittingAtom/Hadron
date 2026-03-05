@@ -1,0 +1,3 @@
+ALTER TABLE tickets DROP COLUMN IF EXISTS display_id;
+ALTER TABLE projects DROP COLUMN IF EXISTS ticket_seq;
+ALTER TABLE projects DROP COLUMN IF EXISTS code;

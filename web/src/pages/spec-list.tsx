@@ -1,0 +1,161 @@
+import { useState } from "react";
+import { useParams, Link, useNavigate } from "react-router-dom";
+import { useSpecs, useCreateSpec } from "@/hooks/use-specs";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Loading } from "@/components/shared/loading";
+import { ErrorMessage } from "@/components/shared/error-message";
+import { Input } from "@/components/ui/input";
+import { SpecStatusBadge } from "@/components/shared/status-badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Plus, FileText } from "lucide-react";
+import type { SpecStatus } from "@/lib/types";
+
+const statusOptions: Array<{ value: string; label: string }> = [
+  { value: "all", label: "All Statuses" },
+  { value: "draft", label: "Draft" },
+  { value: "review", label: "Review" },
+  { value: "approved", label: "Approved" },
+  { value: "in_progress", label: "In Progress" },
+  { value: "complete", label: "Complete" },
+];
+
+export function SpecListPage() {
+  const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
+  const [statusFilter, setStatusFilter] = useState("all");
+  const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
+  const { data: specList, isLoading, error, refetch } = useSpecs(slug!, params);
+  const createMutation = useCreateSpec();
+
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [author, setAuthor] = useState("");
+
+  function handleCreate() {
+    createMutation.mutate(
+      {
+        slug: slug!,
+        data: {
+          title,
+          description: "",
+          goals: [],
+          architecture: "",
+          acceptance_criteria: [],
+          status: "draft" as SpecStatus,
+          author: author || "unknown",
+        },
+      },
+      {
+        onSuccess: (spec) => {
+          setOpen(false);
+          setTitle("");
+          setAuthor("");
+          navigate(`/projects/${slug}/specs/${spec.id}`);
+        },
+      },
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-semibold">Specifications</h2>
+        <div className="flex gap-2">
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {statusOptions.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm">
+                <Plus className="mr-2 h-4 w-4" />
+                New Spec
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Create Specification</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <Input
+                  placeholder="Spec title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <Input
+                  placeholder="Author"
+                  value={author}
+                  onChange={(e) => setAuthor(e.target.value)}
+                />
+                <Button
+                  onClick={handleCreate}
+                  disabled={!title || createMutation.isPending}
+                  className="w-full"
+                >
+                  Create
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <Loading message="Loading specs..." />
+      ) : error ? (
+        <ErrorMessage message={error.message} onRetry={() => refetch()} />
+      ) : !specList?.length ? (
+        <Card>
+          <CardContent className="flex flex-col items-center py-12">
+            <FileText className="mb-4 h-12 w-12 text-muted-foreground" />
+            <p className="text-lg font-medium">No specs yet</p>
+            <p className="text-sm text-muted-foreground">
+              Create a specification to plan your work.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {specList.map((spec) => (
+            <Link key={spec.id} to={`/projects/${slug}/specs/${spec.id}`}>
+              <Card className="transition-shadow hover:shadow-md">
+                <CardContent className="flex items-center justify-between py-4">
+                  <div>
+                    <p className="font-medium">{spec.title}</p>
+                    <p className="text-sm text-muted-foreground">
+                      by {spec.author} &middot;{" "}
+                      {new Date(spec.updated_at).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <SpecStatusBadge status={spec.status} />
+                </CardContent>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

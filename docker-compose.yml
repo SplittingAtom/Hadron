@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: hadron-postgres
+    environment:
+      POSTGRES_DB: hadron
+      POSTGRES_USER: hadron
+      POSTGRES_PASSWORD: hadron_dev
+    ports:
+      - "18880:5432"
+    volumes:
+      - hadron_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hadron -d hadron"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    container_name: hadron-api
+    environment:
+      DATABASE_URL: postgres://hadron:hadron_dev@postgres:5432/hadron?sslmode=disable
+      PORT: "18881"
+      ENV: development
+      CORS_ORIGINS: "http://localhost:18882,http://192.0.2.10:18882"
+      LOG_LEVEL: debug
+    ports:
+      - "18881:18881"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: node:22-alpine
+    container_name: hadron-web
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    volumes:
+      - ./web:/app
+      - hadron_node_modules:/app/node_modules
+    ports:
+      - "18882:18882"
+    depends_on:
+      - api
+    profiles:
+      - dev
+
+volumes:
+  hadron_pgdata:
+  hadron_node_modules:

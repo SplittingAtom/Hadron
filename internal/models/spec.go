@@ -1,0 +1,75 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type SpecStatus string
+
+const (
+	SpecStatusDraft      SpecStatus = "draft"
+	SpecStatusReview     SpecStatus = "review"
+	SpecStatusApproved   SpecStatus = "approved"
+	SpecStatusInProgress SpecStatus = "in_progress"
+	SpecStatusComplete   SpecStatus = "complete"
+)
+
+var ValidSpecTransitions = map[SpecStatus][]SpecStatus{
+	SpecStatusDraft:      {SpecStatusReview},
+	SpecStatusReview:     {SpecStatusDraft, SpecStatusApproved},
+	SpecStatusApproved:   {SpecStatusInProgress},
+	SpecStatusInProgress: {SpecStatusComplete},
+}
+
+type Spec struct {
+	ID                 uuid.UUID             `json:"id"`
+	ProjectID          uuid.UUID             `json:"project_id"`
+	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
+	Title              string                `json:"title"`
+	Description        string                `json:"description"`
+	Goals              []string              `json:"goals"`
+	Architecture       *string               `json:"architecture,omitempty"`
+	Constraints        []string              `json:"constraints,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria"`
+	Status             SpecStatus            `json:"status"`
+	Author             string                `json:"author"`
+	Reviewers          []string              `json:"reviewers,omitempty"`
+	ApprovedBy         *string               `json:"approved_by,omitempty"`
+	ApprovedAt         *time.Time            `json:"approved_at,omitempty"`
+	CreatedAt          time.Time             `json:"created_at"`
+	UpdatedAt          time.Time             `json:"updated_at"`
+}
+
+type CreateSpecRequest struct {
+	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
+	Title              string                `json:"title"`
+	Description        string                `json:"description"`
+	Goals              []string              `json:"goals,omitempty"`
+	Architecture       string                `json:"architecture,omitempty"`
+	Constraints        []string              `json:"constraints,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	Author             string                `json:"author"`
+	Reviewers          []string              `json:"reviewers,omitempty"`
+}
+
+type UpdateSpecRequest struct {
+	Title              *string               `json:"title,omitempty"`
+	Description        *string               `json:"description,omitempty"`
+	Goals              []string              `json:"goals,omitempty"`
+	Architecture       *string               `json:"architecture,omitempty"`
+	Constraints        []string              `json:"constraints,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	Reviewers          []string              `json:"reviewers,omitempty"`
+}
+
+type TransitionSpecRequest struct {
+	Status     SpecStatus `json:"status"`
+	ApprovedBy string     `json:"approved_by,omitempty"`
+}
+
+type SpecFilter struct {
+	Status       *SpecStatus
+	SubProjectID *uuid.UUID
+}

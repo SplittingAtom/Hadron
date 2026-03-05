@@ -1,0 +1,450 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/splittingatom/hadron/internal/api/middleware"
+	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/service"
+)
+
+type TicketHandler struct {
+	svc *service.TicketService
+}
+
+func NewTicketHandler(svc *service.TicketService) *TicketHandler {
+	return &TicketHandler{svc: svc}
+}
+
+// resolveTicketID accepts either a UUID or a display_id (e.g. "CAT-19") and returns the ticket UUID.
+func (h *TicketHandler) resolveTicketID(r *http.Request, projectID uuid.UUID) (uuid.UUID, error) {
+	raw := chi.URLParam(r, "ticketID")
+	if id, err := uuid.Parse(raw); err == nil {
+		return id, nil
+	}
+	return h.svc.ResolveDisplayID(r.Context(), projectID, strings.ToUpper(raw))
+}
+
+func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	var req models.CreateTicketRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	ticket, err := h.svc.Create(r.Context(), project.ID, req)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	writeJSON(w, r, http.StatusCreated, ticket)
+}
+
+func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	filter := parseTicketFilter(r)
+	params := parsePagination(r)
+
+	tickets, total, err := h.svc.List(r.Context(), project.ID, filter, params)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list tickets")
+		return
+	}
+	if tickets == nil {
+		tickets = []models.Ticket{}
+	}
+	writePaginated(w, r, tickets, total, params)
+}
+
+func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	ticket, err := h.svc.GetByID(r.Context(), project.ID, ticketID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.UpdateTicketRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	ticket, err := h.svc.Update(r.Context(), project.ID, ticketID, req)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.TransitionTicketRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	if err := h.svc.Transition(r.Context(), project.ID, ticketID, req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	ticket, _ := h.svc.GetByID(r.Context(), project.ID, ticketID)
+	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	if err := h.svc.Delete(r.Context(), project.ID, ticketID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Agent-specific endpoints
+
+func (h *TicketHandler) GetNext(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	var ticketType *models.TicketType
+	if t := r.URL.Query().Get("type"); t != "" {
+		tt := models.TicketType(t)
+		ticketType = &tt
+	}
+
+	var priority *models.Priority
+	if p := r.URL.Query().Get("priority"); p != "" {
+		pp := models.Priority(p)
+		priority = &pp
+	}
+
+	ticket, err := h.svc.GetNext(r.Context(), project.ID, ticketType, priority)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "no ready tickets found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.ClaimTicketRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	ticket, err := h.svc.Claim(r.Context(), project.ID, ticketID, req)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+func (h *TicketHandler) Complete(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.CompleteTicketRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	ticket, err := h.svc.Complete(r.Context(), project.ID, ticketID, req)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.ReportCostRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	if err := h.svc.ReportCost(r.Context(), project.ID, ticketID, req); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	criterionID := chi.URLParam(r, "criterionID")
+
+	var req models.ReportCriterionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	if err := h.svc.ReportCriterion(r.Context(), project.ID, ticketID, criterionID, req); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.PostNotesRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	if err := h.svc.PostNotes(r.Context(), project.ID, ticketID, req.Notes); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.AppendLogRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	entry, err := h.svc.AppendLog(r.Context(), project.ID, ticketID, req)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, entry)
+}
+
+func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	ticketID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	// Verify ticket belongs to project
+	if _, err := h.svc.GetByID(r.Context(), project.ID, ticketID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	params := parsePagination(r)
+	entries, total, err := h.svc.GetLog(r.Context(), ticketID, params)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	if entries == nil {
+		entries = []models.ExecutionLogEntry{}
+	}
+	writePaginated(w, r, entries, total, params)
+}
+
+func parseTicketFilter(r *http.Request) models.TicketFilter {
+	filter := models.TicketFilter{}
+
+	if s := r.URL.Query().Get("status"); s != "" {
+		for _, v := range strings.Split(s, ",") {
+			filter.Status = append(filter.Status, models.TicketStatus(strings.TrimSpace(v)))
+		}
+	}
+	if t := r.URL.Query().Get("ticket_type"); t != "" {
+		for _, v := range strings.Split(t, ",") {
+			filter.TicketType = append(filter.TicketType, models.TicketType(strings.TrimSpace(v)))
+		}
+	}
+	if p := r.URL.Query().Get("priority"); p != "" {
+		for _, v := range strings.Split(p, ",") {
+			filter.Priority = append(filter.Priority, models.Priority(strings.TrimSpace(v)))
+		}
+	}
+	if s := r.URL.Query().Get("spec_id"); s != "" {
+		if id, err := uuid.Parse(s); err == nil {
+			filter.SpecID = &id
+		}
+	}
+	if sp := r.URL.Query().Get("sub_project_id"); sp != "" {
+		if id, err := uuid.Parse(sp); err == nil {
+			filter.SubProjectID = &id
+		}
+	}
+	if a := r.URL.Query().Get("assigned_to"); a != "" {
+		filter.AssignedTo = &a
+	}
+	filter.Search = r.URL.Query().Get("search")
+
+	filter.Sort = r.URL.Query().Get("sort")
+	filter.Order = r.URL.Query().Get("order")
+
+	return filter
+}

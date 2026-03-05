@@ -1,0 +1,596 @@
+import { useState } from "react";
+import { useParams, Link, useNavigate } from "react-router-dom";
+import {
+  useTicket,
+  useTicketLog,
+  useUpdateTicket,
+  useTransitionTicket,
+  useDeleteTicket,
+} from "@/hooks/use-tickets";
+import { useSubProjects } from "@/hooks/use-sub-projects";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { TicketStatusBadge } from "@/components/shared/status-badge";
+import { TypeBadge } from "@/components/shared/type-badge";
+import { PriorityIndicator } from "@/components/shared/priority-indicator";
+import { CostDisplay } from "@/components/shared/cost-display";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Markdown } from "@/components/shared/markdown";
+import {
+  CheckCircle2,
+  Circle,
+  GitBranch,
+  ExternalLink,
+  Clock,
+  Bot,
+  Save,
+  ArrowRight,
+  Pencil,
+  Trash2,
+  Plus,
+  X,
+} from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
+import type {
+  TicketStatus,
+  TicketType,
+  PriorityLevel,
+  EffortLevel,
+  AcceptanceCriterion,
+} from "@/lib/types";
+
+const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
+const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
+const efforts: EffortLevel[] = ["trivial", "small", "medium", "large", "epic"];
+
+const transitions: Record<TicketStatus, TicketStatus[]> = {
+  backlog: ["ready"],
+  ready: ["backlog", "assigned"],
+  assigned: ["ready", "in_progress"],
+  in_progress: ["in_review", "blocked"],
+  in_review: ["done", "changes_requested"],
+  done: [],
+  blocked: ["in_progress"],
+  changes_requested: ["in_progress"],
+};
+
+export function TicketDetailPage() {
+  const { slug, ticketId } = useParams<{ slug: string; ticketId: string }>();
+  const navigate = useNavigate();
+  const { data: ticket, isLoading } = useTicket(slug!, ticketId!);
+  const { data: logEntries } = useTicketLog(slug!, ticketId!);
+  const updateMutation = useUpdateTicket();
+  const transitionMutation = useTransitionTicket();
+  const deleteMutation = useDeleteTicket();
+  const { data: subProjectList } = useSubProjects(slug!);
+
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [ticketType, setTicketType] = useState<TicketType>("feature");
+  const [priority, setPriority] = useState<PriorityLevel>("medium");
+  const [effort, setEffort] = useState<EffortLevel | "">("");
+  const [labelsText, setLabelsText] = useState("");
+  const [criteria, setCriteria] = useState<AcceptanceCriterion[]>([]);
+  const [subProjectId, setSubProjectId] = useState<string>("");
+  const [gitIssueUrl, setGitIssueUrl] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  function startEditing() {
+    if (!ticket) return;
+    setTitle(ticket.title);
+    setDescription(ticket.description);
+    setTicketType(ticket.ticket_type);
+    setPriority(ticket.priority);
+    setEffort(ticket.effort ?? "");
+    setLabelsText(ticket.labels?.join(", ") ?? "");
+    setCriteria(ticket.acceptance_criteria ?? []);
+    setSubProjectId(ticket.sub_project_id ?? "");
+    setGitIssueUrl(ticket.git_issue_url ?? "");
+    setEditing(true);
+  }
+
+  function handleSave() {
+    const labels = labelsText
+      .split(",")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    updateMutation.mutate(
+      {
+        slug: slug!,
+        ticketId: ticketId!,
+        data: {
+          title,
+          description,
+          ticket_type: ticketType,
+          priority,
+          ...(effort ? { effort } : {}),
+          labels: labels.length > 0 ? labels : [],
+          acceptance_criteria: criteria,
+          git_issue_url: gitIssueUrl || undefined,
+          ...(subProjectId && subProjectId !== "none"
+            ? { sub_project_id: subProjectId }
+            : { sub_project_id: undefined }),
+        },
+      },
+      { onSuccess: () => setEditing(false) },
+    );
+  }
+
+  function handleTransition(status: TicketStatus) {
+    transitionMutation.mutate({ slug: slug!, ticketId: ticketId!, status });
+  }
+
+  function handleDelete() {
+    deleteMutation.mutate(
+      { slug: slug!, ticketId: ticketId! },
+      { onSuccess: () => navigate(`/projects/${slug}/board`) },
+    );
+  }
+
+  function addCriterion() {
+    const nextId = `ac-${criteria.length + 1}`;
+    setCriteria([...criteria, { id: nextId, description: "" }]);
+  }
+
+  function updateCriterion(index: number, field: keyof AcceptanceCriterion, value: string) {
+    setCriteria(criteria.map((c, i) => (i === index ? { ...c, [field]: value } : c)));
+  }
+
+  function removeCriterion(index: number) {
+    setCriteria(criteria.filter((_, i) => i !== index));
+  }
+
+  if (isLoading) return <p className="text-muted-foreground">Loading ticket...</p>;
+  if (!ticket) return <p className="text-muted-foreground">Ticket not found.</p>;
+
+  const nextStatuses = transitions[ticket.status] ?? [];
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex-1">
+          {editing ? (
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="text-xl font-semibold"
+            />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              {ticket.display_id && (
+                <span className="font-mono text-sm text-muted-foreground">{ticket.display_id}</span>
+              )}
+              <h2 className="text-xl font-semibold">{ticket.title}</h2>
+              <TypeBadge type={ticket.ticket_type} />
+              <TicketStatusBadge status={ticket.status} />
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+            {ticket.assigned_to && (
+              <span className="flex items-center gap-1">
+                <Bot className="h-4 w-4" /> {ticket.assigned_to}
+              </span>
+            )}
+            {ticket.attempts > 0 && <span>Attempt: {ticket.attempts}</span>}
+            {ticket.spec_id && (
+              <Link
+                to={`/projects/${slug}/specs/${ticket.spec_id}`}
+                className="text-primary hover:underline"
+              >
+                View Spec
+              </Link>
+            )}
+            <CostDisplay cost={ticket.cost} />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {nextStatuses.map((s) => (
+            <Button
+              key={s}
+              size="sm"
+              variant="outline"
+              onClick={() => handleTransition(s)}
+              disabled={transitionMutation.isPending}
+            >
+              <ArrowRight className="mr-1 h-3 w-3" />
+              {s.replace(/_/g, " ")}
+            </Button>
+          ))}
+          {editing ? (
+            <>
+              <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
+                <Save className="mr-1 h-4 w-4" />
+                Save
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button size="sm" variant="outline" onClick={startEditing}>
+                <Pencil className="mr-1 h-4 w-4" />
+                Edit
+              </Button>
+              <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+                <DialogTrigger asChild>
+                  <Button size="sm" variant="destructive">
+                    <Trash2 className="mr-1 h-4 w-4" />
+                    Delete
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Delete Ticket</DialogTitle>
+                  </DialogHeader>
+                  <p className="text-sm text-muted-foreground">
+                    Are you sure you want to delete "{ticket.title}"? This cannot be undone.
+                  </p>
+                  <div className="flex justify-end gap-2 pt-4">
+                    <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      onClick={handleDelete}
+                      disabled={deleteMutation.isPending}
+                    >
+                      {deleteMutation.isPending ? "Deleting..." : "Delete"}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Priority (read mode) or Type/Priority/Effort selectors (edit mode) */}
+      {editing ? (
+        <div className="grid grid-cols-3 gap-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium">Type</label>
+            <Select value={ticketType} onValueChange={(v) => setTicketType(v as TicketType)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ticketTypes.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {t.replace(/_/g, " ")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium">Priority</label>
+            <Select value={priority} onValueChange={(v) => setPriority(v as PriorityLevel)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {priorities.map((p) => (
+                  <SelectItem key={p} value={p}>
+                    {p}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium">Effort</label>
+            <Select value={effort} onValueChange={(v) => setEffort(v as EffortLevel)}>
+              <SelectTrigger>
+                <SelectValue placeholder="None" />
+              </SelectTrigger>
+              <SelectContent>
+                {efforts.map((e) => (
+                  <SelectItem key={e} value={e}>
+                    {e}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      ) : (
+        <PriorityIndicator priority={ticket.priority} />
+      )}
+
+      {/* Labels, Sub-Project & Git Issue URL (edit mode) */}
+      {editing && (
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium">Labels (comma-separated)</label>
+            <Input
+              value={labelsText}
+              onChange={(e) => setLabelsText(e.target.value)}
+              placeholder='e.g. backend, auth, urgent'
+            />
+          </div>
+          {subProjectList && subProjectList.length > 0 && (
+            <div>
+              <label className="mb-1 block text-sm font-medium">Sub-Project</label>
+              <Select value={subProjectId || "none"} onValueChange={setSubProjectId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="No sub-project" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No sub-project</SelectItem>
+                  {subProjectList.map((sp) => (
+                    <SelectItem key={sp.id} value={sp.id}>
+                      {sp.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <div>
+            <label className="mb-1 block text-sm font-medium">Git Issue URL</label>
+            <Input
+              value={gitIssueUrl}
+              onChange={(e) => setGitIssueUrl(e.target.value)}
+              placeholder="https://github.com/org/repo/issues/123"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Labels & Sub-Project (read mode) */}
+      {!editing && (
+        <div className="flex flex-wrap items-center gap-2">
+          {ticket.sub_project_id && subProjectList && (
+            <Badge variant="outline">
+              {subProjectList.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
+            </Badge>
+          )}
+          {ticket.labels?.map((label) => (
+            <Badge key={label} variant="secondary">
+              {label}
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      {/* Description */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Description</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {editing ? (
+            <Textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={10}
+              className="font-mono text-sm"
+              placeholder="Describe the ticket..."
+            />
+          ) : ticket.description ? (
+            <Markdown>{ticket.description}</Markdown>
+          ) : (
+            <p className="text-sm text-muted-foreground">No description.</p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Acceptance Criteria */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base">Acceptance Criteria</CardTitle>
+            {editing && (
+              <Button size="sm" variant="outline" onClick={addCriterion}>
+                <Plus className="mr-1 h-3 w-3" />
+                Add
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {editing ? (
+            criteria.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No criteria yet. Click "Add" to create one.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {criteria.map((ac, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <Input
+                      value={ac.id}
+                      onChange={(e) => updateCriterion(i, "id", e.target.value)}
+                      className="w-24 shrink-0 font-mono text-xs"
+                      placeholder="ac-1"
+                    />
+                    <Input
+                      value={ac.description}
+                      onChange={(e) => updateCriterion(i, "description", e.target.value)}
+                      placeholder="Criterion description"
+                      className="flex-1"
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeCriterion(i)}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : !ticket.acceptance_criteria?.length ? (
+            <p className="text-sm text-muted-foreground">No acceptance criteria.</p>
+          ) : (
+            <ul className="space-y-2">
+              {ticket.acceptance_criteria.map((ac) => {
+                const result = ticket.criteria_results?.find(
+                  (r) => r.criterion_id === ac.id,
+                );
+                return (
+                  <li key={ac.id} className="flex items-start gap-2">
+                    {result ? (
+                      result.passed ? (
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+                      ) : (
+                        <Circle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+                      )
+                    ) : (
+                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <div>
+                      <span className="text-sm">
+                        <span className="font-mono text-xs text-muted-foreground mr-1">
+                          {ac.id}:
+                        </span>
+                        {ac.description}
+                      </span>
+                      {result?.notes && (
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {result.notes}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Agent Notes */}
+      {ticket.agent_notes && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Agent Notes</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="whitespace-pre-wrap text-sm">{ticket.agent_notes}</div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Execution Log */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            Execution Log ({logEntries?.length ?? 0})
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!logEntries?.length ? (
+            <p className="text-sm text-muted-foreground">No log entries yet.</p>
+          ) : (
+            <ScrollArea className="h-64">
+              <div className="space-y-2">
+                {logEntries.map((entry) => (
+                  <div key={entry.id} className="flex gap-3 text-sm">
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                      {new Date(entry.timestamp).toLocaleTimeString()}
+                    </span>
+                    <Badge variant="secondary" className="shrink-0 text-xs">
+                      {entry.event_type}
+                    </Badge>
+                    <span>{entry.message}</span>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Git Info */}
+      {(ticket.branch || ticket.pull_request_url || ticket.git_issue_url) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Git</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {ticket.git_issue_url && (
+              <div className="flex items-center gap-2">
+                <ExternalLink className="h-4 w-4 text-muted-foreground" />
+                <a
+                  href={ticket.git_issue_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  Issue
+                </a>
+              </div>
+            )}
+            {ticket.branch && (
+              <div className="flex items-center gap-2">
+                <GitBranch className="h-4 w-4 text-muted-foreground" />
+                <span className="font-mono">{ticket.branch}</span>
+              </div>
+            )}
+            {ticket.pull_request_url && (
+              <div className="flex items-center gap-2">
+                <ExternalLink className="h-4 w-4 text-muted-foreground" />
+                <a
+                  href={ticket.pull_request_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  Pull Request
+                </a>
+              </div>
+            )}
+            {ticket.target_branch && (
+              <span className="text-muted-foreground">
+                Target: {ticket.target_branch}
+              </span>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Timestamps */}
+      <div className="flex gap-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <Clock className="h-3 w-3" />
+          Created{" "}
+          {formatDistanceToNow(new Date(ticket.created_at), { addSuffix: true })}
+        </span>
+        {ticket.started_at && (
+          <span>
+            Started{" "}
+            {formatDistanceToNow(new Date(ticket.started_at), { addSuffix: true })}
+          </span>
+        )}
+        {ticket.completed_at && (
+          <span>
+            Completed{" "}
+            {formatDistanceToNow(new Date(ticket.completed_at), { addSuffix: true })}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

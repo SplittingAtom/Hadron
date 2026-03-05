@@ -1,0 +1,211 @@
+export interface Project {
+  id: string;
+  name: string;
+  slug: string;
+  code?: string;
+  description?: string;
+  repository?: string;
+  default_branch: string;
+  settings?: ProjectSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectSettings {
+  labels?: string[];
+  default_branch?: string;
+  agent_defaults?: AgentDefaults;
+}
+
+export interface AgentDefaults {
+  provider?: string;
+  max_attempts?: number;
+  timeout_minutes?: number;
+}
+
+export interface SubProject {
+  id: string;
+  project_id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  path?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SpecStatus = "draft" | "review" | "approved" | "in_progress" | "complete";
+
+export interface AcceptanceCriterion {
+  id: string;
+  description: string;
+  category?: string;
+}
+
+export interface Spec {
+  id: string;
+  project_id: string;
+  sub_project_id?: string;
+  title: string;
+  description: string;
+  goals: string[];
+  architecture: string;
+  constraints?: string[];
+  acceptance_criteria: AcceptanceCriterion[];
+  status: SpecStatus;
+  author: string;
+  reviewers?: string[];
+  approved_by?: string;
+  approved_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type TicketStatus =
+  | "backlog"
+  | "ready"
+  | "assigned"
+  | "in_progress"
+  | "in_review"
+  | "done"
+  | "blocked"
+  | "changes_requested";
+
+export type TicketType = "feature" | "enhancement" | "optimization" | "bug";
+export type PriorityLevel = "critical" | "high" | "medium" | "low";
+export type EffortLevel = "trivial" | "small" | "medium" | "large" | "epic";
+export type ReviewStatus = "pending" | "approved" | "rejected";
+
+export interface AgentCost {
+  tokens_in: number;
+  tokens_out: number;
+  dollars: number;
+  model?: string;
+}
+
+export interface CriterionResult {
+  criterion_id: string;
+  passed: boolean;
+  notes?: string;
+}
+
+export interface Ticket {
+  id: string;
+  display_id?: string;
+  project_id: string;
+  sub_project_id?: string;
+  spec_id?: string;
+  parent_ticket_id?: string;
+  title: string;
+  description: string;
+  acceptance_criteria: AcceptanceCriterion[];
+  ticket_type: TicketType;
+  priority: PriorityLevel;
+  effort?: EffortLevel;
+  labels?: string[];
+  git_issue_url?: string;
+  branch?: string;
+  pull_request_url?: string;
+  target_branch?: string;
+  repository?: string;
+  status: TicketStatus;
+  assigned_to?: string;
+  agent_provider?: string;
+  started_at?: string;
+  completed_at?: string;
+  agent_notes?: string;
+  attempts: number;
+  cost?: AgentCost;
+  criteria_results?: CriterionResult[];
+  tests_passed?: boolean;
+  review_status: ReviewStatus;
+  reviewer?: string;
+  review_notes?: string;
+  blocks?: string[];
+  blocked_by?: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExecutionLogEntry {
+  id: string;
+  ticket_id: string;
+  attempt: number;
+  timestamp: string;
+  event_type: string;
+  message: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface AnalyticsOverview {
+  tickets_open: number;
+  tickets_done: number;
+  tickets_total: number;
+  specs_active: number;
+  specs_draft: number;
+  specs_total: number;
+  active_agents: number;
+  total_cost: number;
+  weekly_cost: number;
+}
+
+export interface VelocityPoint {
+  date: string;
+  count: number;
+}
+
+export interface CostBreakdown {
+  label: string;
+  dollars: number;
+  count: number;
+}
+
+export interface AgentStats {
+  agent: string;
+  total: number;
+  done: number;
+  success_rate: number;
+  total_cost: number;
+  avg_cost: number;
+}
+
+export interface SpecProgress {
+  spec_id: string;
+  title: string;
+  status: string;
+  total: number;
+  done: number;
+  progress: number;
+}
+
+export interface AnalyticsSummary {
+  overview: AnalyticsOverview;
+  velocity: VelocityPoint[] | null;
+  cost_by_type: CostBreakdown[] | null;
+  cost_by_agent: CostBreakdown[] | null;
+  agents: AgentStats[] | null;
+  spec_progress: SpecProgress[] | null;
+  acceptance_rate: number;
+  total_done: number;
+  first_attempt_done: number;
+}
+
+export interface ProjectCreateRequest {
+  name: string;
+  slug: string;
+  description?: string;
+  repository?: string;
+  default_branch?: string;
+}
+
+export interface ProjectCreateResponse {
+  project: Project;
+  api_key: string;
+}
