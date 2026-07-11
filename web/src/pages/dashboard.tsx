@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { TypeBadge } from "@/components/shared/type-badge";
@@ -70,6 +71,7 @@ export function DashboardPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
+  const [hideDone, setHideDone] = useState(true);
 
   // Create ticket dialog state
   const [createOpen, setCreateOpen] = useState(false);
@@ -89,11 +91,15 @@ export function DashboardPage() {
       order: "desc",
     };
     if (search) p.search = search;
-    if (statusFilter !== "all") p.status = statusFilter;
+    if (statusFilter !== "all") {
+      p.status = statusFilter;
+    } else if (hideDone) {
+      p.status = allStatuses.filter((s) => s !== "done").join(",");
+    }
     if (typeFilter !== "all") p.ticket_type = typeFilter;
     if (subProjectFilter !== "all") p.sub_project_id = subProjectFilter;
     return p;
-  }, [page, search, statusFilter, typeFilter, subProjectFilter]);
+  }, [page, search, statusFilter, typeFilter, subProjectFilter, hideDone]);
 
   const { data: ticketData, isLoading: ticketsLoading, error: ticketsError, refetch: refetchTickets } = useTicketsPaginated(slug!, params);
 
@@ -401,6 +407,21 @@ export function DashboardPage() {
                   </SelectContent>
                 </Select>
               )}
+
+              <div className="flex items-center gap-2 pl-2">
+                <Switch
+                  id="hide-done"
+                  checked={hideDone}
+                  disabled={statusFilter !== "all"}
+                  onCheckedChange={(v) => { setHideDone(v); setPage(1); }}
+                />
+                <label
+                  htmlFor="hide-done"
+                  className={`text-sm ${statusFilter !== "all" ? "text-muted-foreground/50" : "text-muted-foreground"}`}
+                >
+                  Hide done
+                </label>
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -411,7 +432,7 @@ export function DashboardPage() {
             <ErrorMessage message={ticketsError.message} onRetry={() => refetchTickets()} />
           ) : tickets.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              {search || statusFilter !== "all" || typeFilter !== "all" || subProjectFilter !== "all"
+              {search || statusFilter !== "all" || typeFilter !== "all" || subProjectFilter !== "all" || hideDone
                 ? "No tickets match the current filters."
                 : "No tickets yet."}
             </p>
