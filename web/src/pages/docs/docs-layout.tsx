@@ -1,0 +1,59 @@
+import { Outlet, NavLink, Link } from "react-router-dom";
+import { Atom, BookOpen, FileText, BarChart3, Rocket } from "lucide-react";
+
+const sidebarItems = [
+  { to: "/docs", icon: BookOpen, label: "Overview", end: true },
+  { to: "/docs/onboarding", icon: Rocket, label: "Getting Started" },
+  { to: "/docs/specs-and-tickets", icon: FileText, label: "Specs & Tickets" },
+  { to: "/docs/analytics", icon: BarChart3, label: "Analytics" },
+];
+
+export function DocsLayout() {
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="border-b bg-card">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+          <div className="flex items-center gap-3">
+            <Link to="/projects" className="flex items-center gap-2 text-lg font-bold">
+              <Atom className="h-6 w-6" />
+              Hadron
+            </Link>
+            <span className="text-muted-foreground">/</span>
+            <span className="font-semibold">Documentation</span>
+          </div>
+          <Link to="/projects" className="text-sm text-muted-foreground hover:text-foreground">
+            Back to App
+          </Link>
+        </div>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-7xl flex-1 gap-0">
+        <aside className="w-56 shrink-0 border-r px-4 py-6">
+          <nav className="space-y-1">
+            {sidebarItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                  }`
+                }
+              >
+                <item.icon className="h-4 w-4" />
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        </aside>
+
+        <main className="flex-1 px-8 py-6">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

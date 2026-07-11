@@ -1,5 +1,6 @@
 import { Outlet, NavLink, useParams, Link } from "react-router-dom";
 import { useProject } from "@/hooks/use-projects";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 import {
   LayoutDashboard,
   FileText,
@@ -9,6 +10,8 @@ import {
   FolderTree,
   Settings,
   Atom,
+  BookOpen,
+  Lightbulb,
 } from "lucide-react";
 
 const navItems = [
@@ -41,9 +44,20 @@ export function ProjectLayout() {
               </>
             )}
           </div>
-          <button className="rounded-md p-2 hover:bg-accent">
-            <Settings className="h-5 w-5 text-muted-foreground" />
-          </button>
+          <div className="flex items-center gap-2">
+            <Link to="/suggestions" className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+              <Lightbulb className="h-4 w-4" />
+              Suggestions
+            </Link>
+            <Link to="/docs" className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+              <BookOpen className="h-4 w-4" />
+              Docs
+            </Link>
+            <ThemeToggle />
+            <button className="rounded-md p-2 hover:bg-accent">
+              <Settings className="h-5 w-5 text-muted-foreground" />
+            </button>
+          </div>
         </div>
 
         {/* Navigation tabs */}

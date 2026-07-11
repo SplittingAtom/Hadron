@@ -10,6 +10,9 @@ import { TicketDetailPage } from "@/pages/ticket-detail";
 import { ActivityPage } from "@/pages/activity";
 import { AnalyticsPage } from "@/pages/analytics";
 import { OnboardingPage } from "@/pages/onboarding";
+import { SuggestionsPage } from "@/pages/suggestions";
+import { DocsLayout } from "@/pages/docs/docs-layout";
+import { DocsPage } from "@/pages/docs/docs-page";
 
 export function App() {
   return (
@@ -18,6 +21,13 @@ export function App() {
         <Route path="/" element={<Navigate to="/projects" replace />} />
         <Route path="/projects" element={<ProjectListPage />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
+        <Route path="/suggestions" element={<SuggestionsPage />} />
+        <Route path="/docs" element={<DocsLayout />}>
+          <Route index element={<DocsPage />} />
+          <Route path="onboarding" element={<DocsPage />} />
+          <Route path="specs-and-tickets" element={<DocsPage />} />
+          <Route path="analytics" element={<DocsPage />} />
+        </Route>
         <Route path="/projects/:slug" element={<ProjectLayout />}>
           <Route index element={<DashboardPage />} />
           <Route path="specs" element={<SpecListPage />} />

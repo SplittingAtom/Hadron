@@ -24,13 +24,10 @@ export function AnalyticsPage() {
   if (error) return <ErrorMessage message={error.message} onRetry={() => refetch()} />;
   if (!summary) return null;
 
-  const apiKey = localStorage.getItem("hadron_api_key") ?? "";
-
   function handleExport() {
     const url = analytics.exportUrl(slug!);
     const a = document.createElement("a");
-    // Fetch with auth header then download
-    fetch(url, { headers: { "X-API-Key": apiKey } })
+    fetch(url)
       .then((res) => res.blob())
       .then((blob) => {
         a.href = URL.createObjectURL(blob);

@@ -1,0 +1,370 @@
+export const onboarding = `
+# Getting Started with Hadron
+
+Hadron is an AI Agent Work Management System. This guide walks you through setting up your first project and creating work for AI agents.
+
+## 1. Create a Project
+
+From the home screen, click **New Project** and fill in:
+
+- **Name** — A human-readable name (e.g. "My App")
+- **Slug** — A URL-friendly identifier (e.g. "my-app")
+- **Repository** *(optional)* — Your Git repository URL
+- **Default Branch** *(optional)* — Defaults to \`main\`
+
+After creation you'll receive an **API key** (starts with \`hdn_proj_\`). Save this — it's only shown once. This key authenticates agents and CLI tools against your project.
+
+## 2. Set a Project Code
+
+Go to your project and set a short **code** (e.g. "APP"). This becomes the prefix for ticket display IDs like \`APP-1\`, \`APP-2\`, etc. Display IDs make it easy for agents and humans to reference tickets.
+
+## 3. Create Sub-Projects (Optional)
+
+If your project has distinct modules or services, create **sub-projects** to organize work. Navigate to **Sub-Projects** in the sidebar and add them. Tickets and specs can be assigned to a sub-project for filtering and organization.
+
+## 4. Write a Spec
+
+Navigate to **Specs** and click **New Spec**. A spec is a planning document that captures:
+
+- **Title** and **Description** — What needs to be built
+- **Goals** — Specific objectives
+- **Architecture** — Technical design decisions
+- **Constraints** — Limitations and requirements
+- **Acceptance Criteria** — Measurable success conditions
+
+Specs go through a lifecycle: **Draft → Review → Approved → In Progress → Complete**. Only approved specs should spawn tickets.
+
+## 5. Create Tickets
+
+From the **Board** or a spec's detail page, create tickets. Each ticket represents a bounded unit of work for an agent:
+
+- **Title** and **Description** — Clear, actionable task description
+- **Type** — Feature, Enhancement, Optimization, or Bug
+- **Priority** — Critical, High, Medium, or Low
+- **Acceptance Criteria** — Specific, testable conditions for completion
+
+Link tickets to a spec so agents get the full context when they pick up work.
+
+## 6. Connect an Agent
+
+Agents connect to Hadron via three methods:
+
+### REST API
+\`\`\`bash
+export HADRON_API_URL=http://your-server:18881
+export HADRON_API_KEY=hdn_proj_...
+\`\`\`
+
+### CLI
+\`\`\`bash
+export HADRON_PROJECT=my-app
+hadron next        # Get next ready ticket
+hadron claim APP-1 # Claim and start working
+\`\`\`
+
+### MCP Server (Claude Code)
+\`\`\`bash
+hadron mcp-server  # Starts JSON-RPC stdio server
+\`\`\`
+
+## 7. Agent Workflow
+
+The typical agent workflow is:
+
+1. **Get next ticket** — Agent requests the highest-priority ready ticket
+2. **Claim it** — Moves to \`in_progress\`, increments attempt counter
+3. **Read the spec** — Get full context from the linked spec
+4. **Do the work** — Implement the task, logging progress along the way
+5. **Report criteria** — Mark each acceptance criterion as pass/fail
+6. **Report cost** — Log token usage and dollar cost
+7. **Complete** — Move ticket to \`in_review\` for human review
+
+## 8. Review and Iterate
+
+Use the **Dashboard** to monitor progress across all tickets. The **Analytics** page shows velocity, cost breakdowns, and agent performance. Review completed tickets and either approve them or send back for changes.
+`;
+
+export const specsAndTickets = `
+# Specs and Tickets
+
+Hadron uses a two-level work management model: **Specs** for planning and **Tickets** for execution.
+
+## Specs
+
+A spec is a living planning document. It's not just a description — it captures the full context an agent needs to implement work correctly.
+
+### Spec Fields
+
+| Field | Purpose |
+|-------|---------|
+| **Title** | Short name for the spec |
+| **Description** | Detailed explanation of what's being built and why |
+| **Goals** | Specific objectives (as a list) |
+| **Architecture** | Technical design, system interactions, data flow |
+| **Constraints** | Limitations — performance requirements, compatibility, etc. |
+| **Acceptance Criteria** | Measurable conditions that define "done" |
+| **Author** | Who wrote the spec |
+| **Reviewers** | Who should review it |
+
+### Spec Lifecycle
+
+\`\`\`
+Draft → Review → Approved → In Progress → Complete
+\`\`\`
+
+- **Draft** — Being written or revised. Not ready for work.
+- **Review** — Ready for team review. Reviewers check architecture and criteria.
+- **Approved** — Reviewed and accepted. Ready to spawn tickets.
+- **In Progress** — Tickets have been created and agents are working.
+- **Complete** — All tickets done, spec objectives met.
+
+### Best Practices for Specs
+
+- **Be specific about architecture.** Don't say "add a database table" — describe the schema, indexes, and relationships.
+- **Include constraints.** Agents will follow the happy path unless told about edge cases.
+- **Write testable acceptance criteria.** "Works correctly" is bad. "Returns 200 with JSON body containing user.id" is good.
+- **Link related specs.** Complex features may need multiple specs.
+
+## Tickets
+
+A ticket is a bounded unit of work. It should be small enough for an agent to complete in a single session.
+
+### Ticket Fields
+
+| Field | Purpose |
+|-------|---------|
+| **Display ID** | Human-friendly identifier (e.g. \`HDN-42\`) — auto-assigned |
+| **Title** | Short, actionable description |
+| **Description** | Full task details, context, and implementation guidance |
+| **Type** | Feature, Enhancement, Optimization, or Bug |
+| **Priority** | Critical, High, Medium, Low |
+| **Effort** | Trivial, Small, Medium, Large, Epic |
+| **Spec** | Linked planning document (optional but recommended) |
+| **Sub-Project** | Module or service grouping (optional) |
+| **Labels** | Free-form tags for filtering |
+| **Acceptance Criteria** | Specific conditions the implementation must satisfy |
+| **Git Issue URL** | Link to an external issue tracker |
+
+### Ticket Statuses
+
+\`\`\`
+backlog → ready → assigned → in_progress → in_review → done
+                       ↑            ↓              ↓
+                       ├──────── blocked    changes_requested
+                       ↑                          ↓
+                       └──────────────────────────┘
+\`\`\`
+
+| Status | Meaning |
+|--------|---------|
+| **Backlog** | Captured but not prioritized |
+| **Ready** | Prioritized and available for an agent to pick up |
+| **Assigned** | Reserved for a specific agent |
+| **In Progress** | Agent is actively working |
+| **In Review** | Work complete, awaiting human review |
+| **Done** | Approved and merged |
+| **Blocked** | Cannot proceed — dependency or issue |
+| **Changes Requested** | Reviewed but needs rework |
+
+### Valid Transitions
+
+Status changes **must** go through \`POST /tickets/{id}/transition\`. The \`PATCH\` endpoint does not accept a \`status\` field — it will return a validation error if you try.
+
+| From | Allowed Targets |
+|------|-----------------|
+| **backlog** | ready |
+| **ready** | assigned |
+| **assigned** | in_progress, ready |
+| **in_progress** | in_review, blocked |
+| **in_review** | done, changes_requested |
+| **blocked** | in_progress, ready |
+| **changes_requested** | in_progress, ready |
+
+> **Important:** You cannot skip states. For example, \`backlog → in_progress\` is not allowed — you must transition through \`backlog → ready → assigned → in_progress\`.
+
+### Kanban Board
+
+The **Board** view shows tickets as cards organized by status columns. Drag and drop tickets between columns to change their status. Each card shows the display ID, title, type, priority, and assigned agent.
+
+### Ticket Detail Page
+
+Click any ticket to see full details including:
+
+- Description with markdown rendering
+- Acceptance criteria with pass/fail indicators
+- Agent notes (what the agent did and why)
+- Execution log (timestamped events)
+- Git information (branch, PR, issue link)
+- Cost tracking (tokens and dollars)
+
+### Acceptance Criteria
+
+Acceptance criteria are the contract between the spec author and the agent. Each criterion has:
+
+- **ID** — Short identifier (e.g. \`ac-1\`)
+- **Description** — What must be true for this criterion to pass
+
+Agents report pass/fail on each criterion with optional notes. The ticket detail page shows green/red indicators for each.
+
+### Changing Ticket Status
+
+**Use \`POST /projects/{slug}/tickets/{id}/transition\`** to change status. This is the only way to change a ticket's status. The \`PATCH\` endpoint is for updating other fields (title, description, priority, etc.) and will reject any request that includes a \`status\` field.
+
+\`\`\`bash
+# Transition a ticket to "ready"
+curl -X POST /api/v1/projects/my-project/tickets/HDN-42/transition \\
+  -H "Content-Type: application/json" \\
+  -d '{"status": "ready"}'
+\`\`\`
+
+The endpoint validates that the transition is legal (see the Valid Transitions table above) and returns the updated ticket.
+
+### Agent Interaction
+
+Agents interact with tickets through a standard workflow:
+
+1. \`hadron next\` — Gets the highest-priority \`ready\` ticket
+2. \`hadron claim HDN-42\` — Claims it, status moves to \`in_progress\`
+3. \`hadron note HDN-42 "approach: ..."\` — Posts working notes
+4. \`hadron log HDN-42 progress "Implemented X"\` — Logs progress events
+5. \`hadron criterion HDN-42 ac-1 pass\` — Reports criterion results
+6. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
+7. \`hadron done HDN-42\` — Marks complete, moves to \`in_review\`
+
+### Dependencies
+
+Tickets can have dependency relationships:
+
+- **Blocks** — This ticket must be done before others can start
+- **Blocked By** — This ticket is waiting on other tickets
+
+The system enforces these relationships when agents try to claim blocked tickets.
+
+### Display IDs
+
+Every ticket gets a display ID based on the project code: \`HDN-1\`, \`HDN-2\`, etc. These work everywhere a UUID works — in the API, CLI, MCP tools, and the web UI. They're easier to communicate and remember than UUIDs.
+`;
+
+export const analytics = `
+# Analytics
+
+The Analytics page provides insights into project velocity, costs, and agent performance. All calculations are done server-side for accuracy.
+
+## Accessing Analytics
+
+Navigate to **Analytics** in the project sidebar. Use the **time range selector** (7, 14, 30, 90, or 365 days) to adjust the reporting window.
+
+## Overview Cards
+
+The top of the page shows summary metrics:
+
+| Metric | Description |
+|--------|-------------|
+| **Open Tickets** | Tickets not yet in \`done\` status |
+| **Done Tickets** | Tickets completed in the selected time range |
+| **Total Tickets** | All tickets in the project |
+| **Active Specs** | Specs in \`approved\` or \`in_progress\` status |
+| **Active Agents** | Agents with \`in_progress\` tickets |
+| **Total Cost** | Sum of all reported costs |
+| **Weekly Cost** | Cost in the last 7 days |
+
+## Velocity
+
+The velocity chart shows the number of tickets completed per day over the selected time range. This helps you understand throughput trends and identify bottlenecks.
+
+## Cost Breakdown
+
+Two cost views are available:
+
+### By Ticket Type
+Shows spending across Feature, Enhancement, Optimization, and Bug tickets. Helps identify which types of work are most expensive.
+
+### By Agent
+Shows spending per agent (e.g. \`claude-code\`, \`cursor\`). Useful for comparing agent efficiency.
+
+## Agent Performance
+
+The agent stats table shows per-agent metrics:
+
+| Metric | Description |
+|--------|-------------|
+| **Total** | Tickets assigned to this agent |
+| **Done** | Tickets completed |
+| **Success Rate** | Percentage completed on first attempt |
+| **Total Cost** | Sum of reported costs |
+| **Avg Cost** | Average cost per ticket |
+
+## Spec Progress
+
+Shows completion progress for each active spec:
+
+- Spec title and status
+- Total tickets spawned from the spec
+- Tickets completed
+- Progress percentage bar
+
+## Acceptance Rate
+
+The overall percentage of tickets that pass all acceptance criteria on the first attempt. A low acceptance rate suggests specs need more detail or agents need better guidance.
+
+## CSV Export
+
+Click **Export CSV** to download the raw analytics data. This includes all ticket data for the selected time range, suitable for import into spreadsheets or BI tools.
+
+## Dashboard Summary
+
+The project **Dashboard** (home page) also shows key metrics:
+
+- Summary cards for tickets, specs, agents, and costs
+- Full ticket table with search, filters, and pagination
+- Quick access to any ticket by clicking its display ID
+
+## Tips for Improving Metrics
+
+- **Low velocity?** Check for blocked tickets and unresolved dependencies.
+- **High cost?** Review if tickets are too large — break them into smaller, focused tasks.
+- **Low acceptance rate?** Improve acceptance criteria specificity in specs.
+- **Agent failures?** Check execution logs for common error patterns.
+`;
+
+export const docsIndex = `
+# Hadron Documentation
+
+Welcome to the Hadron user documentation. Hadron is an AI Agent Work Management System — it manages the full lifecycle of software work from specification through implementation when the implementer is an AI agent.
+
+## Guides
+
+### [Getting Started](/docs/onboarding)
+Set up your first project, create specs and tickets, and connect an AI agent.
+
+### [Specs and Tickets](/docs/specs-and-tickets)
+Learn the two-level work model: specs for planning, tickets for execution. Understand statuses, acceptance criteria, dependencies, and the agent workflow.
+
+### [Analytics](/docs/analytics)
+Monitor velocity, costs, and agent performance. Export data and use insights to improve your workflow.
+
+## Quick Reference
+
+### Ticket Statuses
+\`backlog → ready → assigned → in_progress → in_review → done\`
+
+**Changing status:** Always use \`POST /tickets/{id}/transition\` — the \`PATCH\` endpoint does not accept status changes. See [Specs and Tickets](/docs/specs-and-tickets) for the full state machine and valid transitions.
+
+### Agent Commands
+| Command | Action |
+|---------|--------|
+| \`hadron next\` | Get next ready ticket |
+| \`hadron claim HDN-1\` | Claim a ticket |
+| \`hadron ticket HDN-1\` | View ticket details |
+| \`hadron note HDN-1 "..."\` | Post agent notes |
+| \`hadron criterion HDN-1 ac-1 pass\` | Report criterion result |
+| \`hadron cost HDN-1 1000 500 0.05 model\` | Report cost |
+| \`hadron done HDN-1\` | Mark complete |
+| \`hadron log HDN-1 progress "..."\` | Log an event |
+
+### API Authentication
+All API requests require an \`X-API-Key\` header with your project's API key.
+
+### Display IDs
+Tickets use human-friendly IDs like \`HDN-1\` based on the project code. These work in the API, CLI, MCP tools, and web UI wherever a ticket ID is needed.
+`;

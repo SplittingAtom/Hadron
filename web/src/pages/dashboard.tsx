@@ -1,16 +1,25 @@
 import { useState, useMemo } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { useAnalytics } from "@/hooks/use-analytics";
-import { useTicketsPaginated } from "@/hooks/use-tickets";
+import { useTicketsPaginated, useCreateTicket } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
+import { useSpecs } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { TypeBadge } from "@/components/shared/type-badge";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -36,8 +45,9 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Plus,
 } from "lucide-react";
-import type { TicketStatus, TicketType, SubProject } from "@/lib/types";
+import type { TicketStatus, TicketType, PriorityLevel, SubProject, CostBreakdown, StatusCount } from "@/lib/types";
 
 const PER_PAGE = 25;
 
@@ -45,11 +55,14 @@ const allStatuses: TicketStatus[] = [
   "backlog", "ready", "assigned", "in_progress", "in_review", "done", "blocked", "changes_requested",
 ];
 const allTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
+const allPriorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 
 export function DashboardPage() {
   const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
   const { data: summary, isLoading: analyticsLoading, error: analyticsError, refetch: refetchAnalytics } = useAnalytics(slug!);
   const { data: subProjectList } = useSubProjects(slug!);
+  const { data: specList } = useSpecs(slug!);
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -57,6 +70,16 @@ export function DashboardPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
+
+  // Create ticket dialog state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newDescription, setNewDescription] = useState("");
+  const [newType, setNewType] = useState<string>("feature");
+  const [newPriority, setNewPriority] = useState<string>("medium");
+  const [newSpecId, setNewSpecId] = useState<string>("none");
+  const [newSubProjectId, setNewSubProjectId] = useState<string>("none");
+  const createMutation = useCreateTicket();
 
   const params = useMemo(() => {
     const p: Record<string, string> = {
@@ -87,6 +110,35 @@ export function DashboardPage() {
     };
   }
 
+  function handleCreateTicket() {
+    const data: Record<string, unknown> = {
+      title: newTitle,
+      description: newDescription,
+      ticket_type: newType,
+      priority: newPriority,
+    };
+    if (newSpecId !== "none") data.spec_id = newSpecId;
+    if (newSubProjectId !== "none") data.sub_project_id = newSubProjectId;
+
+    createMutation.mutate(
+      { slug: slug!, data },
+      {
+        onSuccess: (ticket) => {
+          setCreateOpen(false);
+          setNewTitle("");
+          setNewDescription("");
+          setNewType("feature");
+          setNewPriority("medium");
+          setNewSpecId("none");
+          setNewSubProjectId("none");
+          refetchTickets();
+          refetchAnalytics();
+          navigate(`/projects/${slug}/tickets/${ticket.id}`);
+        },
+      },
+    );
+  }
+
   if (analyticsLoading) return <Loading message="Loading dashboard..." />;
   if (analyticsError) return <ErrorMessage message={analyticsError.message} onRetry={() => refetchAnalytics()} />;
   if (!summary) return null;
@@ -100,33 +152,82 @@ export function DashboardPage() {
     <div className="space-y-6">
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <SummaryCard
-          icon={TicketIcon}
-          title="Tickets"
-          primary={`Open: ${overview.tickets_open}`}
-          secondary={`Done: ${overview.tickets_done}`}
-        />
-        <SummaryCard
-          icon={FileText}
-          title="Specs"
-          primary={`Active: ${overview.specs_active}`}
-          secondary={`Draft: ${overview.specs_draft}`}
-        />
-        <SummaryCard
-          icon={Bot}
-          title="Active Agents"
-          primary={String(overview.active_agents)}
-        />
-        <SummaryCard
-          icon={DollarSign}
-          title="Total Cost"
-          primary={`$${overview.total_cost.toFixed(2)}`}
-        />
-        <SummaryCard
-          icon={DollarSign}
-          title="This Week"
-          primary={`$${overview.weekly_cost.toFixed(2)}`}
-        />
+        {/* Tickets card with status breakdown */}
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-start justify-between">
+              <div className="min-w-0">
+                <p className="text-sm text-muted-foreground">Tickets</p>
+                <p className="mt-1 text-xl font-bold">{overview.tickets_total}</p>
+              </div>
+              <TicketIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
+            </div>
+            {overview.tickets_by_status && overview.tickets_by_status.length > 0 && (
+              <StatusBreakdown items={overview.tickets_by_status} />
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Specs card */}
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Specs</p>
+                <p className="mt-1 text-xl font-bold">{overview.specs_total}</p>
+                <p className="text-sm text-muted-foreground">
+                  Active: {overview.specs_active} / Draft: {overview.specs_draft}
+                </p>
+              </div>
+              <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Active Agents card */}
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Active Agents</p>
+                <p className="mt-1 text-xl font-bold">{overview.active_agents}</p>
+              </div>
+              <Bot className="h-5 w-5 shrink-0 text-muted-foreground" />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Total Cost card with type breakdown */}
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-start justify-between">
+              <div className="min-w-0">
+                <p className="text-sm text-muted-foreground">Total Cost</p>
+                <p className="mt-1 text-xl font-bold">${overview.total_cost.toFixed(2)}</p>
+              </div>
+              <DollarSign className="h-5 w-5 shrink-0 text-muted-foreground" />
+            </div>
+            {overview.total_cost_by_type && overview.total_cost_by_type.length > 0 && (
+              <CostTypeBreakdown items={overview.total_cost_by_type} />
+            )}
+          </CardContent>
+        </Card>
+
+        {/* This Week card with type breakdown */}
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-start justify-between">
+              <div className="min-w-0">
+                <p className="text-sm text-muted-foreground">This Week</p>
+                <p className="mt-1 text-xl font-bold">${overview.weekly_cost.toFixed(2)}</p>
+              </div>
+              <DollarSign className="h-5 w-5 shrink-0 text-muted-foreground" />
+            </div>
+            {overview.weekly_cost_by_type && overview.weekly_cost_by_type.length > 0 && (
+              <CostTypeBreakdown items={overview.weekly_cost_by_type} />
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {/* Tickets table */}
@@ -136,6 +237,105 @@ export function DashboardPage() {
             <CardTitle className="text-base">
               Tickets {pagination ? `(${pagination.total})` : ""}
             </CardTitle>
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm">
+                  <Plus className="mr-2 h-4 w-4" />
+                  New Ticket
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-lg">
+                <DialogHeader>
+                  <DialogTitle>Create Ticket</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  <div>
+                    <p className="mb-1 text-sm font-medium">Title</p>
+                    <Input
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder="Ticket title"
+                    />
+                  </div>
+                  <div>
+                    <p className="mb-1 text-sm font-medium">Description</p>
+                    <Textarea
+                      value={newDescription}
+                      onChange={(e) => setNewDescription(e.target.value)}
+                      placeholder="Describe the work..."
+                      rows={4}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="mb-1 text-sm font-medium">Type</p>
+                      <Select value={newType} onValueChange={setNewType}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {allTypes.map((t) => (
+                            <SelectItem key={t} value={t}>{t}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <p className="mb-1 text-sm font-medium">Priority</p>
+                      <Select value={newPriority} onValueChange={setNewPriority}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {allPriorities.map((p) => (
+                            <SelectItem key={p} value={p}>{p}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  {specList && specList.length > 0 && (
+                    <div>
+                      <p className="mb-1 text-sm font-medium">Spec (optional)</p>
+                      <Select value={newSpecId} onValueChange={setNewSpecId}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">No spec</SelectItem>
+                          {specList.map((s) => (
+                            <SelectItem key={s.id} value={s.id}>{s.title}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  {subProjectList && subProjectList.length > 0 && (
+                    <div>
+                      <p className="mb-1 text-sm font-medium">Sub-project (optional)</p>
+                      <Select value={newSubProjectId} onValueChange={setNewSubProjectId}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">No sub-project</SelectItem>
+                          {subProjectList.map((sp) => (
+                            <SelectItem key={sp.id} value={sp.id}>{sp.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  <Button
+                    onClick={handleCreateTicket}
+                    disabled={!newTitle || createMutation.isPending}
+                    className="w-full"
+                  >
+                    {createMutation.isPending ? "Creating..." : "Create Ticket"}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
           </div>
 
           {/* Search and filters */}
@@ -310,32 +510,31 @@ export function DashboardPage() {
   );
 }
 
-function SummaryCard({
-  icon: Icon,
-  title,
-  primary,
-  secondary,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  primary: string;
-  secondary?: string;
-}) {
+function StatusBreakdown({ items }: { items: StatusCount[] }) {
   return (
-    <Card>
-      <CardContent className="pt-6">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-sm text-muted-foreground">{title}</p>
-            <p className="mt-1 text-xl font-bold">{primary}</p>
-            {secondary && (
-              <p className="text-sm text-muted-foreground">{secondary}</p>
-            )}
-          </div>
-          <Icon className="h-5 w-5 text-muted-foreground" />
+    <div className="mt-3 space-y-1">
+      {items.map((item) => (
+        <div key={item.status} className="flex items-center justify-between text-xs">
+          <span className="capitalize text-muted-foreground">
+            {item.status.replace(/_/g, " ")}
+          </span>
+          <span className="font-medium">{item.count}</span>
         </div>
-      </CardContent>
-    </Card>
+      ))}
+    </div>
+  );
+}
+
+function CostTypeBreakdown({ items }: { items: CostBreakdown[] }) {
+  return (
+    <div className="mt-3 space-y-1">
+      {items.map((item) => (
+        <div key={item.label} className="flex items-center justify-between text-xs">
+          <span className="capitalize text-muted-foreground">{item.label}</span>
+          <span className="font-medium">${item.dollars.toFixed(2)}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 

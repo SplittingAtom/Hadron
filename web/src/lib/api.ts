@@ -4,6 +4,7 @@ import type {
   ProjectCreateResponse,
   Spec,
   SubProject,
+  Suggestion,
   Ticket,
   ExecutionLogEntry,
   AnalyticsSummary,
@@ -34,24 +35,11 @@ class ApiError extends Error {
   }
 }
 
-function getApiKey(): string {
-  return localStorage.getItem("hadron_api_key") ?? "";
-}
-
-export function setApiKey(key: string) {
-  localStorage.setItem("hadron_api_key", key);
-}
-
 async function rawRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
   };
-
-  const apiKey = getApiKey();
-  if (apiKey) {
-    headers["X-API-Key"] = apiKey;
-  }
 
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
 
@@ -247,6 +235,24 @@ export const analytics = {
 // Onboarding
 export const onboarding = {
   get: () => rawRequest<{ data: { content: string; format: string } }>("/onboarding?format=json"),
+};
+
+// Suggestions
+export const suggestions = {
+  list: (params?: Record<string, string>) => {
+    const qs = params ? "?" + new URLSearchParams(params).toString() : "";
+    return requestPaginated<Suggestion>(`/suggestions${qs}`);
+  },
+  create: (data: { project_slug: string; body: string; author?: string }) =>
+    request<Suggestion>("/suggestions", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateStatus: (id: string, status: string) =>
+    request<{ status: string }>(`/suggestions?id=${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
 };
 
 export { ApiError };

@@ -144,16 +144,24 @@ export interface PaginatedResponse<T> {
   limit: number;
 }
 
+export interface StatusCount {
+  status: string;
+  count: number;
+}
+
 export interface AnalyticsOverview {
   tickets_open: number;
   tickets_done: number;
   tickets_total: number;
+  tickets_by_status: StatusCount[] | null;
   specs_active: number;
   specs_draft: number;
   specs_total: number;
   active_agents: number;
   total_cost: number;
+  total_cost_by_type: CostBreakdown[] | null;
   weekly_cost: number;
+  weekly_cost_by_type: CostBreakdown[] | null;
 }
 
 export interface VelocityPoint {
@@ -195,6 +203,18 @@ export interface AnalyticsSummary {
   acceptance_rate: number;
   total_done: number;
   first_attempt_done: number;
+}
+
+export interface Suggestion {
+  id: string;
+  project_id: string;
+  project_name: string;
+  project_slug: string;
+  body: string;
+  author?: string;
+  status: "open" | "accepted" | "dismissed";
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ProjectCreateRequest {

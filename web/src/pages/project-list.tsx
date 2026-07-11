@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useProjects, useCreateProject } from "@/hooks/use-projects";
-import { setApiKey } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +11,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Atom, Plus, FolderOpen, BookOpen } from "lucide-react";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { Atom, Plus, FolderOpen, BookOpen, Lightbulb } from "lucide-react";
 
 export function ProjectListPage() {
   const { data: projectList, isLoading } = useProjects();
@@ -20,7 +20,6 @@ export function ProjectListPage() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
-  const [apiKeyInput, setApiKeyInput] = useState("");
   const [createdKey, setCreatedKey] = useState("");
 
   function handleCreate() {
@@ -29,18 +28,11 @@ export function ProjectListPage() {
       {
         onSuccess: (res) => {
           setCreatedKey(res.api_key);
-          setApiKey(res.api_key);
           setName("");
           setSlug("");
         },
       },
     );
-  }
-
-  function handleSetApiKey() {
-    setApiKey(apiKeyInput);
-    setApiKeyInput("");
-    window.location.reload();
   }
 
   return (
@@ -51,30 +43,19 @@ export function ProjectListPage() {
           <h1 className="text-3xl font-bold">Hadron</h1>
         </div>
         <div className="flex gap-2">
+          <ThemeToggle />
+          <Link to="/suggestions">
+            <Button variant="ghost" size="sm">
+              <Lightbulb className="mr-2 h-4 w-4" />
+              Suggestions
+            </Button>
+          </Link>
           <Link to="/onboarding">
             <Button variant="ghost" size="sm">
               <BookOpen className="mr-2 h-4 w-4" />
               Guide
             </Button>
           </Link>
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button variant="outline" size="sm">Set API Key</Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Set API Key</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <Input
-                  placeholder="hdn_proj_..."
-                  value={apiKeyInput}
-                  onChange={(e) => setApiKeyInput(e.target.value)}
-                />
-                <Button onClick={handleSetApiKey} className="w-full">Save</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button size="sm">
