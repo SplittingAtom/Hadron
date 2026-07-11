@@ -76,6 +76,61 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 		return nil, err
 	}
 
+	// Tickets by status
+	statusRows, err := r.pool.Query(ctx,
+		`SELECT status::text, COUNT(*) FROM tickets WHERE project_id = $1 GROUP BY status ORDER BY status`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer statusRows.Close()
+	for statusRows.Next() {
+		var sc models.StatusCount
+		if err := statusRows.Scan(&sc.Status, &sc.Count); err != nil {
+			return nil, err
+		}
+		o.TicketsByStatus = append(o.TicketsByStatus, sc)
+	}
+
+	// Total cost by ticket type
+	totalCostRows, err := r.pool.Query(ctx,
+		`SELECT ticket_type::text, COALESCE(SUM((cost->>'dollars')::numeric), 0), COUNT(*)
+		 FROM tickets WHERE project_id = $1
+		 GROUP BY ticket_type ORDER BY ticket_type`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer totalCostRows.Close()
+	for totalCostRows.Next() {
+		var b models.CostBreakdown
+		if err := totalCostRows.Scan(&b.Label, &b.Dollars, &b.Count); err != nil {
+			return nil, err
+		}
+		o.TotalCostByType = append(o.TotalCostByType, b)
+	}
+
+	// Weekly cost by ticket type
+	weeklyCostRows, err := r.pool.Query(ctx,
+		`SELECT ticket_type::text, COALESCE(SUM((cost->>'dollars')::numeric), 0), COUNT(*)
+		 FROM tickets WHERE project_id = $1 AND cost IS NOT NULL AND updated_at >= $2
+		 GROUP BY ticket_type ORDER BY ticket_type`,
+		projectID, weekAgo,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer weeklyCostRows.Close()
+	for weeklyCostRows.Next() {
+		var b models.CostBreakdown
+		if err := weeklyCostRows.Scan(&b.Label, &b.Dollars, &b.Count); err != nil {
+			return nil, err
+		}
+		o.WeeklyCostByType = append(o.WeeklyCostByType, b)
+	}
+
 	return o, nil
 }
 

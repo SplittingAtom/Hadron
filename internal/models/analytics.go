@@ -2,17 +2,26 @@ package models
 
 import "time"
 
+// StatusCount is a ticket count for a single status.
+type StatusCount struct {
+	Status string `json:"status"`
+	Count  int    `json:"count"`
+}
+
 // AnalyticsOverview is the summary for a project dashboard.
 type AnalyticsOverview struct {
-	TicketsOpen   int     `json:"tickets_open"`
-	TicketsDone   int     `json:"tickets_done"`
-	TicketsTotal  int     `json:"tickets_total"`
-	SpecsActive   int     `json:"specs_active"`
-	SpecsDraft    int     `json:"specs_draft"`
-	SpecsTotal    int     `json:"specs_total"`
-	ActiveAgents  int     `json:"active_agents"`
-	TotalCost     float64 `json:"total_cost"`
-	WeeklyCost    float64 `json:"weekly_cost"`
+	TicketsOpen      int              `json:"tickets_open"`
+	TicketsDone      int              `json:"tickets_done"`
+	TicketsTotal     int              `json:"tickets_total"`
+	TicketsByStatus  []StatusCount    `json:"tickets_by_status"`
+	SpecsActive      int              `json:"specs_active"`
+	SpecsDraft       int              `json:"specs_draft"`
+	SpecsTotal       int              `json:"specs_total"`
+	ActiveAgents     int              `json:"active_agents"`
+	TotalCost        float64          `json:"total_cost"`
+	TotalCostByType  []CostBreakdown  `json:"total_cost_by_type"`
+	WeeklyCost       float64          `json:"weekly_cost"`
+	WeeklyCostByType []CostBreakdown  `json:"weekly_cost_by_type"`
 }
 
 // VelocityPoint is a single day in the velocity chart.
