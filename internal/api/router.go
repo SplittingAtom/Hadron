@@ -25,6 +25,7 @@ type RouterConfig struct {
 	TicketHandler       *handlers.TicketHandler
 	AnalyticsHandler    *handlers.AnalyticsHandler
 	OnboardingHandler   *handlers.OnboardingHandler
+	SuggestionHandler   *handlers.SuggestionHandler
 	StaticFS            fs.FS // Embedded React SPA (nil in dev mode)
 }
 
@@ -61,6 +62,11 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Post("/projects", cfg.ProjectHandler.Create)
 		r.Get("/projects", cfg.ProjectHandler.List)
 		r.Get("/onboarding", cfg.OnboardingHandler.Get)
+
+		// Suggestions (global, no auth required)
+		r.Post("/suggestions", cfg.SuggestionHandler.Create)
+		r.Get("/suggestions", cfg.SuggestionHandler.List)
+		r.Patch("/suggestions", cfg.SuggestionHandler.UpdateStatus)
 
 		// Project-scoped routes (auth required)
 		r.Route("/projects/{slug}", func(r chi.Router) {

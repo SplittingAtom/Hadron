@@ -1,0 +1,163 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useSuggestions, useUpdateSuggestionStatus } from "@/hooks/use-suggestions";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Loading } from "@/components/shared/loading";
+import { ErrorMessage } from "@/components/shared/error-message";
+import { Atom, Lightbulb, Check, X } from "lucide-react";
+
+export function SuggestionsPage() {
+  const [statusFilter, setStatusFilter] = useState("open");
+  const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
+  const { data, isLoading, error, refetch } = useSuggestions(params);
+  const updateStatus = useUpdateSuggestionStatus();
+
+  const items = data?.items ?? [];
+
+  function formatDate(dateStr: string) {
+    return new Date(dateStr).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+
+  function statusBadge(status: string) {
+    const variants: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+      open: "default",
+      accepted: "secondary",
+      dismissed: "outline",
+    };
+    return <Badge variant={variants[status] ?? "outline"}>{status}</Badge>;
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl px-6 py-12">
+      <div className="mb-8 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Link to="/projects" className="flex items-center gap-2 text-lg font-bold">
+            <Atom className="h-6 w-6" />
+            Hadron
+          </Link>
+          <span className="text-muted-foreground">/</span>
+          <div className="flex items-center gap-2">
+            <Lightbulb className="h-5 w-5" />
+            <h1 className="text-xl font-bold">Suggestions</h1>
+          </div>
+        </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All</SelectItem>
+            <SelectItem value="open">Open</SelectItem>
+            <SelectItem value="accepted">Accepted</SelectItem>
+            <SelectItem value="dismissed">Dismissed</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {isLoading ? (
+        <Loading message="Loading suggestions..." />
+      ) : error ? (
+        <ErrorMessage message={error.message} onRetry={() => refetch()} />
+      ) : items.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center py-12">
+            <Lightbulb className="mb-4 h-12 w-12 text-muted-foreground" />
+            <p className="text-lg font-medium">No suggestions yet</p>
+            <p className="text-sm text-muted-foreground">
+              Project teams can submit suggestions via the API.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              {data?.pagination ? `${data.pagination.total} suggestions` : "Suggestions"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-36">Project</TableHead>
+                  <TableHead>Suggestion</TableHead>
+                  <TableHead className="w-28">Author</TableHead>
+                  <TableHead className="w-28">Status</TableHead>
+                  <TableHead className="w-28">Date</TableHead>
+                  <TableHead className="w-24">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell>
+                      <Link
+                        to={`/projects/${s.project_slug}`}
+                        className="text-sm font-medium text-primary hover:underline"
+                      >
+                        {s.project_name}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-sm">{s.body}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {s.author || "-"}
+                    </TableCell>
+                    <TableCell>{statusBadge(s.status)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatDate(s.created_at)}
+                    </TableCell>
+                    <TableCell>
+                      {s.status === "open" && (
+                        <div className="flex gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            title="Accept"
+                            onClick={() => updateStatus.mutate({ id: s.id, status: "accepted" })}
+                          >
+                            <Check className="h-4 w-4 text-green-600" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            title="Dismiss"
+                            onClick={() => updateStatus.mutate({ id: s.id, status: "dismissed" })}
+                          >
+                            <X className="h-4 w-4 text-red-500" />
+                          </Button>
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

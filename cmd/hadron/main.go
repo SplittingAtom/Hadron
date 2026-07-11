@@ -86,19 +86,22 @@ func runServer() {
 	ticketHandler := handlers.NewTicketHandler(ticketSvc)
 	analyticsHandler := handlers.NewAnalyticsHandler(analyticsSvc)
 	onboardingHandler := handlers.NewOnboardingHandler()
+	suggestionRepo := repository.NewSuggestionRepo(pool)
+	suggestionHandler := handlers.NewSuggestionHandler(suggestionRepo, projectRepo)
 
 	// Create router
 	router := api.NewRouter(api.RouterConfig{
-		ProjectSvc:        projectSvc,
-		SpecSvc:           specSvc,
-		TicketSvc:         ticketSvc,
-		ProjectHandler:    projectHandler,
-		SubProjectHandler: subProjectHandler,
-		SpecHandler:       specHandler,
-		TicketHandler:     ticketHandler,
-		AnalyticsHandler:  analyticsHandler,
-		OnboardingHandler: onboardingHandler,
-		StaticFS:          web.DistFS(),
+		ProjectSvc:         projectSvc,
+		SpecSvc:            specSvc,
+		TicketSvc:          ticketSvc,
+		ProjectHandler:     projectHandler,
+		SubProjectHandler:  subProjectHandler,
+		SpecHandler:        specHandler,
+		TicketHandler:      ticketHandler,
+		AnalyticsHandler:   analyticsHandler,
+		OnboardingHandler:  onboardingHandler,
+		SuggestionHandler:  suggestionHandler,
+		StaticFS:           web.DistFS(),
 	})
 
 	// Start server
