@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -111,8 +112,21 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Decode into a raw map first to check for disallowed fields
+	var raw map[string]any
+	if err := decodeJSON(r, &raw); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+	if _, hasStatus := raw["status"]; hasStatus {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "status cannot be changed via PATCH — use POST /tickets/{id}/transition instead")
+		return
+	}
+
+	// Re-marshal into the typed request
+	rawBytes, _ := json.Marshal(raw)
 	var req models.UpdateTicketRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := json.Unmarshal(rawBytes, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 		return
 	}
