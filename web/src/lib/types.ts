@@ -123,6 +123,7 @@ export interface Ticket {
   review_notes?: string;
   blocks?: string[];
   blocked_by?: string[];
+  idempotency_key?: string;
   created_at: string;
   updated_at: string;
 }

@@ -26,7 +26,7 @@ const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, pare
 	git_issue_url, branch, pull_request_url, target_branch, repository,
 	status, assigned_to, agent_provider, started_at, completed_at, agent_notes, attempts, cost,
 	criteria_results, tests_passed, review_status, reviewer, review_notes,
-	created_at, updated_at`
+	created_at, updated_at, idempotency_key`
 
 func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	t := &models.Ticket{}
@@ -36,6 +36,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	var gitIssueURL, branch, prURL, targetBranch, repository *string
 	var assignedTo, agentProvider, agentNotes *string
 	var reviewer, reviewNotes *string
+	var idempotencyKey *string
 
 	err := row.Scan(
 		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -43,7 +44,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 		&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
 		&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 		&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
-		&t.CreatedAt, &t.UpdatedAt,
+		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey,
 	)
 	if err != nil {
 		return nil, err
@@ -75,6 +76,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	if reviewer != nil { t.Reviewer = *reviewer }
 	if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
 	if displayID != nil { t.DisplayID = *displayID }
+	if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
 
 	return t, nil
 }
@@ -88,6 +90,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		var gitIssueURL, branch, prURL, targetBranch, repository *string
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
+		var idempotencyKey *string
 		t := models.Ticket{}
 		if err := rows.Scan(
 			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -95,7 +98,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 			&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
-			&t.CreatedAt, &t.UpdatedAt,
+			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey,
 		); err != nil {
 			return nil, err
 		}
@@ -119,6 +122,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		if reviewer != nil { t.Reviewer = *reviewer }
 		if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
 		if displayID != nil { t.DisplayID = *displayID }
+		if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
 		tickets = append(tickets, t)
 	}
 	return tickets, nil
@@ -140,16 +144,39 @@ func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.
 		displayID = &t.DisplayID
 	}
 
+	var idempotencyKey *string
+	if t.IdempotencyKey != "" {
+		idempotencyKey = &t.IdempotencyKey
+	}
+
 	return r.pool.QueryRow(ctx,
 		`INSERT INTO tickets (project_id, sub_project_id, spec_id, parent_ticket_id,
 			title, description, acceptance_criteria, ticket_type, priority, effort, labels,
-			target_branch, repository, display_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			target_branch, repository, display_id, idempotency_key)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		 RETURNING id, status, attempts, review_status, created_at, updated_at`,
 		projectID, t.SubProjectID, t.SpecID, t.ParentID,
 		t.Title, t.Description, acJSON, string(t.TicketType), string(t.Priority), effortPtr, labelsJSON,
-		t.TargetBranch, t.Repository, displayID,
+		t.TargetBranch, t.Repository, displayID, idempotencyKey,
 	).Scan(&t.ID, &t.Status, &t.Attempts, &t.ReviewStatus, &t.CreatedAt, &t.UpdatedAt)
+}
+
+// GetByIdempotencyKey returns the ticket previously created with the given
+// idempotency key, or pgx.ErrNoRows if none exists.
+func (r *TicketRepo) GetByIdempotencyKey(ctx context.Context, projectID uuid.UUID, key string) (*models.Ticket, error) {
+	row := r.pool.QueryRow(ctx,
+		fmt.Sprintf(`SELECT %s FROM tickets WHERE project_id = $1 AND idempotency_key = $2`, ticketColumns),
+		projectID, key,
+	)
+	t, err := scanTicket(row)
+	if err != nil {
+		return nil, err
+	}
+
+	t.Blocks, _ = r.getBlocks(ctx, t.ID)
+	t.BlockedBy, _ = r.getBlockedBy(ctx, t.ID)
+
+	return t, nil
 }
 
 func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {

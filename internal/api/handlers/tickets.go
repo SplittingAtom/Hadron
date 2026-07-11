@@ -44,13 +44,24 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ticket, err := h.svc.Create(r.Context(), project.ID, req)
+	// The Idempotency-Key header takes precedence over the body field.
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		req.IdempotencyKey = key
+	}
+
+	ticket, created, err := h.svc.Create(r.Context(), project.ID, req)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	writeJSON(w, r, http.StatusCreated, ticket)
+	// A replayed idempotency key returns the original ticket with 200
+	// rather than creating a duplicate.
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+	writeJSON(w, r, status, ticket)
 }
 
 func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {

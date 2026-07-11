@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
 )
@@ -19,12 +22,29 @@ func NewTicketService(repo *repository.TicketRepo, projectRepo *repository.Proje
 	return &TicketService{repo: repo, projectRepo: projectRepo, logRepo: logRepo}
 }
 
-func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req models.CreateTicketRequest) (*models.Ticket, error) {
+// Create makes a new ticket. The returned bool is true when a ticket was
+// actually created, and false when an existing ticket was returned because
+// the request carried an idempotency key that was already used.
+func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req models.CreateTicketRequest) (*models.Ticket, bool, error) {
 	if req.Title == "" {
-		return nil, fmt.Errorf("title is required")
+		return nil, false, fmt.Errorf("title is required")
 	}
 	if req.Description == "" {
-		return nil, fmt.Errorf("description is required")
+		return nil, false, fmt.Errorf("description is required")
+	}
+	if len(req.IdempotencyKey) > 255 {
+		return nil, false, fmt.Errorf("idempotency_key must be 255 characters or fewer")
+	}
+
+	// Idempotent replay: return the previously created ticket for this key.
+	if req.IdempotencyKey != "" {
+		existing, err := s.repo.GetByIdempotencyKey(ctx, projectID, req.IdempotencyKey)
+		if err == nil {
+			return existing, false, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, err
+		}
 	}
 
 	if req.TicketType == "" {
@@ -38,7 +58,7 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 	var displayID string
 	seq, code, err := s.projectRepo.NextTicketSeq(ctx, projectID)
 	if err != nil {
-		return nil, fmt.Errorf("allocate ticket number: %w", err)
+		return nil, false, fmt.Errorf("allocate ticket number: %w", err)
 	}
 	if code != "" {
 		displayID = fmt.Sprintf("%s-%d", code, seq)
@@ -58,10 +78,22 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		Labels:             req.Labels,
 		TargetBranch:       req.TargetBranch,
 		Repository:         req.Repository,
+		IdempotencyKey:     req.IdempotencyKey,
 	}
 
 	if err := s.repo.Create(ctx, projectID, t); err != nil {
-		return nil, err
+		// Concurrent replay of the same idempotency key: another request
+		// won the insert race, so return the ticket it created.
+		var pgErr *pgconn.PgError
+		if req.IdempotencyKey != "" && errors.As(err, &pgErr) &&
+			pgErr.Code == "23505" && pgErr.ConstraintName == "idx_tickets_idempotency_key" {
+			existing, getErr := s.repo.GetByIdempotencyKey(ctx, projectID, req.IdempotencyKey)
+			if getErr != nil {
+				return nil, false, getErr
+			}
+			return existing, false, nil
+		}
+		return nil, false, err
 	}
 
 	// Create dependencies
@@ -72,7 +104,11 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		_ = s.repo.AddDependency(ctx, blockerID, t.ID)
 	}
 
-	return s.repo.GetByID(ctx, projectID, t.ID)
+	created, err := s.repo.GetByID(ctx, projectID, t.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	return created, true, nil
 }
 
 func (s *TicketService) GetByID(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {

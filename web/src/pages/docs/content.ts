@@ -231,6 +231,15 @@ Agents interact with tickets through a standard workflow:
 6. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
 7. \`hadron done HDN-42\` — Marks complete, moves to \`in_review\`
 
+### Idempotent Ticket Creation
+
+When an agent creates tickets via the REST API, it should send an
+\`Idempotency-Key\` header (or \`idempotency_key\` body field) with a unique
+value per logical ticket. If the request is retried — a timeout, a crashed
+session, a duplicate tool call — the same key returns the original ticket
+(HTTP 200) instead of creating a duplicate (HTTP 201). Keys are scoped per
+project and can be up to 255 characters.
+
 ### Dependencies
 
 Tickets can have dependency relationships:

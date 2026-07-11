@@ -105,6 +105,8 @@ type Ticket struct {
 	Blocks    []uuid.UUID `json:"blocks,omitempty"`
 	BlockedBy []uuid.UUID `json:"blocked_by,omitempty"`
 
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -124,6 +126,7 @@ type CreateTicketRequest struct {
 	Repository         string                `json:"repository,omitempty"`
 	Blocks             []uuid.UUID           `json:"blocks,omitempty"`
 	BlockedBy          []uuid.UUID           `json:"blocked_by,omitempty"`
+	IdempotencyKey     string                `json:"idempotency_key,omitempty"`
 }
 
 type UpdateTicketRequest struct {

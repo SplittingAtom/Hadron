@@ -99,9 +99,20 @@ curl -H "X-API-Key: $HADRON_API_KEY" $HADRON_API_URL/api/v1/projects/myproject/t
 curl -X POST -H "X-API-Key: $HADRON_API_KEY" \
   $HADRON_API_URL/api/v1/projects/myproject/tickets/HDN-1/claim \
   -d '{"assigned_to": "claude-code"}'
+
+# Create a ticket (idempotent — retrying with the same key never duplicates)
+curl -X POST -H "X-API-Key: $HADRON_API_KEY" \
+  -H "Idempotency-Key: my-unique-key-001" \
+  $HADRON_API_URL/api/v1/projects/myproject/tickets \
+  -d '{"title": "Add pagination", "description": "..."}'
 ```
 
 All ticket endpoints accept either a UUID or a display ID (e.g. `HDN-1`).
+
+Agents creating tickets should always send an `Idempotency-Key` header (or
+`idempotency_key` body field). The first request creates the ticket and
+returns `201`; any replay with the same key returns the original ticket with
+`200` instead of creating a duplicate. Keys are scoped per project.
 
 ### CLI
 
