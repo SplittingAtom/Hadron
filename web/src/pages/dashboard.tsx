@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { TicketStatusBadge } from "@/components/shared/status-badge";
+import { TicketStatusBadge, SpecStatusBadge } from "@/components/shared/status-badge";
 import { TypeBadge } from "@/components/shared/type-badge";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
@@ -72,6 +72,7 @@ export function DashboardPage() {
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
   const [hideDone, setHideDone] = useState(true);
+  const [activePanel, setActivePanel] = useState<"tickets" | "specs">("tickets");
 
   // Create ticket dialog state
   const [createOpen, setCreateOpen] = useState(false);
@@ -158,24 +159,11 @@ export function DashboardPage() {
     <div className="space-y-6">
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {/* Tickets card with status breakdown */}
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-start justify-between">
-              <div className="min-w-0">
-                <p className="text-sm text-muted-foreground">Tickets</p>
-                <p className="mt-1 text-xl font-bold">{overview.tickets_total}</p>
-              </div>
-              <TicketIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
-            </div>
-            {overview.tickets_by_status && overview.tickets_by_status.length > 0 && (
-              <StatusBreakdown items={overview.tickets_by_status} />
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Specs card */}
-        <Card>
+        {/* Specs card — selects the specs list panel */}
+        <Card
+          onClick={() => setActivePanel("specs")}
+          className={`cursor-pointer transition-shadow hover:shadow-md ${activePanel === "specs" ? "ring-2 ring-ring" : ""}`}
+        >
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">
               <div>
@@ -187,6 +175,25 @@ export function DashboardPage() {
               </div>
               <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Tickets card — selects the tickets list panel */}
+        <Card
+          onClick={() => setActivePanel("tickets")}
+          className={`cursor-pointer transition-shadow hover:shadow-md ${activePanel === "tickets" ? "ring-2 ring-ring" : ""}`}
+        >
+          <CardContent className="pt-6">
+            <div className="flex items-start justify-between">
+              <div className="min-w-0">
+                <p className="text-sm text-muted-foreground">Tickets</p>
+                <p className="mt-1 text-xl font-bold">{overview.tickets_total}</p>
+              </div>
+              <TicketIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
+            </div>
+            {overview.tickets_by_status && overview.tickets_by_status.length > 0 && (
+              <StatusBreakdown items={overview.tickets_by_status} />
+            )}
           </CardContent>
         </Card>
 
@@ -237,6 +244,7 @@ export function DashboardPage() {
       </div>
 
       {/* Tickets table */}
+      {activePanel === "tickets" && (
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -527,6 +535,65 @@ export function DashboardPage() {
           )}
         </CardContent>
       </Card>
+      )}
+
+      {/* Specs list */}
+      {activePanel === "specs" && (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <CardTitle className="text-base">
+                Specs {specList ? `(${specList.length})` : ""}
+              </CardTitle>
+              <Link to={`/projects/${slug}/specs`}>
+                <Button size="sm" variant="outline">
+                  <FileText className="mr-2 h-4 w-4" />
+                  Open Specs Page
+                </Button>
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {!specList ? (
+              <Loading message="Loading specs..." />
+            ) : specList.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">No specs yet.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Title</TableHead>
+                    <TableHead className="w-40">Author</TableHead>
+                    <TableHead className="w-36">Updated</TableHead>
+                    <TableHead className="w-32">Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {specList.map((spec) => (
+                    <TableRow key={spec.id} className="cursor-pointer hover:bg-accent">
+                      <TableCell>
+                        <Link
+                          to={`/projects/${slug}/specs/${spec.id}`}
+                          className="text-sm hover:underline"
+                        >
+                          {spec.title}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{spec.author}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {new Date(spec.updated_at).toLocaleDateString()}
+                      </TableCell>
+                      <TableCell>
+                        <SpecStatusBadge status={spec.status} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
