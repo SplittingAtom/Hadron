@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { onboarding } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
+import { Markdown } from "@/components/shared/markdown";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { BookOpen } from "lucide-react";
@@ -24,10 +25,8 @@ export function OnboardingPage() {
         <h1 className="text-2xl font-bold">Onboarding Guide</h1>
       </div>
       <Card>
-        <CardContent className="prose prose-sm max-w-none py-6 dark:prose-invert">
-          <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">
-            {content}
-          </pre>
+        <CardContent className="py-6">
+          <Markdown>{content}</Markdown>
         </CardContent>
       </Card>
     </div>

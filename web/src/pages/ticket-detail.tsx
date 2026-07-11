@@ -488,7 +488,7 @@ export function TicketDetailPage() {
             <CardTitle className="text-base">Agent Notes</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="whitespace-pre-wrap text-sm">{ticket.agent_notes}</div>
+            <Markdown>{ticket.agent_notes}</Markdown>
           </CardContent>
         </Card>
       )}
