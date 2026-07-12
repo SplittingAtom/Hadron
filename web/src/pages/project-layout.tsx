@@ -1,6 +1,7 @@
 import { Outlet, NavLink, useParams, Link } from "react-router-dom";
 import { useProject } from "@/hooks/use-projects";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
 import {
   LayoutDashboard,
   FileText,
@@ -8,7 +9,6 @@ import {
   Activity,
   BarChart3,
   FolderTree,
-  Settings,
   Atom,
   BookOpen,
   Lightbulb,
@@ -54,9 +54,7 @@ export function ProjectLayout() {
               Docs
             </Link>
             <ThemeToggle />
-            <button className="rounded-md p-2 hover:bg-accent">
-              <Settings className="h-5 w-5 text-muted-foreground" />
-            </button>
+            {project && <ProjectSettingsDialog project={project} />}
           </div>
         </div>
 
