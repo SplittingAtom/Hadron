@@ -241,14 +241,14 @@ The React app (embedded in the binary, served on :18881) is the human
 oversight surface:
 
 - **Dashboard** — metric tiles that switch the list panel between tickets and specs, full ticket table with similarity-backed search, filters, a hide-done toggle, and in-page ticket creation
-- **Specs** — list, detail, and editor for planning documents
+- **Specs** — list, detail, and editor for planning documents; each spec card shows a color-coded strip of its tickets (one square per ticket, hover for details, click to jump to the ticket)
 - **Board** — drag-and-drop kanban by status
 - **Activity** — feed of recent agent actions
 - **Analytics** — velocity, cost breakdowns, per-agent success rates, spec progress, CSV export
 - **Ticket detail** — markdown rendering with syntax highlighting, acceptance criteria indicators, completion evidence, linked tickets, execution log
 - **Docs** — this documentation, rendered in-app
 - **Suggestions** — lightweight feedback inbox across projects
-- **Project settings** (gear icon) — edit project fields, rotate the API key
+- **Project settings** (gear icon) — edit project fields, rotate the API key, and copy a ready-made agent onboarding snippet (rotating the key embeds the fresh key into the snippet)
 - Light/dark theme toggle
 
 ## Configuration

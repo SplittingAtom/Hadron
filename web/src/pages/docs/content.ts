@@ -34,6 +34,12 @@ Navigate to **Specs** and click **New Spec**. A spec is a planning document that
 
 Specs go through a lifecycle: **Draft → Review → Approved → In Progress → Complete**. Only approved specs should spawn tickets.
 
+On the Specs page, each spec card shows a **ticket status strip** — one
+colored square per ticket (green done, yellow in progress, blue ready,
+gray backlog, and so on), sorted so completed work reads first, with a
+done count. Hover a square for the ticket's ID and title; click it to
+jump straight to that ticket.
+
 ## 5. Create Tickets
 
 From the **Board** or a spec's detail page, create tickets. Each ticket represents a bounded unit of work for an agent:
@@ -47,7 +53,13 @@ Link tickets to a spec so agents get the full context when they pick up work.
 
 ## 6. Connect an Agent
 
-Agents connect to Hadron via three methods:
+**The fast path:** open **Project Settings** (the gear icon in the header).
+The **Agent Onboarding** section contains a ready-made block — install
+command, environment variables, MCP registration, and workflow rules — to
+paste into your coding agent's prompt or CLAUDE.md. Rotate the API key
+first and the fresh key is embedded automatically, so no editing is needed.
+
+Under the hood, agents connect via three methods:
 
 ### REST API
 \`\`\`bash

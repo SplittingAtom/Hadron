@@ -95,6 +95,13 @@ Set ticket status to **ready** when it is ready for an agent to pick up.
 
 ### 5. Configure Your Agent
 
+**Fast path:** in the web UI, open **Project Settings** (gear icon) and copy
+the **Agent Onboarding** block — install command, env vars, MCP registration,
+and workflow rules, ready to paste into your agent's prompt or CLAUDE.md.
+Rotate the API key first and the fresh key is embedded automatically.
+
+The manual steps below cover the same ground:
+
 #### Install the hadron binary
 
 The CLI/MCP binary is a static, dependency-free HTTP client:
@@ -183,7 +190,7 @@ Before creating tickets: ` + "`" + `GET /tickets/search?q=...` + "`" + ` for dup
 Open **http://localhost:18881** in your browser:
 
 - **Dashboard** — Summary cards, recent tickets, cost breakdown
-- **Specs** — View and edit specifications, track linked tickets
+- **Specs** — View and edit specifications; each spec card shows a color-coded status strip of its tickets
 - **Board** — Kanban view of all tickets by status
 - **Activity** — Real-time feed of agent actions
 - **Analytics** — Velocity charts, cost tracking, agent performance, spec progress
