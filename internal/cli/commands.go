@@ -71,7 +71,7 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   note <ticket-id> "message"        Post agent notes
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
-  done <ticket-id> [--branch=B] [--pr=URL]  Mark ticket complete
+  done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
   log <ticket-id> "message"         Append execution log entry`)
 }
 
@@ -260,16 +260,28 @@ func cmdCost(c *Client, base string, args []string) error {
 
 func cmdDone(c *Client, base string, args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: hadron done <ticket-id> [--branch=B] [--pr=URL]")
+		return fmt.Errorf("usage: hadron done <ticket-id> --summary=\"what was done\" [--branch=B] [--pr=URL] [--commit=SHA] [--verified=\"how it was verified\"]")
 	}
 
 	params := parseFlags(args[1:])
-	body := map[string]string{}
+	if params["summary"] == "" {
+		return fmt.Errorf("--summary is required: completing a ticket is an explicit claim — describe what was done")
+	}
+
+	body := map[string]string{
+		"summary": params["summary"],
+	}
 	if v, ok := params["branch"]; ok {
 		body["branch"] = v
 	}
 	if v, ok := params["pr"]; ok {
 		body["pr_url"] = v
+	}
+	if v, ok := params["commit"]; ok {
+		body["commit_sha"] = v
+	}
+	if v, ok := params["verified"]; ok {
+		body["verification"] = v
 	}
 
 	data, err := c.Post(base+"/tickets/"+args[0]+"/complete", body)

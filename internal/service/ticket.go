@@ -183,15 +183,31 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 		return nil, fmt.Errorf("ticket must be in_progress to complete (current: %s)", t.Status)
 	}
 
+	// Completing a ticket is an explicit claim: it must say what was done.
+	if req.Summary == "" {
+		return nil, fmt.Errorf("summary is required: describe what was done and how it was verified")
+	}
+
 	if err := s.repo.Complete(ctx, projectID, ticketID, req); err != nil {
 		return nil, err
 	}
 
+	msg := "Agent completed ticket: " + req.Summary
+	if req.CommitSHA != "" {
+		msg += fmt.Sprintf(" (commit %s)", req.CommitSHA)
+	}
 	_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
 		TicketID:  ticketID,
 		Attempt:   t.Attempts,
 		EventType: "completed",
-		Message:   fmt.Sprintf("Agent completed ticket. Branch: %s", req.Branch),
+		Message:   msg,
+		Metadata: map[string]string{
+			"summary":      req.Summary,
+			"commit_sha":   req.CommitSHA,
+			"verification": req.Verification,
+			"branch":       req.Branch,
+			"pr_url":       req.PullRequestURL,
+		},
 	})
 
 	return s.repo.GetByID(ctx, projectID, ticketID)

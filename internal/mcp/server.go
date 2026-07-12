@@ -383,6 +383,12 @@ func (s *Server) toolCompleteTicket(base string, args map[string]string) (string
 	if v, ok := args["pr_url"]; ok {
 		body["pr_url"] = v
 	}
+	if v, ok := args["commit_sha"]; ok {
+		body["commit_sha"] = v
+	}
+	if v, ok := args["verification"]; ok {
+		body["verification"] = v
+	}
 
 	data, err := s.client.Post(base+"/tickets/"+id+"/complete", body)
 	if err != nil {

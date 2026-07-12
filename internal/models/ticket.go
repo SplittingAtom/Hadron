@@ -102,6 +102,12 @@ type Ticket struct {
 	Reviewer        string            `json:"reviewer,omitempty"`
 	ReviewNotes     string            `json:"review_notes,omitempty"`
 
+	// Completion evidence: the agent's explicit claim of what was done
+	// and how it was verified.
+	CompletionSummary string `json:"completion_summary,omitempty"`
+	CommitSHA         string `json:"commit_sha,omitempty"`
+	Verification      string `json:"verification,omitempty"`
+
 	Blocks    []uuid.UUID `json:"blocks,omitempty"`
 	BlockedBy []uuid.UUID `json:"blocked_by,omitempty"`
 
@@ -154,9 +160,11 @@ type ClaimTicketRequest struct {
 }
 
 type CompleteTicketRequest struct {
-	Summary        string `json:"summary,omitempty"`
+	Summary        string `json:"summary"`
 	Branch         string `json:"branch,omitempty"`
 	PullRequestURL string `json:"pr_url,omitempty"`
+	CommitSHA      string `json:"commit_sha,omitempty"`
+	Verification   string `json:"verification,omitempty"`
 }
 
 type ReportCostRequest struct {

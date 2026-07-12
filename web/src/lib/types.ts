@@ -124,6 +124,9 @@ export interface Ticket {
   blocks?: string[];
   blocked_by?: string[];
   idempotency_key?: string;
+  completion_summary?: string;
+  commit_sha?: string;
+  verification?: string;
   created_at: string;
   updated_at: string;
 }

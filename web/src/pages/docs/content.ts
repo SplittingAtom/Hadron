@@ -229,7 +229,16 @@ Agents interact with tickets through a standard workflow:
 4. \`hadron log HDN-42 progress "Implemented X"\` — Logs progress events
 5. \`hadron criterion HDN-42 ac-1 pass\` — Reports criterion results
 6. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
-7. \`hadron done HDN-42\` — Marks complete, moves to \`in_review\`
+7. \`hadron done HDN-42 --summary="..." --commit=SHA --verified="..."\` — Marks complete, moves to \`in_review\`
+
+### Completion Evidence
+
+Completing a ticket is an explicit claim, not just a status change. A
+**summary** of what was done is required, and agents should also provide
+the **commit SHA** and a **verification statement** (e.g. "test suite —
+42/42 passed"). The evidence is stored on the ticket, shown on the ticket
+detail page, and recorded in the execution log, so a reviewer can audit
+exactly what the agent claims to have done and how it was checked.
 
 ### Idempotent Ticket Creation
 

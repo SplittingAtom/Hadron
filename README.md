@@ -114,6 +114,11 @@ Agents creating tickets should always send an `Idempotency-Key` header (or
 returns `201`; any replay with the same key returns the original ticket with
 `200` instead of creating a duplicate. Keys are scoped per project.
 
+Completing a ticket is an explicit claim and requires evidence: `summary`
+is mandatory on `POST /tickets/{id}/complete`, and `commit_sha` and
+`verification` (how the work was checked, e.g. test results) should be
+included so reviewers can audit what the agent did.
+
 ### CLI
 
 ```bash
@@ -127,7 +132,8 @@ hadron ticket HDN-1            # View ticket details
 hadron note HDN-1 "Started work on auth module"
 hadron criterion HDN-1 ac-1 pass "All tests passing"
 hadron cost HDN-1 1000 500 0.05 claude-sonnet-4
-hadron done HDN-1              # Mark complete
+hadron done HDN-1 --summary="Added login endpoint with tests" \
+  --commit=abc1234 --verified="go test ./... — 42/42 passed"
 hadron log HDN-1 progress "Implemented login endpoint"
 ```
 

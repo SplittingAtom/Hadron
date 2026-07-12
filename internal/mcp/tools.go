@@ -114,16 +114,18 @@ func defineTools() []Tool {
 		},
 		{
 			Name:        "hadron_complete_ticket",
-			Description: "Mark a ticket as complete (moves to in_review). Include branch name and PR URL.",
+			Description: "Mark a ticket as complete (moves to in_review). Completion is an explicit claim: a summary of what was done is required, and evidence (commit SHA, verification statement) should be included.",
 			InputSchema: ToolSchema{
 				Type:     "object",
 				Properties: map[string]Property{
-					"ticket_id": {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
-					"summary":   {Type: "string", Description: "Summary of work done"},
-					"branch":    {Type: "string", Description: "Git branch name"},
-					"pr_url":    {Type: "string", Description: "Pull request URL"},
+					"ticket_id":    {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
+					"summary":      {Type: "string", Description: "Required. What was done: approach taken, files changed, decisions made"},
+					"branch":       {Type: "string", Description: "Git branch name"},
+					"pr_url":       {Type: "string", Description: "Pull request URL"},
+					"commit_sha":   {Type: "string", Description: "Commit SHA of the completed work"},
+					"verification": {Type: "string", Description: "How the work was verified, e.g. 'go test ./... — 42/42 passed'"},
 				},
-				Required: []string{"ticket_id"},
+				Required: []string{"ticket_id", "summary"},
 			},
 		},
 		{

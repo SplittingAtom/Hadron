@@ -523,6 +523,30 @@ export function TicketDetailPage() {
         </CardContent>
       </Card>
 
+      {/* Completion Evidence */}
+      {(ticket.completion_summary || ticket.commit_sha || ticket.verification) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Completion Evidence</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {ticket.completion_summary && <Markdown>{ticket.completion_summary}</Markdown>}
+            {ticket.verification && (
+              <div className="text-sm">
+                <span className="text-muted-foreground">Verification: </span>
+                {ticket.verification}
+              </div>
+            )}
+            {ticket.commit_sha && (
+              <div className="text-sm">
+                <span className="text-muted-foreground">Commit: </span>
+                <span className="font-mono">{ticket.commit_sha}</span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Git Info */}
       {(ticket.branch || ticket.pull_request_url || ticket.git_issue_url) && (
         <Card>

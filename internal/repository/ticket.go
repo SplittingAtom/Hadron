@@ -26,7 +26,7 @@ const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, pare
 	git_issue_url, branch, pull_request_url, target_branch, repository,
 	status, assigned_to, agent_provider, started_at, completed_at, agent_notes, attempts, cost,
 	criteria_results, tests_passed, review_status, reviewer, review_notes,
-	created_at, updated_at, idempotency_key`
+	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification`
 
 func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	t := &models.Ticket{}
@@ -37,6 +37,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	var assignedTo, agentProvider, agentNotes *string
 	var reviewer, reviewNotes *string
 	var idempotencyKey *string
+	var completionSummary, commitSHA, verification *string
 
 	err := row.Scan(
 		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -44,7 +45,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 		&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
 		&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 		&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
-		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey,
+		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
 	)
 	if err != nil {
 		return nil, err
@@ -77,6 +78,9 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
 	if displayID != nil { t.DisplayID = *displayID }
 	if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
+	if completionSummary != nil { t.CompletionSummary = *completionSummary }
+	if commitSHA != nil { t.CommitSHA = *commitSHA }
+	if verification != nil { t.Verification = *verification }
 
 	return t, nil
 }
@@ -91,6 +95,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
 		var idempotencyKey *string
+		var completionSummary, commitSHA, verification *string
 		t := models.Ticket{}
 		if err := rows.Scan(
 			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -98,7 +103,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 			&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
-			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey,
+			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
 		); err != nil {
 			return nil, err
 		}
@@ -123,6 +128,9 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
 		if displayID != nil { t.DisplayID = *displayID }
 		if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
+		if completionSummary != nil { t.CompletionSummary = *completionSummary }
+		if commitSHA != nil { t.CommitSHA = *commitSHA }
+		if verification != nil { t.Verification = *verification }
 		tickets = append(tickets, t)
 	}
 	return tickets, nil
@@ -382,9 +390,10 @@ func (r *TicketRepo) Claim(ctx context.Context, projectID, ticketID uuid.UUID, a
 func (r *TicketRepo) Complete(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) error {
 	now := time.Now()
 	_, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET status='in_review', completed_at=$1, agent_notes=COALESCE(agent_notes, '') || $2, branch=$3, pull_request_url=$4
-		 WHERE id=$5 AND project_id=$6`,
-		now, req.Summary, req.Branch, req.PullRequestURL, ticketID, projectID,
+		`UPDATE tickets SET status='in_review', completed_at=$1, completion_summary=$2,
+			commit_sha=$3, verification=$4, branch=$5, pull_request_url=$6
+		 WHERE id=$7 AND project_id=$8`,
+		now, req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID,
 	)
 	return err
 }
