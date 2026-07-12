@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { useUpdateProject, useRotateKey } from "@/hooks/use-projects";
 import { buildAgentOnboarding } from "@/lib/agent-onboarding";
+import { copyText } from "@/lib/clipboard";
 import type { Project } from "@/lib/types";
 import { Settings, Check, Copy, KeyRound, Bot } from "lucide-react";
 
@@ -28,6 +29,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [newKey, setNewKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const updateMutation = useUpdateProject(project.slug);
   const rotateMutation = useRotateKey(project.slug);
@@ -72,24 +74,24 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
 
   async function handleCopy() {
     if (!newKey) return;
-    try {
-      await navigator.clipboard.writeText(newKey);
+    if (await copyText(newKey)) {
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard unavailable (e.g. non-HTTPS); key stays visible for manual copy.
+    } else {
+      setCopyFailed(true);
     }
   }
 
   const onboardingSnippet = buildAgentOnboarding(project, newKey);
 
   async function handleCopySnippet() {
-    try {
-      await navigator.clipboard.writeText(onboardingSnippet);
+    if (await copyText(onboardingSnippet)) {
+      setCopyFailed(false);
       setCopiedSnippet(true);
       setTimeout(() => setCopiedSnippet(false), 2000);
-    } catch {
-      // Clipboard unavailable; the textarea stays selectable for manual copy.
+    } else {
+      setCopyFailed(true);
     }
   }
 
@@ -258,6 +260,12 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               rows={12}
               className="font-mono text-xs"
             />
+            {copyFailed && (
+              <p className="text-sm text-destructive">
+                Copy was blocked by the browser — click the text box (it
+                selects everything) and press Ctrl+C.
+              </p>
+            )}
           </div>
         </div>
       </DialogContent>
