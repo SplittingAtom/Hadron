@@ -89,6 +89,17 @@ export interface CriterionResult {
   notes?: string;
 }
 
+export type TicketLinkType = "duplicates" | "supersedes" | "related";
+
+export interface TicketLink {
+  type: TicketLinkType;
+  direction: "out" | "in";
+  ticket_id: string;
+  display_id?: string;
+  title: string;
+  status: TicketStatus;
+}
+
 export interface Ticket {
   id: string;
   display_id?: string;
@@ -123,6 +134,7 @@ export interface Ticket {
   review_notes?: string;
   blocks?: string[];
   blocked_by?: string[];
+  links?: TicketLink[];
   idempotency_key?: string;
   completion_summary?: string;
   commit_sha?: string;

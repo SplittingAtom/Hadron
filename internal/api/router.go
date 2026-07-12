@@ -115,6 +115,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/{ticketID}/transition", cfg.TicketHandler.Transition)
 				r.Delete("/{ticketID}", cfg.TicketHandler.Delete)
 
+				// Typed links (duplicates, supersedes, related)
+				r.Post("/{ticketID}/links", cfg.TicketHandler.AddLink)
+				r.Delete("/{ticketID}/links/{linkType}/{targetID}", cfg.TicketHandler.RemoveLink)
+
 				// Agent endpoints
 				r.Post("/{ticketID}/claim", cfg.TicketHandler.Claim)
 				r.Post("/{ticketID}/complete", cfg.TicketHandler.Complete)

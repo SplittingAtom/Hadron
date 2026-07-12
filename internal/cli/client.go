@@ -92,6 +92,11 @@ func (c *Client) do(method, path string, body any) (json.RawMessage, error) {
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(respBody))
 	}
 
+	// 204 No Content and similar empty responses have no envelope.
+	if len(respBody) == 0 {
+		return nil, nil
+	}
+
 	var apiResp struct {
 		Data json.RawMessage `json:"data"`
 	}
@@ -108,4 +113,9 @@ func (c *Client) Get(path string) (json.RawMessage, error) {
 
 func (c *Client) Post(path string, body any) (json.RawMessage, error) {
 	return c.do("POST", path, body)
+}
+
+func (c *Client) Delete(path string) error {
+	_, err := c.do("DELETE", path, nil)
+	return err
 }

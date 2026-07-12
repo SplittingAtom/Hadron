@@ -86,6 +86,90 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 	writePaginated(w, r, tickets, total, params)
 }
 
+// resolveTicketRef resolves a UUID-or-display-ID string from a request body
+// or URL segment (unlike resolveTicketID, which reads the ticketID URL param).
+func (h *TicketHandler) resolveTicketRef(r *http.Request, projectID uuid.UUID, raw string) (uuid.UUID, error) {
+	if id, err := uuid.Parse(raw); err == nil {
+		return id, nil
+	}
+	return h.svc.ResolveDisplayID(r.Context(), projectID, strings.ToUpper(raw))
+}
+
+// AddLink creates a typed link (duplicates/supersedes/related) to another ticket.
+func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	sourceID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	var req models.LinkTicketRequest
+	if err := decodeJSON(r, &req); err != nil || req.TicketID == "" {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "ticket_id and link_type are required")
+		return
+	}
+
+	targetID, err := h.resolveTicketRef(r, project.ID, req.TicketID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown target ticket ID")
+		return
+	}
+
+	if err := h.svc.Link(r.Context(), project.ID, sourceID, targetID, req.LinkType); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	ticket, err := h.svc.GetByID(r.Context(), project.ID, sourceID)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+// RemoveLink deletes a typed link.
+func (h *TicketHandler) RemoveLink(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	sourceID, err := h.resolveTicketID(r, project.ID)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		return
+	}
+
+	targetID, err := h.resolveTicketRef(r, project.ID, chi.URLParam(r, "targetID"))
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown target ticket ID")
+		return
+	}
+
+	linkType := models.TicketLinkType(chi.URLParam(r, "linkType"))
+	if err := h.svc.Unlink(r.Context(), project.ID, sourceID, targetID, linkType); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "link not found")
+			return
+		}
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Search ranks tickets by text similarity to the query so agents can check
 // for near-duplicates before creating a new ticket.
 func (h *TicketHandler) Search(w http.ResponseWriter, r *http.Request) {

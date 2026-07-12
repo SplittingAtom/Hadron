@@ -20,7 +20,8 @@ func defineTools() []Tool {
 			Description: "Search existing tickets by text similarity across title, description, and display ID. " +
 				"ALWAYS call this BEFORE creating a new ticket: if a result with a high score (>= 0.5) describes " +
 				"the same work — even in different wording — do not file a duplicate; reference or update the " +
-				"existing ticket instead. Returns up to 'limit' tickets ranked by similarity score (0-1).",
+				"existing ticket instead (or mark the relationship with hadron_link_tickets). " +
+				"Returns up to 'limit' tickets ranked by similarity score (0-1).",
 			InputSchema: ToolSchema{
 				Type: "object",
 				Properties: map[string]Property{
@@ -141,6 +142,21 @@ func defineTools() []Tool {
 					"verification": {Type: "string", Description: "How the work was verified, e.g. 'go test ./... — 42/42 passed'"},
 				},
 				Required: []string{"ticket_id", "summary"},
+			},
+		},
+		{
+			Name: "hadron_link_tickets",
+			Description: "Create a typed link between two tickets: 'duplicates' (source is a duplicate of target), " +
+				"'supersedes' (source replaces target), or 'related'. Use after hadron_search_tickets finds " +
+				"overlapping work. Links are informational and do not change ticket status.",
+			InputSchema: ToolSchema{
+				Type: "object",
+				Properties: map[string]Property{
+					"ticket_id": {Type: "string", Description: "Source ticket ID (display ID like CAT-19 or UUID)"},
+					"target_id": {Type: "string", Description: "Target ticket ID (display ID like CAT-19 or UUID)"},
+					"link_type": {Type: "string", Description: "Relationship type", Enum: []string{"duplicates", "supersedes", "related"}},
+				},
+				Required: []string{"ticket_id", "target_id", "link_type"},
 			},
 		},
 		{

@@ -124,6 +124,60 @@ func (s *TicketService) List(ctx context.Context, projectID uuid.UUID, filter mo
 	return s.repo.List(ctx, projectID, filter, params)
 }
 
+// Link creates a typed link (duplicates/supersedes/related) between two
+// tickets in the same project.
+func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
+	if !linkType.Valid() {
+		return fmt.Errorf("invalid link_type %q: must be duplicates, supersedes, or related", linkType)
+	}
+	if sourceID == targetID {
+		return fmt.Errorf("a ticket cannot be linked to itself")
+	}
+	// Both tickets must exist in this project.
+	if _, err := s.repo.GetByID(ctx, projectID, sourceID); err != nil {
+		return err
+	}
+	target, err := s.repo.GetByID(ctx, projectID, targetID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.repo.AddLink(ctx, sourceID, targetID, linkType); err != nil {
+		return err
+	}
+
+	ref := target.DisplayID
+	if ref == "" {
+		ref = target.ID.String()
+	}
+	var msg string
+	switch linkType {
+	case models.LinkTypeDuplicates:
+		msg = fmt.Sprintf("Marked as duplicate of %s: %s", ref, target.Title)
+	case models.LinkTypeSupersedes:
+		msg = fmt.Sprintf("Marked as superseding %s: %s", ref, target.Title)
+	default:
+		msg = fmt.Sprintf("Linked as related to %s: %s", ref, target.Title)
+	}
+	_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
+		TicketID:  sourceID,
+		EventType: "progress",
+		Message:   msg,
+	})
+	return nil
+}
+
+// Unlink removes a typed link.
+func (s *TicketService) Unlink(ctx context.Context, projectID, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
+	if !linkType.Valid() {
+		return fmt.Errorf("invalid link_type %q: must be duplicates, supersedes, or related", linkType)
+	}
+	if _, err := s.repo.GetByID(ctx, projectID, sourceID); err != nil {
+		return err
+	}
+	return s.repo.RemoveLink(ctx, sourceID, targetID, linkType)
+}
+
 // Search finds tickets similar to the free-text query, ranked by trigram
 // similarity, so agents can detect near-duplicates before creating a ticket.
 func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query string, limit int) ([]models.TicketSearchResult, error) {
@@ -177,6 +231,23 @@ func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID
 
 	if t.Status != models.TicketStatusReady && t.Status != models.TicketStatusAssigned && t.Status != models.TicketStatusChangesRequested {
 		return nil, fmt.Errorf("ticket must be in ready, assigned, or changes_requested status to claim (current: %s)", t.Status)
+	}
+
+	// A ticket with unfinished blockers cannot be worked on yet.
+	blockers, err := s.repo.GetOpenBlockers(ctx, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if len(blockers) > 0 {
+		refs := make([]string, len(blockers))
+		for i, b := range blockers {
+			ref := b.DisplayID
+			if ref == "" {
+				ref = b.ID.String()
+			}
+			refs[i] = fmt.Sprintf("%s (%s)", ref, b.Status)
+		}
+		return nil, fmt.Errorf("ticket is blocked by unfinished work: %s — complete the blockers first", strings.Join(refs, ", "))
 	}
 
 	if err := s.repo.Claim(ctx, projectID, ticketID, req.AgentID, req.AgentProvider); err != nil {

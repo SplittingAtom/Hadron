@@ -47,6 +47,10 @@ func Run(args []string) error {
 		return cmdTickets(client, base, args[1:])
 	case "search":
 		return cmdSearch(client, base, args[1:])
+	case "link":
+		return cmdLink(client, base, args[1:])
+	case "unlink":
+		return cmdUnlink(client, base, args[1:])
 	case "ticket":
 		return cmdTicket(client, base, args[1:])
 	default:
@@ -71,6 +75,8 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   ticket <ticket-id>                Read a ticket
   tickets [--status=S]              List tickets
   search "query" [--limit=N]        Search tickets by similarity (dup check before creating)
+  link <tid> <duplicates|supersedes|related> <target-tid>    Link two tickets
+  unlink <tid> <type> <target-tid>  Remove a ticket link
   note <ticket-id> "message"        Post agent notes
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
@@ -298,6 +304,36 @@ func cmdDone(c *Client, base string, args []string) error {
 	}
 
 	return printTicketSummary(data)
+}
+
+func cmdLink(c *Client, base string, args []string) error {
+	if len(args) < 3 {
+		return fmt.Errorf("usage: hadron link <ticket-id> <duplicates|supersedes|related> <target-ticket-id>")
+	}
+
+	_, err := c.Post(base+"/tickets/"+args[0]+"/links", map[string]string{
+		"ticket_id": args[2],
+		"link_type": args[1],
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("Linked: %s %s %s\n", args[0], args[1], args[2])
+	return nil
+}
+
+func cmdUnlink(c *Client, base string, args []string) error {
+	if len(args) < 3 {
+		return fmt.Errorf("usage: hadron unlink <ticket-id> <duplicates|supersedes|related> <target-ticket-id>")
+	}
+
+	if err := c.Delete(base + "/tickets/" + args[0] + "/links/" + args[1] + "/" + args[2]); err != nil {
+		return err
+	}
+
+	fmt.Printf("Unlinked: %s %s %s\n", args[0], args[1], args[2])
+	return nil
 }
 
 func cmdLog(c *Client, base string, args []string) error {

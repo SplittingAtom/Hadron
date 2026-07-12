@@ -108,8 +108,9 @@ type Ticket struct {
 	CommitSHA         string `json:"commit_sha,omitempty"`
 	Verification      string `json:"verification,omitempty"`
 
-	Blocks    []uuid.UUID `json:"blocks,omitempty"`
-	BlockedBy []uuid.UUID `json:"blocked_by,omitempty"`
+	Blocks    []uuid.UUID  `json:"blocks,omitempty"`
+	BlockedBy []uuid.UUID  `json:"blocked_by,omitempty"`
+	Links     []TicketLink `json:"links,omitempty"`
 
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
@@ -200,6 +201,41 @@ type TicketFilter struct {
 	Search       string
 	Sort         string
 	Order        string
+}
+
+// TicketLinkType is a typed, non-blocking relationship between tickets.
+type TicketLinkType string
+
+const (
+	LinkTypeDuplicates TicketLinkType = "duplicates"
+	LinkTypeSupersedes TicketLinkType = "supersedes"
+	LinkTypeRelated    TicketLinkType = "related"
+)
+
+func (t TicketLinkType) Valid() bool {
+	switch t {
+	case LinkTypeDuplicates, LinkTypeSupersedes, LinkTypeRelated:
+		return true
+	}
+	return false
+}
+
+// TicketLink describes a typed link from the perspective of the ticket it is
+// attached to. Direction "out" means this ticket duplicates/supersedes/relates
+// to the linked ticket; "in" means the linked ticket points here.
+type TicketLink struct {
+	Type      TicketLinkType `json:"type"`
+	Direction string         `json:"direction"`
+	TicketID  uuid.UUID      `json:"ticket_id"`
+	DisplayID string         `json:"display_id,omitempty"`
+	Title     string         `json:"title"`
+	Status    TicketStatus   `json:"status"`
+}
+
+// LinkTicketRequest creates a typed link. TicketID accepts a UUID or display ID.
+type LinkTicketRequest struct {
+	TicketID string         `json:"ticket_id"`
+	LinkType TicketLinkType `json:"link_type"`
 }
 
 // TicketSearchResult is a ticket with a similarity score (0..1) from

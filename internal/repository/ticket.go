@@ -197,9 +197,10 @@ func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID)
 		return nil, err
 	}
 
-	// Load dependencies
+	// Load dependencies and typed links
 	t.Blocks, _ = r.getBlocks(ctx, ticketID)
 	t.BlockedBy, _ = r.getBlockedBy(ctx, ticketID)
+	t.Links, _ = r.getLinks(ctx, ticketID)
 
 	return t, nil
 }
@@ -524,8 +525,15 @@ func (r *TicketRepo) UpdateNotes(ctx context.Context, projectID, ticketID uuid.U
 	return err
 }
 
+// hasOpenBlockers excludes tickets that depend on unfinished work.
+const noOpenBlockersClause = `NOT EXISTS (
+		SELECT 1 FROM ticket_dependencies d
+		JOIN tickets blocker ON blocker.id = d.blocker_id
+		WHERE d.blocked_id = tickets.id AND blocker.status != 'done'
+	)`
+
 func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, ticketType *models.TicketType, priority *models.Priority) (*models.Ticket, error) {
-	where := []string{"project_id = $1", "status = 'ready'"}
+	where := []string{"project_id = $1", "status = 'ready'", noOpenBlockersClause}
 	args := []any{projectID}
 	argIdx := 2
 
@@ -593,6 +601,91 @@ func (r *TicketRepo) RemoveDependency(ctx context.Context, blockerID, blockedID 
 		blockerID, blockedID,
 	)
 	return err
+}
+
+// OpenBlocker identifies an unfinished ticket that blocks another.
+type OpenBlocker struct {
+	ID        uuid.UUID
+	DisplayID string
+	Status    string
+}
+
+// GetOpenBlockers returns the blockers of a ticket that are not done yet.
+func (r *TicketRepo) GetOpenBlockers(ctx context.Context, ticketID uuid.UUID) ([]OpenBlocker, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT b.id, COALESCE(b.display_id, ''), b.status
+		 FROM ticket_dependencies d
+		 JOIN tickets b ON b.id = d.blocker_id
+		 WHERE d.blocked_id = $1 AND b.status != 'done'`,
+		ticketID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var blockers []OpenBlocker
+	for rows.Next() {
+		var b OpenBlocker
+		if err := rows.Scan(&b.ID, &b.DisplayID, &b.Status); err != nil {
+			return nil, err
+		}
+		blockers = append(blockers, b)
+	}
+	return blockers, rows.Err()
+}
+
+// Typed links (duplicates, supersedes, related)
+
+func (r *TicketRepo) AddLink(ctx context.Context, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO ticket_links (source_id, target_id, link_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		sourceID, targetID, string(linkType),
+	)
+	return err
+}
+
+func (r *TicketRepo) RemoveLink(ctx context.Context, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
+	ct, err := r.pool.Exec(ctx,
+		`DELETE FROM ticket_links WHERE source_id = $1 AND target_id = $2 AND link_type = $3`,
+		sourceID, targetID, string(linkType),
+	)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+// getLinks returns links in both directions from the ticket's perspective.
+func (r *TicketRepo) getLinks(ctx context.Context, ticketID uuid.UUID) ([]models.TicketLink, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT l.link_type, 'out' AS direction, t.id, COALESCE(t.display_id, ''), t.title, t.status
+		 FROM ticket_links l JOIN tickets t ON t.id = l.target_id
+		 WHERE l.source_id = $1
+		 UNION ALL
+		 SELECT l.link_type, 'in', t.id, COALESCE(t.display_id, ''), t.title, t.status
+		 FROM ticket_links l JOIN tickets t ON t.id = l.source_id
+		 WHERE l.target_id = $1
+		 ORDER BY 1, 2`,
+		ticketID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var links []models.TicketLink
+	for rows.Next() {
+		var l models.TicketLink
+		if err := rows.Scan(&l.Type, &l.Direction, &l.TicketID, &l.DisplayID, &l.Title, &l.Status); err != nil {
+			return nil, err
+		}
+		links = append(links, l)
+	}
+	return links, rows.Err()
 }
 
 func (r *TicketRepo) getBlocks(ctx context.Context, ticketID uuid.UUID) ([]uuid.UUID, error) {

@@ -129,6 +129,12 @@ is mandatory on `POST /tickets/{id}/complete`, and `commit_sha` and
 `verification` (how the work was checked, e.g. test results) should be
 included so reviewers can audit what the agent did.
 
+Blocking dependencies are enforced: `GET /tickets/next` skips tickets with
+unfinished blockers, and claiming a blocked ticket returns an error naming
+the blockers. Tickets can also carry informational links — `duplicates`,
+`supersedes`, `related` — via `POST /tickets/{id}/links`; use them when a
+search turns up overlapping work.
+
 ### CLI
 
 ```bash
@@ -145,6 +151,7 @@ hadron criterion HDN-1 ac-1 pass "All tests passing"
 hadron cost HDN-1 1000 500 0.05 claude-sonnet-4
 hadron done HDN-1 --summary="Added login endpoint with tests" \
   --commit=abc1234 --verified="go test ./... — 42/42 passed"
+hadron link HDN-2 duplicates HDN-1   # Mark HDN-2 as a duplicate of HDN-1
 hadron log HDN-1 progress "Implemented login endpoint"
 ```
 
@@ -154,7 +161,7 @@ hadron log HDN-1 progress "Implemented login endpoint"
 hadron mcp-server
 ```
 
-Exposes 12 tools over JSON-RPC stdio: `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_log`.
+Exposes 13 tools over JSON-RPC stdio: `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_link_tickets`, `hadron_log`.
 
 ## API Overview
 

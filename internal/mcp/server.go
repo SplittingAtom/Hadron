@@ -189,6 +189,8 @@ func (s *Server) executeTool(name string, args map[string]string) (string, error
 		return s.toolReportCriterion(base, args)
 	case "hadron_complete_ticket":
 		return s.toolCompleteTicket(base, args)
+	case "hadron_link_tickets":
+		return s.toolLinkTickets(base, args)
 	case "hadron_log":
 		return s.toolLog(base, args)
 	default:
@@ -422,6 +424,24 @@ func (s *Server) toolCompleteTicket(base string, args map[string]string) (string
 		return "", err
 	}
 	return formatJSON(data), nil
+}
+
+func (s *Server) toolLinkTickets(base string, args map[string]string) (string, error) {
+	id := args["ticket_id"]
+	target := args["target_id"]
+	linkType := args["link_type"]
+	if id == "" || target == "" || linkType == "" {
+		return "", fmt.Errorf("ticket_id, target_id, and link_type are required")
+	}
+
+	_, err := s.client.Post(base+"/tickets/"+id+"/links", map[string]string{
+		"ticket_id": target,
+		"link_type": linkType,
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Linked: %s %s %s", id, linkType, target), nil
 }
 
 func (s *Server) toolLog(base string, args map[string]string) (string, error) {

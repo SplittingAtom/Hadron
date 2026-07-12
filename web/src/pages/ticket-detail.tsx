@@ -54,7 +54,14 @@ import type {
   PriorityLevel,
   EffortLevel,
   AcceptanceCriterion,
+  TicketLink,
 } from "@/lib/types";
+
+const linkLabels: Record<TicketLink["type"], { out: string; in: string }> = {
+  duplicates: { out: "Duplicates", in: "Duplicated by" },
+  supersedes: { out: "Supersedes", in: "Superseded by" },
+  related: { out: "Related to", in: "Related to" },
+};
 
 const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
 const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
@@ -543,6 +550,35 @@ export function TicketDetailPage() {
                 <span className="font-mono">{ticket.commit_sha}</span>
               </div>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Linked Tickets */}
+      {ticket.links && ticket.links.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Linked Tickets</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {ticket.links.map((link) => (
+              <div
+                key={`${link.type}-${link.direction}-${link.ticket_id}`}
+                className="flex items-center gap-2 text-sm"
+              >
+                <span className="w-28 shrink-0 text-muted-foreground">
+                  {linkLabels[link.type][link.direction]}
+                </span>
+                <Link
+                  to={`/projects/${slug}/tickets/${link.display_id ?? link.ticket_id}`}
+                  className="font-mono text-xs text-primary hover:underline"
+                >
+                  {link.display_id ?? link.ticket_id.slice(0, 8)}
+                </Link>
+                <span className="truncate">{link.title}</span>
+                <TicketStatusBadge status={link.status} />
+              </div>
+            ))}
           </CardContent>
         </Card>
       )}

@@ -262,14 +262,27 @@ session, a duplicate tool call — the same key returns the original ticket
 (HTTP 200) instead of creating a duplicate (HTTP 201). Keys are scoped per
 project and can be up to 255 characters.
 
-### Dependencies
+### Dependencies and Links
 
-Tickets can have dependency relationships:
+Tickets can have blocking dependencies:
 
 - **Blocks** — This ticket must be done before others can start
 - **Blocked By** — This ticket is waiting on other tickets
 
-The system enforces these relationships when agents try to claim blocked tickets.
+These are enforced: the next-ticket endpoint skips tickets with unfinished
+blockers, and claiming a blocked ticket returns an error naming the blockers
+so the agent knows what to finish first.
+
+Tickets can also carry informational links that don't affect scheduling:
+
+- **duplicates** — This ticket covers the same work as another
+- **supersedes** — This ticket replaces an older one
+- **related** — Loose association
+
+Create them with \`hadron link HDN-2 duplicates HDN-1\`, the
+\`hadron_link_tickets\` MCP tool, or \`POST /tickets/{id}/links\`. Links show
+up on both tickets' detail pages. When a similarity search surfaces
+overlapping work, link it instead of leaving the connection implicit.
 
 ### Display IDs
 
