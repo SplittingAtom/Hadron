@@ -20,7 +20,7 @@ Hadron is an AI Agent Work Management system — Jira reimagined for AI coding a
 ### 1. Create a Project
 
 ` + "```" + `bash
-curl -X POST http://192.0.2.10:18881/api/v1/projects \
+curl -X POST http://localhost:18881/api/v1/projects \
   -H "Content-Type: application/json" \
   -d '{
     "name": "My Project",
@@ -39,7 +39,7 @@ curl -X POST http://192.0.2.10:18881/api/v1/projects \
 
 **For CLI/agents:** Set environment variables:
 ` + "```" + `bash
-export HADRON_API_URL=http://192.0.2.10:18881
+export HADRON_API_URL=http://localhost:18881
 export HADRON_API_KEY=hdn_proj_...
 export HADRON_PROJECT=my-project
 ` + "```" + `
@@ -49,7 +49,7 @@ export HADRON_PROJECT=my-project
 Specs are the unit of planning. Create one before creating tickets:
 
 ` + "```" + `bash
-curl -X POST http://192.0.2.10:18881/api/v1/projects/my-project/specs \
+curl -X POST http://localhost:18881/api/v1/projects/my-project/specs \
   -H "Content-Type: application/json" \
   -H "X-API-Key: $HADRON_API_KEY" \
   -d '{
@@ -74,7 +74,7 @@ Then transition it through the workflow: **draft → review → approved**.
 Each ticket is an atomic unit of work for an agent:
 
 ` + "```" + `bash
-curl -X POST http://192.0.2.10:18881/api/v1/projects/my-project/tickets \
+curl -X POST http://localhost:18881/api/v1/projects/my-project/tickets \
   -H "Content-Type: application/json" \
   -H "X-API-Key: $HADRON_API_KEY" \
   -d '{
@@ -119,7 +119,7 @@ Add to your project's ` + "`" + `.claude/settings.json` + "`" + `:
       "command": "hadron",
       "args": ["mcp-server"],
       "env": {
-        "HADRON_API_URL": "http://192.0.2.10:18881",
+        "HADRON_API_URL": "http://localhost:18881",
         "HADRON_API_KEY": "hdn_proj_...",
         "HADRON_PROJECT": "my-project",
         "HADRON_MCP_TOOLSET": "worker"
@@ -180,7 +180,7 @@ Before creating tickets: ` + "`" + `GET /tickets/search?q=...` + "`" + ` for dup
 
 ### 7. Monitor in the Web UI
 
-Open **http://192.0.2.10:18881** in your browser:
+Open **http://localhost:18881** in your browser:
 
 - **Dashboard** — Summary cards, recent tickets, cost breakdown
 - **Specs** — View and edit specifications, track linked tickets
@@ -193,7 +193,7 @@ Open **http://192.0.2.10:18881** in your browser:
 Export ticket data as CSV:
 
 ` + "```" + `bash
-curl http://192.0.2.10:18881/api/v1/projects/my-project/analytics/export \
+curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
   -H "X-API-Key: $HADRON_API_KEY" \
   -o tickets.csv
 ` + "```" + `

@@ -265,4 +265,6 @@ Environment variables for the API server:
 
 ## License
 
-Copyright 2026 SplittingAtom. All rights reserved.
+Copyright 2026 SplittingAtom.
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

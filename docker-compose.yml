@@ -23,7 +23,9 @@ services:
       DATABASE_URL: postgres://hadron:hadron_dev@postgres:5432/hadron?sslmode=disable
       PORT: "18881"
       ENV: development
-      CORS_ORIGINS: "http://localhost:18882,http://192.0.2.10:18882"
+      # Add LAN origins for dev-server access via .env, e.g.
+      # CORS_ORIGINS=http://localhost:18882,http://<your-lan-ip>:18882
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:18882}
       LOG_LEVEL: debug
     ports:
       - "18881:18881"

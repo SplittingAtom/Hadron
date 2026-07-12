@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useSpecs, useCreateSpec } from "@/hooks/use-specs";
+import { useTickets } from "@/hooks/use-tickets";
+import { TicketStatusStrip } from "@/components/shared/ticket-status-strip";
+import type { Ticket } from "@/lib/types";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/shared/loading";
@@ -39,7 +42,17 @@ export function SpecListPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data: specList, isLoading, error, refetch } = useSpecs(slug!, params);
+  const { data: allTickets } = useTickets(slug!, { per_page: "500" });
   const createMutation = useCreateSpec();
+
+  const ticketsBySpec = useMemo(() => {
+    const grouped = new Map<string, Ticket[]>();
+    for (const t of allTickets ?? []) {
+      if (!t.spec_id) continue;
+      grouped.set(t.spec_id, [...(grouped.get(t.spec_id) ?? []), t]);
+    }
+    return grouped;
+  }, [allTickets]);
 
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -141,13 +154,17 @@ export function SpecListPage() {
           {specList.map((spec) => (
             <Link key={spec.id} to={`/projects/${slug}/specs/${spec.id}`}>
               <Card className="transition-shadow hover:shadow-md">
-                <CardContent className="flex items-center justify-between py-4">
-                  <div>
+                <CardContent className="flex items-center justify-between gap-4 py-4">
+                  <div className="min-w-0 space-y-1.5">
                     <p className="font-medium">{spec.title}</p>
                     <p className="text-sm text-muted-foreground">
                       by {spec.author} &middot;{" "}
                       {new Date(spec.updated_at).toLocaleDateString()}
                     </p>
+                    <TicketStatusStrip
+                      tickets={ticketsBySpec.get(spec.id) ?? []}
+                      slug={slug!}
+                    />
                   </div>
                   <SpecStatusBadge status={spec.status} />
                 </CardContent>
