@@ -20,6 +20,16 @@ export function buildAgentOnboarding(project: Project, apiKey?: string | null): 
 
 This project tracks its work in Hadron (project "${project.name}", tickets numbered ${prefix}).
 
+If the \`hadron\` binary is not on PATH, install it (static, no dependencies):
+
+\`\`\`bash
+# On the Hadron host:
+docker cp hadron-api:/usr/local/bin/hadron ~/.local/bin/hadron
+# On other machines, download a release build:
+curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-linux-amd64 \\
+  -o ~/.local/bin/hadron && chmod +x ~/.local/bin/hadron
+\`\`\`
+
 Connect via environment variables:
 
 \`\`\`bash

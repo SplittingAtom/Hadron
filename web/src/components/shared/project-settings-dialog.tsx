@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +30,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [copied, setCopied] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const updateMutation = useUpdateProject(project.slug);
   const rotateMutation = useRotateKey(project.slug);
@@ -74,7 +75,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
 
   async function handleCopy() {
     if (!newKey) return;
-    if (await copyText(newKey)) {
+    if (await copyText(newKey, contentRef.current)) {
       setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -86,7 +87,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const onboardingSnippet = buildAgentOnboarding(project, newKey);
 
   async function handleCopySnippet() {
-    if (await copyText(onboardingSnippet)) {
+    if (await copyText(onboardingSnippet, contentRef.current)) {
       setCopyFailed(false);
       setCopiedSnippet(true);
       setTimeout(() => setCopiedSnippet(false), 2000);
@@ -116,7 +117,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div ref={contentRef} className="space-y-4">
           <div>
             <p className="mb-1 text-sm font-medium">Name</p>
             <Input value={name} onChange={(e) => setName(e.target.value)} />

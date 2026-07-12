@@ -14,7 +14,7 @@ RUN go mod download
 
 COPY . .
 COPY --from=frontend /app/web/dist /app/web/dist
-RUN CGO_ENABLED=0 go build -o /hadron ./cmd/hadron
+RUN CGO_ENABLED=0 go build -tags embedspa -o /hadron ./cmd/hadron
 
 FROM alpine:3.20
 

@@ -95,6 +95,19 @@ Set ticket status to **ready** when it is ready for an agent to pick up.
 
 ### 5. Configure Your Agent
 
+#### Install the hadron binary
+
+The CLI/MCP binary is a static, dependency-free HTTP client:
+
+` + "```" + `bash
+# On the Hadron host — copy it out of the Docker deployment:
+docker cp hadron-api:/usr/local/bin/hadron ~/.local/bin/hadron
+
+# On other machines — download a release build:
+curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-linux-amd64 \
+  -o ~/.local/bin/hadron && chmod +x ~/.local/bin/hadron
+` + "```" + `
+
 #### Claude Code (MCP Server)
 
 Add to your project's ` + "`" + `.claude/settings.json` + "`" + `:

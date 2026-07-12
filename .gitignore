@@ -18,6 +18,7 @@ Thumbs.db
 
 # Go
 /hadron
+bin/
 
 # Docker volumes
 hadron_pgdata/

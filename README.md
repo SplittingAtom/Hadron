@@ -87,6 +87,28 @@ Tickets have display IDs like `HDN-1`, `CAT-19` for easy reference across all AP
 
 Hadron provides three integration paths for AI agents:
 
+### Installing the `hadron` binary
+
+The CLI and MCP server are thin HTTP clients — no database or local state.
+The binary is static (CGO disabled). Get it onto an agent machine with any of:
+
+```bash
+# Copy out of the running Docker deployment (same OS/arch):
+docker cp hadron-api:/usr/local/bin/hadron ~/.local/bin/hadron
+
+# Download a release build (after `make release` + gh release create):
+curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-linux-amd64 \
+  -o ~/.local/bin/hadron && chmod +x ~/.local/bin/hadron
+
+# Or build from source (no web/dist needed — the SPA embed is behind a build tag):
+go install github.com/splittingatom/hadron/cmd/hadron@latest
+```
+
+Binaries built without `-tags embedspa` serve no web UI; everything else
+(CLI, MCP server, API server, migrations) works identically. The Docker
+image builds with the tag and carries the UI. `make release` cross-compiles
+linux/darwin × amd64/arm64 into `bin/release/` with checksums.
+
 ### REST API
 
 ```bash
