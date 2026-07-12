@@ -25,3 +25,8 @@ hadron_node_modules/
 
 # Claude Code
 .claude/
+
+# Vim
+*.swp
+*.swo
+*~
