@@ -1,0 +1,73 @@
+package repository
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/splittingatom/hadron/internal/models"
+)
+
+type MemoryRepo struct {
+	pool *pgxpool.Pool
+}
+
+func NewMemoryRepo(pool *pgxpool.Pool) *MemoryRepo {
+	return &MemoryRepo{pool: pool}
+}
+
+func (r *MemoryRepo) Create(ctx context.Context, projectID uuid.UUID, m *models.ProjectMemory) error {
+	m.ProjectID = projectID
+
+	var author *string
+	if m.Author != "" {
+		author = &m.Author
+	}
+
+	return r.pool.QueryRow(ctx,
+		`INSERT INTO project_memories (project_id, body, author)
+		 VALUES ($1, $2, $3)
+		 RETURNING id, created_at`,
+		projectID, m.Body, author,
+	).Scan(&m.ID, &m.CreatedAt)
+}
+
+func (r *MemoryRepo) List(ctx context.Context, projectID uuid.UUID, limit int) ([]models.ProjectMemory, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, project_id, body, COALESCE(author, ''), created_at
+		 FROM project_memories
+		 WHERE project_id = $1
+		 ORDER BY created_at DESC
+		 LIMIT $2`,
+		projectID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var memories []models.ProjectMemory
+	for rows.Next() {
+		var m models.ProjectMemory
+		if err := rows.Scan(&m.ID, &m.ProjectID, &m.Body, &m.Author, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		memories = append(memories, m)
+	}
+	return memories, rows.Err()
+}
+
+func (r *MemoryRepo) Delete(ctx context.Context, projectID, memoryID uuid.UUID) error {
+	ct, err := r.pool.Exec(ctx,
+		`DELETE FROM project_memories WHERE id = $1 AND project_id = $2`,
+		memoryID, projectID,
+	)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}

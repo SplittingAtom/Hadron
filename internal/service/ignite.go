@@ -15,10 +15,11 @@ import (
 type IgniteService struct {
 	ticketRepo    *repository.TicketRepo
 	analyticsRepo *repository.AnalyticsRepo
+	memoryRepo    *repository.MemoryRepo
 }
 
-func NewIgniteService(ticketRepo *repository.TicketRepo, analyticsRepo *repository.AnalyticsRepo) *IgniteService {
-	return &IgniteService{ticketRepo: ticketRepo, analyticsRepo: analyticsRepo}
+func NewIgniteService(ticketRepo *repository.TicketRepo, analyticsRepo *repository.AnalyticsRepo, memoryRepo *repository.MemoryRepo) *IgniteService {
+	return &IgniteService{ticketRepo: ticketRepo, analyticsRepo: analyticsRepo, memoryRepo: memoryRepo}
 }
 
 const igniteListLimit = 5
@@ -35,6 +36,19 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	fmt.Fprintf(&b, "# Hadron: %s\n", title)
 
 	now := time.Now()
+
+	// Durable project memories come first: they shape how the work below
+	// should be approached.
+	memories, err := s.memoryRepo.List(ctx, project.ID, 10)
+	if err != nil {
+		return "", fmt.Errorf("list memories: %w", err)
+	}
+	if len(memories) > 0 {
+		b.WriteString("\n## Project notes (remembered)\n")
+		for _, m := range memories {
+			fmt.Fprintf(&b, "- %s\n", strings.ReplaceAll(m.Body, "\n", " "))
+		}
+	}
 
 	// In-progress work, the agent's own first.
 	inProgress, _, err := s.ticketRepo.List(ctx, project.ID,
@@ -143,7 +157,8 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	b.WriteString("\n## Workflow reminders\n" +
 		"- Search before creating: hadron_search_tickets (avoid duplicates; link overlaps with hadron_link_tickets)\n" +
 		"- Claim before working: hadron_claim_ticket (blocked tickets cannot be claimed)\n" +
-		"- Complete with evidence: hadron_complete_ticket requires a summary; include commit_sha and verification\n")
+		"- Complete with evidence: hadron_complete_ticket requires a summary; include commit_sha and verification\n" +
+		"- Learned something durable (a convention, gotcha, or decision)? Store it with hadron_remember\n")
 
 	return b.String(), nil
 }

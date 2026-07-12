@@ -176,6 +176,20 @@ func defineTools() []Tool {
 			},
 		},
 		{
+			Name: "hadron_remember",
+			Description: "Store a durable project memory: a convention, gotcha, architectural decision, or " +
+				"insight that future sessions need. Memories are shown at the top of every hadron_ignite " +
+				"briefing. Keep them concise and self-contained (one fact each); do not store ticket-specific " +
+				"detail that belongs in ticket notes.",
+			InputSchema: ToolSchema{
+				Type: "object",
+				Properties: map[string]Property{
+					"body": {Type: "string", Description: "The insight to remember, max 4000 chars (e.g. 'Migrations run via docker compose exec api hadron migrate up — no Go on host')"},
+				},
+				Required: []string{"body"},
+			},
+		},
+		{
 			Name: "hadron_link_tickets",
 			Description: "Create a typed link between two tickets: 'duplicates' (source is a duplicate of target), " +
 				"'supersedes' (source replaces target), or 'related'. Use after hadron_search_tickets finds " +

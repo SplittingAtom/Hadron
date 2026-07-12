@@ -237,13 +237,25 @@ Agents interact with tickets through a standard workflow:
 ### Session Briefing (Ignite)
 
 \`hadron ignite\` (CLI), the \`hadron_ignite\` MCP tool, or
-\`GET /projects/{slug}/ignite\` returns a compact markdown briefing: the
-agent's in-progress work, the unblocked ready queue by priority, blocked
-tickets and what blocks them, recent completions with their evidence,
-work awaiting review, and active spec progress. Agents should call it
-first every session — one call replaces several list queries and keeps
-context usage low. Drop it into a session-start hook or CLAUDE.md to
-orient agents automatically.
+\`GET /projects/{slug}/ignite\` returns a compact markdown briefing:
+remembered project notes, the agent's in-progress work, the unblocked
+ready queue by priority, blocked tickets and what blocks them, recent
+completions with their evidence, work awaiting review, and active spec
+progress. Agents should call it first every session — one call replaces
+several list queries and keeps context usage low. Drop it into a
+session-start hook or CLAUDE.md to orient agents automatically.
+
+### Project Memories
+
+Agents lose everything between sessions except what's written down.
+Project memories are durable, project-wide notes — conventions, gotchas,
+architectural decisions — stored with \`hadron remember "insight"\`, the
+\`hadron_remember\` MCP tool, or \`POST /projects/{slug}/memories\`. The
+ten most recent appear at the top of every ignite briefing, so the next
+session starts already knowing what this one learned. Keep each memory
+concise and self-contained; use ticket notes for ticket-specific detail.
+Review with \`hadron memories\` and prune stale ones with
+\`hadron forget <id>\`.
 
 ### Duplicate-Aware Search
 
@@ -418,6 +430,7 @@ Monitor velocity, costs, and agent performance. Export data and use insights to 
 | \`hadron criterion HDN-1 ac-1 pass\` | Report criterion result |
 | \`hadron cost HDN-1 1000 500 0.05 model\` | Report cost |
 | \`hadron done HDN-1\` | Mark complete |
+| \`hadron remember "..."\` | Store project memory |
 | \`hadron log HDN-1 progress "..."\` | Log an event |
 
 ### API Authentication

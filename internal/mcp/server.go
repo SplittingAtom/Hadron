@@ -193,6 +193,8 @@ func (s *Server) executeTool(name string, args map[string]string) (string, error
 		return s.toolReportCriterion(base, args)
 	case "hadron_complete_ticket":
 		return s.toolCompleteTicket(base, args)
+	case "hadron_remember":
+		return s.toolRemember(base, args)
 	case "hadron_link_tickets":
 		return s.toolLinkTickets(base, args)
 	case "hadron_log":
@@ -488,6 +490,23 @@ func (s *Server) toolCompleteTicket(base string, args map[string]string) (string
 		return "", err
 	}
 	return formatJSON(data), nil
+}
+
+func (s *Server) toolRemember(base string, args map[string]string) (string, error) {
+	body := strings.TrimSpace(args["body"])
+	if body == "" {
+		return "", fmt.Errorf("body is required")
+	}
+
+	hostname, _ := os.Hostname()
+	_, err := s.client.Post(base+"/memories", map[string]string{
+		"body":   body,
+		"author": "claude-code-" + hostname,
+	})
+	if err != nil {
+		return "", err
+	}
+	return "Remembered. It will appear in future hadron_ignite briefings.", nil
 }
 
 func (s *Server) toolLinkTickets(base string, args map[string]string) (string, error) {
