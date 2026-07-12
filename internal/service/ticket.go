@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -121,6 +122,26 @@ func (s *TicketService) ResolveDisplayID(ctx context.Context, projectID uuid.UUI
 
 func (s *TicketService) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
 	return s.repo.List(ctx, projectID, filter, params)
+}
+
+// Search finds tickets similar to the free-text query, ranked by trigram
+// similarity, so agents can detect near-duplicates before creating a ticket.
+func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query string, limit int) ([]models.TicketSearchResult, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, fmt.Errorf("search query is required")
+	}
+	// Long pasted descriptions are legitimate dup-checks; just bound the cost.
+	if len(query) > 500 {
+		query = query[:500]
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	return s.repo.Search(ctx, projectID, query, limit)
 }
 
 func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {

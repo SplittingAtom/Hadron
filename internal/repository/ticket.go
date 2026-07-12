@@ -261,7 +261,7 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 		argIdx++
 	}
 	if filter.Search != "" {
-		where = append(where, fmt.Sprintf("(title ILIKE $%d OR display_id ILIKE $%d)", argIdx, argIdx))
+		where = append(where, fmt.Sprintf("(title ILIKE $%d OR display_id ILIKE $%d OR description ILIKE $%d)", argIdx, argIdx, argIdx))
 		args = append(args, "%"+filter.Search+"%")
 		argIdx++
 	}
@@ -302,6 +302,89 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 	}
 
 	return tickets, total, nil
+}
+
+// ticketSearchQuery ranks tickets by trigram similarity against the query.
+// Built by concatenation (not Sprintf) because it contains literal % operators.
+const ticketSearchQuery = `SELECT ` + ticketColumns + `,
+	GREATEST(
+		similarity(title, $2),
+		word_similarity($2, description) * 0.85,
+		CASE
+			WHEN display_id IS NOT NULL AND upper(display_id) = upper($2) THEN 1.0
+			WHEN title ILIKE '%' || $2 || '%' THEN 0.5
+			ELSE 0.0
+		END
+	) AS score
+	FROM tickets
+	WHERE project_id = $1
+	  AND (
+		title % $2
+		OR $2 <% description
+		OR title ILIKE '%' || $2 || '%'
+		OR display_id ILIKE $2 || '%'
+	  )
+	ORDER BY score DESC, created_at DESC
+	LIMIT $3`
+
+// Search returns tickets similar to the free-text query, ranked by score.
+func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query string, limit int) ([]models.TicketSearchResult, error) {
+	rows, err := r.pool.Query(ctx, ticketSearchQuery, projectID, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []models.TicketSearchResult
+	for rows.Next() {
+		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
+		var effort, reviewStatus *string
+		var displayID *string
+		var gitIssueURL, branch, prURL, targetBranch, repository *string
+		var assignedTo, agentProvider, agentNotes *string
+		var reviewer, reviewNotes *string
+		var idempotencyKey *string
+		var completionSummary, commitSHA, verification *string
+		res := models.TicketSearchResult{}
+		t := &res.Ticket
+		if err := rows.Scan(
+			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
+			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
+			&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
+			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
+			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
+			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
+			&res.Score,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(acJSON, &t.AcceptanceCriteria)
+		_ = json.Unmarshal(labelsJSON, &t.Labels)
+		_ = json.Unmarshal(criteriaJSON, &t.CriteriaResults)
+		if len(costJSON) > 0 && string(costJSON) != "null" {
+			t.Cost = &models.AgentCost{}
+			_ = json.Unmarshal(costJSON, t.Cost)
+		}
+		if effort != nil { t.Effort = models.Effort(*effort) }
+		if reviewStatus != nil { t.ReviewStatus = models.ReviewStatus(*reviewStatus) }
+		if gitIssueURL != nil { t.GitIssueURL = *gitIssueURL }
+		if branch != nil { t.Branch = *branch }
+		if prURL != nil { t.PullRequestURL = *prURL }
+		if targetBranch != nil { t.TargetBranch = *targetBranch }
+		if repository != nil { t.Repository = *repository }
+		if assignedTo != nil { t.AssignedTo = *assignedTo }
+		if agentProvider != nil { t.AgentProvider = *agentProvider }
+		if agentNotes != nil { t.AgentNotes = *agentNotes }
+		if reviewer != nil { t.Reviewer = *reviewer }
+		if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
+		if displayID != nil { t.DisplayID = *displayID }
+		if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
+		if completionSummary != nil { t.CompletionSummary = *completionSummary }
+		if commitSHA != nil { t.CommitSHA = *commitSHA }
+		if verification != nil { t.Verification = *verification }
+		results = append(results, res)
+	}
+	return results, rows.Err()
 }
 
 func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {

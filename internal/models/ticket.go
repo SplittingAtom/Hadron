@@ -201,3 +201,15 @@ type TicketFilter struct {
 	Sort         string
 	Order        string
 }
+
+// TicketSearchResult is a ticket with a similarity score (0..1) from
+// trigram-based duplicate search.
+type TicketSearchResult struct {
+	Ticket
+	Score float64 `json:"score"`
+}
+
+type TicketSearchResponse struct {
+	Query   string               `json:"query"`
+	Results []TicketSearchResult `json:"results"`
+}

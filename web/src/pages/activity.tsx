@@ -55,7 +55,7 @@ export function ActivityPage() {
 function ActivityRow({ ticket, slug }: { ticket: Ticket; slug: string }) {
   return (
     <Link
-      to={`/projects/${slug}/tickets/${ticket.id}`}
+      to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}
       className="flex items-center justify-between px-4 py-3 hover:bg-accent"
     >
       <div className="flex items-center gap-3">

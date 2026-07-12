@@ -45,6 +45,8 @@ func Run(args []string) error {
 		return cmdLog(client, base, args[1:])
 	case "tickets":
 		return cmdTickets(client, base, args[1:])
+	case "search":
+		return cmdSearch(client, base, args[1:])
 	case "ticket":
 		return cmdTicket(client, base, args[1:])
 	default:
@@ -68,6 +70,7 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   spec <spec-id>                    Read a spec
   ticket <ticket-id>                Read a ticket
   tickets [--status=S]              List tickets
+  search "query" [--limit=N]        Search tickets by similarity (dup check before creating)
   note <ticket-id> "message"        Post agent notes
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
@@ -155,6 +158,7 @@ func cmdTickets(c *Client, base string, args []string) error {
 	var resp struct {
 		Items []struct {
 			ID         string `json:"id"`
+			DisplayID  string `json:"display_id"`
 			Title      string `json:"title"`
 			Status     string `json:"status"`
 			TicketType string `json:"ticket_type"`
@@ -175,7 +179,11 @@ func cmdTickets(c *Client, base string, args []string) error {
 		if t.AssignedTo != "" {
 			assigned = " -> " + t.AssignedTo
 		}
-		fmt.Printf("  %s  [%s] %s  (%s/%s)%s\n", t.ID[:8], t.Status, t.Title, t.TicketType, t.Priority, assigned)
+		id := t.DisplayID
+		if id == "" {
+			id = t.ID[:8]
+		}
+		fmt.Printf("  %-8s  [%s] %s  (%s/%s)%s\n", id, t.Status, t.Title, t.TicketType, t.Priority, assigned)
 	}
 	return nil
 }
@@ -337,6 +345,7 @@ func printJSON(data json.RawMessage) error {
 func printTicketSummary(data json.RawMessage) error {
 	var t struct {
 		ID         string `json:"id"`
+		DisplayID  string `json:"display_id"`
 		Title      string `json:"title"`
 		Status     string `json:"status"`
 		TicketType string `json:"ticket_type"`
@@ -359,7 +368,11 @@ func printTicketSummary(data json.RawMessage) error {
 		return printJSON(data)
 	}
 
-	fmt.Printf("Ticket: %s\n", t.ID)
+	if t.DisplayID != "" {
+		fmt.Printf("Ticket: %s (%s)\n", t.DisplayID, t.ID)
+	} else {
+		fmt.Printf("Ticket: %s\n", t.ID)
+	}
 	fmt.Printf("Title:  %s\n", t.Title)
 	fmt.Printf("Status: %s  Type: %s  Priority: %s  Effort: %s\n", t.Status, t.TicketType, t.Priority, t.Effort)
 	if t.SpecID != "" {

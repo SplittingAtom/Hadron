@@ -16,6 +16,21 @@ func defineTools() []Tool {
 			},
 		},
 		{
+			Name: "hadron_search_tickets",
+			Description: "Search existing tickets by text similarity across title, description, and display ID. " +
+				"ALWAYS call this BEFORE creating a new ticket: if a result with a high score (>= 0.5) describes " +
+				"the same work — even in different wording — do not file a duplicate; reference or update the " +
+				"existing ticket instead. Returns up to 'limit' tickets ranked by similarity score (0-1).",
+			InputSchema: ToolSchema{
+				Type: "object",
+				Properties: map[string]Property{
+					"query": {Type: "string", Description: "Free-text search: a draft ticket title or short description of the work"},
+					"limit": {Type: "string", Description: "Max results (default 10, max 50)"},
+				},
+				Required: []string{"query"},
+			},
+		},
+		{
 			Name:        "hadron_next_ticket",
 			Description: "Get the next ready ticket, ordered by priority. Returns the highest-priority ticket in 'ready' status.",
 			InputSchema: ToolSchema{

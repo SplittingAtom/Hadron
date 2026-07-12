@@ -262,10 +262,10 @@ function TicketCard({ ticket, slug, subProjects }: { ticket: Ticket; slug: strin
     : undefined;
 
   return (
-    <Link to={`/projects/${slug}/tickets/${ticket.id}`}>
+    <Link to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}>
       <Card
         draggable
-        onDragStart={(e) => e.dataTransfer.setData("ticketId", ticket.id)}
+        onDragStart={(e) => e.dataTransfer.setData("ticketId", ticket.display_id ?? ticket.id)}
         className="cursor-grab transition-shadow hover:shadow-md active:cursor-grabbing"
       >
         <CardContent className="space-y-2 p-3">

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -83,6 +84,38 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 		tickets = []models.Ticket{}
 	}
 	writePaginated(w, r, tickets, total, params)
+}
+
+// Search ranks tickets by text similarity to the query so agents can check
+// for near-duplicates before creating a new ticket.
+func (h *TicketHandler) Search(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "query parameter 'q' is required")
+		return
+	}
+	limit := 10
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			limit = n
+		}
+	}
+
+	results, err := h.svc.Search(r.Context(), project.ID, q, limit)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to search tickets")
+		return
+	}
+	if results == nil {
+		results = []models.TicketSearchResult{}
+	}
+	writeJSON(w, r, http.StatusOK, models.TicketSearchResponse{Query: q, Results: results})
 }
 
 func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {

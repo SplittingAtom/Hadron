@@ -299,7 +299,7 @@ func (r *AnalyticsRepo) GetAcceptanceRate(ctx context.Context, projectID uuid.UU
 
 func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUID) ([][]string, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, title, ticket_type::text, priority::text, COALESCE(effort::text, ''),
+		`SELECT id, COALESCE(display_id, ''), title, ticket_type::text, priority::text, COALESCE(effort::text, ''),
 			status::text, COALESCE(assigned_to, ''), COALESCE(agent_provider, ''),
 			attempts, COALESCE((cost->>'dollars')::text, '0'),
 			COALESCE((cost->>'tokens_in')::text, '0'), COALESCE((cost->>'tokens_out')::text, '0'),
@@ -315,20 +315,21 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 	defer rows.Close()
 
 	result := [][]string{
-		{"id", "title", "type", "priority", "effort", "status", "assigned_to", "agent_provider",
+		{"id", "display_id", "title", "type", "priority", "effort", "status", "assigned_to", "agent_provider",
 			"attempts", "cost_dollars", "tokens_in", "tokens_out", "branch", "pull_request_url",
 			"review_status", "created_at", "updated_at", "started_at", "completed_at"},
 	}
 
 	for rows.Next() {
 		var id uuid.UUID
+		var displayID string
 		var title, ticketType, priority, effort, status, assignedTo, agentProvider string
 		var attempts int
 		var costDollars, tokensIn, tokensOut, branch, prURL, reviewStatus string
 		var createdAt, updatedAt time.Time
 		var startedAt, completedAt string
 
-		if err := rows.Scan(&id, &title, &ticketType, &priority, &effort,
+		if err := rows.Scan(&id, &displayID, &title, &ticketType, &priority, &effort,
 			&status, &assignedTo, &agentProvider, &attempts,
 			&costDollars, &tokensIn, &tokensOut, &branch, &prURL, &reviewStatus,
 			&createdAt, &updatedAt, &startedAt, &completedAt); err != nil {
@@ -336,7 +337,7 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 		}
 
 		row := []string{
-			id.String(), title, ticketType, priority, effort, status, assignedTo, agentProvider,
+			id.String(), displayID, title, ticketType, priority, effort, status, assignedTo, agentProvider,
 			fmt.Sprintf("%d", attempts), costDollars, tokensIn, tokensOut, branch, prURL,
 			reviewStatus, createdAt.Format(time.RFC3339), updatedAt.Format(time.RFC3339),
 			startedAt, completedAt,

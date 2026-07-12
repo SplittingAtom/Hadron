@@ -100,6 +100,10 @@ curl -X POST -H "X-API-Key: $HADRON_API_KEY" \
   $HADRON_API_URL/api/v1/projects/myproject/tickets/HDN-1/claim \
   -d '{"assigned_to": "claude-code"}'
 
+# Search for similar tickets before creating one (ranked by similarity)
+curl -H "X-API-Key: $HADRON_API_KEY" \
+  "$HADRON_API_URL/api/v1/projects/myproject/tickets/search?q=add+pagination"
+
 # Create a ticket (idempotent — retrying with the same key never duplicates)
 curl -X POST -H "X-API-Key: $HADRON_API_KEY" \
   -H "Idempotency-Key: my-unique-key-001" \
@@ -108,6 +112,12 @@ curl -X POST -H "X-API-Key: $HADRON_API_KEY" \
 ```
 
 All ticket endpoints accept either a UUID or a display ID (e.g. `HDN-1`).
+
+Before creating a ticket, agents should call `GET /tickets/search?q=...` with
+a draft title or short description. Results are ranked by trigram similarity
+(score 0–1) across title, description, and display ID. A high-scoring match
+(≥ 0.5) usually means the work is already tracked — reference or update the
+existing ticket instead of filing a near-duplicate.
 
 Agents creating tickets should always send an `Idempotency-Key` header (or
 `idempotency_key` body field). The first request creates the ticket and
@@ -127,6 +137,7 @@ export HADRON_API_KEY=hdn_proj_...
 export HADRON_PROJECT=myproject
 
 hadron next                    # Get next ready ticket
+hadron search "add pagination" # Duplicate check before creating a ticket
 hadron claim HDN-1             # Claim a ticket
 hadron ticket HDN-1            # View ticket details
 hadron note HDN-1 "Started work on auth module"
@@ -143,7 +154,7 @@ hadron log HDN-1 progress "Implemented login endpoint"
 hadron mcp-server
 ```
 
-Exposes 11 tools over JSON-RPC stdio: `hadron_list_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_log`.
+Exposes 12 tools over JSON-RPC stdio: `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_log`.
 
 ## API Overview
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -168,6 +169,8 @@ func (s *Server) executeTool(name string, args map[string]string) (string, error
 	switch name {
 	case "hadron_list_tickets":
 		return s.toolListTickets(base, args)
+	case "hadron_search_tickets":
+		return s.toolSearchTickets(base, args)
 	case "hadron_next_ticket":
 		return s.toolNextTicket(base, args)
 	case "hadron_get_ticket":
@@ -218,6 +221,30 @@ func (s *Server) toolListTickets(base string, args map[string]string) (string, e
 		return "", err
 	}
 	return formatJSON(data), nil
+}
+
+func (s *Server) toolSearchTickets(base string, args map[string]string) (string, error) {
+	q := strings.TrimSpace(args["query"])
+	if q == "" {
+		return "", fmt.Errorf("query is required")
+	}
+
+	// Free-text query must be escaped, unlike the token-valued params elsewhere.
+	params := "?q=" + url.QueryEscape(q)
+	if v := args["limit"]; v != "" {
+		params += "&limit=" + url.QueryEscape(v)
+	}
+
+	data, err := s.client.Get(base + "/tickets/search" + params)
+	if err != nil {
+		return "", err
+	}
+
+	out, err := cli.FormatSearchResults(data)
+	if err != nil {
+		return formatJSON(data), nil
+	}
+	return out, nil
 }
 
 func (s *Server) toolNextTicket(base string, args map[string]string) (string, error) {

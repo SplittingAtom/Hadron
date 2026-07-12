@@ -72,12 +72,13 @@ hadron mcp-server  # Starts JSON-RPC stdio server
 The typical agent workflow is:
 
 1. **Get next ticket** — Agent requests the highest-priority ready ticket
-2. **Claim it** — Moves to \`in_progress\`, increments attempt counter
-3. **Read the spec** — Get full context from the linked spec
-4. **Do the work** — Implement the task, logging progress along the way
-5. **Report criteria** — Mark each acceptance criterion as pass/fail
-6. **Report cost** — Log token usage and dollar cost
-7. **Complete** — Move ticket to \`in_review\` for human review
+2. **Search before creating** — Check for similar existing tickets to avoid duplicates
+3. **Claim it** — Moves to \`in_progress\`, increments attempt counter
+4. **Read the spec** — Get full context from the linked spec
+5. **Do the work** — Implement the task, logging progress along the way
+6. **Report criteria** — Mark each acceptance criterion as pass/fail
+7. **Report cost** — Log token usage and dollar cost
+8. **Complete** — Move ticket to \`in_review\` for human review
 
 ## 8. Review and Iterate
 
@@ -224,12 +225,24 @@ The endpoint validates that the transition is legal (see the Valid Transitions t
 Agents interact with tickets through a standard workflow:
 
 1. \`hadron next\` — Gets the highest-priority \`ready\` ticket
-2. \`hadron claim HDN-42\` — Claims it, status moves to \`in_progress\`
-3. \`hadron note HDN-42 "approach: ..."\` — Posts working notes
-4. \`hadron log HDN-42 progress "Implemented X"\` — Logs progress events
-5. \`hadron criterion HDN-42 ac-1 pass\` — Reports criterion results
-6. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
-7. \`hadron done HDN-42 --summary="..." --commit=SHA --verified="..."\` — Marks complete, moves to \`in_review\`
+2. \`hadron search "query"\` — Checks for similar existing tickets before creating one
+3. \`hadron claim HDN-42\` — Claims it, status moves to \`in_progress\`
+4. \`hadron note HDN-42 "approach: ..."\` — Posts working notes
+5. \`hadron log HDN-42 progress "Implemented X"\` — Logs progress events
+6. \`hadron criterion HDN-42 ac-1 pass\` — Reports criterion results
+7. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
+8. \`hadron done HDN-42 --summary="..." --commit=SHA --verified="..."\` — Marks complete, moves to \`in_review\`
+
+### Duplicate-Aware Search
+
+Before creating a ticket, search for existing ones that may already cover
+the work: \`GET /tickets/search?q=...\` (REST), \`hadron search "query"\`
+(CLI), or the \`hadron_search_tickets\` MCP tool. Results are ranked by
+trigram similarity (score 0–1) across title, description, and display ID,
+so paraphrased duplicates surface even when the wording differs. A match
+scoring 0.5 or higher usually means the work is already tracked — reference
+or update that ticket instead of filing a new one. Idempotency keys protect
+against exact retries; search protects against "same idea, different words."
 
 ### Completion Evidence
 
@@ -372,6 +385,7 @@ Monitor velocity, costs, and agent performance. Export data and use insights to 
 | Command | Action |
 |---------|--------|
 | \`hadron next\` | Get next ready ticket |
+| \`hadron search "query"\` | Find similar tickets (dup check) |
 | \`hadron claim HDN-1\` | Claim a ticket |
 | \`hadron ticket HDN-1\` | View ticket details |
 | \`hadron note HDN-1 "..."\` | Post agent notes |

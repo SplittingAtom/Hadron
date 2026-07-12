@@ -140,7 +140,7 @@ export function DashboardPage() {
           setNewSubProjectId("none");
           refetchTickets();
           refetchAnalytics();
-          navigate(`/projects/${slug}/tickets/${ticket.id}`);
+          navigate(`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`);
         },
       },
     );
@@ -461,7 +461,7 @@ export function DashboardPage() {
                     <TableRow key={ticket.id} className="cursor-pointer hover:bg-accent">
                       <TableCell>
                         <Link
-                          to={`/projects/${slug}/tickets/${ticket.id}`}
+                          to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}
                           className="font-mono text-xs text-primary hover:underline"
                         >
                           {ticket.display_id ?? ticket.id.slice(0, 8)}
@@ -475,7 +475,7 @@ export function DashboardPage() {
                       </TableCell>
                       <TableCell>
                         <Link
-                          to={`/projects/${slug}/tickets/${ticket.id}`}
+                          to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}
                           className="text-sm hover:underline"
                         >
                           {ticket.title}

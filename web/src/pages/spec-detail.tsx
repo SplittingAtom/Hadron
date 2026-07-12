@@ -199,7 +199,7 @@ export function SpecDetailPage() {
               {linkedTickets.map((t) => (
                 <Link
                   key={t.id}
-                  to={`/projects/${slug}/tickets/${t.id}`}
+                  to={`/projects/${slug}/tickets/${t.display_id ?? t.id}`}
                   className="flex items-center justify-between rounded-md p-2 hover:bg-accent"
                 >
                   <div className="flex items-center gap-2">
