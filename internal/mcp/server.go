@@ -16,9 +16,11 @@ import (
 )
 
 type Server struct {
-	client *cli.Client
-	slug   string
-	tools  []Tool
+	client  *cli.Client
+	slug    string
+	profile string
+	tools   []Tool
+	allowed map[string]bool
 }
 
 func NewServer() (*Server, error) {
@@ -32,10 +34,26 @@ func NewServer() (*Server, error) {
 		return nil, fmt.Errorf("HADRON_PROJECT environment variable is required")
 	}
 
+	profile := os.Getenv("HADRON_MCP_TOOLSET")
+	tools, err := toolsForProfile(profile)
+	if err != nil {
+		return nil, err
+	}
+	if profile == "" {
+		profile = "full"
+	}
+
+	allowed := make(map[string]bool, len(tools))
+	for _, t := range tools {
+		allowed[t.Name] = true
+	}
+
 	return &Server{
-		client: client,
-		slug:   slug,
-		tools:  defineTools(),
+		client:  client,
+		slug:    slug,
+		profile: profile,
+		tools:   tools,
+		allowed: allowed,
 	}, nil
 }
 
@@ -164,6 +182,10 @@ func (s *Server) handleCallTool(req Request) *Response {
 }
 
 func (s *Server) executeTool(name string, args map[string]string) (string, error) {
+	if !s.allowed[name] {
+		return "", fmt.Errorf("tool %s is not in the active toolset (HADRON_MCP_TOOLSET=%s)", name, s.profile)
+	}
+
 	base := fmt.Sprintf("/api/v1/projects/%s", s.slug)
 
 	switch name {

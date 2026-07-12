@@ -173,6 +173,18 @@ idempotency key and instructs agents to search for duplicates before filing.
 `hadron_remember` stores durable project memories — conventions, gotchas,
 decisions — that surface at the top of every subsequent briefing.
 
+Set `HADRON_MCP_TOOLSET` to scope the toolset to an agent's role and keep
+its context lean:
+
+| Profile | Tools | For |
+|---------|-------|-----|
+| `full` (default) | all 16 | general-purpose agents |
+| `worker` | 12 — the execution loop (ignite, next, get, claim, status, notes, cost, criteria, complete, log, remember) | agents that implement tickets |
+| `planner` | 9 — triage and planning (ignite, list, search, create, link, get, status, remember) | agents that file and organize work, but don't execute it |
+
+Calling a tool outside the active profile returns an error naming the
+profile, so misconfigured agents fail loudly rather than silently.
+
 ## API Overview
 
 All endpoints are under `/api/v1` and require an `X-API-Key` header (except project creation).

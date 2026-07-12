@@ -1,5 +1,78 @@
 package mcp
 
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Toolset profiles keep an agent's context lean by exposing only the tools
+// its role needs. Selected via HADRON_MCP_TOOLSET (default "full").
+//
+//   - worker: the execution loop — orient, pick up work, do it, report it.
+//   - planner: triage and planning — survey, search, file, and link work,
+//     without the tools to execute it.
+var toolProfiles = map[string][]string{
+	"worker": {
+		"hadron_ignite",
+		"hadron_next_ticket",
+		"hadron_get_ticket",
+		"hadron_get_spec",
+		"hadron_claim_ticket",
+		"hadron_update_status",
+		"hadron_post_notes",
+		"hadron_report_cost",
+		"hadron_report_criterion",
+		"hadron_complete_ticket",
+		"hadron_log",
+		"hadron_remember",
+	},
+	"planner": {
+		"hadron_ignite",
+		"hadron_list_tickets",
+		"hadron_search_tickets",
+		"hadron_create_ticket",
+		"hadron_link_tickets",
+		"hadron_get_ticket",
+		"hadron_get_spec",
+		"hadron_update_status",
+		"hadron_remember",
+	},
+}
+
+// toolsForProfile returns the tool definitions for a profile name.
+// "" and "full" expose every tool.
+func toolsForProfile(profile string) ([]Tool, error) {
+	all := defineTools()
+	if profile == "" || profile == "full" {
+		return all, nil
+	}
+
+	names, ok := toolProfiles[profile]
+	if !ok {
+		valid := make([]string, 0, len(toolProfiles)+1)
+		for p := range toolProfiles {
+			valid = append(valid, p)
+		}
+		valid = append(valid, "full")
+		sort.Strings(valid)
+		return nil, fmt.Errorf("unknown HADRON_MCP_TOOLSET %q: must be one of %s", profile, strings.Join(valid, ", "))
+	}
+
+	include := make(map[string]bool, len(names))
+	for _, n := range names {
+		include[n] = true
+	}
+
+	var tools []Tool
+	for _, t := range all {
+		if include[t.Name] {
+			tools = append(tools, t)
+		}
+	}
+	return tools, nil
+}
+
 func defineTools() []Tool {
 	return []Tool{
 		{

@@ -245,6 +245,21 @@ progress. Agents should call it first every session — one call replaces
 several list queries and keeps context usage low. Drop it into a
 session-start hook or CLAUDE.md to orient agents automatically.
 
+### MCP Toolset Profiles
+
+The MCP server exposes 16 tools by default. Set \`HADRON_MCP_TOOLSET\`
+to scope the toolset to an agent's role and keep its context lean:
+
+- \`full\` (default) — all tools
+- \`worker\` — the execution loop only: ignite, next, get ticket/spec,
+  claim, update status, notes, cost, criteria, complete, log, remember
+- \`planner\` — triage and planning only: ignite, list, search, create,
+  link, get ticket/spec, update status, remember
+
+Calling a tool outside the active profile fails with an error naming the
+profile. Use \`worker\` for implementation agents and \`planner\` for
+agents that break specs into tickets.
+
 ### Project Memories
 
 Agents lose everything between sessions except what's written down.
