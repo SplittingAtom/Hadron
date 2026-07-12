@@ -142,6 +142,7 @@ export HADRON_API_URL=http://localhost:18881
 export HADRON_API_KEY=hdn_proj_...
 export HADRON_PROJECT=myproject
 
+hadron ignite                  # Session briefing: your work, ready queue, recent activity
 hadron next                    # Get next ready ticket
 hadron search "add pagination" # Duplicate check before creating a ticket
 hadron claim HDN-1             # Claim a ticket
@@ -161,7 +162,13 @@ hadron log HDN-1 progress "Implemented login endpoint"
 hadron mcp-server
 ```
 
-Exposes 13 tools over JSON-RPC stdio: `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_link_tickets`, `hadron_log`.
+Exposes 15 tools over JSON-RPC stdio: `hadron_ignite`, `hadron_create_ticket`, `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_link_tickets`, `hadron_log`.
+
+Agents should call `hadron_ignite` first each session: it returns a compact
+briefing (in-progress work, the unblocked ready queue, blocked tickets,
+recent completions with evidence, spec progress) that replaces several list
+calls. `hadron_create_ticket` requires an idempotency key and instructs
+agents to search for duplicates before filing.
 
 ## API Overview
 

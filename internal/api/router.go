@@ -24,6 +24,7 @@ type RouterConfig struct {
 	SpecHandler         *handlers.SpecHandler
 	TicketHandler       *handlers.TicketHandler
 	AnalyticsHandler    *handlers.AnalyticsHandler
+	IgniteHandler       *handlers.IgniteHandler
 	OnboardingHandler   *handlers.OnboardingHandler
 	SuggestionHandler   *handlers.SuggestionHandler
 	StaticFS            fs.FS // Embedded React SPA (nil in dev mode)
@@ -97,6 +98,9 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/{specID}/tickets", cfg.SpecHandler.ListTickets)
 				r.Delete("/{specID}", cfg.SpecHandler.Delete)
 			})
+
+			// Agent session briefing
+			r.Get("/ignite", cfg.IgniteHandler.Get)
 
 			// Analytics
 			r.Route("/analytics", func(r chi.Router) {

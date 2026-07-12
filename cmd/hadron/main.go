@@ -78,6 +78,7 @@ func runServer() {
 	specSvc := service.NewSpecService(specRepo)
 	ticketSvc := service.NewTicketService(ticketRepo, projectRepo, execLogRepo)
 	analyticsSvc := service.NewAnalyticsService(analyticsRepo)
+	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo)
 
 	// Initialize handlers
 	projectHandler := handlers.NewProjectHandler(projectSvc)
@@ -85,6 +86,7 @@ func runServer() {
 	specHandler := handlers.NewSpecHandler(specSvc, ticketSvc)
 	ticketHandler := handlers.NewTicketHandler(ticketSvc)
 	analyticsHandler := handlers.NewAnalyticsHandler(analyticsSvc)
+	igniteHandler := handlers.NewIgniteHandler(igniteSvc)
 	onboardingHandler := handlers.NewOnboardingHandler()
 	suggestionRepo := repository.NewSuggestionRepo(pool)
 	suggestionHandler := handlers.NewSuggestionHandler(suggestionRepo, projectRepo)
@@ -99,6 +101,7 @@ func runServer() {
 		SpecHandler:        specHandler,
 		TicketHandler:      ticketHandler,
 		AnalyticsHandler:   analyticsHandler,
+		IgniteHandler:      igniteHandler,
 		OnboardingHandler:  onboardingHandler,
 		SuggestionHandler:  suggestionHandler,
 		StaticFS:           web.DistFS(),

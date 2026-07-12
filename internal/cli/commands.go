@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -27,6 +28,8 @@ func Run(args []string) error {
 	base := fmt.Sprintf("/api/v1/projects/%s", slug)
 
 	switch args[0] {
+	case "ignite":
+		return cmdIgnite(client, base)
 	case "next":
 		return cmdNext(client, base, args[1:])
 	case "claim":
@@ -69,6 +72,7 @@ Server commands:
   mcp-server                Start the MCP server
 
 Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
+  ignite                            Session briefing: your work, ready queue, recent activity
   next [--type=T] [--priority=P]   Get next ready ticket
   claim <ticket-id>                 Claim a ticket
   spec <spec-id>                    Read a spec
@@ -82,6 +86,23 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
   log <ticket-id> "message"         Append execution log entry`)
+}
+
+func cmdIgnite(c *Client, base string) error {
+	hostname, _ := os.Hostname()
+	data, err := c.Get(base + "/ignite?agent=" + url.QueryEscape("claude-code-"+hostname))
+	if err != nil {
+		return err
+	}
+
+	var resp struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil || resp.Content == "" {
+		return printJSON(data)
+	}
+	fmt.Println(resp.Content)
+	return nil
 }
 
 func cmdNext(c *Client, base string, args []string) error {

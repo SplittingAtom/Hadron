@@ -224,14 +224,26 @@ The endpoint validates that the transition is legal (see the Valid Transitions t
 
 Agents interact with tickets through a standard workflow:
 
-1. \`hadron next\` — Gets the highest-priority \`ready\` ticket
-2. \`hadron search "query"\` — Checks for similar existing tickets before creating one
-3. \`hadron claim HDN-42\` — Claims it, status moves to \`in_progress\`
-4. \`hadron note HDN-42 "approach: ..."\` — Posts working notes
-5. \`hadron log HDN-42 progress "Implemented X"\` — Logs progress events
-6. \`hadron criterion HDN-42 ac-1 pass\` — Reports criterion results
-7. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
-8. \`hadron done HDN-42 --summary="..." --commit=SHA --verified="..."\` — Marks complete, moves to \`in_review\`
+1. \`hadron ignite\` — Session briefing: your in-progress work, ready queue, recent activity
+2. \`hadron next\` — Gets the highest-priority \`ready\` ticket (skips blocked tickets)
+3. \`hadron search "query"\` — Checks for similar existing tickets before creating one
+4. \`hadron claim HDN-42\` — Claims it, status moves to \`in_progress\`
+5. \`hadron note HDN-42 "approach: ..."\` — Posts working notes
+6. \`hadron log HDN-42 progress "Implemented X"\` — Logs progress events
+7. \`hadron criterion HDN-42 ac-1 pass\` — Reports criterion results
+8. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
+9. \`hadron done HDN-42 --summary="..." --commit=SHA --verified="..."\` — Marks complete, moves to \`in_review\`
+
+### Session Briefing (Ignite)
+
+\`hadron ignite\` (CLI), the \`hadron_ignite\` MCP tool, or
+\`GET /projects/{slug}/ignite\` returns a compact markdown briefing: the
+agent's in-progress work, the unblocked ready queue by priority, blocked
+tickets and what blocks them, recent completions with their evidence,
+work awaiting review, and active spec progress. Agents should call it
+first every session — one call replaces several list queries and keeps
+context usage low. Drop it into a session-start hook or CLAUDE.md to
+orient agents automatically.
 
 ### Duplicate-Aware Search
 
@@ -397,6 +409,7 @@ Monitor velocity, costs, and agent performance. Export data and use insights to 
 ### Agent Commands
 | Command | Action |
 |---------|--------|
+| \`hadron ignite\` | Session briefing |
 | \`hadron next\` | Get next ready ticket |
 | \`hadron search "query"\` | Find similar tickets (dup check) |
 | \`hadron claim HDN-1\` | Claim a ticket |

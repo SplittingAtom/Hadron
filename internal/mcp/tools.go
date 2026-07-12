@@ -3,6 +3,17 @@ package mcp
 func defineTools() []Tool {
 	return []Tool{
 		{
+			Name: "hadron_ignite",
+			Description: "Call this FIRST at the start of every session. Returns a compact briefing: your " +
+				"in-progress work, the ready (unblocked) queue by priority, blocked tickets, recent completions " +
+				"with their evidence, work awaiting review, and active spec progress. One call replaces several " +
+				"list queries and orients you before picking up work.",
+			InputSchema: ToolSchema{
+				Type:       "object",
+				Properties: map[string]Property{},
+			},
+		},
+		{
 			Name:        "hadron_list_tickets",
 			Description: "List tickets with optional filters. Returns tickets for the current project.",
 			InputSchema: ToolSchema{
@@ -29,6 +40,26 @@ func defineTools() []Tool {
 					"limit": {Type: "string", Description: "Max results (default 10, max 50)"},
 				},
 				Required: []string{"query"},
+			},
+		},
+		{
+			Name: "hadron_create_ticket",
+			Description: "Create a new ticket. ALWAYS run hadron_search_tickets first — if similar work exists, " +
+				"update or link to it instead of filing a duplicate. idempotency_key is required so retries never " +
+				"create duplicates: use a stable slug derived from the work (e.g. 'fix-login-redirect-loop'). " +
+				"New tickets start in backlog; a human promotes them to ready.",
+			InputSchema: ToolSchema{
+				Type: "object",
+				Properties: map[string]Property{
+					"title":           {Type: "string", Description: "Short imperative title"},
+					"description":     {Type: "string", Description: "What needs doing and why; include context a fresh agent would need"},
+					"idempotency_key": {Type: "string", Description: "Stable unique key for this logical ticket (max 255 chars); retries with the same key return the original ticket"},
+					"type":            {Type: "string", Description: "Ticket type", Enum: []string{"feature", "enhancement", "optimization", "bug"}},
+					"priority":        {Type: "string", Description: "Priority", Enum: []string{"critical", "high", "medium", "low"}},
+					"spec_id":         {Type: "string", Description: "Spec UUID to attach the ticket to"},
+					"effort":          {Type: "string", Description: "Effort estimate", Enum: []string{"trivial", "small", "medium", "large", "epic"}},
+				},
+				Required: []string{"title", "description", "idempotency_key"},
 			},
 		},
 		{

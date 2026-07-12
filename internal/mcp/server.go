@@ -167,6 +167,10 @@ func (s *Server) executeTool(name string, args map[string]string) (string, error
 	base := fmt.Sprintf("/api/v1/projects/%s", s.slug)
 
 	switch name {
+	case "hadron_ignite":
+		return s.toolIgnite(base)
+	case "hadron_create_ticket":
+		return s.toolCreateTicket(base, args)
 	case "hadron_list_tickets":
 		return s.toolListTickets(base, args)
 	case "hadron_search_tickets":
@@ -196,6 +200,66 @@ func (s *Server) executeTool(name string, args map[string]string) (string, error
 	default:
 		return "", fmt.Errorf("unknown tool: %s", name)
 	}
+}
+
+func (s *Server) toolIgnite(base string) (string, error) {
+	hostname, _ := os.Hostname()
+	data, err := s.client.Get(base + "/ignite?agent=" + url.QueryEscape("claude-code-"+hostname))
+	if err != nil {
+		return "", err
+	}
+
+	var resp struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil || resp.Content == "" {
+		return formatJSON(data), nil
+	}
+	return resp.Content, nil
+}
+
+func (s *Server) toolCreateTicket(base string, args map[string]string) (string, error) {
+	if args["title"] == "" || args["description"] == "" || args["idempotency_key"] == "" {
+		return "", fmt.Errorf("title, description, and idempotency_key are required")
+	}
+
+	body := map[string]string{
+		"title":           args["title"],
+		"description":     args["description"],
+		"idempotency_key": args["idempotency_key"],
+	}
+	if v := args["type"]; v != "" {
+		body["ticket_type"] = v
+	}
+	if v := args["priority"]; v != "" {
+		body["priority"] = v
+	}
+	if v := args["spec_id"]; v != "" {
+		body["spec_id"] = v
+	}
+	if v := args["effort"]; v != "" {
+		body["effort"] = v
+	}
+
+	data, err := s.client.Post(base+"/tickets", body)
+	if err != nil {
+		return "", err
+	}
+
+	var t struct {
+		ID        string `json:"id"`
+		DisplayID string `json:"display_id"`
+		Title     string `json:"title"`
+		Status    string `json:"status"`
+	}
+	if err := json.Unmarshal(data, &t); err != nil {
+		return formatJSON(data), nil
+	}
+	ref := t.DisplayID
+	if ref == "" {
+		ref = t.ID
+	}
+	return fmt.Sprintf("Ticket %s [%s]: %s (idempotent — a replayed key returns this same ticket)", ref, t.Status, t.Title), nil
 }
 
 func (s *Server) toolListTickets(base string, args map[string]string) (string, error) {
