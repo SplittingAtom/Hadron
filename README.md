@@ -73,11 +73,15 @@ Project
 │   └── Ticket (unit of work)
 │       ├── Acceptance Criteria
 │       ├── Execution Log
-│       └── Cost Tracking
+│       ├── Cost Tracking
+│       ├── Completion Evidence (summary, commit SHA, verification)
+│       ├── Dependencies (blocks / blocked-by — enforced)
+│       └── Links (duplicates / supersedes / related)
+├── Memories (durable notes agents carry between sessions)
 └── API Key (per-project auth)
 ```
 
-Tickets have display IDs like `HDN-1`, `CAT-19` for easy reference across all APIs.
+Tickets have display IDs like `HDN-1`, `CAT-19` for easy reference across all APIs, CLI output, and web URLs.
 
 ## Agent Integration
 
@@ -194,8 +198,11 @@ All endpoints are under `/api/v1` and require an `X-API-Key` header (except proj
 | Projects | CRUD, key rotation |
 | Sub-Projects | CRUD under project |
 | Specs | CRUD, status transitions, list tickets |
-| Tickets | CRUD, transitions, next, claim, complete, cost, notes, criteria, log |
+| Tickets | CRUD, transitions, next, search, claim, complete, cost, notes, criteria, log, links |
+| Ignite | Agent session briefing |
+| Memories | Store, list, delete durable project notes |
 | Analytics | Overview, velocity, costs, agents, CSV export |
+| Suggestions | Cross-project feedback inbox |
 | Onboarding | Getting-started guide |
 
 ### Ticket Statuses
@@ -205,6 +212,22 @@ backlog → ready → assigned → in_progress → in_review → done
                                     ↓              ↓
                                  blocked    changes_requested
 ```
+
+## Web UI
+
+The React app (embedded in the binary, served on :18881) is the human
+oversight surface:
+
+- **Dashboard** — metric tiles that switch the list panel between tickets and specs, full ticket table with similarity-backed search, filters, a hide-done toggle, and in-page ticket creation
+- **Specs** — list, detail, and editor for planning documents
+- **Board** — drag-and-drop kanban by status
+- **Activity** — feed of recent agent actions
+- **Analytics** — velocity, cost breakdowns, per-agent success rates, spec progress, CSV export
+- **Ticket detail** — markdown rendering with syntax highlighting, acceptance criteria indicators, completion evidence, linked tickets, execution log
+- **Docs** — this documentation, rendered in-app
+- **Suggestions** — lightweight feedback inbox across projects
+- **Project settings** (gear icon) — edit project fields, rotate the API key
+- Light/dark theme toggle
 
 ## Configuration
 

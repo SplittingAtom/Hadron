@@ -64,25 +64,33 @@ hadron claim APP-1 # Claim and start working
 
 ### MCP Server (Claude Code)
 \`\`\`bash
-hadron mcp-server  # Starts JSON-RPC stdio server
+hadron mcp-server  # Starts JSON-RPC stdio server (16 tools)
 \`\`\`
+
+Agents should call \`hadron_ignite\` first each session for a compact
+briefing. Set \`HADRON_MCP_TOOLSET=worker\` or \`planner\` to scope the
+toolset to the agent's role (see Specs and Tickets → MCP Toolset Profiles).
 
 ## 7. Agent Workflow
 
 The typical agent workflow is:
 
-1. **Get next ticket** — Agent requests the highest-priority ready ticket
-2. **Search before creating** — Check for similar existing tickets to avoid duplicates
-3. **Claim it** — Moves to \`in_progress\`, increments attempt counter
-4. **Read the spec** — Get full context from the linked spec
-5. **Do the work** — Implement the task, logging progress along the way
-6. **Report criteria** — Mark each acceptance criterion as pass/fail
-7. **Report cost** — Log token usage and dollar cost
-8. **Complete** — Move ticket to \`in_review\` for human review
+1. **Ignite** — One call briefs the agent: remembered notes, its in-progress work, the ready queue
+2. **Get next ticket** — The highest-priority ready ticket (blocked tickets are skipped)
+3. **Search before creating** — Check for similar existing tickets to avoid duplicates
+4. **Claim it** — Moves to \`in_progress\`, increments attempt counter (fails if blocked)
+5. **Read the spec** — Get full context from the linked spec
+6. **Do the work** — Implement the task, logging progress along the way
+7. **Report criteria** — Mark each acceptance criterion as pass/fail
+8. **Report cost** — Log token usage and dollar cost
+9. **Complete with evidence** — Summary required; commit SHA and verification make the claim auditable. Moves to \`in_review\`
+
+Along the way, agents store durable insights with **remember** — the next
+session's ignite briefing starts with them.
 
 ## 8. Review and Iterate
 
-Use the **Dashboard** to monitor progress across all tickets. The **Analytics** page shows velocity, cost breakdowns, and agent performance. Review completed tickets and either approve them or send back for changes.
+Use the **Dashboard** to monitor progress across all tickets. The **Analytics** page shows velocity, cost breakdowns, and agent performance. Review completed tickets — the **Completion Evidence** card shows what the agent claims it did and how it was verified — and either approve them or send back for changes.
 `;
 
 export const specsAndTickets = `
@@ -191,10 +199,12 @@ The **Board** view shows tickets as cards organized by status columns. Drag and 
 
 Click any ticket to see full details including:
 
-- Description with markdown rendering
+- Description with markdown rendering and syntax highlighting
 - Acceptance criteria with pass/fail indicators
 - Agent notes (what the agent did and why)
 - Execution log (timestamped events)
+- Completion evidence (summary, verification statement, commit SHA)
+- Linked tickets (duplicates, supersedes, related — both directions)
 - Git information (branch, PR, issue link)
 - Cost tracking (tokens and dollars)
 
@@ -398,8 +408,12 @@ Click **Export CSV** to download the raw analytics data. This includes all ticke
 
 The project **Dashboard** (home page) also shows key metrics:
 
-- Summary cards for tickets, specs, agents, and costs
-- Full ticket table with search, filters, and pagination
+- Summary cards for tickets, specs, agents, and costs — clicking the
+  Tickets or Specs tile switches the list panel below
+- Full ticket table with similarity-backed search (matches descriptions,
+  not just titles), status/type/sub-project filters, and a hide-done
+  toggle (on by default)
+- In-page ticket creation
 - Quick access to any ticket by clicking its display ID
 
 ## Tips for Improving Metrics
@@ -444,7 +458,8 @@ Monitor velocity, costs, and agent performance. Export data and use insights to 
 | \`hadron note HDN-1 "..."\` | Post agent notes |
 | \`hadron criterion HDN-1 ac-1 pass\` | Report criterion result |
 | \`hadron cost HDN-1 1000 500 0.05 model\` | Report cost |
-| \`hadron done HDN-1\` | Mark complete |
+| \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
+| \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron remember "..."\` | Store project memory |
 | \`hadron log HDN-1 progress "..."\` | Log an event |
 

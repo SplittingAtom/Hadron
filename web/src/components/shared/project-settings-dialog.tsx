@@ -12,8 +12,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { useUpdateProject, useRotateKey } from "@/hooks/use-projects";
+import { buildAgentOnboarding } from "@/lib/agent-onboarding";
 import type { Project } from "@/lib/types";
-import { Settings, Check, Copy, KeyRound } from "lucide-react";
+import { Settings, Check, Copy, KeyRound, Bot } from "lucide-react";
 
 export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [open, setOpen] = useState(false);
@@ -26,6 +27,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   const updateMutation = useUpdateProject(project.slug);
   const rotateMutation = useRotateKey(project.slug);
@@ -79,6 +81,18 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
     }
   }
 
+  const onboardingSnippet = buildAgentOnboarding(project, newKey);
+
+  async function handleCopySnippet() {
+    try {
+      await navigator.clipboard.writeText(onboardingSnippet);
+      setCopiedSnippet(true);
+      setTimeout(() => setCopiedSnippet(false), 2000);
+    } catch {
+      // Clipboard unavailable; the textarea stays selectable for manual copy.
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
@@ -86,7 +100,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
           <Settings className="h-5 w-5 text-muted-foreground" />
         </button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Project Settings</DialogTitle>
           <DialogDescription>
@@ -210,6 +224,40 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 Failed to rotate key: {rotateMutation.error.message}
               </p>
             )}
+          </div>
+
+          <Separator />
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-1.5 text-sm font-medium">
+                <Bot className="h-4 w-4" />
+                Agent Onboarding
+              </p>
+              <Button variant="outline" size="sm" onClick={handleCopySnippet}>
+                {copiedSnippet ? (
+                  <>
+                    <Check className="mr-1 h-4 w-4" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="mr-1 h-4 w-4" /> Copy
+                  </>
+                )}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Paste this into a coding agent's prompt or CLAUDE.md to connect
+              it to this project.
+              {!newKey && " Rotate the key above first to embed a working API key."}
+            </p>
+            <Textarea
+              readOnly
+              value={onboardingSnippet}
+              onFocus={(e) => e.target.select()}
+              rows={12}
+              className="font-mono text-xs"
+            />
           </div>
         </div>
       </DialogContent>

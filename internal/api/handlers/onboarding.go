@@ -108,12 +108,17 @@ Add to your project's ` + "`" + `.claude/settings.json` + "`" + `:
       "env": {
         "HADRON_API_URL": "http://192.0.2.10:18881",
         "HADRON_API_KEY": "hdn_proj_...",
-        "HADRON_PROJECT": "my-project"
+        "HADRON_PROJECT": "my-project",
+        "HADRON_MCP_TOOLSET": "worker"
       }
     }
   }
 }
 ` + "```" + `
+
+The MCP server exposes 16 tools. ` + "`" + `HADRON_MCP_TOOLSET` + "`" + ` scopes them by
+agent role: ` + "`" + `worker` + "`" + ` (the execution loop, 12 tools), ` + "`" + `planner` + "`" + ` (triage and
+planning, 9 tools), or ` + "`" + `full` + "`" + ` (default, all 16).
 
 #### Claude Code (CLI)
 
@@ -122,15 +127,23 @@ Add to your project's ` + "`" + `CLAUDE.md` + "`" + `:
 ` + "```" + `markdown
 ## Work Management
 
-This project uses Hadron for work management. Before starting work:
+This project uses Hadron for work management.
 
-1. Run ` + "`" + `hadron next` + "`" + ` to get the highest-priority ready ticket
-2. Run ` + "`" + `hadron claim <ticket-id>` + "`" + ` to claim it
-3. Run ` + "`" + `hadron spec <spec-id>` + "`" + ` to read the full specification
-4. Work on the ticket, reporting progress with ` + "`" + `hadron note <ticket-id> "message"` + "`" + `
-5. Report acceptance criteria: ` + "`" + `hadron criterion <ticket-id> <criterion-id> pass "notes"` + "`" + `
-6. When done: ` + "`" + `hadron done <ticket-id> --branch fix/thing --summary "what was done"` + "`" + `
-7. Report cost: ` + "`" + `hadron cost <ticket-id> --tokens-in 50000 --tokens-out 10000 --dollars 0.45` + "`" + `
+1. Start every session with ` + "`" + `hadron ignite` + "`" + ` — it briefs you on remembered
+   project notes, your in-progress work, and the ready queue
+2. Run ` + "`" + `hadron next` + "`" + ` to get the highest-priority ready ticket (blocked
+   tickets are skipped automatically)
+3. Run ` + "`" + `hadron claim <ticket-id>` + "`" + ` to claim it
+4. Run ` + "`" + `hadron spec <spec-id>` + "`" + ` to read the full specification
+5. Work on the ticket, reporting progress with ` + "`" + `hadron note <ticket-id> "message"` + "`" + `
+6. Report acceptance criteria: ` + "`" + `hadron criterion <ticket-id> <criterion-id> pass "notes"` + "`" + `
+7. When done: ` + "`" + `hadron done <ticket-id> --summary="what was done" --commit=SHA --verified="how it was checked"` + "`" + `
+   — the summary is required; completion is an explicit, auditable claim
+8. Report cost: ` + "`" + `hadron cost <ticket-id> --tokens-in=50000 --tokens-out=10000 --dollars=0.45` + "`" + `
+
+Before filing new work, run ` + "`" + `hadron search "draft title"` + "`" + ` — if a similar
+ticket exists, update or link it (` + "`" + `hadron link A duplicates B` + "`" + `) instead of
+creating a duplicate. Learned something durable? ` + "`" + `hadron remember "insight"` + "`" + `.
 ` + "```" + `
 
 ### 6. Agent Workflow
@@ -138,15 +151,19 @@ This project uses Hadron for work management. Before starting work:
 Once configured, an agent follows this flow:
 
 ` + "```" + `
-1. GET  /tickets/next          → Get highest-priority ready ticket
-2. POST /tickets/{id}/claim    → Claim the ticket (status → in_progress)
-3. GET  /specs/{id}            → Read the full spec for context
-4. POST /tickets/{id}/notes    → Report progress notes
-5. POST /tickets/{id}/log      → Append execution log entries
-6. POST /tickets/{id}/criteria/{cid} → Report pass/fail on acceptance criteria
-7. POST /tickets/{id}/complete → Mark done (status → in_review)
-8. POST /tickets/{id}/cost     → Report token usage and cost
+1. GET  /ignite                → Session briefing (notes, your work, ready queue)
+2. GET  /tickets/next          → Get highest-priority ready ticket (skips blocked)
+3. POST /tickets/{id}/claim    → Claim the ticket (status → in_progress)
+4. GET  /specs/{id}            → Read the full spec for context
+5. POST /tickets/{id}/notes    → Report progress notes
+6. POST /tickets/{id}/log      → Append execution log entries
+7. POST /tickets/{id}/criteria/{cid} → Report pass/fail on acceptance criteria
+8. POST /tickets/{id}/complete → Mark done with evidence (status → in_review)
+9. POST /tickets/{id}/cost     → Report token usage and cost
 ` + "```" + `
+
+Before creating tickets: ` + "`" + `GET /tickets/search?q=...` + "`" + ` for duplicates, then
+` + "`" + `POST /tickets` + "`" + ` with an ` + "`" + `Idempotency-Key` + "`" + ` header so retries never double-file.
 
 ### 7. Monitor in the Web UI
 
@@ -177,6 +194,10 @@ curl http://192.0.2.10:18881/api/v1/projects/my-project/analytics/export \
 | **Spec** | A feature design or architecture decision. The unit of planning. |
 | **Ticket** | An atomic unit of work. The unit of execution. |
 | **Execution Log** | Timestamped agent action log per ticket. |
+| **Project Memory** | Durable insight/convention shown at the top of every ignite briefing. |
+| **Dependency** | Blocking relationship — enforced by next/claim. |
+| **Link** | Informational relationship: duplicates, supersedes, related. |
+| **Completion Evidence** | Required summary + optional commit SHA and verification on completion. |
 
 ## Ticket Types
 
@@ -219,19 +240,27 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | PATCH | /projects/{slug}/specs/{id} | Update spec |
 | POST | /projects/{slug}/specs/{id}/transition | Change spec status |
 | GET | /projects/{slug}/specs/{id}/tickets | List spec's tickets |
-| POST | /projects/{slug}/tickets | Create ticket |
-| GET | /projects/{slug}/tickets | List tickets (filterable) |
-| GET | /projects/{slug}/tickets/next | Get next ready ticket |
+| POST | /projects/{slug}/tickets | Create ticket (idempotent with Idempotency-Key header) |
+| GET | /projects/{slug}/tickets | List tickets (filterable, text search) |
+| GET | /projects/{slug}/tickets/next | Get next ready ticket (skips blocked) |
+| GET | /projects/{slug}/tickets/search?q= | Similarity search, ranked with scores |
 | GET | /projects/{slug}/tickets/{id} | Get ticket |
 | PATCH | /projects/{slug}/tickets/{id} | Update ticket |
+| DELETE | /projects/{slug}/tickets/{id} | Delete ticket |
 | POST | /projects/{slug}/tickets/{id}/transition | Change ticket status |
-| POST | /projects/{slug}/tickets/{id}/claim | Agent claims ticket |
-| POST | /projects/{slug}/tickets/{id}/complete | Agent completes ticket |
+| POST | /projects/{slug}/tickets/{id}/claim | Agent claims ticket (fails if blocked) |
+| POST | /projects/{slug}/tickets/{id}/complete | Complete with evidence (summary required) |
 | POST | /projects/{slug}/tickets/{id}/cost | Report agent cost |
 | POST | /projects/{slug}/tickets/{id}/notes | Post agent notes |
 | POST | /projects/{slug}/tickets/{id}/criteria/{cid} | Report criterion result |
 | GET | /projects/{slug}/tickets/{id}/log | Get execution log |
 | POST | /projects/{slug}/tickets/{id}/log | Append log entry |
+| POST | /projects/{slug}/tickets/{id}/links | Link tickets (duplicates/supersedes/related) |
+| DELETE | /projects/{slug}/tickets/{id}/links/{type}/{target} | Remove a link |
+| GET | /projects/{slug}/ignite | Agent session briefing |
+| POST | /projects/{slug}/memories | Store a project memory |
+| GET | /projects/{slug}/memories | List project memories |
+| DELETE | /projects/{slug}/memories/{id} | Delete a project memory |
 | GET | /projects/{slug}/analytics | Get analytics summary |
 | GET | /projects/{slug}/analytics/export | Export tickets as CSV |
 | GET | /onboarding | This document |
@@ -243,22 +272,34 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | ` + "`" + `hadron serve` + "`" + ` | Start the API server |
 | ` + "`" + `hadron migrate up/down` + "`" + ` | Run database migrations |
 | ` + "`" + `hadron mcp-server` + "`" + ` | Start MCP server for Claude Code |
-| ` + "`" + `hadron next` + "`" + ` | Get next ready ticket |
+| ` + "`" + `hadron ignite` + "`" + ` | Session briefing: notes, your work, ready queue |
+| ` + "`" + `hadron next` + "`" + ` | Get next ready ticket (skips blocked) |
+| ` + "`" + `hadron search "query"` + "`" + ` | Similarity search — duplicate check before creating |
 | ` + "`" + `hadron claim <id>` + "`" + ` | Claim a ticket |
 | ` + "`" + `hadron spec <id>` + "`" + ` | Read a spec |
 | ` + "`" + `hadron ticket <id>` + "`" + ` | Read a ticket |
 | ` + "`" + `hadron tickets` + "`" + ` | List tickets |
 | ` + "`" + `hadron note <id> "msg"` + "`" + ` | Post agent notes |
 | ` + "`" + `hadron criterion <id> <cid> pass/fail "notes"` + "`" + ` | Report criterion |
-| ` + "`" + `hadron cost <id> --dollars 0.50` + "`" + ` | Report cost |
-| ` + "`" + `hadron done <id> --branch name --summary "msg"` + "`" + ` | Complete ticket |
-| ` + "`" + `hadron log <id> "event_type" "message"` + "`" + ` | Append log entry |
+| ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N` + "`" + ` | Report cost |
+| ` + "`" + `hadron done <id> --summary="msg" [--commit=SHA] [--verified="how"]` + "`" + ` | Complete with evidence (summary required) |
+| ` + "`" + `hadron link <id> <duplicates\|supersedes\|related> <target>` + "`" + ` | Link two tickets |
+| ` + "`" + `hadron unlink <id> <type> <target>` + "`" + ` | Remove a link |
+| ` + "`" + `hadron remember "insight"` + "`" + ` | Store a durable project memory |
+| ` + "`" + `hadron memories` + "`" + ` | List project memories |
+| ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory |
+| ` + "`" + `hadron log <id> "message"` + "`" + ` | Append log entry |
 
 ## Tips
 
 - **Specs before tickets**: Always write a spec first. Tickets without specs lack context, which causes agent failures.
 - **Clear acceptance criteria**: Each criterion should be independently verifiable. Use IDs like ` + "`" + `ac-1` + "`" + `, ` + "`" + `ac-2` + "`" + `.
 - **Set tickets to ready**: Agents can only pick up tickets in ` + "`" + `ready` + "`" + ` status. Transition tickets when they are well-specified.
+- **Search before filing**: ` + "`" + `hadron search` + "`" + ` ranks existing tickets by similarity — a score ≥ 0.5 usually means the work is already tracked.
+- **Idempotency keys on create**: send an ` + "`" + `Idempotency-Key` + "`" + ` header so retried requests return the original ticket instead of duplicating it.
+- **Demand evidence**: completion requires a summary; ask agents for ` + "`" + `--commit` + "`" + ` and ` + "`" + `--verified` + "`" + ` too, then audit the Completion Evidence card on the ticket page.
+- **Model dependencies**: blocked tickets are skipped by ` + "`" + `next` + "`" + ` and cannot be claimed until their blockers are done.
+- **Accumulate memory**: have agents ` + "`" + `remember` + "`" + ` conventions and gotchas — every future session's ignite briefing starts with them.
 - **Monitor costs**: Check the Analytics dashboard to track spend per agent and per ticket type.
 - **Use labels**: Add labels to tickets for filtering (e.g., ` + "`" + `["backend", "auth"]` + "`" + `).
 `
