@@ -11,8 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUpdateProject, useRotateKey } from "@/hooks/use-projects";
-import { buildAgentOnboarding } from "@/lib/agent-onboarding";
+import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboarding";
 import { copyText } from "@/lib/clipboard";
 import type { Project } from "@/lib/types";
 import { Settings, Check, Copy, KeyRound, Bot } from "lucide-react";
@@ -29,6 +30,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [newKey, setNewKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [onboardingMode, setOnboardingMode] = useState<OnboardingMode>("mcp");
   const [copyFailed, setCopyFailed] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -84,7 +86,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
     }
   }
 
-  const onboardingSnippet = buildAgentOnboarding(project, newKey);
+  const onboardingSnippet = buildAgentOnboarding(project, newKey, onboardingMode);
 
   async function handleCopySnippet() {
     if (await copyText(onboardingSnippet, contentRef.current)) {
@@ -103,7 +105,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
           <Settings className="h-5 w-5 text-muted-foreground" />
         </button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+      <DialogContent className="max-h-[85vh] sm:max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Project Settings</DialogTitle>
           <DialogDescription>
@@ -237,21 +239,39 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 <Bot className="h-4 w-4" />
                 Agent Onboarding
               </p>
-              <Button variant="outline" size="sm" onClick={handleCopySnippet}>
-                {copiedSnippet ? (
-                  <>
-                    <Check className="mr-1 h-4 w-4" /> Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="mr-1 h-4 w-4" /> Copy
-                  </>
-                )}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Tabs
+                  value={onboardingMode}
+                  onValueChange={(v) => setOnboardingMode(v as OnboardingMode)}
+                >
+                  <TabsList className="h-8">
+                    <TabsTrigger value="mcp" className="px-3 text-xs">
+                      MCP
+                    </TabsTrigger>
+                    <TabsTrigger value="rest" className="px-3 text-xs">
+                      REST API
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Button variant="outline" size="sm" onClick={handleCopySnippet}>
+                  {copiedSnippet ? (
+                    <>
+                      <Check className="mr-1 h-4 w-4" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="mr-1 h-4 w-4" /> Copy
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
             <p className="text-xs text-muted-foreground">
               Paste this into a coding agent's prompt or CLAUDE.md to connect
               it to this project.
+              {onboardingMode === "mcp"
+                ? " MCP registers 16 Hadron tools with Claude Code."
+                : " REST is curl-only — lowest token overhead, nothing to install."}
               {!newKey && " Rotate the key above first to embed a working API key."}
             </p>
             <Textarea
