@@ -22,6 +22,13 @@ type AnalyticsOverview struct {
 	TotalCostByType  []CostBreakdown  `json:"total_cost_by_type"`
 	WeeklyCost       float64          `json:"weekly_cost"`
 	WeeklyCostByType []CostBreakdown  `json:"weekly_cost_by_type"`
+	WeeklyCostByDay  []DailyCostPoint `json:"weekly_cost_by_day"`
+}
+
+// DailyCostPoint is one calendar day of spend, used for the This Week heatmap.
+type DailyCostPoint struct {
+	Date    string  `json:"date"`
+	Dollars float64 `json:"dollars"`
 }
 
 // VelocityPoint is a single day in the velocity chart.

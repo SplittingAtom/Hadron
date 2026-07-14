@@ -131,6 +131,38 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 		o.WeeklyCostByType = append(o.WeeklyCostByType, b)
 	}
 
+	// Weekly cost by calendar day — a dense 7-point series (today-6 .. today)
+	// with zero-spend days filled, for the This Week heatmap.
+	now := time.Now()
+	startDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
+	dayRows, err := r.pool.Query(ctx,
+		`SELECT updated_at::date AS day, COALESCE(SUM((cost->>'dollars')::numeric), 0)
+		 FROM tickets
+		 WHERE project_id = $1 AND cost IS NOT NULL AND updated_at >= $2
+		 GROUP BY day`,
+		projectID, startDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer dayRows.Close()
+	byDay := make(map[string]float64)
+	for dayRows.Next() {
+		var day time.Time
+		var dollars float64
+		if err := dayRows.Scan(&day, &dollars); err != nil {
+			return nil, err
+		}
+		byDay[day.Format("2006-01-02")] = dollars
+	}
+	if err := dayRows.Err(); err != nil {
+		return nil, err
+	}
+	for i := 0; i < 7; i++ {
+		d := startDay.AddDate(0, 0, i).Format("2006-01-02")
+		o.WeeklyCostByDay = append(o.WeeklyCostByDay, models.DailyCostPoint{Date: d, Dollars: byDay[d]})
+	}
+
 	return o, nil
 }
 

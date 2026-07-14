@@ -48,7 +48,7 @@ import {
   ChevronsRight,
   Plus,
 } from "lucide-react";
-import type { TicketStatus, TicketType, PriorityLevel, SubProject, CostBreakdown, StatusCount } from "@/lib/types";
+import type { TicketStatus, TicketType, PriorityLevel, SubProject, CostBreakdown, StatusCount, DailyCostPoint } from "@/lib/types";
 
 const PER_PAGE = 25;
 
@@ -236,8 +236,8 @@ export function DashboardPage() {
               </div>
               <DollarSign className="h-5 w-5 shrink-0 text-muted-foreground" />
             </div>
-            {overview.weekly_cost_by_type && overview.weekly_cost_by_type.length > 0 && (
-              <CostTypeBreakdown items={overview.weekly_cost_by_type} />
+            {overview.weekly_cost_by_day && overview.weekly_cost_by_day.length > 0 && (
+              <WeekSpendHeatmap days={overview.weekly_cost_by_day} />
             )}
           </CardContent>
         </Card>
@@ -609,6 +609,65 @@ function StatusBreakdown({ items }: { items: StatusCount[] }) {
           <span className="font-medium">{item.count}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+// WeekSpendHeatmap renders the last 7 days of spend as a calendar-style
+// heatmap: one cell per day, shaded on a sequential blue ramp (light = little
+// spend, dark = the week's peak). Exact amounts are on hover.
+function WeekSpendHeatmap({ days }: { days: DailyCostPoint[] }) {
+  const max = days.reduce((m, d) => Math.max(m, d.dollars), 0);
+
+  function level(dollars: number): number {
+    if (dollars <= 0) return 0;
+    if (max <= 0) return 1;
+    return Math.min(5, Math.max(1, Math.ceil((dollars / max) * 5)));
+  }
+
+  // Parse "YYYY-MM-DD" as a local date so the weekday label doesn't shift by tz.
+  function localDate(iso: string): Date {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  return (
+    <div className="mt-3">
+      <div className="grid grid-cols-7 gap-1">
+        {days.map((d) => (
+          <div
+            key={d.date}
+            className="aspect-square rounded-[3px] border border-border/60"
+            style={{ backgroundColor: `var(--heat-${level(d.dollars)})` }}
+            title={`${localDate(d.date).toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "short",
+              day: "numeric",
+            })}: $${d.dollars.toFixed(2)}`}
+          />
+        ))}
+      </div>
+      <div className="mt-1 grid grid-cols-7 gap-1">
+        {days.map((d) => (
+          <span
+            key={d.date}
+            className="text-center text-[10px] tabular-nums text-muted-foreground"
+          >
+            {localDate(d.date).toLocaleDateString(undefined, { weekday: "narrow" })}
+          </span>
+        ))}
+      </div>
+      <div className="mt-2 flex items-center justify-end gap-1">
+        <span className="text-[10px] text-muted-foreground">less</span>
+        {[1, 2, 3, 4, 5].map((l) => (
+          <span
+            key={l}
+            className="h-2.5 w-2.5 rounded-[2px] border border-border/60"
+            style={{ backgroundColor: `var(--heat-${l})` }}
+          />
+        ))}
+        <span className="text-[10px] text-muted-foreground">more</span>
+      </div>
     </div>
   );
 }

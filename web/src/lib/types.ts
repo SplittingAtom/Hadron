@@ -223,6 +223,12 @@ export interface AnalyticsOverview {
   total_cost_by_type: CostBreakdown[] | null;
   weekly_cost: number;
   weekly_cost_by_type: CostBreakdown[] | null;
+  weekly_cost_by_day: DailyCostPoint[] | null;
+}
+
+export interface DailyCostPoint {
+  date: string;
+  dollars: number;
 }
 
 export interface VelocityPoint {
