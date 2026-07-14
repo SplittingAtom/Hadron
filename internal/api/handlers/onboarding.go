@@ -166,6 +166,26 @@ ticket exists, update or link it (` + "`" + `hadron link A duplicates B` + "`" +
 creating a duplicate. Learned something durable? ` + "`" + `hadron remember "insight"` + "`" + `.
 ` + "```" + `
 
+#### REST only (lowest token overhead)
+
+MCP tool schemas cost every session a fixed chunk of context before any work
+happens. Agents that can run shell commands can skip MCP entirely and drive
+the REST API with curl — nothing is preloaded, and the compact curl-first
+reference is fetched only when needed:
+
+` + "```" + `bash
+curl -s http://localhost:18881/api/v1/agent-api
+` + "```" + `
+
+Add one line to your agent's prompt or ` + "`" + `CLAUDE.md` + "`" + `:
+
+` + "```" + `markdown
+This project tracks work in Hadron. Use the REST API with curl
+(X-API-Key: $HADRON_API_KEY, endpoints under
+$HADRON_API_URL/api/v1/projects/$HADRON_PROJECT). Reference:
+curl -s $HADRON_API_URL/api/v1/agent-api
+` + "```" + `
+
 ### 6. Agent Workflow
 
 Once configured, an agent follows this flow:
@@ -284,6 +304,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | GET | /projects/{slug}/analytics | Get analytics summary |
 | GET | /projects/{slug}/analytics/export | Export tickets as CSV |
 | GET | /onboarding | This document |
+| GET | /agent-api | Compact curl-first REST reference for agents |
 
 ## CLI Commands
 

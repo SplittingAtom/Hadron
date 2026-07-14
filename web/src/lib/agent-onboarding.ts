@@ -51,6 +51,19 @@ claude mcp add hadron \\
   -- hadron mcp-server
 \`\`\`
 
+Lowest token overhead — skip MCP and use the REST API directly with curl.
+Nothing is loaded into context up front; fetch the compact reference on
+demand:
+
+\`\`\`bash
+curl -s ${url}/api/v1/agent-api   # full curl-first reference (~1 page)
+\`\`\`
+
+All agent endpoints live under \`${url}/api/v1/projects/${project.slug}\`
+with header \`X-API-Key: $HADRON_API_KEY\`. Core loop: GET /ignite →
+GET /tickets/next → POST /tickets/{id}/claim → POST .../log, .../notes,
+.../criteria/{ac-id} → POST .../complete → POST .../cost.
+
 ### Workflow
 
 1. Start every session with \`hadron ignite\` (MCP: \`hadron_ignite\`) — it briefs you on remembered project notes, your in-progress work, and the ready queue.
@@ -61,6 +74,6 @@ claude mcp add hadron \\
 6. Before filing new work, \`hadron search "draft title"\` — if a similar ticket exists, update or link it (\`hadron link A duplicates B\`) instead of duplicating. When creating via API, always send an Idempotency-Key header.
 7. Learned a durable convention, gotcha, or decision? \`hadron remember "insight"\` — future sessions start with it.
 
-Ticket IDs like ${project.code ? `${project.code}-7` : "HDN-7"} work everywhere a UUID does. Full guide: ${url}/api/v1/onboarding
+Ticket IDs like ${project.code ? `${project.code}-7` : "HDN-7"} work everywhere a UUID does. Full guide: ${url}/api/v1/onboarding · REST reference: ${url}/api/v1/agent-api
 `;
 }

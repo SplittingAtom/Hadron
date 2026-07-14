@@ -1,0 +1,167 @@
+package handlers
+
+import "net/http"
+
+// AgentAPIHandler serves the compact REST reference for agents that work
+// Hadron over plain HTTP instead of the MCP server. The MCP tool schemas
+// cost every session a fixed context overhead; this document is fetched
+// on demand and covers the same workflow with curl.
+type AgentAPIHandler struct{}
+
+func NewAgentAPIHandler() *AgentAPIHandler {
+	return &AgentAPIHandler{}
+}
+
+const agentAPIMarkdown = `# Hadron Agent REST API — Compact Reference
+
+Work Hadron tickets with plain HTTP. Same capabilities as the MCP server,
+zero tool-schema overhead: fetch this document only when you need it.
+
+## Setup
+
+` + "```" + `bash
+export HADRON_API_URL=http://localhost:18881   # Hadron server
+export HADRON_PROJECT=my-project               # project slug
+export HADRON_API_KEY=hdn_proj_...             # project API key
+BASE="$HADRON_API_URL/api/v1/projects/$HADRON_PROJECT"
+AUTH="X-API-Key: $HADRON_API_KEY"
+` + "```" + `
+
+Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` + "`" + `-H "Content-Type: application/json"` + "`" + `.
+
+## Conventions
+
+- Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `.
+- Errors: non-2xx with ` + "`" + `{"error": {"code": "...", "message": "..."}}` + "`" + ` — the message states what to fix (e.g. names the blockers preventing a claim).
+- Ticket IDs: display IDs (` + "`" + `CAT-7` + "`" + `) and UUIDs are interchangeable in every path below.
+- Ticket JSON is large. Trim with jq to keep your context lean:
+  ` + "`" + `| jq '.data | {display_id, title, status, priority, description, acceptance_criteria, spec_id}'` + "`" + `
+
+## The work loop
+
+` + "```" + `bash
+# 1. Orient — start EVERY session here. Markdown briefing: project memories,
+#    your in-progress work, ready queue, blocked work, recent completions.
+curl -s -H "$AUTH" "$BASE/ignite?agent=my-agent" | jq -r .data.content
+
+# 2. Next ready ticket, highest priority first. Blocked tickets are skipped.
+#    404 = queue empty. Optional filters: ?type=bug&priority=high
+curl -s -H "$AUTH" "$BASE/tickets/next" \
+  | jq '.data | {display_id, title, priority, description, acceptance_criteria, spec_id}'
+
+# 3. Claim it (status -> in_progress). 400 if blocked (message names the
+#    blockers) or not in ready/assigned/changes_requested.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/claim" \
+  -d '{"agent_id": "my-agent", "agent_provider": "claude-code"}'
+
+# 4. Read the linked spec (UUID from the ticket's spec_id) before coding.
+curl -s -H "$AUTH" "$BASE/specs/<spec_id>" \
+  | jq '.data | {title, goals, architecture, constraints, acceptance_criteria}'
+
+# 5. Report while you work.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/log" -d '{"event_type": "progress", "message": "Auth middleware wired, tests next"}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/notes" -d '{"notes": "## Approach\nUsed middleware X because..."}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/criteria/ac-1" -d '{"passed": true, "notes": "verified via go test"}'
+
+# 6. Complete with evidence (status -> in_review). summary is REQUIRED;
+#    ticket must be in_progress.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/complete" \
+  -d '{"summary": "Added OAuth provider; files X,Y; chose Z because...",
+       "commit_sha": "abc1234", "branch": "feat/oauth",
+       "verification": "go test ./... — 42/42 passed"}'
+
+# 7. Report cost.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/cost" \
+  -d '{"tokens_in": 50000, "tokens_out": 9000, "dollars": 0.42, "model": "claude-sonnet-4-5"}'
+` + "```" + `
+
+## Filing new work
+
+` + "```" + `bash
+# ALWAYS search first — score >= 0.5 usually means the work already exists;
+# update or link the existing ticket instead of duplicating.
+curl -s -H "$AUTH" "$BASE/tickets/search?q=login+redirect+loop&limit=5" \
+  | jq '.data.items[] | {display_id, title, status, score}'
+
+# Create with an Idempotency-Key (stable slug for this logical ticket) so
+# retries return the original (200) instead of duplicating (201 on create).
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: fix-login-redirect-loop" "$BASE/tickets" \
+  -d '{"title": "Fix login redirect loop", "description": "Context a fresh agent needs...",
+       "ticket_type": "bug", "priority": "high",
+       "acceptance_criteria": [{"id": "ac-1", "description": "Login lands on dashboard"}]}'
+
+# Mark a relationship after search finds overlap.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-9/links" -d '{"ticket_id": "CAT-7", "link_type": "duplicates"}'
+
+# Store a durable insight — shown at the top of every future ignite briefing.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/memories" -d '{"body": "Migrations run via docker compose exec api hadron migrate up"}'
+` + "```" + `
+
+## Endpoint reference
+
+Bodies shown are complete; fields marked * are required.
+
+| Endpoint | Body / params | Notes |
+|---|---|---|
+| GET /ignite?agent= | — | Briefing markdown in data.content |
+| GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked |
+| GET /tickets | ?status= ?type= ?priority= ?spec_id= ?assigned_to= ?page= ?per_page= | Filters comma-separable |
+| GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
+| GET /tickets/{id} | — | Full detail incl. criteria, links, evidence |
+| POST /tickets | {title*, description*, ticket_type, priority, spec_id, acceptance_criteria, effort, labels} + Idempotency-Key header | 201 created / 200 idempotent replay |
+| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress |
+| POST /tickets/{id}/transition | {status*} | See status flow below |
+| POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
+| POST /tickets/{id}/log | {event_type, message*, metadata} | event_type: started, progress, thought, error, completed |
+| GET /tickets/{id}/log | — | Newest first, paginated |
+| POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
+| POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
+| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model} | Numbers, not strings |
+| POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
+| DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
+| GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
+| GET /specs | ?status= | List specs |
+| POST /memories | {body*} | Max 4000 chars, one fact each |
+| GET /memories | — | List project memories |
+
+## Status flow
+
+` + "```" + `
+backlog -> ready -> assigned -> in_progress -> in_review -> done
+                                in_progress -> blocked -> in_progress | ready
+                                in_review -> changes_requested -> in_progress | ready
+` + "```" + `
+
+Agents pick up ` + "`" + `ready` + "`" + ` tickets only; humans promote backlog -> ready and review in_review -> done.
+
+## Rules
+
+1. ` + "`" + `ignite` + "`" + ` first, every session — it replaces several list calls.
+2. Search before creating; link or update near-duplicates instead of filing new ones.
+3. Always send Idempotency-Key when creating tickets.
+4. Completion is an auditable claim: summary required, include commit SHA and how you verified.
+5. Report cost after completing.
+6. ` + "`" + `remember` + "`" + ` durable conventions and gotchas — future sessions start with them.
+`
+
+func (h *AgentAPIHandler) Get(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("format") == "json" {
+		writeJSON(w, r, http.StatusOK, map[string]string{
+			"content": agentAPIMarkdown,
+			"format":  "markdown",
+		})
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Write([]byte(agentAPIMarkdown))
+}

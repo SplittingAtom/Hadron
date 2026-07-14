@@ -90,6 +90,7 @@ func runServer() {
 	igniteHandler := handlers.NewIgniteHandler(igniteSvc)
 	memoryHandler := handlers.NewMemoryHandler(memoryRepo)
 	onboardingHandler := handlers.NewOnboardingHandler()
+	agentAPIHandler := handlers.NewAgentAPIHandler()
 	suggestionRepo := repository.NewSuggestionRepo(pool)
 	suggestionHandler := handlers.NewSuggestionHandler(suggestionRepo, projectRepo)
 	activityRepo := repository.NewActivityRepo(pool)
@@ -108,6 +109,7 @@ func runServer() {
 		IgniteHandler:      igniteHandler,
 		MemoryHandler:      memoryHandler,
 		OnboardingHandler:  onboardingHandler,
+		AgentAPIHandler:    agentAPIHandler,
 		SuggestionHandler:  suggestionHandler,
 		ActivityHandler:    activityHandler,
 		StaticFS:           web.DistFS(),
