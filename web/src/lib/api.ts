@@ -1,4 +1,6 @@
 import type {
+  ApiKey,
+  ApiKeyWithSecret,
   Project,
   ProjectCreateRequest,
   ProjectCreateResponse,
@@ -98,10 +100,18 @@ export const projects = {
     }),
   delete: (slug: string) =>
     request<void>(`/projects/${slug}`, { method: "DELETE" }),
-  rotateKey: (slug: string) =>
-    request<{ api_key: string }>(`/projects/${slug}/rotate-key`, {
+  listKeys: (slug: string) => request<ApiKey[]>(`/projects/${slug}/keys`),
+  createKey: (slug: string, name: string) =>
+    request<ApiKeyWithSecret>(`/projects/${slug}/keys`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  rotateKey: (slug: string, keyId: string) =>
+    request<ApiKeyWithSecret>(`/projects/${slug}/keys/${keyId}/rotate`, {
       method: "POST",
     }),
+  deleteKey: (slug: string, keyId: string) =>
+    request<void>(`/projects/${slug}/keys/${keyId}`, { method: "DELETE" }),
 };
 
 // Sub-projects

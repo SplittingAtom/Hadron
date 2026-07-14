@@ -1,0 +1,128 @@
+package repository
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/splittingatom/hadron/internal/models"
+)
+
+// ErrDuplicateKeyName is returned when a project already has a key with the
+// requested name.
+var ErrDuplicateKeyName = errors.New("a key with that name already exists")
+
+type APIKeyRepo struct {
+	pool *pgxpool.Pool
+}
+
+func NewAPIKeyRepo(pool *pgxpool.Pool) *APIKeyRepo {
+	return &APIKeyRepo{pool: pool}
+}
+
+const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, last_used_at, created_at`
+
+func scanAPIKey(row pgx.Row) (*models.APIKey, error) {
+	k := &models.APIKey{}
+	if err := row.Scan(&k.ID, &k.ProjectID, &k.Name, &k.KeyPrefix, &k.KeyHash, &k.LastUsedAt, &k.CreatedAt); err != nil {
+		return nil, err
+	}
+	return k, nil
+}
+
+// isUniqueViolation reports whether err is a Postgres unique-constraint error
+// for the given constraint name.
+func isUniqueViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505" && pgErr.ConstraintName == constraint
+	}
+	return false
+}
+
+func (r *APIKeyRepo) Create(ctx context.Context, projectID uuid.UUID, k *models.APIKey) error {
+	k.ProjectID = projectID
+	err := r.pool.QueryRow(ctx,
+		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash)
+		 VALUES ($1, $2, $3, $4)
+		 RETURNING id, created_at`,
+		projectID, k.Name, k.KeyPrefix, k.KeyHash,
+	).Scan(&k.ID, &k.CreatedAt)
+	if isUniqueViolation(err, "project_api_keys_project_id_name_key") {
+		return ErrDuplicateKeyName
+	}
+	return err
+}
+
+func (r *APIKeyRepo) List(ctx context.Context, projectID uuid.UUID) ([]models.APIKey, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+apiKeyColumns+` FROM project_api_keys WHERE project_id = $1 ORDER BY created_at ASC`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var keys []models.APIKey
+	for rows.Next() {
+		k, err := scanAPIKey(rows)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, *k)
+	}
+	return keys, rows.Err()
+}
+
+func (r *APIKeyRepo) Count(ctx context.Context, projectID uuid.UUID) (int, error) {
+	var n int
+	err := r.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM project_api_keys WHERE project_id = $1`, projectID,
+	).Scan(&n)
+	return n, err
+}
+
+// GetByPrefix looks up a key by its lookup prefix (used during authentication).
+func (r *APIKeyRepo) GetByPrefix(ctx context.Context, prefix string) (*models.APIKey, error) {
+	row := r.pool.QueryRow(ctx,
+		`SELECT `+apiKeyColumns+` FROM project_api_keys WHERE key_prefix = $1`, prefix,
+	)
+	return scanAPIKey(row)
+}
+
+// UpdateSecret rotates a key's secret in place, keeping its id and name.
+func (r *APIKeyRepo) UpdateSecret(ctx context.Context, projectID, keyID uuid.UUID, prefix, hash string) (*models.APIKey, error) {
+	row := r.pool.QueryRow(ctx,
+		`UPDATE project_api_keys SET key_prefix = $1, key_hash = $2, last_used_at = NULL
+		 WHERE id = $3 AND project_id = $4
+		 RETURNING `+apiKeyColumns,
+		prefix, hash, keyID, projectID,
+	)
+	return scanAPIKey(row)
+}
+
+// TouchLastUsed records that a key was just used to authenticate. Best-effort:
+// callers may ignore the error.
+func (r *APIKeyRepo) TouchLastUsed(ctx context.Context, keyID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE project_api_keys SET last_used_at = NOW() WHERE id = $1`, keyID,
+	)
+	return err
+}
+
+func (r *APIKeyRepo) Delete(ctx context.Context, projectID, keyID uuid.UUID) error {
+	ct, err := r.pool.Exec(ctx,
+		`DELETE FROM project_api_keys WHERE id = $1 AND project_id = $2`, keyID, projectID,
+	)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}

@@ -15,8 +15,6 @@ type Project struct {
 	Repository    string           `json:"repository,omitempty"`
 	DefaultBranch string           `json:"default_branch"`
 	TicketSeq     int              `json:"-"`
-	KeyPrefix     string           `json:"-"`
-	KeyHash       string           `json:"-"`
 	Settings      *ProjectSettings `json:"settings,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`

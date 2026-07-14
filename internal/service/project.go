@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"hash/crc32"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
 	"golang.org/x/crypto/bcrypt"
@@ -15,10 +17,11 @@ import (
 type ProjectService struct {
 	repo    *repository.ProjectRepo
 	subRepo *repository.SubProjectRepo
+	keyRepo *repository.APIKeyRepo
 }
 
-func NewProjectService(repo *repository.ProjectRepo, subRepo *repository.SubProjectRepo) *ProjectService {
-	return &ProjectService{repo: repo, subRepo: subRepo}
+func NewProjectService(repo *repository.ProjectRepo, subRepo *repository.SubProjectRepo, keyRepo *repository.APIKeyRepo) *ProjectService {
+	return &ProjectService{repo: repo, subRepo: subRepo, keyRepo: keyRepo}
 }
 
 func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectRequest) (*models.ProjectWithKey, error) {
@@ -44,13 +47,17 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 		Description:   req.Description,
 		Repository:    req.Repository,
 		DefaultBranch: req.DefaultBranch,
-		KeyPrefix:     prefix,
-		KeyHash:       hash,
 		Settings:      req.Settings,
 	}
 
 	if err := s.repo.Create(ctx, p); err != nil {
 		return nil, err
+	}
+
+	// Every project starts with one key named "default".
+	k := &models.APIKey{Name: "default", KeyPrefix: prefix, KeyHash: hash}
+	if err := s.keyRepo.Create(ctx, p.ID, k); err != nil {
+		return nil, fmt.Errorf("create default API key: %w", err)
 	}
 
 	return &models.ProjectWithKey{
@@ -75,17 +82,95 @@ func (s *ProjectService) Delete(ctx context.Context, slug string) error {
 	return s.repo.Delete(ctx, slug)
 }
 
-func (s *ProjectService) RotateKey(ctx context.Context, slug string) (string, error) {
+// ErrKeyLimitReached is returned when a project already holds the maximum
+// number of API keys.
+var ErrKeyLimitReached = fmt.Errorf("project has reached the maximum of %d API keys", models.MaxAPIKeysPerProject)
+
+// ErrLastKey is returned when deleting a key would leave the project with none.
+var ErrLastKey = fmt.Errorf("cannot delete the last remaining API key")
+
+// ListKeys returns a project's API keys (metadata only — never the secret).
+func (s *ProjectService) ListKeys(ctx context.Context, slug string) ([]models.APIKey, error) {
+	p, err := s.repo.GetBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	return s.keyRepo.List(ctx, p.ID)
+}
+
+// CreateKey mints a new named key for the project, enforcing the per-project
+// cap. The plaintext secret is returned exactly once.
+func (s *ProjectService) CreateKey(ctx context.Context, slug, name string) (*models.APIKeyWithSecret, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("key name is required")
+	}
+	if len(name) > 100 {
+		return nil, fmt.Errorf("key name must be 100 characters or fewer")
+	}
+
+	p, err := s.repo.GetBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+
+	count, err := s.keyRepo.Count(ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if count >= models.MaxAPIKeysPerProject {
+		return nil, ErrKeyLimitReached
+	}
+
 	apiKey, prefix, hash, err := generateAPIKey()
 	if err != nil {
-		return "", fmt.Errorf("generate API key: %w", err)
+		return nil, fmt.Errorf("generate API key: %w", err)
 	}
 
-	if err := s.repo.UpdateKey(ctx, slug, prefix, hash); err != nil {
-		return "", err
+	k := &models.APIKey{Name: name, KeyPrefix: prefix, KeyHash: hash}
+	if err := s.keyRepo.Create(ctx, p.ID, k); err != nil {
+		return nil, err
 	}
 
-	return apiKey, nil
+	return &models.APIKeyWithSecret{APIKey: *k, Secret: apiKey}, nil
+}
+
+// RotateKey regenerates the secret for an existing key, keeping its id and name.
+func (s *ProjectService) RotateKey(ctx context.Context, slug string, keyID uuid.UUID) (*models.APIKeyWithSecret, error) {
+	p, err := s.repo.GetBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+
+	apiKey, prefix, hash, err := generateAPIKey()
+	if err != nil {
+		return nil, fmt.Errorf("generate API key: %w", err)
+	}
+
+	k, err := s.keyRepo.UpdateSecret(ctx, p.ID, keyID, prefix, hash)
+	if err != nil {
+		return nil, err
+	}
+
+	return &models.APIKeyWithSecret{APIKey: *k, Secret: apiKey}, nil
+}
+
+// DeleteKey revokes a key. A project must always retain at least one key.
+func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.UUID) error {
+	p, err := s.repo.GetBySlug(ctx, slug)
+	if err != nil {
+		return err
+	}
+
+	count, err := s.keyRepo.Count(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if count <= 1 {
+		return ErrLastKey
+	}
+
+	return s.keyRepo.Delete(ctx, p.ID, keyID)
 }
 
 // AuthenticateKey validates an API key and returns the associated project.
@@ -95,16 +180,19 @@ func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*m
 		return nil, fmt.Errorf("invalid API key format")
 	}
 
-	p, err := s.repo.GetByKeyPrefix(ctx, prefix)
+	k, err := s.keyRepo.GetByPrefix(ctx, prefix)
 	if err != nil {
 		return nil, fmt.Errorf("invalid API key")
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(p.KeyHash), []byte(apiKey)); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(k.KeyHash), []byte(apiKey)); err != nil {
 		return nil, fmt.Errorf("invalid API key")
 	}
 
-	return p, nil
+	// Best-effort usage timestamp; never fail auth on this.
+	_ = s.keyRepo.TouchLastUsed(ctx, k.ID)
+
+	return s.repo.GetByID(ctx, k.ProjectID)
 }
 
 // generateAPIKey creates a new API key with format: hdn_proj_{random}_{checksum}

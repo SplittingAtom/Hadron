@@ -84,7 +84,14 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 			r.Get("/", cfg.ProjectHandler.Get)
 			r.Patch("/", cfg.ProjectHandler.Update)
 			r.Delete("/", cfg.ProjectHandler.Delete)
-			r.Post("/rotate-key", cfg.ProjectHandler.RotateKey)
+
+			// API keys (up to 10 named keys per project)
+			r.Route("/keys", func(r chi.Router) {
+				r.Get("/", cfg.ProjectHandler.ListKeys)
+				r.Post("/", cfg.ProjectHandler.CreateKey)
+				r.Post("/{keyID}/rotate", cfg.ProjectHandler.RotateKey)
+				r.Delete("/{keyID}", cfg.ProjectHandler.DeleteKey)
+			})
 
 			// Sub-projects
 			r.Route("/sub-projects", func(r chi.Router) {

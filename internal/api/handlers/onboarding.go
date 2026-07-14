@@ -273,7 +273,10 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | GET | /projects/{slug} | Get project details |
 | PATCH | /projects/{slug} | Update project |
 | DELETE | /projects/{slug} | Delete project |
-| POST | /projects/{slug}/rotate-key | Rotate API key |
+| GET | /projects/{slug}/keys | List API keys |
+| POST | /projects/{slug}/keys | Create a named API key (max 10) |
+| POST | /projects/{slug}/keys/{id}/rotate | Rotate an API key |
+| DELETE | /projects/{slug}/keys/{id} | Revoke an API key |
 | POST | /projects/{slug}/specs | Create spec |
 | GET | /projects/{slug}/specs | List specs |
 | GET | /projects/{slug}/specs/{id} | Get spec |

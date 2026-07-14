@@ -5,8 +5,10 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/repository"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -94,12 +96,84 @@ func (h *ProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *ProjectHandler) ListKeys(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	keys, err := h.svc.ListKeys(r.Context(), slug)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list keys")
+		return
+	}
+	if keys == nil {
+		keys = []models.APIKey{}
+	}
+	writeJSON(w, r, http.StatusOK, keys)
+}
+
+func (h *ProjectHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	var req models.CreateAPIKeyRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+
+	key, err := h.svc.CreateKey(r.Context(), slug, req.Name)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrKeyLimitReached):
+			writeError(w, r, http.StatusConflict, "KEY_LIMIT_REACHED", err.Error())
+		case errors.Is(err, repository.ErrDuplicateKeyName):
+			writeError(w, r, http.StatusConflict, "DUPLICATE_KEY_NAME", err.Error())
+		default:
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		}
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, key)
+}
+
 func (h *ProjectHandler) RotateKey(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
-	apiKey, err := h.svc.RotateKey(r.Context(), slug)
+	keyID, err := uuid.Parse(chi.URLParam(r, "keyID"))
 	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid key ID")
+		return
+	}
+
+	key, err := h.svc.RotateKey(r.Context(), slug, keyID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
+			return
+		}
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]string{"api_key": apiKey})
+	writeJSON(w, r, http.StatusOK, key)
+}
+
+func (h *ProjectHandler) DeleteKey(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	keyID, err := uuid.Parse(chi.URLParam(r, "keyID"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid key ID")
+		return
+	}
+
+	if err := h.svc.DeleteKey(r.Context(), slug, keyID); err != nil {
+		switch {
+		case errors.Is(err, service.ErrLastKey):
+			writeError(w, r, http.StatusConflict, "LAST_KEY", err.Error())
+		case errors.Is(err, pgx.ErrNoRows):
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
+		default:
+			writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to delete key")
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -33,8 +33,37 @@ export function useUpdateProject(slug: string) {
   });
 }
 
-export function useRotateKey(slug: string) {
+export function useProjectKeys(slug: string, enabled = true) {
+  return useQuery({
+    queryKey: ["projects", slug, "keys"],
+    queryFn: () => projects.listKeys(slug),
+    enabled: enabled && !!slug,
+  });
+}
+
+export function useCreateKey(slug: string) {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => projects.rotateKey(slug),
+    mutationFn: (name: string) => projects.createKey(slug, name),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["projects", slug, "keys"] }),
+  });
+}
+
+export function useRotateKey(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (keyId: string) => projects.rotateKey(slug, keyId),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["projects", slug, "keys"] }),
+  });
+}
+
+export function useDeleteKey(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (keyId: string) => projects.deleteKey(slug, keyId),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["projects", slug, "keys"] }),
   });
 }

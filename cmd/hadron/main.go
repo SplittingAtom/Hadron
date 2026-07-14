@@ -67,6 +67,7 @@ func runServer() {
 
 	// Initialize repositories
 	projectRepo := repository.NewProjectRepo(pool)
+	apiKeyRepo := repository.NewAPIKeyRepo(pool)
 	subProjectRepo := repository.NewSubProjectRepo(pool)
 	specRepo := repository.NewSpecRepo(pool)
 	ticketRepo := repository.NewTicketRepo(pool)
@@ -75,7 +76,7 @@ func runServer() {
 	memoryRepo := repository.NewMemoryRepo(pool)
 
 	// Initialize services
-	projectSvc := service.NewProjectService(projectRepo, subProjectRepo)
+	projectSvc := service.NewProjectService(projectRepo, subProjectRepo, apiKeyRepo)
 	specSvc := service.NewSpecService(specRepo)
 	ticketSvc := service.NewTicketService(ticketRepo, projectRepo, execLogRepo)
 	analyticsSvc := service.NewAnalyticsService(analyticsRepo)

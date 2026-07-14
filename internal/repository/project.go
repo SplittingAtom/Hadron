@@ -31,10 +31,10 @@ func (r *ProjectRepo) Create(ctx context.Context, p *models.Project) error {
 	}
 
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO projects (name, slug, code, description, repository, default_branch, key_prefix, key_hash, settings)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`INSERT INTO projects (name, slug, code, description, repository, default_branch, settings)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 RETURNING id, created_at, updated_at`,
-		p.Name, p.Slug, code, p.Description, p.Repository, p.DefaultBranch, p.KeyPrefix, p.KeyHash, settingsJSON,
+		p.Name, p.Slug, code, p.Description, p.Repository, p.DefaultBranch, settingsJSON,
 	).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
 }
 
@@ -44,7 +44,7 @@ func scanProject(row pgx.Row) (*models.Project, error) {
 	var code *string
 
 	err := row.Scan(&p.ID, &p.Name, &p.Slug, &code, &p.Description, &p.Repository, &p.DefaultBranch,
-		&p.TicketSeq, &p.KeyPrefix, &p.KeyHash, &settingsJSON, &p.CreatedAt, &p.UpdatedAt)
+		&p.TicketSeq, &settingsJSON, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -62,18 +62,11 @@ func scanProject(row pgx.Row) (*models.Project, error) {
 	return p, nil
 }
 
-const projectAllColumns = `id, name, slug, code, description, repository, default_branch, ticket_seq, key_prefix, key_hash, settings, created_at, updated_at`
+const projectAllColumns = `id, name, slug, code, description, repository, default_branch, ticket_seq, settings, created_at, updated_at`
 
 func (r *ProjectRepo) GetBySlug(ctx context.Context, slug string) (*models.Project, error) {
 	row := r.pool.QueryRow(ctx,
 		fmt.Sprintf(`SELECT %s FROM projects WHERE slug = $1`, projectAllColumns), slug,
-	)
-	return scanProject(row)
-}
-
-func (r *ProjectRepo) GetByKeyPrefix(ctx context.Context, prefix string) (*models.Project, error) {
-	row := r.pool.QueryRow(ctx,
-		fmt.Sprintf(`SELECT %s FROM projects WHERE key_prefix = $1`, projectAllColumns), prefix,
 	)
 	return scanProject(row)
 }
@@ -162,14 +155,6 @@ func (r *ProjectRepo) Update(ctx context.Context, slug string, req models.Update
 	).Scan(&p.UpdatedAt)
 
 	return p, err
-}
-
-func (r *ProjectRepo) UpdateKey(ctx context.Context, slug, keyPrefix, keyHash string) error {
-	_, err := r.pool.Exec(ctx,
-		`UPDATE projects SET key_prefix=$1, key_hash=$2 WHERE slug=$3`,
-		keyPrefix, keyHash, slug,
-	)
-	return err
 }
 
 func (r *ProjectRepo) Delete(ctx context.Context, slug string) error {

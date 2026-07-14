@@ -12,11 +12,36 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useUpdateProject, useRotateKey } from "@/hooks/use-projects";
+import {
+  useUpdateProject,
+  useProjectKeys,
+  useCreateKey,
+  useRotateKey,
+  useDeleteKey,
+} from "@/hooks/use-projects";
 import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboarding";
 import { copyText } from "@/lib/clipboard";
-import type { Project } from "@/lib/types";
-import { Settings, Check, Copy, KeyRound, Bot } from "lucide-react";
+import type { ApiKeyWithSecret, Project } from "@/lib/types";
+import {
+  Settings,
+  Check,
+  Copy,
+  KeyRound,
+  Bot,
+  Plus,
+  RotateCw,
+  Trash2,
+} from "lucide-react";
+
+const MAX_KEYS = 10;
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
 
 export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [open, setOpen] = useState(false);
@@ -26,16 +51,27 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [defaultBranch, setDefaultBranch] = useState(project.default_branch);
   const [saved, setSaved] = useState(false);
 
-  const [confirmRotate, setConfirmRotate] = useState(false);
-  const [newKey, setNewKey] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  // API keys
+  const [newKeyName, setNewKeyName] = useState("");
+  const [revealed, setRevealed] = useState<ApiKeyWithSecret | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [confirmRotateId, setConfirmRotateId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Agent onboarding
   const [copiedSnippet, setCopiedSnippet] = useState(false);
-  const [onboardingMode, setOnboardingMode] = useState<OnboardingMode>("mcp");
   const [copyFailed, setCopyFailed] = useState(false);
+  const [onboardingMode, setOnboardingMode] = useState<OnboardingMode>("mcp");
   const contentRef = useRef<HTMLDivElement>(null);
 
   const updateMutation = useUpdateProject(project.slug);
-  const rotateMutation = useRotateKey(project.slug);
+  const keysQuery = useProjectKeys(project.slug, open);
+  const createKeyMutation = useCreateKey(project.slug);
+  const rotateKeyMutation = useRotateKey(project.slug);
+  const deleteKeyMutation = useDeleteKey(project.slug);
+
+  const keys = keysQuery.data ?? [];
+  const atCap = keys.length >= MAX_KEYS;
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
@@ -45,11 +81,14 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
       setRepository(project.repository ?? "");
       setDefaultBranch(project.default_branch);
       setSaved(false);
-      setConfirmRotate(false);
-      setNewKey(null);
-      setCopied(false);
+      setNewKeyName("");
+      setRevealed(null);
+      setConfirmRotateId(null);
+      setConfirmDeleteId(null);
       updateMutation.reset();
-      rotateMutation.reset();
+      createKeyMutation.reset();
+      rotateKeyMutation.reset();
+      deleteKeyMutation.reset();
     }
   }
 
@@ -66,27 +105,51 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
     );
   }
 
-  function handleRotate() {
-    rotateMutation.mutate(undefined, {
+  function handleCreateKey() {
+    const trimmed = newKeyName.trim();
+    if (!trimmed) return;
+    createKeyMutation.mutate(trimmed, {
       onSuccess: (data) => {
-        setNewKey(data.api_key);
-        setConfirmRotate(false);
+        setRevealed(data);
+        setNewKeyName("");
       },
     });
   }
 
-  async function handleCopy() {
-    if (!newKey) return;
-    if (await copyText(newKey, contentRef.current)) {
+  function handleRotate(id: string) {
+    rotateKeyMutation.mutate(id, {
+      onSuccess: (data) => {
+        setRevealed(data);
+        setConfirmRotateId(null);
+      },
+    });
+  }
+
+  function handleDelete(id: string) {
+    deleteKeyMutation.mutate(id, {
+      onSuccess: () => {
+        setConfirmDeleteId(null);
+        if (revealed?.id === id) setRevealed(null);
+      },
+    });
+  }
+
+  async function handleCopySecret() {
+    if (!revealed) return;
+    if (await copyText(revealed.api_key, contentRef.current)) {
       setCopyFailed(false);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopiedSecret(true);
+      setTimeout(() => setCopiedSecret(false), 2000);
     } else {
       setCopyFailed(true);
     }
   }
 
-  const onboardingSnippet = buildAgentOnboarding(project, newKey, onboardingMode);
+  const onboardingSnippet = buildAgentOnboarding(
+    project,
+    revealed?.api_key ?? null,
+    onboardingMode,
+  );
 
   async function handleCopySnippet() {
     if (await copyText(onboardingSnippet, contentRef.current)) {
@@ -174,59 +237,189 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
 
           <Separator />
 
-          <div className="space-y-2">
-            <p className="text-sm font-medium">API Key</p>
-            {newKey ? (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
-                    {newKey}
-                  </code>
-                  <Button variant="outline" size="sm" onClick={handleCopy}>
-                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Copy this key now — it cannot be shown again. Update
-                  HADRON_API_KEY wherever agents use this project.
-                </p>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-4">
-                <p className="text-xs text-muted-foreground">
-                  Rotating generates a new key and immediately invalidates the
-                  old one. Agents using the old key will stop working.
-                </p>
-                {confirmRotate ? (
-                  <div className="flex shrink-0 gap-2">
-                    <Button variant="outline" size="sm" onClick={() => setConfirmRotate(false)}>
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={handleRotate}
-                      disabled={rotateMutation.isPending}
-                    >
-                      {rotateMutation.isPending ? "Rotating..." : "Confirm Rotate"}
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => setConfirmRotate(true)}
-                  >
-                    <KeyRound className="mr-1 h-4 w-4" />
-                    Rotate Key
-                  </Button>
-                )}
-              </div>
+          {/* API keys — up to 10 named keys so each agent gets its own */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-1.5 text-sm font-medium">
+                <KeyRound className="h-4 w-4" />
+                API Keys
+              </p>
+              <span className="text-xs text-muted-foreground">
+                {keys.length} / {MAX_KEYS}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Give each agent its own named key. A secret is shown only once —
+              when created or rotated. Rotating invalidates the old secret;
+              revoking disables the key immediately.
+            </p>
+
+            {keysQuery.isLoading && (
+              <p className="text-xs text-muted-foreground">Loading keys…</p>
             )}
-            {rotateMutation.isError && (
+            {keysQuery.isError && (
               <p className="text-sm text-destructive">
-                Failed to rotate key: {rotateMutation.error.message}
+                Failed to load keys: {keysQuery.error.message}
+              </p>
+            )}
+
+            <div className="space-y-2">
+              {keys.map((k) => {
+                const isRevealed = revealed?.id === k.id;
+                return (
+                  <div key={k.id} className="rounded-md border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{k.name}</p>
+                        <p className="truncate font-mono text-xs text-muted-foreground">
+                          {k.key_prefix}…
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Created {formatDate(k.created_at)}
+                          {" · "}
+                          {k.last_used_at
+                            ? `last used ${formatDate(k.last_used_at)}`
+                            : "never used"}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        {confirmRotateId === k.id ? (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setConfirmRotateId(null)}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={() => handleRotate(k.id)}
+                              disabled={rotateKeyMutation.isPending}
+                            >
+                              {rotateKeyMutation.isPending
+                                ? "Rotating…"
+                                : "Confirm"}
+                            </Button>
+                          </>
+                        ) : confirmDeleteId === k.id ? (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={() => handleDelete(k.id)}
+                              disabled={deleteKeyMutation.isPending}
+                            >
+                              {deleteKeyMutation.isPending
+                                ? "Revoking…"
+                                : "Revoke"}
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              title="Rotate secret"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                setConfirmRotateId(k.id);
+                              }}
+                            >
+                              <RotateCw className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              title={
+                                keys.length <= 1
+                                  ? "A project must keep at least one key"
+                                  : "Revoke key"
+                              }
+                              disabled={keys.length <= 1}
+                              onClick={() => {
+                                setConfirmRotateId(null);
+                                setConfirmDeleteId(k.id);
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {isRevealed && (
+                      <div className="mt-3 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <code className="flex-1 overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
+                            {revealed.api_key}
+                          </code>
+                          <Button variant="outline" size="sm" onClick={handleCopySecret}>
+                            {copiedSecret ? (
+                              <Check className="h-4 w-4" />
+                            ) : (
+                              <Copy className="h-4 w-4" />
+                            )}
+                          </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Copy this now — it cannot be shown again. Set it as
+                          HADRON_API_KEY for this agent.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {(rotateKeyMutation.isError || deleteKeyMutation.isError) && (
+              <p className="text-sm text-destructive">
+                {(rotateKeyMutation.error ?? deleteKeyMutation.error)?.message}
+              </p>
+            )}
+
+            {/* Create a new named key */}
+            <div className="flex items-start gap-2">
+              <Input
+                value={newKeyName}
+                onChange={(e) => setNewKeyName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleCreateKey();
+                  }
+                }}
+                placeholder={atCap ? "Key limit reached" : "New key name (e.g. planner-agent)"}
+                maxLength={100}
+                disabled={atCap}
+              />
+              <Button
+                onClick={handleCreateKey}
+                disabled={atCap || newKeyName.trim() === "" || createKeyMutation.isPending}
+              >
+                <Plus className="mr-1 h-4 w-4" />
+                {createKeyMutation.isPending ? "Creating…" : "Create Key"}
+              </Button>
+            </div>
+            {atCap && (
+              <p className="text-xs text-muted-foreground">
+                This project has the maximum of {MAX_KEYS} keys. Revoke one to
+                add another.
+              </p>
+            )}
+            {createKeyMutation.isError && (
+              <p className="text-sm text-destructive">
+                {createKeyMutation.error.message}
               </p>
             )}
           </div>
@@ -272,7 +465,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               {onboardingMode === "mcp"
                 ? " MCP registers 16 Hadron tools with Claude Code."
                 : " REST is curl-only — lowest token overhead, nothing to install."}
-              {!newKey && " Rotate the key above first to embed a working API key."}
+              {!revealed && " Create or rotate a key above to embed a working API key."}
             </p>
             <Textarea
               readOnly
