@@ -26,6 +26,9 @@ hadron_node_modules/
 
 # Claude Code
 .claude/
+# Contains a live Hadron API key — keep out of the public repo
+CLAUDE.md
+CLAUDE.local.md
 
 # Vim
 *.swp
