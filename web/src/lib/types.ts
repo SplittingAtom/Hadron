@@ -153,6 +153,51 @@ export interface ExecutionLogEntry {
   metadata?: Record<string, unknown>;
 }
 
+// Cross-project agent activity feed
+export interface ActivityEvent {
+  id: string;
+  ticket_id: string;
+  attempt: number;
+  timestamp: string;
+  event_type: string;
+  message: string;
+  metadata?: Record<string, unknown>;
+  ticket_display_id?: string;
+  ticket_title: string;
+  ticket_status: TicketStatus;
+  assigned_to?: string;
+  project_slug: string;
+  project_name: string;
+}
+
+export interface ActivityTicket {
+  id: string;
+  display_id?: string;
+  title: string;
+  status: TicketStatus;
+  priority: PriorityLevel;
+  ticket_type: TicketType;
+  assigned_to?: string;
+  updated_at: string;
+  project_slug: string;
+  project_name: string;
+  cost?: AgentCost;
+}
+
+export interface ActiveAgent {
+  name: string;
+  project_slug: string;
+  project_name: string;
+  active_tickets: number;
+  last_activity: string;
+}
+
+export interface ActivityFeed {
+  events: ActivityEvent[];
+  tickets: ActivityTicket[];
+  agents: ActiveAgent[];
+}
+
 export interface PaginatedResponse<T> {
   data: T[];
   total: number;

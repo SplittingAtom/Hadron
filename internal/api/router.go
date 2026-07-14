@@ -28,6 +28,7 @@ type RouterConfig struct {
 	MemoryHandler       *handlers.MemoryHandler
 	OnboardingHandler   *handlers.OnboardingHandler
 	SuggestionHandler   *handlers.SuggestionHandler
+	ActivityHandler     *handlers.ActivityHandler
 	StaticFS            fs.FS // Embedded React SPA (nil in dev mode)
 }
 
@@ -64,6 +65,9 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Post("/projects", cfg.ProjectHandler.Create)
 		r.Get("/projects", cfg.ProjectHandler.List)
 		r.Get("/onboarding", cfg.OnboardingHandler.Get)
+
+		// Cross-project agent activity feed (global, no auth required)
+		r.Get("/activity", cfg.ActivityHandler.Get)
 
 		// Suggestions (global, no auth required)
 		r.Post("/suggestions", cfg.SuggestionHandler.Create)

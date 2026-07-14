@@ -8,6 +8,7 @@ import { BoardPage } from "@/pages/board";
 import { SubProjectsPage } from "@/pages/sub-projects";
 import { TicketDetailPage } from "@/pages/ticket-detail";
 import { ActivityPage } from "@/pages/activity";
+import { AgentActivityPage } from "@/pages/agent-activity";
 import { AnalyticsPage } from "@/pages/analytics";
 import { OnboardingPage } from "@/pages/onboarding";
 import { SuggestionsPage } from "@/pages/suggestions";
@@ -22,6 +23,7 @@ export function App() {
         <Route path="/projects" element={<ProjectListPage />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
         <Route path="/suggestions" element={<SuggestionsPage />} />
+        <Route path="/activity" element={<AgentActivityPage />} />
         <Route path="/docs" element={<DocsLayout />}>
           <Route index element={<DocsPage />} />
           <Route path="onboarding" element={<DocsPage />} />

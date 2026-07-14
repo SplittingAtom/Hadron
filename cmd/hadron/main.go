@@ -92,6 +92,8 @@ func runServer() {
 	onboardingHandler := handlers.NewOnboardingHandler()
 	suggestionRepo := repository.NewSuggestionRepo(pool)
 	suggestionHandler := handlers.NewSuggestionHandler(suggestionRepo, projectRepo)
+	activityRepo := repository.NewActivityRepo(pool)
+	activityHandler := handlers.NewActivityHandler(activityRepo)
 
 	// Create router
 	router := api.NewRouter(api.RouterConfig{
@@ -107,6 +109,7 @@ func runServer() {
 		MemoryHandler:      memoryHandler,
 		OnboardingHandler:  onboardingHandler,
 		SuggestionHandler:  suggestionHandler,
+		ActivityHandler:    activityHandler,
 		StaticFS:           web.DistFS(),
 	})
 

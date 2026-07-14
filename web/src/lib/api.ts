@@ -8,6 +8,7 @@ import type {
   Ticket,
   ExecutionLogEntry,
   AnalyticsSummary,
+  ActivityFeed,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -230,6 +231,12 @@ export const analytics = {
     return request<AnalyticsSummary>(`/projects/${slug}/analytics${qs}`);
   },
   exportUrl: (slug: string) => `${BASE_URL}/projects/${slug}/analytics/export`,
+};
+
+// Cross-project agent activity
+export const activity = {
+  feed: (limit?: number) =>
+    request<ActivityFeed>(`/activity${limit ? `?limit=${limit}` : ""}`),
 };
 
 // Onboarding

@@ -12,7 +12,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
-import { Atom, Plus, FolderOpen, BookOpen, Lightbulb } from "lucide-react";
+import { Atom, Plus, FolderOpen, BookOpen, Lightbulb, Radio } from "lucide-react";
 
 export function ProjectListPage() {
   const { data: projectList, isLoading } = useProjects();
@@ -44,6 +44,12 @@ export function ProjectListPage() {
         </div>
         <div className="flex gap-2">
           <ThemeToggle />
+          <Link to="/activity">
+            <Button variant="ghost" size="sm" title="Agent activity across all projects">
+              <Radio className="mr-2 h-4 w-4" />
+              Live
+            </Button>
+          </Link>
           <Link to="/suggestions">
             <Button variant="ghost" size="sm">
               <Lightbulb className="mr-2 h-4 w-4" />

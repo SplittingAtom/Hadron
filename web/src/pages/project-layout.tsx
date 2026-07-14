@@ -12,6 +12,7 @@ import {
   Atom,
   BookOpen,
   Lightbulb,
+  Radio,
 } from "lucide-react";
 
 const navItems = [
@@ -45,6 +46,14 @@ export function ProjectLayout() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              to="/activity"
+              title="Agent activity across all projects"
+              className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <Radio className="h-4 w-4" />
+              Live
+            </Link>
             <Link to="/suggestions" className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
               <Lightbulb className="h-4 w-4" />
               Suggestions
