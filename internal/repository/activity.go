@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/splittingatom/hadron/internal/models"
 )
@@ -20,17 +21,23 @@ func NewActivityRepo(pool *pgxpool.Pool) *ActivityRepo {
 var activeStatuses = []string{"assigned", "in_progress", "in_review"}
 
 // RecentEvents returns the newest execution log entries across all projects,
-// enriched with ticket and project context.
-func (r *ActivityRepo) RecentEvents(ctx context.Context, limit int) ([]models.ActivityEvent, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT el.id, el.ticket_id, el.attempt, el.timestamp, el.event_type, el.message, el.metadata,
-		        t.display_id, t.title, t.status, t.assigned_to,
-		        p.slug, p.name
-		 FROM execution_log el
-		 JOIN tickets t ON t.id = el.ticket_id
-		 JOIN projects p ON p.id = t.project_id
-		 ORDER BY el.timestamp DESC
-		 LIMIT $1`, limit)
+// enriched with ticket and project context. When filtered is true, only events
+// from the given project slugs are returned (an empty slug list yields none).
+func (r *ActivityRepo) RecentEvents(ctx context.Context, limit int, filtered bool, slugs []string) ([]models.ActivityEvent, error) {
+	base := `SELECT el.id, el.ticket_id, el.attempt, el.timestamp, el.event_type, el.message, el.metadata,
+	        t.display_id, t.title, t.status, t.assigned_to,
+	        p.slug, p.name
+	 FROM execution_log el
+	 JOIN tickets t ON t.id = el.ticket_id
+	 JOIN projects p ON p.id = t.project_id`
+
+	var rows pgx.Rows
+	var err error
+	if filtered {
+		rows, err = r.pool.Query(ctx, base+` WHERE p.slug = ANY($2) ORDER BY el.timestamp DESC LIMIT $1`, limit, slugs)
+	} else {
+		rows, err = r.pool.Query(ctx, base+` ORDER BY el.timestamp DESC LIMIT $1`, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -54,14 +61,20 @@ func (r *ActivityRepo) RecentEvents(ctx context.Context, limit int) ([]models.Ac
 }
 
 // RecentTickets returns the most recently updated tickets across all projects.
-func (r *ActivityRepo) RecentTickets(ctx context.Context, limit int) ([]models.ActivityTicket, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT t.id, t.display_id, t.title, t.status, t.priority, t.ticket_type,
-		        t.assigned_to, t.updated_at, t.cost, p.slug, p.name
-		 FROM tickets t
-		 JOIN projects p ON p.id = t.project_id
-		 ORDER BY t.updated_at DESC
-		 LIMIT $1`, limit)
+// When filtered is true, only tickets from the given project slugs are returned.
+func (r *ActivityRepo) RecentTickets(ctx context.Context, limit int, filtered bool, slugs []string) ([]models.ActivityTicket, error) {
+	base := `SELECT t.id, t.display_id, t.title, t.status, t.priority, t.ticket_type,
+	        t.assigned_to, t.updated_at, t.cost, p.slug, p.name
+	 FROM tickets t
+	 JOIN projects p ON p.id = t.project_id`
+
+	var rows pgx.Rows
+	var err error
+	if filtered {
+		rows, err = r.pool.Query(ctx, base+` WHERE p.slug = ANY($2) ORDER BY t.updated_at DESC LIMIT $1`, limit, slugs)
+	} else {
+		rows, err = r.pool.Query(ctx, base+` ORDER BY t.updated_at DESC LIMIT $1`, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -85,15 +98,24 @@ func (r *ActivityRepo) RecentTickets(ctx context.Context, limit int) ([]models.A
 }
 
 // ActiveAgents returns agents that currently hold tickets in an active state,
-// grouped per project, most recently active first.
-func (r *ActivityRepo) ActiveAgents(ctx context.Context) ([]models.ActiveAgent, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT t.assigned_to, p.slug, p.name, COUNT(*), MAX(t.updated_at)
-		 FROM tickets t
-		 JOIN projects p ON p.id = t.project_id
-		 WHERE t.assigned_to IS NOT NULL AND t.status = ANY($1)
-		 GROUP BY t.assigned_to, p.slug, p.name
-		 ORDER BY MAX(t.updated_at) DESC`, activeStatuses)
+// grouped per project, most recently active first. When filtered is true, only
+// agents in the given projects are returned.
+func (r *ActivityRepo) ActiveAgents(ctx context.Context, filtered bool, slugs []string) ([]models.ActiveAgent, error) {
+	base := `SELECT t.assigned_to, p.slug, p.name, COUNT(*), MAX(t.updated_at)
+	 FROM tickets t
+	 JOIN projects p ON p.id = t.project_id
+	 WHERE t.assigned_to IS NOT NULL AND t.status = ANY($1)`
+	const tail = `
+	 GROUP BY t.assigned_to, p.slug, p.name
+	 ORDER BY MAX(t.updated_at) DESC`
+
+	var rows pgx.Rows
+	var err error
+	if filtered {
+		rows, err = r.pool.Query(ctx, base+` AND p.slug = ANY($2)`+tail, activeStatuses, slugs)
+	} else {
+		rows, err = r.pool.Query(ctx, base+tail, activeStatuses)
+	}
 	if err != nil {
 		return nil, err
 	}

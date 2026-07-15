@@ -245,8 +245,16 @@ export const analytics = {
 
 // Cross-project agent activity
 export const activity = {
-  feed: (limit?: number) =>
-    request<ActivityFeed>(`/activity${limit ? `?limit=${limit}` : ""}`),
+  // projects: when provided, restricts the feed to those project slugs. An
+  // empty array is sent as `projects=` (present but empty) — the server reads
+  // that as "no projects", i.e. an empty feed.
+  feed: (limit?: number, projects?: string[]) => {
+    const params = new URLSearchParams();
+    if (limit) params.set("limit", String(limit));
+    if (projects !== undefined) params.set("projects", projects.join(","));
+    const qs = params.toString();
+    return request<ActivityFeed>(`/activity${qs ? `?${qs}` : ""}`);
+  },
 };
 
 // Onboarding

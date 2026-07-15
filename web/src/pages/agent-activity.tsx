@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGlobalActivity } from "@/hooks/use-global-activity";
+import { useProjects } from "@/hooks/use-projects";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,8 +44,41 @@ const REFRESH_OPTIONS = [
 export function AgentActivityPage() {
   const [refresh, setRefresh] = useState("5000");
   const interval = refresh === "off" ? false : Number(refresh);
+
+  // Project filter — a set of project slugs the user has toggled OFF. Empty
+  // means "show all", so a newly added project shows up automatically. Options
+  // come from the full project list, so even a currently-quiet project can be
+  // selected, and the feed is filtered server-side per selection.
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const { data: projectList } = useProjects();
+
+  const projectOptions = useMemo(
+    () =>
+      (projectList ?? [])
+        .map((p) => ({ slug: p.slug, name: p.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [projectList],
+  );
+
+  const includedSlugs = useMemo(
+    () => projectOptions.filter((p) => !hidden.has(p.slug)).map((p) => p.slug),
+    [projectOptions, hidden],
+  );
+  const filterActive = hidden.size > 0;
+  // Send the included slugs only when a filter is active; undefined = all.
+  const projectsParam = filterActive ? includedSlugs : undefined;
+
   const { data, isLoading, isFetching, error, refetch, dataUpdatedAt } =
-    useGlobalActivity(interval);
+    useGlobalActivity(interval, projectsParam);
+
+  function toggleProject(slug: string) {
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (next.has(slug)) next.delete(slug);
+      else next.add(slug);
+      return next;
+    });
+  }
 
   const events = data?.events ?? [];
   const recentTickets = data?.tickets ?? [];
@@ -117,6 +151,16 @@ export function AgentActivityPage() {
         />
       ) : (
         <>
+          {/* Project filter */}
+          {projectOptions.length > 1 && (
+            <ProjectFilterBar
+              projects={projectOptions}
+              hidden={hidden}
+              onToggle={toggleProject}
+              onShowAll={() => setHidden(new Set())}
+            />
+          )}
+
           {/* Stats */}
           <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
@@ -153,8 +197,9 @@ export function AgentActivityPage() {
               <CardContent className="p-0">
                 {events.length === 0 ? (
                   <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-                    No agent log entries yet. Events appear here as agents claim,
-                    work on, and complete tickets.
+                    {filterActive
+                      ? "No log entries for the selected projects."
+                      : "No agent log entries yet. Events appear here as agents claim, work on, and complete tickets."}
                   </p>
                 ) : (
                   <ScrollArea className="h-[620px]">
@@ -180,7 +225,9 @@ export function AgentActivityPage() {
                 <CardContent className="p-0">
                   {agents.length === 0 ? (
                     <p className="px-6 pb-6 text-sm text-muted-foreground">
-                      No agents are working right now.
+                      {filterActive
+                        ? "No active agents for the selected projects."
+                        : "No agents are working right now."}
                     </p>
                   ) : (
                     <div className="divide-y">
@@ -202,7 +249,9 @@ export function AgentActivityPage() {
                 <CardContent className="p-0">
                   {recentTickets.length === 0 ? (
                     <p className="px-6 pb-6 text-sm text-muted-foreground">
-                      No ticket updates yet.
+                      {filterActive
+                        ? "No ticket updates for the selected projects."
+                        : "No ticket updates yet."}
                     </p>
                   ) : (
                     <ScrollArea className="h-[400px]">
@@ -218,6 +267,54 @@ export function AgentActivityPage() {
             </div>
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+function ProjectFilterBar({
+  projects,
+  hidden,
+  onToggle,
+  onShowAll,
+}: {
+  projects: { slug: string; name: string }[];
+  hidden: Set<string>;
+  onToggle: (slug: string) => void;
+  onShowAll: () => void;
+}) {
+  const shownCount = projects.length - projects.filter((p) => hidden.has(p.slug)).length;
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-2">
+      <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+        <FolderOpen className="h-4 w-4" />
+        Projects
+        <span className="text-xs">
+          ({shownCount}/{projects.length})
+        </span>
+      </span>
+      {projects.map((p) => {
+        const active = !hidden.has(p.slug);
+        return (
+          <button
+            key={p.slug}
+            type="button"
+            onClick={() => onToggle(p.slug)}
+            aria-pressed={active}
+            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+              active
+                ? "border-transparent bg-primary text-primary-foreground hover:bg-primary/90"
+                : "border-border bg-transparent text-muted-foreground line-through hover:bg-accent"
+            }`}
+          >
+            {p.name}
+          </button>
+        );
+      })}
+      {hidden.size > 0 && (
+        <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onShowAll}>
+          Show all
+        </Button>
       )}
     </div>
   );

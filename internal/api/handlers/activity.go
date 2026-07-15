@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
@@ -29,19 +30,33 @@ func (h *ActivityHandler) Get(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 
-	events, err := h.repo.RecentEvents(r.Context(), limit)
+	// Optional project filter. Absent `projects` param = all projects; present
+	// (even empty) = restrict to the listed slugs, so filtering to a subset
+	// draws each panel's window from those projects alone.
+	q := r.URL.Query()
+	filtered := q.Has("projects")
+	var slugs []string
+	if filtered {
+		for _, s := range strings.Split(q.Get("projects"), ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				slugs = append(slugs, s)
+			}
+		}
+	}
+
+	events, err := h.repo.RecentEvents(r.Context(), limit, filtered, slugs)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load activity events")
 		return
 	}
 
-	tickets, err := h.repo.RecentTickets(r.Context(), limit)
+	tickets, err := h.repo.RecentTickets(r.Context(), limit, filtered, slugs)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load recent tickets")
 		return
 	}
 
-	agents, err := h.repo.ActiveAgents(r.Context())
+	agents, err := h.repo.ActiveAgents(r.Context(), filtered, slugs)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load active agents")
 		return
