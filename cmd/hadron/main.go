@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -64,6 +65,19 @@ func runServer() {
 	}
 	defer pool.Close()
 	slog.Info("connected to database")
+
+	// Bring the schema up to date before serving. Migrations are idempotent —
+	// already-applied versions are skipped — so this is a no-op on a current
+	// database and makes a fresh `docker compose up` work without extra steps.
+	if autoMigrateEnabled() {
+		if err := database.Migrate(ctx, pool, "up"); err != nil {
+			slog.Error("failed to apply migrations", "error", err)
+			os.Exit(1)
+		}
+		slog.Info("schema up to date")
+	} else {
+		slog.Info("startup migrations skipped", "reason", "AUTO_MIGRATE is disabled")
+	}
 
 	// Initialize repositories
 	projectRepo := repository.NewProjectRepo(pool)
@@ -152,6 +166,21 @@ func runServer() {
 		slog.Error("shutdown error", "error", err)
 	}
 	slog.Info("server stopped")
+}
+
+// autoMigrateEnabled reports whether `serve` applies pending migrations at
+// startup. Defaults to enabled so a fresh deployment is usable immediately; set
+// AUTO_MIGRATE=false to manage schema changes out of band.
+func autoMigrateEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("AUTO_MIGRATE"))) {
+	case "", "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		slog.Warn("unrecognized AUTO_MIGRATE value, treating as enabled", "value", os.Getenv("AUTO_MIGRATE"))
+		return true
+	}
 }
 
 func runMigration(direction string) {
