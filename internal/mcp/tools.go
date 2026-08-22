@@ -150,7 +150,7 @@ func defineTools() []Tool {
 			Name:        "hadron_get_ticket",
 			Description: "Get full ticket details including acceptance criteria, agent notes, cost, and execution log.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id": {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 				},
@@ -161,7 +161,7 @@ func defineTools() []Tool {
 			Name:        "hadron_get_spec",
 			Description: "Get a specification with full content including goals, architecture, constraints, and acceptance criteria.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"spec_id": {Type: "string", Description: "Spec UUID"},
 				},
@@ -172,7 +172,7 @@ func defineTools() []Tool {
 			Name:        "hadron_claim_ticket",
 			Description: "Claim a ticket and set status to in_progress. Increments attempt counter and logs the claim.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id": {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 				},
@@ -183,7 +183,7 @@ func defineTools() []Tool {
 			Name:        "hadron_update_status",
 			Description: "Update a ticket's status. Valid transitions: backlog->ready, ready->assigned, assigned->in_progress, in_progress->in_review/blocked, in_review->done/changes_requested, blocked->in_progress/ready, changes_requested->in_progress/ready.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id": {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 					"status":    {Type: "string", Description: "New status", Enum: []string{"backlog", "ready", "assigned", "in_progress", "in_review", "done", "blocked", "changes_requested"}},
@@ -195,7 +195,7 @@ func defineTools() []Tool {
 			Name:        "hadron_post_notes",
 			Description: "Post agent notes to a ticket. Records approach taken, files modified, and decisions made.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id": {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 					"notes":     {Type: "string", Description: "Markdown notes from the agent"},
@@ -207,7 +207,7 @@ func defineTools() []Tool {
 			Name:        "hadron_report_cost",
 			Description: "Report token usage and cost for a ticket.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id":  {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 					"tokens_in":  {Type: "string", Description: "Input tokens (as string number)"},
@@ -222,7 +222,7 @@ func defineTools() []Tool {
 			Name:        "hadron_report_criterion",
 			Description: "Report pass/fail on a specific acceptance criterion for a ticket.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id":    {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 					"criterion_id": {Type: "string", Description: "Acceptance criterion ID (e.g. ac-1)"},
@@ -236,7 +236,7 @@ func defineTools() []Tool {
 			Name:        "hadron_complete_ticket",
 			Description: "Mark a ticket as complete (moves to in_review). Completion is an explicit claim: a summary of what was done is required, and evidence (commit SHA, verification statement) should be included.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id":    {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 					"summary":      {Type: "string", Description: "Required. What was done: approach taken, files changed, decisions made"},
@@ -281,7 +281,7 @@ func defineTools() []Tool {
 			Name:        "hadron_log",
 			Description: "Append an execution log entry for a ticket. Used to record progress, thoughts, and events.",
 			InputSchema: ToolSchema{
-				Type:     "object",
+				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id":  {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 					"event_type": {Type: "string", Description: "Event type: started, progress, thought, error, completed", Enum: []string{"started", "progress", "thought", "error", "completed"}},

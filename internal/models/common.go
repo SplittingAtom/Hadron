@@ -8,9 +8,9 @@ import (
 
 // APIResponse is the standard response envelope.
 type APIResponse struct {
-	Data  any            `json:"data,omitempty"`
-	Error *APIError      `json:"error,omitempty"`
-	Meta  *ResponseMeta  `json:"meta"`
+	Data  any           `json:"data,omitempty"`
+	Error *APIError     `json:"error,omitempty"`
+	Meta  *ResponseMeta `json:"meta"`
 }
 
 type APIError struct {

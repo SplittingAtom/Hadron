@@ -32,7 +32,7 @@ type Spec struct {
 	Goals              []string              `json:"goals"`
 	Architecture       *string               `json:"architecture,omitempty"`
 	Constraints        []string              `json:"constraints,omitempty"`
-	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria"`
+	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria"`
 	Status             SpecStatus            `json:"status"`
 	Author             string                `json:"author"`
 	Reviewers          []string              `json:"reviewers,omitempty"`
@@ -49,7 +49,7 @@ type CreateSpecRequest struct {
 	Goals              []string              `json:"goals,omitempty"`
 	Architecture       string                `json:"architecture,omitempty"`
 	Constraints        []string              `json:"constraints,omitempty"`
-	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	Author             string                `json:"author"`
 	Reviewers          []string              `json:"reviewers,omitempty"`
 }
@@ -60,7 +60,7 @@ type UpdateSpecRequest struct {
 	Goals              []string              `json:"goals,omitempty"`
 	Architecture       *string               `json:"architecture,omitempty"`
 	Constraints        []string              `json:"constraints,omitempty"`
-	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	Reviewers          []string              `json:"reviewers,omitempty"`
 }
 

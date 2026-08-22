@@ -66,21 +66,51 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	}
 
 	// Assign nullable strings
-	if gitIssueURL != nil { t.GitIssueURL = *gitIssueURL }
-	if branch != nil { t.Branch = *branch }
-	if prURL != nil { t.PullRequestURL = *prURL }
-	if targetBranch != nil { t.TargetBranch = *targetBranch }
-	if repository != nil { t.Repository = *repository }
-	if assignedTo != nil { t.AssignedTo = *assignedTo }
-	if agentProvider != nil { t.AgentProvider = *agentProvider }
-	if agentNotes != nil { t.AgentNotes = *agentNotes }
-	if reviewer != nil { t.Reviewer = *reviewer }
-	if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
-	if displayID != nil { t.DisplayID = *displayID }
-	if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
-	if completionSummary != nil { t.CompletionSummary = *completionSummary }
-	if commitSHA != nil { t.CommitSHA = *commitSHA }
-	if verification != nil { t.Verification = *verification }
+	if gitIssueURL != nil {
+		t.GitIssueURL = *gitIssueURL
+	}
+	if branch != nil {
+		t.Branch = *branch
+	}
+	if prURL != nil {
+		t.PullRequestURL = *prURL
+	}
+	if targetBranch != nil {
+		t.TargetBranch = *targetBranch
+	}
+	if repository != nil {
+		t.Repository = *repository
+	}
+	if assignedTo != nil {
+		t.AssignedTo = *assignedTo
+	}
+	if agentProvider != nil {
+		t.AgentProvider = *agentProvider
+	}
+	if agentNotes != nil {
+		t.AgentNotes = *agentNotes
+	}
+	if reviewer != nil {
+		t.Reviewer = *reviewer
+	}
+	if reviewNotes != nil {
+		t.ReviewNotes = *reviewNotes
+	}
+	if displayID != nil {
+		t.DisplayID = *displayID
+	}
+	if idempotencyKey != nil {
+		t.IdempotencyKey = *idempotencyKey
+	}
+	if completionSummary != nil {
+		t.CompletionSummary = *completionSummary
+	}
+	if commitSHA != nil {
+		t.CommitSHA = *commitSHA
+	}
+	if verification != nil {
+		t.Verification = *verification
+	}
 
 	return t, nil
 }
@@ -114,23 +144,57 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 			t.Cost = &models.AgentCost{}
 			_ = json.Unmarshal(costJSON, t.Cost)
 		}
-		if effort != nil { t.Effort = models.Effort(*effort) }
-		if reviewStatus != nil { t.ReviewStatus = models.ReviewStatus(*reviewStatus) }
-		if gitIssueURL != nil { t.GitIssueURL = *gitIssueURL }
-		if branch != nil { t.Branch = *branch }
-		if prURL != nil { t.PullRequestURL = *prURL }
-		if targetBranch != nil { t.TargetBranch = *targetBranch }
-		if repository != nil { t.Repository = *repository }
-		if assignedTo != nil { t.AssignedTo = *assignedTo }
-		if agentProvider != nil { t.AgentProvider = *agentProvider }
-		if agentNotes != nil { t.AgentNotes = *agentNotes }
-		if reviewer != nil { t.Reviewer = *reviewer }
-		if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
-		if displayID != nil { t.DisplayID = *displayID }
-		if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
-		if completionSummary != nil { t.CompletionSummary = *completionSummary }
-		if commitSHA != nil { t.CommitSHA = *commitSHA }
-		if verification != nil { t.Verification = *verification }
+		if effort != nil {
+			t.Effort = models.Effort(*effort)
+		}
+		if reviewStatus != nil {
+			t.ReviewStatus = models.ReviewStatus(*reviewStatus)
+		}
+		if gitIssueURL != nil {
+			t.GitIssueURL = *gitIssueURL
+		}
+		if branch != nil {
+			t.Branch = *branch
+		}
+		if prURL != nil {
+			t.PullRequestURL = *prURL
+		}
+		if targetBranch != nil {
+			t.TargetBranch = *targetBranch
+		}
+		if repository != nil {
+			t.Repository = *repository
+		}
+		if assignedTo != nil {
+			t.AssignedTo = *assignedTo
+		}
+		if agentProvider != nil {
+			t.AgentProvider = *agentProvider
+		}
+		if agentNotes != nil {
+			t.AgentNotes = *agentNotes
+		}
+		if reviewer != nil {
+			t.Reviewer = *reviewer
+		}
+		if reviewNotes != nil {
+			t.ReviewNotes = *reviewNotes
+		}
+		if displayID != nil {
+			t.DisplayID = *displayID
+		}
+		if idempotencyKey != nil {
+			t.IdempotencyKey = *idempotencyKey
+		}
+		if completionSummary != nil {
+			t.CompletionSummary = *completionSummary
+		}
+		if commitSHA != nil {
+			t.CommitSHA = *commitSHA
+		}
+		if verification != nil {
+			t.Verification = *verification
+		}
 		tickets = append(tickets, t)
 	}
 	return tickets, nil
@@ -366,23 +430,57 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 			t.Cost = &models.AgentCost{}
 			_ = json.Unmarshal(costJSON, t.Cost)
 		}
-		if effort != nil { t.Effort = models.Effort(*effort) }
-		if reviewStatus != nil { t.ReviewStatus = models.ReviewStatus(*reviewStatus) }
-		if gitIssueURL != nil { t.GitIssueURL = *gitIssueURL }
-		if branch != nil { t.Branch = *branch }
-		if prURL != nil { t.PullRequestURL = *prURL }
-		if targetBranch != nil { t.TargetBranch = *targetBranch }
-		if repository != nil { t.Repository = *repository }
-		if assignedTo != nil { t.AssignedTo = *assignedTo }
-		if agentProvider != nil { t.AgentProvider = *agentProvider }
-		if agentNotes != nil { t.AgentNotes = *agentNotes }
-		if reviewer != nil { t.Reviewer = *reviewer }
-		if reviewNotes != nil { t.ReviewNotes = *reviewNotes }
-		if displayID != nil { t.DisplayID = *displayID }
-		if idempotencyKey != nil { t.IdempotencyKey = *idempotencyKey }
-		if completionSummary != nil { t.CompletionSummary = *completionSummary }
-		if commitSHA != nil { t.CommitSHA = *commitSHA }
-		if verification != nil { t.Verification = *verification }
+		if effort != nil {
+			t.Effort = models.Effort(*effort)
+		}
+		if reviewStatus != nil {
+			t.ReviewStatus = models.ReviewStatus(*reviewStatus)
+		}
+		if gitIssueURL != nil {
+			t.GitIssueURL = *gitIssueURL
+		}
+		if branch != nil {
+			t.Branch = *branch
+		}
+		if prURL != nil {
+			t.PullRequestURL = *prURL
+		}
+		if targetBranch != nil {
+			t.TargetBranch = *targetBranch
+		}
+		if repository != nil {
+			t.Repository = *repository
+		}
+		if assignedTo != nil {
+			t.AssignedTo = *assignedTo
+		}
+		if agentProvider != nil {
+			t.AgentProvider = *agentProvider
+		}
+		if agentNotes != nil {
+			t.AgentNotes = *agentNotes
+		}
+		if reviewer != nil {
+			t.Reviewer = *reviewer
+		}
+		if reviewNotes != nil {
+			t.ReviewNotes = *reviewNotes
+		}
+		if displayID != nil {
+			t.DisplayID = *displayID
+		}
+		if idempotencyKey != nil {
+			t.IdempotencyKey = *idempotencyKey
+		}
+		if completionSummary != nil {
+			t.CompletionSummary = *completionSummary
+		}
+		if commitSHA != nil {
+			t.CommitSHA = *commitSHA
+		}
+		if verification != nil {
+			t.Verification = *verification
+		}
 		results = append(results, res)
 	}
 	return results, rows.Err()

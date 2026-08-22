@@ -113,21 +113,21 @@ func runServer() {
 
 	// Create router
 	router := api.NewRouter(api.RouterConfig{
-		ProjectSvc:         projectSvc,
-		SpecSvc:            specSvc,
-		TicketSvc:          ticketSvc,
-		ProjectHandler:     projectHandler,
-		SubProjectHandler:  subProjectHandler,
-		SpecHandler:        specHandler,
-		TicketHandler:      ticketHandler,
-		AnalyticsHandler:   analyticsHandler,
-		IgniteHandler:      igniteHandler,
-		MemoryHandler:      memoryHandler,
-		OnboardingHandler:  onboardingHandler,
-		AgentAPIHandler:    agentAPIHandler,
-		SuggestionHandler:  suggestionHandler,
-		ActivityHandler:    activityHandler,
-		StaticFS:           web.DistFS(),
+		ProjectSvc:        projectSvc,
+		SpecSvc:           specSvc,
+		TicketSvc:         ticketSvc,
+		ProjectHandler:    projectHandler,
+		SubProjectHandler: subProjectHandler,
+		SpecHandler:       specHandler,
+		TicketHandler:     ticketHandler,
+		AnalyticsHandler:  analyticsHandler,
+		IgniteHandler:     igniteHandler,
+		MemoryHandler:     memoryHandler,
+		OnboardingHandler: onboardingHandler,
+		AgentAPIHandler:   agentAPIHandler,
+		SuggestionHandler: suggestionHandler,
+		ActivityHandler:   activityHandler,
+		StaticFS:          web.DistFS(),
 	})
 
 	// Start server

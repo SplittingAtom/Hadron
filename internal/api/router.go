@@ -16,21 +16,21 @@ import (
 )
 
 type RouterConfig struct {
-	ProjectSvc    *service.ProjectService
-	SpecSvc       *service.SpecService
-	TicketSvc     *service.TicketService
-	ProjectHandler      *handlers.ProjectHandler
-	SubProjectHandler   *handlers.SubProjectHandler
-	SpecHandler         *handlers.SpecHandler
-	TicketHandler       *handlers.TicketHandler
-	AnalyticsHandler    *handlers.AnalyticsHandler
-	IgniteHandler       *handlers.IgniteHandler
-	MemoryHandler       *handlers.MemoryHandler
-	OnboardingHandler   *handlers.OnboardingHandler
-	AgentAPIHandler     *handlers.AgentAPIHandler
-	SuggestionHandler   *handlers.SuggestionHandler
-	ActivityHandler     *handlers.ActivityHandler
-	StaticFS            fs.FS // Embedded React SPA (nil in dev mode)
+	ProjectSvc        *service.ProjectService
+	SpecSvc           *service.SpecService
+	TicketSvc         *service.TicketService
+	ProjectHandler    *handlers.ProjectHandler
+	SubProjectHandler *handlers.SubProjectHandler
+	SpecHandler       *handlers.SpecHandler
+	TicketHandler     *handlers.TicketHandler
+	AnalyticsHandler  *handlers.AnalyticsHandler
+	IgniteHandler     *handlers.IgniteHandler
+	MemoryHandler     *handlers.MemoryHandler
+	OnboardingHandler *handlers.OnboardingHandler
+	AgentAPIHandler   *handlers.AgentAPIHandler
+	SuggestionHandler *handlers.SuggestionHandler
+	ActivityHandler   *handlers.ActivityHandler
+	StaticFS          fs.FS // Embedded React SPA (nil in dev mode)
 }
 
 func NewRouter(cfg RouterConfig) *chi.Mux {

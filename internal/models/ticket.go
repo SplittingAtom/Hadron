@@ -66,16 +66,16 @@ const (
 )
 
 type Ticket struct {
-	ID           uuid.UUID    `json:"id"`
-	DisplayID    string       `json:"display_id,omitempty"`
-	ProjectID    uuid.UUID    `json:"project_id"`
-	SubProjectID *uuid.UUID   `json:"sub_project_id,omitempty"`
-	SpecID       *uuid.UUID   `json:"spec_id,omitempty"`
-	ParentID     *uuid.UUID   `json:"parent_ticket_id,omitempty"`
+	ID           uuid.UUID  `json:"id"`
+	DisplayID    string     `json:"display_id,omitempty"`
+	ProjectID    uuid.UUID  `json:"project_id"`
+	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty"`
+	SpecID       *uuid.UUID `json:"spec_id,omitempty"`
+	ParentID     *uuid.UUID `json:"parent_ticket_id,omitempty"`
 
 	Title              string                `json:"title"`
 	Description        string                `json:"description"`
-	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria"`
+	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria"`
 	TicketType         TicketType            `json:"ticket_type"`
 	Priority           Priority              `json:"priority"`
 	Effort             Effort                `json:"effort,omitempty"`
@@ -124,7 +124,7 @@ type CreateTicketRequest struct {
 	ParentID           *uuid.UUID            `json:"parent_ticket_id,omitempty"`
 	Title              string                `json:"title"`
 	Description        string                `json:"description"`
-	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	TicketType         TicketType            `json:"ticket_type"`
 	Priority           Priority              `json:"priority"`
 	Effort             Effort                `json:"effort,omitempty"`
@@ -140,7 +140,7 @@ type UpdateTicketRequest struct {
 	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
 	Title              *string               `json:"title,omitempty"`
 	Description        *string               `json:"description,omitempty"`
-	AcceptanceCriteria []AcceptanceCriterion  `json:"acceptance_criteria,omitempty"`
+	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	TicketType         *TicketType           `json:"ticket_type,omitempty"`
 	Priority           *Priority             `json:"priority,omitempty"`
 	Effort             *Effort               `json:"effort,omitempty"`

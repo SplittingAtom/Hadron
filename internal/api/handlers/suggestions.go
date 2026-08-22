@@ -9,7 +9,7 @@ import (
 )
 
 type SuggestionHandler struct {
-	repo       *repository.SuggestionRepo
+	repo        *repository.SuggestionRepo
 	projectRepo *repository.ProjectRepo
 }
 

@@ -46,23 +46,23 @@ type CostBreakdown struct {
 
 // AgentStats shows performance metrics for a single agent.
 type AgentStats struct {
-	Agent       string  `json:"agent"`
-	Total       int     `json:"total"`
-	Done        int     `json:"done"`
-	SuccessRate float64 `json:"success_rate"`
-	TotalCost   float64 `json:"total_cost"`
-	AvgCost     float64 `json:"avg_cost"`
+	Agent       string     `json:"agent"`
+	Total       int        `json:"total"`
+	Done        int        `json:"done"`
+	SuccessRate float64    `json:"success_rate"`
+	TotalCost   float64    `json:"total_cost"`
+	AvgCost     float64    `json:"avg_cost"`
 	FirstDone   *time.Time `json:"first_done,omitempty"`
 	LastDone    *time.Time `json:"last_done,omitempty"`
 }
 
 // SpecProgress shows ticket completion for a spec.
 type SpecProgress struct {
-	SpecID   string `json:"spec_id"`
-	Title    string `json:"title"`
-	Status   string `json:"status"`
-	Total    int    `json:"total"`
-	Done     int    `json:"done"`
+	SpecID   string  `json:"spec_id"`
+	Title    string  `json:"title"`
+	Status   string  `json:"status"`
+	Total    int     `json:"total"`
+	Done     int     `json:"done"`
 	Progress float64 `json:"progress"`
 }
 
