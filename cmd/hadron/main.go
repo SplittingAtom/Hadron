@@ -12,12 +12,9 @@ import (
 	"time"
 
 	"github.com/splittingatom/hadron/internal/api"
-	"github.com/splittingatom/hadron/internal/api/handlers"
 	"github.com/splittingatom/hadron/internal/cli"
 	"github.com/splittingatom/hadron/internal/database"
 	"github.com/splittingatom/hadron/internal/mcp"
-	"github.com/splittingatom/hadron/internal/repository"
-	"github.com/splittingatom/hadron/internal/service"
 	"github.com/splittingatom/hadron/web"
 )
 
@@ -79,56 +76,9 @@ func runServer() {
 		slog.Info("startup migrations skipped", "reason", "AUTO_MIGRATE is disabled")
 	}
 
-	// Initialize repositories
-	projectRepo := repository.NewProjectRepo(pool)
-	apiKeyRepo := repository.NewAPIKeyRepo(pool)
-	subProjectRepo := repository.NewSubProjectRepo(pool)
-	specRepo := repository.NewSpecRepo(pool)
-	ticketRepo := repository.NewTicketRepo(pool)
-	execLogRepo := repository.NewExecutionLogRepo(pool)
-	analyticsRepo := repository.NewAnalyticsRepo(pool)
-	memoryRepo := repository.NewMemoryRepo(pool)
-
-	// Initialize services
-	projectSvc := service.NewProjectService(projectRepo, subProjectRepo, apiKeyRepo)
-	specSvc := service.NewSpecService(specRepo)
-	ticketSvc := service.NewTicketService(ticketRepo, projectRepo, execLogRepo)
-	analyticsSvc := service.NewAnalyticsService(analyticsRepo)
-	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo, memoryRepo)
-
-	// Initialize handlers
-	projectHandler := handlers.NewProjectHandler(projectSvc)
-	subProjectHandler := handlers.NewSubProjectHandler(subProjectRepo)
-	specHandler := handlers.NewSpecHandler(specSvc, ticketSvc)
-	ticketHandler := handlers.NewTicketHandler(ticketSvc)
-	analyticsHandler := handlers.NewAnalyticsHandler(analyticsSvc)
-	igniteHandler := handlers.NewIgniteHandler(igniteSvc)
-	memoryHandler := handlers.NewMemoryHandler(memoryRepo)
-	onboardingHandler := handlers.NewOnboardingHandler()
-	agentAPIHandler := handlers.NewAgentAPIHandler()
-	suggestionRepo := repository.NewSuggestionRepo(pool)
-	suggestionHandler := handlers.NewSuggestionHandler(suggestionRepo, projectRepo)
-	activityRepo := repository.NewActivityRepo(pool)
-	activityHandler := handlers.NewActivityHandler(activityRepo)
-
-	// Create router
-	router := api.NewRouter(api.RouterConfig{
-		ProjectSvc:        projectSvc,
-		SpecSvc:           specSvc,
-		TicketSvc:         ticketSvc,
-		ProjectHandler:    projectHandler,
-		SubProjectHandler: subProjectHandler,
-		SpecHandler:       specHandler,
-		TicketHandler:     ticketHandler,
-		AnalyticsHandler:  analyticsHandler,
-		IgniteHandler:     igniteHandler,
-		MemoryHandler:     memoryHandler,
-		OnboardingHandler: onboardingHandler,
-		AgentAPIHandler:   agentAPIHandler,
-		SuggestionHandler: suggestionHandler,
-		ActivityHandler:   activityHandler,
-		StaticFS:          web.DistFS(),
-	})
+	// Wire repositories, services and handlers. Shared with the API
+	// integration tests so the tested wiring is the shipped wiring.
+	router := api.BuildRouter(pool, web.DistFS())
 
 	// Start server
 	port := os.Getenv("PORT")

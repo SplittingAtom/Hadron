@@ -1,4 +1,4 @@
-.PHONY: build build-full release run dev test migrate-up migrate-down docker-up docker-down clean
+.PHONY: build build-full release run dev test test-integration migrate-up migrate-down docker-up docker-down clean
 
 DATABASE_URL ?= postgres://hadron:hadron_dev@localhost:18880/hadron?sslmode=disable
 PORT ?= 18881
@@ -23,6 +23,11 @@ dev:
 
 test:
 	go test ./... -v -count=1
+
+# API integration tests against a throwaway PostgreSQL container (Docker only,
+# no local Go toolchain needed). Pass extra flags with ARGS="-run TestAuthMatrix".
+test-integration:
+	sh scripts/test-integration.sh $(ARGS)
 
 migrate-up:
 	DATABASE_URL=$(DATABASE_URL) go run ./cmd/hadron migrate up

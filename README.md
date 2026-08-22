@@ -67,6 +67,24 @@ make migrate-up     # Run database migrations
 make test           # Run tests
 ```
 
+## Testing
+
+API integration tests run the real router against a real PostgreSQL database —
+middleware, handlers, services, repositories and SQL in one pass.
+
+```bash
+make test-integration              # throwaway Postgres container, Docker only
+make test-integration ARGS="-run TestAuthMatrix -v"
+```
+
+To run them against a database you manage, set `HADRON_TEST_DATABASE_URL` and
+use `go test ./...`. Point it at a scratch database: the suite migrates it and
+leaves its data behind. With the variable unset the tests skip rather than fail,
+so `go test ./...` stays green without Docker.
+
+Each test creates its own project. Every entity in Hadron is project-scoped, so
+that isolates tests without truncating tables between runs.
+
 ## Data Model
 
 ```
