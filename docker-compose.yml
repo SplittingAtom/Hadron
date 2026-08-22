@@ -5,7 +5,9 @@ services:
     environment:
       POSTGRES_DB: hadron
       POSTGRES_USER: hadron
-      POSTGRES_PASSWORD: hadron_dev
+      # Override via .env (see .env.example). Only applied when the data volume
+      # is first created — see the note in .env.example before changing it.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hadron_dev}
     ports:
       - "18880:5432"
     volumes:
@@ -20,12 +22,14 @@ services:
     build: .
     container_name: hadron-api
     environment:
-      DATABASE_URL: postgres://hadron:hadron_dev@postgres:5432/hadron?sslmode=disable
+      DATABASE_URL: postgres://hadron:${POSTGRES_PASSWORD:-hadron_dev}@postgres:5432/hadron?sslmode=disable
       PORT: "18881"
       ENV: development
       # Add LAN origins for dev-server access via .env, e.g.
       # CORS_ORIGINS=http://localhost:18882,http://<your-lan-ip>:18882
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:18882}
+      # `serve` applies pending migrations at startup; set false to opt out.
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
       LOG_LEVEL: debug
     ports:
       - "18881:18881"

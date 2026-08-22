@@ -33,17 +33,20 @@ Hadron addresses this by making **specs first-class entities**. A spec captures 
 ### Docker (recommended)
 
 ```bash
+cp .env.example .env    # optional — defaults work as-is
 docker compose up -d
 ```
 
-This starts PostgreSQL and the API server. The React frontend is embedded in the Go binary.
+This starts PostgreSQL and the API server. The React frontend is embedded in the Go binary, and pending database migrations are applied automatically on startup (set `AUTO_MIGRATE=false` to run `hadron migrate up` yourself instead).
 
 | Service | Port |
 |---------|------|
 | PostgreSQL | 18880 |
 | API + Frontend | 18881 |
 
-Open http://localhost:18881 in your browser.
+Open http://localhost:18881 in your browser and click **New Project** to create your first project and API key.
+
+> **Note:** the default database password is `hadron_dev`. Set `POSTGRES_PASSWORD` in `.env` **before the first start** if this deployment is reachable by anyone but you — see `.env.example` for why it must be set before the data volume is created.
 
 ### Development Mode
 
@@ -261,7 +264,14 @@ Environment variables for the API server:
 | `PORT` | 18881 | API server port |
 | `ENV` | production | `development` enables debug logging |
 | `CORS_ORIGINS` | — | Comma-separated allowed origins |
+| `AUTO_MIGRATE` | true | Apply pending migrations when `serve` starts |
 | `LOG_LEVEL` | info | Log level |
+
+Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `POSTGRES_PASSWORD` | hadron_dev | Password for the `hadron` role; only applied when the data volume is first created |
 
 ## License
 
