@@ -313,4 +313,4 @@ Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
 
 Copyright 2026 SplittingAtom.
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the [MIT License](LICENSE).
