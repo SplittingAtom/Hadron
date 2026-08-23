@@ -46,8 +46,9 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	if origins == "" {
 		origins = "http://localhost:18882"
 	}
+	allowedOrigins := strings.Split(origins, ",")
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   strings.Split(origins, ","),
+		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key", "X-Request-ID"},
 		ExposedHeaders:   []string{"X-Request-ID"},
@@ -85,12 +86,19 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 			r.Patch("/", cfg.ProjectHandler.Update)
 			r.Delete("/", cfg.ProjectHandler.Delete)
 
-			// API keys (up to 10 named keys per project)
+			// API keys (up to 10 named keys per project). Minting, rotating
+			// and revoking a credential is limited to callers holding a key
+			// for this project or using the web UI; listing is not, since it
+			// returns key prefixes rather than secrets.
 			r.Route("/keys", func(r chi.Router) {
 				r.Get("/", cfg.ProjectHandler.ListKeys)
-				r.Post("/", cfg.ProjectHandler.CreateKey)
-				r.Post("/{keyID}/rotate", cfg.ProjectHandler.RotateKey)
-				r.Delete("/{keyID}", cfg.ProjectHandler.DeleteKey)
+
+				r.Group(func(r chi.Router) {
+					r.Use(middleware.RequireKeyOrBrowser(allowedOrigins))
+					r.Post("/", cfg.ProjectHandler.CreateKey)
+					r.Post("/{keyID}/rotate", cfg.ProjectHandler.RotateKey)
+					r.Delete("/{keyID}", cfg.ProjectHandler.DeleteKey)
+				})
 			})
 
 			// Sub-projects

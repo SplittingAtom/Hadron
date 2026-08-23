@@ -49,6 +49,13 @@ type apiResponse struct {
 // X-API-Key header entirely, which exercises the keyless slug fallback.
 func (ts *testServer) do(method, path, apiKey string, body any) *apiResponse {
 	ts.t.Helper()
+	return ts.doWithHeaders(method, path, apiKey, body, nil)
+}
+
+// doWithHeaders is do with extra headers — used to imitate the browser, which
+// attaches Origin to the requests the key routes care about.
+func (ts *testServer) doWithHeaders(method, path, apiKey string, body any, headers map[string]string) *apiResponse {
+	ts.t.Helper()
 
 	var reader io.Reader
 	if body != nil {
@@ -68,6 +75,9 @@ func (ts *testServer) do(method, path, apiKey string, body any) *apiResponse {
 	}
 	if apiKey != "" {
 		req.Header.Set("X-API-Key", apiKey)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 
 	resp, err := ts.client.Do(req)
@@ -194,4 +204,9 @@ func (ts *testServer) newTicket(p testProject, title string) string {
 	}
 	resp.decodeData(ts.t, &out)
 	return out.ID
+}
+
+// browserHeaders imitates a same-origin request from the web UI.
+func (ts *testServer) browserHeaders() map[string]string {
+	return map[string]string{"Origin": ts.URL}
 }

@@ -67,6 +67,23 @@ make migrate-up     # Run database migrations
 make test           # Run tests
 ```
 
+## Access Control
+
+Hadron assumes a trusted network. Three rules govern project-scoped routes:
+
+- **An API key is scoped to its project.** Addressing another project's URL with
+  it returns 403 rather than silently operating on the key's own project.
+- **Without a key, the project comes from the URL slug.** This is how the web UI
+  works, and it grants full read and write access to anyone who can reach the
+  port. Set `REQUIRE_API_KEY=true` to close it.
+- **Minting, rotating and revoking keys** additionally requires either a key for
+  that project or a request from the web UI, identified by its `Origin`. Listing
+  keys is open — it returns prefixes, not secrets.
+
+The `Origin` check keeps agents from minting credentials for themselves; it is
+not a security boundary, since `Origin` can be set by any client. Put Hadron on
+a trusted network, or set `REQUIRE_API_KEY=true` and distribute keys.
+
 ## Testing
 
 API integration tests run the real router against a real PostgreSQL database —
@@ -283,6 +300,7 @@ Environment variables for the API server:
 | `ENV` | production | `development` enables debug logging |
 | `CORS_ORIGINS` | — | Comma-separated allowed origins |
 | `AUTO_MIGRATE` | true | Apply pending migrations when `serve` starts |
+| `REQUIRE_API_KEY` | false | Require an API key on every project-scoped route |
 | `LOG_LEVEL` | info | Log level |
 
 Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
