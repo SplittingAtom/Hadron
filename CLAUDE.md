@@ -20,6 +20,7 @@ git-ignored.
 | `internal/models` | Structs, enums, allowed status transitions |
 | `internal/database` | Pool and the file-based migration runner |
 | `internal/cli`, `internal/mcp` | Thin HTTP clients of the REST API |
+| `internal/transfer` | `hadron project export` and `import`: move a project between instances |
 | `migrations/` | Numbered `NNN_name.up.sql` and `.down.sql` pairs |
 | `web/` | React UI (Vite, Tailwind, shadcn/ui); embedded with the `embedspa` build tag |
 | `charts/hadron` | Helm chart, the only supported deployment |
@@ -34,7 +35,11 @@ git-ignored.
   database). New Go and web code meets 80% coverage; CI checks the lines a pull request
   changes. `cmd/hadron/main.go` is exempt, so keep it to dispatch and wiring and put logic
   in `internal/`.
-- **Migrations** are additive and reversible, with up and down files.
+- **Migrations** are additive and reversible, with up and down files. Each new migration needs
+  an entry in `dataUpgrades` (`internal/transfer/upgrade.go`) saying how an export from an
+  older schema is brought past it, and a new project-owned table goes in
+  `internal/transfer/tables.go`. A test fails otherwise. Never regenerate the v0.1.0 fixture
+  in `internal/transfer/testdata/`.
 - **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
   stale and overdue states are computed when read.
 - **No new MCP tools.** Existing endpoints, statuses and tickets keep working for projects
