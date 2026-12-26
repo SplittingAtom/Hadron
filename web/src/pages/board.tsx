@@ -266,7 +266,7 @@ function TicketCard({ ticket, slug, subProjects }: { ticket: Ticket; slug: strin
       <Card
         draggable
         onDragStart={(e) => e.dataTransfer.setData("ticketId", ticket.display_id ?? ticket.id)}
-        className="cursor-grab transition-shadow hover:shadow-md active:cursor-grabbing"
+        className="cursor-grab active:cursor-grabbing"
       >
         <CardContent className="space-y-2 p-3">
           {ticket.display_id && (

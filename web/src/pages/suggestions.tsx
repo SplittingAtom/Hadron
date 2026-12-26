@@ -137,7 +137,7 @@ export function SuggestionsPage() {
                             title="Accept"
                             onClick={() => updateStatus.mutate({ id: s.id, status: "accepted" })}
                           >
-                            <Check className="h-4 w-4 text-green-600" />
+                            <Check className="h-4 w-4 text-status-success" />
                           </Button>
                           <Button
                             size="sm"
@@ -146,7 +146,7 @@ export function SuggestionsPage() {
                             title="Dismiss"
                             onClick={() => updateStatus.mutate({ id: s.id, status: "dismissed" })}
                           >
-                            <X className="h-4 w-4 text-red-500" />
+                            <X className="h-4 w-4 text-status-error" />
                           </Button>
                         </div>
                       )}

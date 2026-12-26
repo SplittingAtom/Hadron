@@ -153,7 +153,7 @@ export function SpecListPage() {
         <div className="space-y-2">
           {specList.map((spec) => (
             <Link key={spec.id} to={`/projects/${slug}/specs/${spec.id}`}>
-              <Card className="transition-shadow hover:shadow-md">
+              <Card>
                 <CardContent className="flex items-center justify-between gap-4 py-4">
                   <div className="min-w-0 space-y-1.5">
                     <p className="font-medium">{spec.title}</p>

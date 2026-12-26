@@ -2,17 +2,30 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* Fonts are bundled into the build (SIL OFL 1.1); nothing is fetched at run time. */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/outfit/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource-variable/crimson-pro/wght.css";
+@import "@fontsource-variable/crimson-pro/wght-italic.css";
+
 @plugin "@tailwindcss/typography";
 
-@custom-variant dark (&:is(.dark *));
+/* dark: utilities apply in both dark themes. */
+@custom-variant dark (&:is(.dark *, .tokyo-night *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif,
-    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo,
-    Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  /* Fonts by role. Interface and data share a family; data adds tabular digits. */
+  --font-sans: var(--font-interface);
+  --font-mono: var(--font-code);
+  --font-display: var(--font-display-family);
+  --font-prose: var(--font-prose-family);
+  --color-status-success: var(--status-success);
+  --color-status-warning: var(--status-warning);
+  --color-status-error: var(--status-error);
+  --color-status-info: var(--status-info);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -42,100 +55,149 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
 }
 
+/* The Catalyst palette: light on :root, with .dark and .tokyo-night on <html>. The token
+   names are the shadcn ones, so components are styled through them and never through a
+   fixed colour. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --font-interface: "Inter Variable", ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-display-family: "Outfit Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-code: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-prose-family: "Crimson Pro Variable", Georgia, "Times New Roman", serif;
 
-  /* Spend heatmap — sequential blue ramp (light→dark = more spend).
-     Level 0 (zero spend) recedes toward the surface. */
+  --radius: 0.375rem;
+  --glow-color: rgb(25 118 210 / 0.3);
+  --background: #f0f2f5;
+  --foreground: #0a0e1a;
+  --card: #ffffff;
+  --card-foreground: #0a0e1a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0e1a;
+  --primary: #1565c0;
+  --primary-foreground: #ffffff;
+  --secondary: #e8ecf4;
+  --secondary-foreground: #0a0e1a;
+  --muted: #ebeef5;
+  --muted-foreground: #5c6478;
+  --accent: #dce4f5;
+  --accent-foreground: #0d47a1;
+  --destructive: #c62828;
+  --border: #d0d6e2;
+  --input: #bcc3d4;
+  --ring: #1565c0;
+  --chart-1: #1565c0;
+  --chart-2: #00897b;
+  --chart-3: #ef6c00;
+  --chart-4: #6a1b9a;
+  --chart-5: #00838f;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0a0e1a;
+  --sidebar-primary: #1565c0;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #dce4f5;
+  --sidebar-accent-foreground: #0d47a1;
+  --sidebar-border: #d0d6e2;
+  --sidebar-ring: #1565c0;
+  --status-success: #00897b;
+  --status-warning: #ef6c00;
+  --status-error: #c62828;
+  --status-info: #1565c0;
+
+  /* Spend heatmap: a ramp from the surface to the theme's accent (more spend = stronger). */
   --heat-0: var(--muted);
-  --heat-1: #cde2fb;
-  --heat-2: #9ec5f4;
-  --heat-3: #6da7ec;
-  --heat-4: #3987e5;
-  --heat-5: #256abf;
+  --heat-1: color-mix(in oklab, var(--primary) 18%, var(--card));
+  --heat-2: color-mix(in oklab, var(--primary) 38%, var(--card));
+  --heat-3: color-mix(in oklab, var(--primary) 58%, var(--card));
+  --heat-4: color-mix(in oklab, var(--primary) 78%, var(--card));
+  --heat-5: var(--primary);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --glow-color: rgb(79 195 247 / 0.25);
+  --background: #06080e;
+  --foreground: #c8d2e0;
+  --card: #0c0f18;
+  --card-foreground: #c8d2e0;
+  --popover: #10131e;
+  --popover-foreground: #c8d2e0;
+  --primary: #4fc3f7;
+  --primary-foreground: #06080e;
+  --secondary: #141828;
+  --secondary-foreground: #c8d2e0;
+  --muted: #141828;
+  --muted-foreground: #6b7694;
+  --accent: #0e1a30;
+  --accent-foreground: #81d4fa;
+  --destructive: #ef5350;
+  --border: rgb(79 195 247 / 0.1);
+  --input: rgb(79 195 247 / 0.12);
+  --ring: #4fc3f7;
+  --chart-1: #4fc3f7;
+  --chart-2: #66bb6a;
+  --chart-3: #ffa726;
+  --chart-4: #ab47bc;
+  --chart-5: #26c6da;
+  --sidebar: #0c0f18;
+  --sidebar-foreground: #c8d2e0;
+  --sidebar-primary: #4fc3f7;
+  --sidebar-primary-foreground: #06080e;
+  --sidebar-accent: #0e1a30;
+  --sidebar-accent-foreground: #81d4fa;
+  --sidebar-border: rgb(79 195 247 / 0.1);
+  --sidebar-ring: #4fc3f7;
+  --status-success: #66bb6a;
+  --status-warning: #ffa726;
+  --status-error: #ef5350;
+  --status-info: #4fc3f7;
+}
 
-  /* Spend heatmap on the dark surface: low spend recedes toward the dark
-     surface, high spend is bright blue. */
-  --heat-0: var(--muted);
-  --heat-1: #12294a;
-  --heat-2: #17427e;
-  --heat-3: #1c5cab;
-  --heat-4: #2a78d6;
-  --heat-5: #3987e5;
+.tokyo-night {
+  --glow-color: rgb(122 162 247 / 0.25);
+  --background: #0f1019;
+  --foreground: #a9b1d6;
+  --card: #151825;
+  --card-foreground: #a9b1d6;
+  --popover: #151825;
+  --popover-foreground: #a9b1d6;
+  --primary: #7aa2f7;
+  --primary-foreground: #0f1019;
+  --secondary: #1a1e30;
+  --secondary-foreground: #a9b1d6;
+  --muted: #1a1e30;
+  --muted-foreground: #565f89;
+  --accent: #1e2740;
+  --accent-foreground: #c0caf5;
+  --destructive: #f7768e;
+  --border: rgb(122 162 247 / 0.1);
+  --input: rgb(122 162 247 / 0.12);
+  --ring: #7aa2f7;
+  --chart-1: #7aa2f7;
+  --chart-2: #9ece6a;
+  --chart-3: #e0af68;
+  --chart-4: #bb9af7;
+  --chart-5: #7dcfff;
+  --sidebar: #151825;
+  --sidebar-foreground: #a9b1d6;
+  --sidebar-primary: #7aa2f7;
+  --sidebar-primary-foreground: #0f1019;
+  --sidebar-accent: #1e2740;
+  --sidebar-accent-foreground: #a9b1d6;
+  --sidebar-border: rgb(122 162 247 / 0.1);
+  --sidebar-ring: #7aa2f7;
+  --status-success: #9ece6a;
+  --status-warning: #e0af68;
+  --status-error: #f7768e;
+  --status-info: #7aa2f7;
 }
 
 @layer base {
@@ -147,6 +209,65 @@
     @apply bg-background text-foreground;
     margin: 0;
     min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  /* Display role: page titles and section headings. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  /* Data role: figures line up in tables. Outfit's digits are proportional by default,
+     so headings that hold counts get the same treatment. */
+  table,
+  h1,
+  h2,
+  h3 {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Code role: one family everywhere code, ids and hashes appear. */
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-code);
+  }
+}
+
+/* Panel glow: the top-level panel under the pointer, or holding keyboard focus, glows in
+   the theme's accent. Defined outside the cascade layers so that it wins over the
+   border-border utility. Use it on panels only: not on popups, rows or buttons, and not on
+   a panel nested inside a glowing one. */
+.glow-hover {
+  transition-property: border-color, box-shadow;
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+.glow-hover:has(:focus-visible) {
+  border-color: color-mix(in oklab, var(--primary) 20%, transparent);
+  box-shadow: 0 0 20px var(--glow-color);
+}
+@media (hover: hover) and (pointer: fine) {
+  .glow-hover:hover {
+    border-color: color-mix(in oklab, var(--primary) 20%, transparent);
+    box-shadow: 0 0 20px var(--glow-color);
+  }
+}
+/* The one selected panel keeps the glow on. */
+.glow-active {
+  border-color: color-mix(in oklab, var(--primary) 20%, transparent);
+  box-shadow: 0 0 20px var(--glow-color);
+}
+/* A glowing panel inside another one stays quiet: one glow at a time. */
+.glow-hover .glow-hover {
+  border-color: var(--border);
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .glow-hover {
+    transition-duration: 0s;
   }
 }
 
@@ -155,6 +276,12 @@
    The invert variables mirror the base ones because the tokens
    themselves already flip under .dark. */
 .prose {
+  /* Prose role: long rendered Markdown reads in a serif at a comfortable measure. Headings,
+     tables and code inside it go back to their own roles. */
+  font-family: var(--font-prose);
+  font-weight: 500;
+  font-size: 1.0625rem;
+  line-height: 1.6;
   --tw-prose-body: var(--foreground);
   --tw-prose-headings: var(--foreground);
   --tw-prose-lead: var(--muted-foreground);
@@ -243,43 +370,63 @@
   font-weight: 600;
 }
 
-.dark .hljs-keyword,
-.dark .hljs-selector-tag,
-.dark .hljs-doctag,
-.dark .hljs-meta .hljs-keyword {
+:is(.dark, .tokyo-night) .hljs-keyword,
+:is(.dark, .tokyo-night) .hljs-selector-tag,
+:is(.dark, .tokyo-night) .hljs-doctag,
+:is(.dark, .tokyo-night) .hljs-meta .hljs-keyword {
   color: oklch(0.75 0.15 300);
 }
-.dark .hljs-string,
-.dark .hljs-regexp,
-.dark .hljs-addition {
+:is(.dark, .tokyo-night) .hljs-string,
+:is(.dark, .tokyo-night) .hljs-regexp,
+:is(.dark, .tokyo-night) .hljs-addition {
   color: oklch(0.75 0.12 150);
 }
-.dark .hljs-number,
-.dark .hljs-literal,
-.dark .hljs-symbol,
-.dark .hljs-bullet {
+:is(.dark, .tokyo-night) .hljs-number,
+:is(.dark, .tokyo-night) .hljs-literal,
+:is(.dark, .tokyo-night) .hljs-symbol,
+:is(.dark, .tokyo-night) .hljs-bullet {
   color: oklch(0.78 0.13 60);
 }
-.dark .hljs-title,
-.dark .hljs-title.function_,
-.dark .hljs-section {
+:is(.dark, .tokyo-night) .hljs-title,
+:is(.dark, .tokyo-night) .hljs-title.function_,
+:is(.dark, .tokyo-night) .hljs-section {
   color: oklch(0.75 0.12 250);
 }
-.dark .hljs-title.class_,
-.dark .hljs-type,
-.dark .hljs-built_in {
+:is(.dark, .tokyo-night) .hljs-title.class_,
+:is(.dark, .tokyo-night) .hljs-type,
+:is(.dark, .tokyo-night) .hljs-built_in {
   color: oklch(0.78 0.11 200);
 }
-.dark .hljs-attr,
-.dark .hljs-attribute,
-.dark .hljs-variable,
-.dark .hljs-template-variable,
-.dark .hljs-selector-attr,
-.dark .hljs-selector-class,
-.dark .hljs-selector-id {
+:is(.dark, .tokyo-night) .hljs-attr,
+:is(.dark, .tokyo-night) .hljs-attribute,
+:is(.dark, .tokyo-night) .hljs-variable,
+:is(.dark, .tokyo-night) .hljs-template-variable,
+:is(.dark, .tokyo-night) .hljs-selector-attr,
+:is(.dark, .tokyo-night) .hljs-selector-class,
+:is(.dark, .tokyo-night) .hljs-selector-id {
   color: oklch(0.75 0.1 230);
 }
-.dark .hljs-meta,
-.dark .hljs-deletion {
+:is(.dark, .tokyo-night) .hljs-meta,
+:is(.dark, .tokyo-night) .hljs-deletion {
   color: oklch(0.72 0.14 25);
+}
+/* The measure is capped on running text only, so wide tables and code keep their room. */
+.prose :where(p, ul, ol, blockquote) {
+  max-width: 70ch;
+}
+.prose :where(h1, h2, h3, h4) {
+  font-family: var(--font-display);
+}
+.prose :where(table) {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.prose :where(code, pre, kbd) {
+  font-family: var(--font-code);
+  font-weight: 400;
+}
+.prose :where(strong, b) {
+  font-weight: 700;
 }
