@@ -388,6 +388,7 @@ Environment variables for the API server:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DATABASE_URL` | — | PostgreSQL connection string (required) |
+| `DB_CONNECT_TIMEOUT` | `30s` | How long `serve` and `migrate` wait at start-up for a database that does not answer yet, as a duration (`90s`, `10m`). `0` means one attempt. The chart sets it from `config.databaseWaitSeconds` (default 600) |
 | `PORT` | 18881 | API server port |
 | `ENV` | production | `development` enables debug logging |
 | `CORS_ORIGINS` | — | Comma-separated allowed origins |

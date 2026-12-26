@@ -46,6 +46,9 @@ has cnpg 'name: hadron-postgres'               # NetworkPolicy for the database
 has cnpg '@sha256:'                            # the image is referenced by digest
 # AUTO_MIGRATE is off, so replicas never race to migrate.
 grep -A1 'name: AUTO_MIGRATE' "$OUT/cnpg.yaml" | grep -q 'value: "false"' || fail "cnpg: AUTO_MIGRATE is not false"
+# Pods and the migrate Job wait for the database, and the startup probe allows for the wait.
+[ "$(grep -c 'value: "600s"' "$OUT/cnpg.yaml")" -ge 2 ] || fail "cnpg: DB_CONNECT_TIMEOUT is not set on the pods and the migrate Job"
+has cnpg 'failureThreshold: 330'
 
 # --- Bundled database, upgrade: migrations become a pre-upgrade hook --------------------------
 render cnpg-upgrade -f "$CHART/examples/cnpg.yaml" --is-upgrade
