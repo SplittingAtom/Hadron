@@ -52,7 +52,9 @@ exercise() {
 	ready=$(kubectl -n "$ns" get deploy hadron -o jsonpath='{.status.readyReplicas}')
 	[ "$ready" = "2" ] || { echo "expected 2 ready replicas, got '$ready'" >&2; return 1; }
 
-	body=$(call "$ns" http://hadron/ready)
+	# Retried: right after a rollout the cluster's NetworkPolicy rules for the new pods can
+	# lag their readiness by a few seconds.
+	body=$(call "$ns" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 http://hadron/ready)
 	echo "ready: $body"
 	echo "$body" | grep -q '"status":"ready"' || return 1
 
