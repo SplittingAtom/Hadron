@@ -1,0 +1,28 @@
+{{- if eq .Values.postgres.mode "cnpg" }}
+{{- $c := .Values.postgres.cnpg }}
+# Bundled CloudNativePG Cluster (requires the CloudNativePG operator). CloudNativePG creates the
+# Secret <cluster>-app with the owner's connection URL; the API and the migrate Job read it.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "hadron.cnpgClusterName" . }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+spec:
+  instances: {{ $c.instances }}
+  imageName: {{ $c.imageName }}
+  primaryUpdateStrategy: unsupervised
+  storage:
+    size: {{ $c.storage.size }}
+    {{- with $c.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  {{- with $c.resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  bootstrap:
+    initdb:
+      database: hadron
+      owner: hadron
+{{- end }}

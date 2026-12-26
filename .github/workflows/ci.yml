@@ -87,19 +87,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
-      - name: helm lint and template
+      - name: helm lint, render and checks on the render
+        run: sh charts/hadron/tests/render.sh
+
+  chart-install:
+    name: Chart install (kind, both database modes)
+    runs-on: ubuntu-latest
+    env:
+      CNPG_MANIFEST: https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.31/releases/cnpg-1.31.0.yaml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Build the image from this commit
+        run: docker build -t hadron:ci --build-arg COMMIT=${{ github.sha }} .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: hadron
+      - name: Load the image and install the CloudNativePG operator
         run: |
-          if [ ! -d charts/hadron ]; then
-            echo "::notice::charts/hadron does not exist yet (HDN-46); nothing to lint"
-            exit 0
-          fi
-          helm lint charts/hadron
-          helm template hadron charts/hadron --namespace hadron > /dev/null
-          for f in charts/hadron/examples/*.yaml; do
-            [ -e "$f" ] || continue
-            helm lint charts/hadron -f "$f"
-            helm template hadron charts/hadron --namespace hadron -f "$f" > /dev/null
-          done
+          kind load docker-image hadron:ci --name hadron
+          kubectl apply --server-side -f "$CNPG_MANIFEST"
+          kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
+      - name: Install, upgrade and exercise the chart with an external and a bundled database
+        run: IMAGE_REPOSITORY=hadron IMAGE_TAG=ci sh charts/hadron/tests/install.sh
 
   image:
     name: Image (build, smoke test, publish from main)

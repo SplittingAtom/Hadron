@@ -1,0 +1,16 @@
+# Bundled database: a CloudNativePG Cluster in the release namespace, and a certificate from a
+# cert-manager ClusterIssuer. Replace the digest with the one CI printed for your commit.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+ingress:
+  host: hadron.example.com
+  tls:
+    issuer: letsencrypt-prod
+
+postgres:
+  mode: cnpg
+  cnpg:
+    instances: 2
+    storage:
+      size: 10Gi

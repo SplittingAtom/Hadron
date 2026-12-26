@@ -1,0 +1,49 @@
+{{- if .Values.ingress.enabled }}
+{{- $fullname := include "hadron.fullname" . -}}
+{{- $tls := .Values.ingress.tls -}}
+{{- $host := required "ingress.host is required, e.g. hadron.example.com" .Values.ingress.host -}}
+{{- if and $tls.issuer $tls.secretName }}
+{{- fail "set only one of ingress.tls.issuer and ingress.tls.secretName" }}
+{{- end }}
+{{- if not (or $tls.issuer $tls.secretName) }}
+{{- fail "Hadron is served over HTTPS only: set ingress.tls.issuer (a cert-manager issuer) or ingress.tls.secretName (an existing TLS Secret)" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+  annotations:
+    {{- if $tls.issuer }}
+    {{- if eq $tls.issuerKind "Issuer" }}
+    cert-manager.io/issuer: {{ $tls.issuer | quote }}
+    {{- else }}
+    cert-manager.io/cluster-issuer: {{ $tls.issuer | quote }}
+    {{- end }}
+    {{- end }}
+    {{- if eq .Values.ingress.className "traefik" }}
+    # HTTPS only: no router on the plain-HTTP entry point.
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ default (printf "%s-tls" $fullname) $tls.secretName }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}
+                port:
+                  name: http
+{{- end }}

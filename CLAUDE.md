@@ -49,7 +49,11 @@ git-ignored.
 make test-integration            # Go tests against a throwaway Postgres (Docker only)
 go vet ./... && gofmt -l ./cmd ./internal
 cd web && npm ci && npm run lint && npm run test:coverage && npm run build
+sh charts/hadron/tests/render.sh    # chart lint and render checks (needs helm)
 ```
+
+`charts/hadron/tests/install.sh` installs the chart on a throwaway cluster in both database
+modes; CI runs it on kind. Do not point it at a shared cluster.
 
 To run the Go tests against your own scratch database, set `HADRON_TEST_DATABASE_URL`.
 Without it the integration tests skip.

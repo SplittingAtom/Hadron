@@ -1,0 +1,11 @@
+Hadron {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+{{ if .Values.ingress.enabled }}
+  URL:      https://{{ .Values.ingress.host }}
+  Version:  https://{{ .Values.ingress.host }}/api/v1/version
+{{ end }}
+Migrations run in the Job {{ include "hadron.fullname" . }}-migrate{{ if and (eq .Values.postgres.mode "cnpg") .Release.IsInstall }}-initial{{ end }}; API pods become ready once it has finished:
+
+  kubectl -n {{ .Release.Namespace }} get pods,jobs
+
+A new instance has no projects and so no API keys. Create the first project in the web UI, or
+load one with `hadron project import`.

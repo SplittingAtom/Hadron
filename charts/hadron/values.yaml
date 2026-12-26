@@ -1,0 +1,113 @@
+# Hadron Helm chart values. Required: image.digest (or image.tag), ingress.host, and one of
+# ingress.tls.issuer or ingress.tls.secretName. Everything else has a working default.
+#
+# No credential belongs in this file or in any values file you commit: the chart reads them
+# from Kubernetes Secrets.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/splittingatom/hadron
+  # The image to run, by digest (sha256:...). CI publishes one image per commit on main and
+  # prints its digest in the job summary. Preferred over a tag: a digest cannot move.
+  digest: ""
+  # Used only when digest is empty. CI tags each image with its full commit SHA.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# API pods. The server keeps no state in memory, so any number is safe. With more than one, a
+# PodDisruptionBudget keeps one serving through a node drain and pods spread over nodes.
+replicas: 2
+
+podDisruptionBudget:
+  enabled: true
+
+topologySpread:
+  enabled: true
+  topologyKey: kubernetes.io/hostname
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+
+config:
+  # info or debug.
+  logLevel: info
+  # true: reads need an API key too. The web UI sends none, so its project pages stop working.
+  requireApiKey: false
+  # Origins besides https://<ingress.host> that may write without a key, as the web UI does.
+  extraCorsOrigins: []
+
+service:
+  port: 80
+
+ingress:
+  enabled: true
+  # The cluster's ingress class. With "traefik" the chart adds the annotation that serves the
+  # host on the HTTPS entry point only.
+  className: traefik
+  # Required, e.g. hadron.example.com.
+  host: ""
+  # Extra annotations for the Ingress.
+  annotations: {}
+  # HTTPS only. Set exactly one of issuer or secretName.
+  tls:
+    # A cert-manager issuer; the chart asks it for a certificate for the host.
+    issuer: ""
+    # ClusterIssuer or Issuer.
+    issuerKind: ClusterIssuer
+    # An existing kubernetes.io/tls Secret in the release namespace.
+    secretName: ""
+
+postgres:
+  # cnpg: the chart creates a CloudNativePG Cluster in the release namespace (the CloudNativePG
+  #       operator must already be installed).
+  # external: bring your own PostgreSQL 16 or later.
+  mode: cnpg
+  external:
+    # Secret holding a connection URL for a role that owns the database (it runs migrations).
+    # Migrations create the pg_trgm extension.
+    existingSecret: ""
+    urlKey: url
+  cnpg:
+    # 1 primary + (instances - 1) streaming standbys. CloudNativePG promotes a standby when the
+    # primary or its node fails.
+    instances: 1
+    imageName: ghcr.io/cloudnative-pg/postgresql:16
+    storage:
+      size: 5Gi
+      # "" uses the cluster's default StorageClass.
+      storageClass: ""
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+    # Namespace of the CloudNativePG operator, admitted by the database NetworkPolicy.
+    operatorNamespace: cnpg-system
+
+# Schema migrations run in a Job: a pre-install and pre-upgrade hook, except on the first
+# install with postgres.mode cnpg, where the database only exists once the release is applied
+# and the Job is an ordinary resource. API pods report not ready until migrations are applied.
+migrateJob:
+  activeDeadlineSeconds: 900
+  backoffLimit: 12
+
+networkPolicy:
+  enabled: true
+  # The ingress controller's pods, admitted to the API.
+  ingressController:
+    namespace: kube-system
+    podLabels:
+      app.kubernetes.io/name: traefik
+  # Namespace of the Prometheus that scrapes the API (and the database, with postgres.mode cnpg).
+  monitoring:
+    namespace: monitoring
+  # Other namespaces whose pods may call the API through its Service. Pods in the release
+  # namespace always may.
+  clientNamespaces: []
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
