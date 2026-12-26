@@ -1,7 +1,7 @@
 # Hadron
 
 Ticketing for human and AI coding agents: one Go binary (`hadron`) with an embedded React UI,
-and PostgreSQL. The requirement for the current release is `Specs/` (v0.2).
+and PostgreSQL. The requirement for the current release is `Specs/Hadron-v0.2.md`.
 
 **This repository is public.** Never put API keys, tokens, passwords, private IP addresses,
 internal hostnames or cluster details in a tracked file, a commit message, a pull request or

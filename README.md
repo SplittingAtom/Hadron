@@ -28,9 +28,64 @@ Hadron addresses this by making **specs first-class entities**. A spec captures 
 | Frontend | React 19 + TypeScript + Tailwind + shadcn/ui |
 | Agent Integration | MCP Server + CLI + REST API |
 
-## Quick Start
+## Install
 
-### Docker (recommended)
+**Helm on Kubernetes is the only supported way to deploy Hadron.** The chart is in
+[`charts/hadron`](charts/hadron). Docker Compose is for local development and the tests only
+(see [Local development](#local-development)).
+
+You need a Kubernetes cluster (1.28 or later) with an ingress controller, and either
+cert-manager or a TLS certificate of your own. For the bundled database you also need the
+[CloudNativePG](https://cloudnative-pg.io) operator; otherwise bring a PostgreSQL 16 or later.
+
+```bash
+git clone https://github.com/SplittingAtom/Hadron && cd Hadron
+
+helm install hadron charts/hadron --namespace hadron --create-namespace \
+  --set image.digest=sha256:<digest> \
+  --set ingress.host=hadron.example.com \
+  --set ingress.tls.issuer=letsencrypt-prod \
+  --wait
+```
+
+- **`image.digest`** is required. CI publishes one image per commit on `main` to
+  `ghcr.io/splittingatom/hadron`, tagged with the commit SHA, and prints its digest in the
+  run's summary. `docker buildx imagetools inspect ghcr.io/splittingatom/hadron:<commit sha>`
+  shows it too. The running server reports its commit at `/api/v1/version`.
+- **`ingress.host`** is the name Hadron is served at, over HTTPS only. Set
+  `ingress.tls.issuer` to a cert-manager issuer, or `ingress.tls.secretName` to a TLS Secret
+  you manage.
+- **Database.** The default, `postgres.mode: cnpg`, creates a CloudNativePG cluster in the
+  namespace. With `postgres.mode: external`, put a connection URL in a Secret and name it in
+  `postgres.external.existingSecret`.
+- **Migrations** run in a Job on install and on every upgrade. Pods take traffic only once
+  the schema is current.
+- **Backups** of the bundled database go to S3-compatible storage; see
+  [docs/backup-restore.md](docs/backup-restore.md).
+- **Credentials** are never values: the chart reads them from Kubernetes Secrets.
+
+[`charts/hadron/values.yaml`](charts/hadron/values.yaml) documents every setting, and
+[`charts/hadron/examples`](charts/hadron/examples) has a values file for each database mode.
+
+A new instance has no projects and therefore no API keys. Open `https://<ingress.host>` and
+click **New Project** to create the first project and its key, or load an existing project
+with [`hadron project import`](#moving-a-project-between-instances).
+
+To upgrade, run `helm upgrade` with the new `image.digest`.
+
+### Running two instances side by side
+
+A project lives on exactly one instance. When you move to a new instance you do not have to
+move everything at once: move one project at a time with the
+[project move runbook](docs/project-move.md), and leave the rest where they are. While both
+instances run, each project's agents use the address of the instance that holds their
+project, so the address is configured per project, not once for all of them. Create new
+projects only on the new instance.
+
+## Local development
+
+Docker Compose runs Hadron on your own machine for development. It is not a supported
+deployment: it has no backups, no TLS and a default database password.
 
 ```bash
 cp .env.example .env    # optional — defaults work as-is
@@ -46,10 +101,6 @@ This starts PostgreSQL and the API server. The React frontend is embedded in the
 
 Open http://localhost:18881 in your browser and click **New Project** to create your first project and API key.
 
-> **Note:** the default database password is `hadron_dev`. Set `POSTGRES_PASSWORD` in `.env` **before the first start** if this deployment is reachable by anyone but you — see `.env.example` for why it must be set before the data volume is created.
-
-### Development Mode
-
 For frontend hot-reload:
 
 ```bash
@@ -58,7 +109,7 @@ docker compose --profile dev up -d
 
 This adds a Vite dev server on port 18882.
 
-### Local Build (requires Go 1.27+ and Node 22+)
+To build and run without Docker (requires Go 1.27+ and Node 22+):
 
 ```bash
 make build          # Build binary
@@ -170,8 +221,8 @@ The CLI and MCP server are thin HTTP clients — no database or local state.
 The binary is static (CGO disabled). Get it onto an agent machine with any of:
 
 ```bash
-# Copy out of the running Docker deployment (same OS/arch):
-docker cp hadron-api:/usr/local/bin/hadron ~/.local/bin/hadron
+# Build it from a clone (needs Go):
+make build && cp bin/hadron ~/.local/bin/hadron
 
 # Download a release build (after `make release` + gh release create):
 curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-linux-amd64 \
