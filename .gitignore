@@ -27,9 +27,13 @@ hadron_node_modules/
 
 # Claude Code
 .claude/
-# Contains a live Hadron API key — keep out of the public repo
-CLAUDE.md
+# Local instructions: keys, addresses and anything else that must stay out of
+# the public repo. CLAUDE.md is tracked and holds only the project's rules.
 CLAUDE.local.md
+
+# Coverage output
+coverage.out
+*.lcov
 
 # Vim
 *.swp

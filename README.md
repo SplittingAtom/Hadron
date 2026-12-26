@@ -99,6 +99,11 @@ use `go test ./...`. Point it at a scratch database: the suite migrates it and
 leaves its data behind. With the variable unset the tests skip rather than fail,
 so `go test ./...` stays green without Docker.
 
+CI runs these checks on every pull request (`.github/workflows/ci.yml`): `gofmt`, `go vet`,
+the Go tests with the integration suite, web lint, tests and build, a chart lint and render,
+and a check that the lines a pull request changes are at least 80% covered by tests. Web
+tests use Vitest: `cd web && npm test`.
+
 Each test creates its own project. Every entity in Hadron is project-scoped, so
 that isolates tests without truncating tables between runs.
 
