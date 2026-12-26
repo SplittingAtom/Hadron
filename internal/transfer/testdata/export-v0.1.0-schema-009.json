@@ -1,0 +1,414 @@
+{
+ "format": "hadron-project-export",
+ "format_version": 1,
+ "exported_at": "2026-12-26T20:48:22Z",
+ "exported_by": {
+  "version": "dev",
+  "commit": "unknown"
+ },
+ "schema_version": "009_project_api_keys",
+ "project": {
+  "id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+  "slug": "fixture",
+  "code": "FIX"
+ },
+ "counts": {
+  "execution_log": 5,
+  "project_api_keys": 2,
+  "project_memories": 1,
+  "projects": 1,
+  "specs": 1,
+  "sub_projects": 1,
+  "suggestions": 1,
+  "ticket_dependencies": 1,
+  "ticket_links": 2,
+  "tickets": 4
+ },
+ "tables": [
+  {
+   "name": "projects",
+   "rows": [
+    {
+     "code": "FIX",
+     "created_at": "2026-12-26T20:48:20.019245+00:00",
+     "default_branch": "main",
+     "description": "Ünïcode — and \"quotes\"",
+     "id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "name": "Seeded fixture",
+     "repository": "https://example.com/org/repo",
+     "settings": null,
+     "slug": "fixture",
+     "ticket_seq": 4,
+     "updated_at": "2026-12-26T20:48:20.81849+00:00"
+    }
+   ]
+  },
+  {
+   "name": "sub_projects",
+   "rows": [
+    {
+     "created_at": "2026-12-26T20:48:20.136468+00:00",
+     "description": "",
+     "id": "0aa80d42-e1ef-445b-92cb-ae4a766e0301",
+     "name": "Backend",
+     "path": "internal/",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "slug": "backend",
+     "updated_at": "2026-12-26T20:48:20.136468+00:00"
+    }
+   ]
+  },
+  {
+   "name": "specs",
+   "rows": [
+    {
+     "acceptance_criteria": [
+      {
+       "id": "ac-1",
+       "description": "it works"
+      }
+     ],
+     "approved_at": null,
+     "approved_by": null,
+     "architecture": "",
+     "author": "seed",
+     "constraints": null,
+     "created_at": "2026-12-26T20:48:20.259746+00:00",
+     "description": "What and why",
+     "goals": [
+      "one",
+      "two"
+     ],
+     "id": "8b9d5ce2-ac8b-4d53-8c35-a67996151e3a",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "reviewers": null,
+     "status": "draft",
+     "sub_project_id": null,
+     "title": "A spec",
+     "updated_at": "2026-12-26T20:48:20.259746+00:00"
+    }
+   ]
+  },
+  {
+   "name": "tickets",
+   "rows": [
+    {
+     "acceptance_criteria": null,
+     "agent_notes": null,
+     "agent_provider": null,
+     "assigned_to": null,
+     "attempts": 0,
+     "branch": null,
+     "commit_sha": null,
+     "completed_at": null,
+     "completion_summary": null,
+     "cost": null,
+     "created_at": "2026-12-26T20:48:20.822608+00:00",
+     "criteria_results": [],
+     "description": "Line one\nLine two — ✓",
+     "display_id": "FIX-4",
+     "effort": null,
+     "git_issue_url": null,
+     "id": "1c5e5d08-7473-4d02-baad-2c11fe7a1238",
+     "idempotency_key": null,
+     "labels": null,
+     "parent_ticket_id": null,
+     "priority": "medium",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "pull_request_url": null,
+     "repository": "",
+     "review_notes": null,
+     "review_status": "pending",
+     "reviewer": null,
+     "spec_id": "8b9d5ce2-ac8b-4d53-8c35-a67996151e3a",
+     "started_at": null,
+     "status": "backlog",
+     "sub_project_id": null,
+     "target_branch": "",
+     "tests_passed": null,
+     "ticket_type": "feature",
+     "title": "Related",
+     "updated_at": "2026-12-26T20:48:20.822608+00:00",
+     "verification": null
+    },
+    {
+     "acceptance_criteria": null,
+     "agent_notes": null,
+     "agent_provider": null,
+     "assigned_to": null,
+     "attempts": 0,
+     "branch": null,
+     "commit_sha": null,
+     "completed_at": null,
+     "completion_summary": null,
+     "cost": null,
+     "created_at": "2026-12-26T20:48:20.544491+00:00",
+     "criteria_results": [],
+     "description": "Line one\nLine two — ✓",
+     "display_id": "FIX-2",
+     "effort": null,
+     "git_issue_url": null,
+     "id": "6a6f598f-c794-4210-a668-b4f2391cfab8",
+     "idempotency_key": "seed-child",
+     "labels": null,
+     "parent_ticket_id": "951bd8c6-8b66-4adc-93d0-cb59fb87466d",
+     "priority": "medium",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "pull_request_url": null,
+     "repository": "",
+     "review_notes": null,
+     "review_status": "pending",
+     "reviewer": null,
+     "spec_id": "8b9d5ce2-ac8b-4d53-8c35-a67996151e3a",
+     "started_at": null,
+     "status": "backlog",
+     "sub_project_id": null,
+     "target_branch": "",
+     "tests_passed": null,
+     "ticket_type": "feature",
+     "title": "Child",
+     "updated_at": "2026-12-26T20:48:20.544491+00:00",
+     "verification": null
+    },
+    {
+     "acceptance_criteria": null,
+     "agent_notes": null,
+     "agent_provider": null,
+     "assigned_to": null,
+     "attempts": 0,
+     "branch": null,
+     "commit_sha": null,
+     "completed_at": null,
+     "completion_summary": null,
+     "cost": null,
+     "created_at": "2026-12-26T20:48:20.675+00:00",
+     "criteria_results": [],
+     "description": "Line one\nLine two — ✓",
+     "display_id": "FIX-3",
+     "effort": null,
+     "git_issue_url": null,
+     "id": "80e12d5e-e110-47b2-90c9-ddf3d258ec6a",
+     "idempotency_key": null,
+     "labels": null,
+     "parent_ticket_id": null,
+     "priority": "medium",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "pull_request_url": null,
+     "repository": "",
+     "review_notes": null,
+     "review_status": "pending",
+     "reviewer": null,
+     "spec_id": "8b9d5ce2-ac8b-4d53-8c35-a67996151e3a",
+     "started_at": null,
+     "status": "backlog",
+     "sub_project_id": null,
+     "target_branch": "",
+     "tests_passed": null,
+     "ticket_type": "feature",
+     "title": "Blocked by the child",
+     "updated_at": "2026-12-26T20:48:20.675+00:00",
+     "verification": null
+    },
+    {
+     "acceptance_criteria": [
+      {
+       "id": "ac-1",
+       "description": "first"
+      },
+      {
+       "id": "ac-2",
+       "description": "second"
+      }
+     ],
+     "agent_notes": "Notes with\ttabs",
+     "agent_provider": "test",
+     "assigned_to": "agent-1",
+     "attempts": 1,
+     "branch": "feature",
+     "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+     "completed_at": "2026-12-26T20:48:21.935006+00:00",
+     "completion_summary": "Done",
+     "cost": {
+      "model": "test-model",
+      "dollars": 1.5,
+      "tokens_in": 12345,
+      "tokens_out": 678
+     },
+     "created_at": "2026-12-26T20:48:20.378821+00:00",
+     "criteria_results": [
+      {
+       "notes": "verified",
+       "passed": true,
+       "criterion_id": "ac-1"
+      }
+     ],
+     "description": "Line one\nLine two — ✓",
+     "display_id": "FIX-1",
+     "effort": "large",
+     "git_issue_url": null,
+     "id": "951bd8c6-8b66-4adc-93d0-cb59fb87466d",
+     "idempotency_key": null,
+     "labels": [
+      "p0",
+      "v0.2"
+     ],
+     "parent_ticket_id": null,
+     "priority": "high",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "pull_request_url": "https://example.com/pr/1",
+     "repository": "",
+     "review_notes": null,
+     "review_status": "pending",
+     "reviewer": null,
+     "spec_id": "8b9d5ce2-ac8b-4d53-8c35-a67996151e3a",
+     "started_at": "2026-12-26T20:48:21.321412+00:00",
+     "status": "in_review",
+     "sub_project_id": null,
+     "target_branch": "",
+     "tests_passed": null,
+     "ticket_type": "feature",
+     "title": "Parent",
+     "updated_at": "2026-12-26T20:48:21.935284+00:00",
+     "verification": "tests pass"
+    }
+   ]
+  },
+  {
+   "name": "execution_log",
+   "rows": [
+    {
+     "attempt": 1,
+     "event_type": "progress",
+     "id": "4d7597c8-3014-4448-a939-1812b879832b",
+     "message": "halfway",
+     "metadata": {
+      "files": 3,
+      "nested": {
+       "ok": true
+      }
+     },
+     "ticket_id": "951bd8c6-8b66-4adc-93d0-cb59fb87466d",
+     "timestamp": "2026-12-26T20:48:21.451572+00:00"
+    },
+    {
+     "attempt": 0,
+     "event_type": "progress",
+     "id": "7ac0dc80-cc38-4f77-96b4-3fe8ef87ade1",
+     "message": "Marked as duplicate of FIX-4: Related",
+     "metadata": null,
+     "ticket_id": "80e12d5e-e110-47b2-90c9-ddf3d258ec6a",
+     "timestamp": "2026-12-26T20:48:21.088461+00:00"
+    },
+    {
+     "attempt": 1,
+     "event_type": "completed",
+     "id": "7f05b658-31d6-4b10-b0e3-e284a4409609",
+     "message": "Agent completed ticket: Done (commit 0123456789abcdef0123456789abcdef01234567)",
+     "metadata": {
+      "branch": "feature",
+      "pr_url": "https://example.com/pr/1",
+      "summary": "Done",
+      "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+      "verification": "tests pass"
+     },
+     "ticket_id": "951bd8c6-8b66-4adc-93d0-cb59fb87466d",
+     "timestamp": "2026-12-26T20:48:21.940085+00:00"
+    },
+    {
+     "attempt": 1,
+     "event_type": "started",
+     "id": "846c667a-5eaa-4003-95be-01d2d17bb038",
+     "message": "Agent agent-1 (test) claimed ticket",
+     "metadata": null,
+     "ticket_id": "951bd8c6-8b66-4adc-93d0-cb59fb87466d",
+     "timestamp": "2026-12-26T20:48:21.325092+00:00"
+    },
+    {
+     "attempt": 0,
+     "event_type": "progress",
+     "id": "f59c2ad5-9a71-4f85-aed8-03d77cf80ac3",
+     "message": "Linked as related to FIX-1: Parent",
+     "metadata": null,
+     "ticket_id": "1c5e5d08-7473-4d02-baad-2c11fe7a1238",
+     "timestamp": "2026-12-26T20:48:20.97061+00:00"
+    }
+   ]
+  },
+  {
+   "name": "ticket_dependencies",
+   "rows": [
+    {
+     "blocked_id": "80e12d5e-e110-47b2-90c9-ddf3d258ec6a",
+     "blocker_id": "6a6f598f-c794-4210-a668-b4f2391cfab8",
+     "created_at": "2026-12-26T20:48:20.681498+00:00"
+    }
+   ]
+  },
+  {
+   "name": "ticket_links",
+   "rows": [
+    {
+     "created_at": "2026-12-26T20:48:20.966346+00:00",
+     "link_type": "related",
+     "source_id": "1c5e5d08-7473-4d02-baad-2c11fe7a1238",
+     "target_id": "951bd8c6-8b66-4adc-93d0-cb59fb87466d"
+    },
+    {
+     "created_at": "2026-12-26T20:48:21.084201+00:00",
+     "link_type": "duplicates",
+     "source_id": "80e12d5e-e110-47b2-90c9-ddf3d258ec6a",
+     "target_id": "1c5e5d08-7473-4d02-baad-2c11fe7a1238"
+    }
+   ]
+  },
+  {
+   "name": "project_memories",
+   "rows": [
+    {
+     "author": "seed",
+     "body": "Remember this",
+     "created_at": "2026-12-26T20:48:22.053594+00:00",
+     "id": "f6430012-1b8a-4437-a8f9-b3b1106f35f6",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f"
+    }
+   ]
+  },
+  {
+   "name": "project_api_keys",
+   "rows": [
+    {
+     "created_at": "2026-12-26T20:48:20.025243+00:00",
+     "id": "0298c327-f448-4c00-9c29-97b4c5546860",
+     "key_hash": "$2a$10$VhjUxoYJcMGfp37kqpf4xeBCgFQdBOXFuQrlJe.GoOuKrnZrGn3H2",
+     "key_prefix": "hdn_proj_1TorRpUK",
+     "last_used_at": "2026-12-26T20:48:22.379871+00:00",
+     "name": "default",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f"
+    },
+    {
+     "created_at": "2026-12-26T20:48:22.266553+00:00",
+     "id": "39eff909-1ced-44b3-98dd-cd3197e84499",
+     "key_hash": "$2a$10$jEl9NGuSEoR8Atjb3/QxD.ke4xqSk1OEVRugS0xzSMG3fNoA.zG2G",
+     "key_prefix": "hdn_proj_HO2fKfQr",
+     "last_used_at": null,
+     "name": "second-key",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f"
+    }
+   ]
+  },
+  {
+   "name": "suggestions",
+   "rows": [
+    {
+     "author": "seed",
+     "body": "A suggestion",
+     "created_at": "2026-12-26T20:48:22.385811+00:00",
+     "id": "1ca03835-7be7-44f4-ab55-17b686656b67",
+     "project_id": "082d76bc-5932-4737-a547-22ecc1ef537f",
+     "status": "open",
+     "updated_at": "2026-12-26T20:48:22.385811+00:00"
+    }
+   ]
+  }
+ ]
+}

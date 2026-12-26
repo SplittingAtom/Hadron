@@ -114,6 +114,33 @@ tests use Vitest: `cd web && npm test`.
 Each test creates its own project. Every entity in Hadron is project-scoped, so
 that isolates tests without truncating tables between runs.
 
+## Moving a project between instances
+
+Two commands move one project, with its whole history, from one Hadron instance to another.
+They work on the database directly, not through the API.
+
+```bash
+# On the source: write everything the project owns to one file. Read-only.
+DATABASE_URL=postgres://... hadron project export my-project
+#   -> my-project.hadron-export.json, and a row count per table
+
+# On the target: load it in one transaction. Prints the same counts.
+DATABASE_URL=postgres://... hadron project import my-project.hadron-export.json
+```
+
+- **What moves:** the project and its settings, sub-projects, specs, tickets, execution logs,
+  dependencies, links, memories, suggestions and API keys. Every id, display id, ticket counter
+  and timestamp is kept. API keys are stored hashed and exported as stored, so existing keys
+  keep working against the target and the file never holds a usable key.
+- **All or nothing:** the import refuses a project whose slug or code already exists, and any
+  error leaves the target unchanged.
+- **Across versions:** the file records the source's schema version, and the import upgrades
+  the data to the target's schema. Exports from v0.1.0 (migration 009) onward are supported.
+- **Projects without a code:** `hadron project import <file> --code ABC` gives the project a
+  code and numbers its tickets `ABC-1`, `ABC-2`, ... in creation order.
+- **In a cluster:** `-` reads or writes the file on a standard stream, for example
+  `kubectl exec -i deploy/hadron -- hadron project import - < my-project.hadron-export.json`.
+
 ## Data Model
 
 ```

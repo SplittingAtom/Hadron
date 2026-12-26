@@ -15,6 +15,7 @@ import (
 	"github.com/splittingatom/hadron/internal/cli"
 	"github.com/splittingatom/hadron/internal/database"
 	"github.com/splittingatom/hadron/internal/mcp"
+	"github.com/splittingatom/hadron/internal/transfer"
 	"github.com/splittingatom/hadron/internal/version"
 	"github.com/splittingatom/hadron/web"
 )
@@ -36,6 +37,13 @@ func main() {
 		runMigration(os.Args[2])
 	case "mcp-server":
 		runMCPServer()
+	case "project":
+		// Moving a project between instances works on the database directly.
+		if err := transfer.RunCLIStreams(context.Background(), os.Args[2:],
+			transfer.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, database.Connect); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
 	case "version", "--version":
 		build := version.Get()
 		fmt.Printf("hadron %s (commit %s)\n", build.Version, build.Commit)
