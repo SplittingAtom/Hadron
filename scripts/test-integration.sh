@@ -41,4 +41,4 @@ fi
 docker run --rm --network "$NETWORK" \
 	-v "$(pwd)":/app -v hadron-gomodcache:/go/pkg/mod -w /app \
 	-e HADRON_TEST_DATABASE_URL="$DSN" \
-	golang:1.23-alpine go test ./... -count=1 "$@"
+	golang:1.27-alpine go test ./... -count=1 "$@"

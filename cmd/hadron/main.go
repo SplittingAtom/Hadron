@@ -15,6 +15,7 @@ import (
 	"github.com/splittingatom/hadron/internal/cli"
 	"github.com/splittingatom/hadron/internal/database"
 	"github.com/splittingatom/hadron/internal/mcp"
+	"github.com/splittingatom/hadron/internal/version"
 	"github.com/splittingatom/hadron/web"
 )
 
@@ -35,6 +36,9 @@ func main() {
 		runMigration(os.Args[2])
 	case "mcp-server":
 		runMCPServer()
+	case "version", "--version":
+		build := version.Get()
+		fmt.Printf("hadron %s (commit %s)\n", build.Version, build.Commit)
 	default:
 		// All other commands are CLI client commands
 		if err := cli.Run(os.Args[1:]); err != nil {
@@ -99,7 +103,8 @@ func runServer() {
 	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
 
 	go func() {
-		slog.Info("starting server", "port", port)
+		build := version.Get()
+		slog.Info("starting server", "port", port, "version", build.Version, "commit", build.Commit)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("server error", "error", err)
 			os.Exit(1)

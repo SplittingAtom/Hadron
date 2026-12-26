@@ -32,7 +32,8 @@ git-ignored.
   unpushed branch.
 - **Tests.** Every new endpoint has integration tests in `internal/api` (real router, real
   database). New Go and web code meets 80% coverage; CI checks the lines a pull request
-  changes.
+  changes. `cmd/hadron/main.go` is exempt, so keep it to dispatch and wiring and put logic
+  in `internal/`.
 - **Migrations** are additive and reversible, with up and down files.
 - **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
   stale and overdue states are computed when read.

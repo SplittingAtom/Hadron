@@ -23,9 +23,9 @@ Hadron addresses this by making **specs first-class entities**. A spec captures 
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Go 1.23 + chi v5 |
+| Backend | Go 1.27 + chi v5 |
 | Database | PostgreSQL 16 |
-| Frontend | React 18 + TypeScript + Tailwind + shadcn/ui |
+| Frontend | React 19 + TypeScript + Tailwind + shadcn/ui |
 | Agent Integration | MCP Server + CLI + REST API |
 
 ## Quick Start
@@ -58,7 +58,7 @@ docker compose --profile dev up -d
 
 This adds a Vite dev server on port 18882.
 
-### Local Build (requires Go 1.23+ and Node 20+)
+### Local Build (requires Go 1.27+ and Node 22+)
 
 ```bash
 make build          # Build binary

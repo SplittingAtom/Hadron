@@ -3,13 +3,17 @@
 DATABASE_URL ?= postgres://hadron:hadron_dev@localhost:18880/hadron?sslmode=disable
 PORT ?= 18881
 
+VERSION ?= dev
+COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+LDFLAGS = -X github.com/splittingatom/hadron/internal/version.Version=$(VERSION) -X github.com/splittingatom/hadron/internal/version.Commit=$(COMMIT)
+
 # CLI / MCP-server binary; no web/dist needed (the API serves no SPA).
 build:
-	go build -o bin/hadron ./cmd/hadron
+	go build -ldflags "$(LDFLAGS)" -o bin/hadron ./cmd/hadron
 
 # Full binary with the embedded web UI (run `npm run build` in web/ first).
 build-full:
-	go build -tags embedspa -o bin/hadron ./cmd/hadron
+	go build -tags embedspa -ldflags "$(LDFLAGS)" -o bin/hadron ./cmd/hadron
 
 # Cross-compiled CLI binaries for distribution (bin/release/).
 release:

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/service"
 	"github.com/splittingatom/hadron/internal/spa"
+	"github.com/splittingatom/hadron/internal/version"
 )
 
 type RouterConfig struct {
@@ -30,6 +32,7 @@ type RouterConfig struct {
 	AgentAPIHandler   *handlers.AgentAPIHandler
 	SuggestionHandler *handlers.SuggestionHandler
 	ActivityHandler   *handlers.ActivityHandler
+	VersionHandler    *handlers.VersionHandler
 	StaticFS          fs.FS // Embedded React SPA (nil in dev mode)
 }
 
@@ -56,10 +59,16 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		MaxAge:           300,
 	}))
 
-	// Health check
+	// Liveness check: answers whenever the process is serving, without
+	// touching the database. It also reports which build is running.
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		build := version.Get()
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
+		json.NewEncoder(w).Encode(map[string]string{
+			"status":  "ok",
+			"version": build.Version,
+			"commit":  build.Commit,
+		})
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {
@@ -68,6 +77,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Use(middleware.RejectUnrecognisedAuth)
 
 		// Global reads (no key required)
+		r.Get("/version", cfg.VersionHandler.Get)
 		r.Get("/projects", cfg.ProjectHandler.List)
 		r.Get("/onboarding", cfg.OnboardingHandler.Get)
 		r.Get("/agent-api", cfg.AgentAPIHandler.Get)
