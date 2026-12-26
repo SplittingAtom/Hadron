@@ -53,6 +53,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		AgentAPIHandler:   handlers.NewAgentAPIHandler(),
 		SuggestionHandler: handlers.NewSuggestionHandler(suggestionRepo, projectRepo),
 		ActivityHandler:   handlers.NewActivityHandler(activityRepo),
+		VersionHandler:    handlers.NewVersionHandler(),
 		StaticFS:          staticFS,
 	})
 }

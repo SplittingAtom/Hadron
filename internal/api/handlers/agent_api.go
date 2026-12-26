@@ -114,6 +114,7 @@ Bodies shown are complete; fields marked * are required.
 | Endpoint | Body / params | Notes |
 |---|---|---|
 | GET /ignite?agent= | — | Briefing markdown in data.content |
+| GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked |
 | GET /tickets | ?status= ?type= ?priority= ?spec_id= ?assigned_to= ?page= ?per_page= | Filters comma-separable |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |

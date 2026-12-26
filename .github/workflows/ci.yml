@@ -101,6 +101,96 @@ jobs:
             helm template hadron charts/hadron --namespace hadron -f "$f" > /dev/null
           done
 
+  image:
+    name: Image (build, smoke test, publish from main)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: hadron
+          POSTGRES_USER: hadron
+          POSTGRES_PASSWORD: smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hadron -d hadron"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      IMAGE: ghcr.io/splittingatom/hadron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: |
+            VERSION=dev
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test (non-root, read-only root filesystem)
+        run: |
+          user="$(docker inspect --format '{{.Config.User}}' "$IMAGE:$GITHUB_SHA")"
+          case "$user" in ""|0|0:*|root|root:*) echo "image runs as root (User=$user)" >&2; exit 1;; esac
+          docker run -d --name hadron --network host --read-only --cap-drop ALL \
+            --security-opt no-new-privileges \
+            -e DATABASE_URL='postgres://hadron:smoke@localhost:5432/hadron?sslmode=disable' \
+            "$IMAGE:$GITHUB_SHA"
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:18881/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker logs hadron
+          test "$(docker exec hadron hadron version)" = "hadron dev (commit $GITHUB_SHA)"
+          curl -fsS http://localhost:18881/health | tee health.json
+          curl -fsS http://localhost:18881/api/v1/version | tee version.json
+          test "$(jq -r .commit health.json)" = "$GITHUB_SHA"
+          test "$(jq -r .data.commit version.json)" = "$GITHUB_SHA"
+          curl -fsS http://localhost:18881/ | grep -qi '<!doctype html'
+      # Publishing happens here and nowhere else: only for a push to main.
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish
+        id: publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: |
+            VERSION=dev
+            COMMIT=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+      - name: Report the published digest
+        if: steps.publish.outputs.digest != ''
+        run: |
+          {
+            echo "### Published image"
+            echo
+            echo "\`$IMAGE@${{ steps.publish.outputs.digest }}\`"
+            echo
+            echo "Tag: \`$GITHUB_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   coverage:
     name: Coverage of new code (80%)
     if: github.event_name == 'pull_request'
@@ -121,12 +211,16 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet "diff-cover==9.*"
+      # cmd/hadron/main.go is the process entry point: it only dispatches and
+      # wires, and the image job's smoke test runs it. Logic belongs in
+      # internal/, where it is measured.
       - name: Coverage of lines changed in this pull request
         run: |
           set +e
           diff-cover go.lcov web/coverage/lcov.info \
             --compare-branch "origin/${{ github.base_ref }}" \
             --fail-under 80 \
+            --exclude main.go \
             --format markdown:diff-coverage.md
           status=$?
           cat diff-coverage.md >> "$GITHUB_STEP_SUMMARY"
