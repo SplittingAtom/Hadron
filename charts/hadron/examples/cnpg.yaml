@@ -14,3 +14,13 @@ postgres:
     instances: 2
     storage:
       size: 10Gi
+    # Continuous backup to S3-compatible storage; see docs/backup-restore.md. The Secret holds
+    # the bucket's access key:
+    #   kubectl -n hadron create secret generic hadron-backup \
+    #     --from-literal=access-key-id=... --from-literal=secret-access-key=...
+    backup:
+      enabled: true
+      objectStore:
+        destinationPath: s3://my-bucket/hadron
+        endpointURL: https://s3.example.com
+        existingSecret: hadron-backup

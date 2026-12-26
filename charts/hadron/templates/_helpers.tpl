@@ -85,3 +85,33 @@ capabilities:
 {{- end }}
 {{- join "," $origins }}
 {{- end }}
+
+{{/* A barmanObjectStore block from an objectStore values map. Args: store, serverName. */}}
+{{- define "hadron.barmanObjectStore" -}}
+destinationPath: {{ .store.destinationPath | quote }}
+{{- with .store.endpointURL }}
+endpointURL: {{ . | quote }}
+{{- end }}
+serverName: {{ .serverName | quote }}
+s3Credentials:
+  accessKeyId:
+    name: {{ .store.existingSecret }}
+    key: {{ .store.accessKeyIdKey }}
+  secretAccessKey:
+    name: {{ .store.existingSecret }}
+    key: {{ .store.secretAccessKeyKey }}
+{{- with .store.endpointCA }}
+{{- if .secretName }}
+endpointCA:
+  name: {{ .secretName }}
+  key: {{ .key }}
+{{- end }}
+{{- end }}
+wal:
+  compression: gzip
+{{- end }}
+
+{{/* The folder this release's database writes its backups to. */}}
+{{- define "hadron.backupServerName" -}}
+{{- default (include "hadron.cnpgClusterName" .) .Values.postgres.cnpg.backup.objectStore.serverName }}
+{{- end }}

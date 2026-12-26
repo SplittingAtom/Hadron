@@ -4,70 +4,152 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "global": { "type": "object" },
-    "nameOverride": { "type": "string" },
-    "fullnameOverride": { "type": "string" },
+    "global": {
+      "type": "object"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "repository": { "type": "string", "minLength": 1 },
-        "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" },
-        "tag": { "type": "string" },
-        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "pullPolicy": {
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
       }
     },
     "imagePullSecrets": {
       "type": "array",
-      "items": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
     },
-    "replicas": { "type": "integer", "minimum": 1 },
+    "replicas": {
+      "type": "integer",
+      "minimum": 1
+    },
     "podDisruptionBudget": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "enabled": { "type": "boolean" } }
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
     },
     "topologySpread": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "topologyKey": { "type": "string", "minLength": 1 }
+        "enabled": {
+          "type": "boolean"
+        },
+        "topologyKey": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
-    "resources": { "type": "object" },
+    "resources": {
+      "type": "object"
+    },
     "config": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "logLevel": { "enum": ["info", "debug"] },
-        "requireApiKey": { "type": "boolean" },
+        "logLevel": {
+          "enum": [
+            "info",
+            "debug"
+          ]
+        },
+        "requireApiKey": {
+          "type": "boolean"
+        },
         "extraCorsOrigins": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^https?://[^/]+$" }
+          "items": {
+            "type": "string",
+            "pattern": "^https?://[^/]+$"
+          }
         }
       }
     },
     "service": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "port": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
     },
     "ingress": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "className": { "type": "string", "minLength": 1 },
-        "host": { "type": "string", "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$" },
-        "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "tls": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "issuer": { "type": "string" },
-            "issuerKind": { "enum": ["ClusterIssuer", "Issuer"] },
-            "secretName": { "type": "string" }
+            "issuer": {
+              "type": "string"
+            },
+            "issuerKind": {
+              "enum": [
+                "ClusterIssuer",
+                "Issuer"
+              ]
+            },
+            "secretName": {
+              "type": "string"
+            }
           }
         }
       }
@@ -75,33 +157,175 @@
     "postgres": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "properties": {
-        "mode": { "enum": ["cnpg", "external"] },
+        "mode": {
+          "enum": [
+            "cnpg",
+            "external"
+          ]
+        },
         "external": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "existingSecret": { "type": "string" },
-            "urlKey": { "type": "string", "minLength": 1 }
+            "existingSecret": {
+              "type": "string"
+            },
+            "urlKey": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "cnpg": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "instances": { "type": "integer", "minimum": 1 },
-            "imageName": { "type": "string", "minLength": 1 },
+            "instances": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "imageName": {
+              "type": "string",
+              "minLength": 1
+            },
             "storage": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "size": { "type": "string", "minLength": 1 },
-                "storageClass": { "type": "string" }
+                "size": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "storageClass": {
+                  "type": "string"
+                }
               }
             },
-            "resources": { "type": "object" },
-            "operatorNamespace": { "type": "string", "minLength": 1 }
+            "resources": {
+              "type": "object"
+            },
+            "operatorNamespace": {
+              "type": "string",
+              "minLength": 1
+            },
+            "backup": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "schedule": {
+                  "type": "string",
+                  "pattern": "^(\\S+\\s+){5}\\S+$"
+                },
+                "immediate": {
+                  "type": "boolean"
+                },
+                "retentionPolicy": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*[dwm]$"
+                },
+                "objectStore": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "destinationPath": {
+                      "type": "string",
+                      "pattern": "^(s3://.+)?$"
+                    },
+                    "endpointURL": {
+                      "type": "string",
+                      "pattern": "^(https?://.+)?$"
+                    },
+                    "serverName": {
+                      "type": "string"
+                    },
+                    "existingSecret": {
+                      "type": "string"
+                    },
+                    "accessKeyIdKey": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "secretAccessKeyKey": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "endpointCA": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "secretName": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "recovery": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "targetTime": {
+                  "type": "string"
+                },
+                "objectStore": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "destinationPath": {
+                      "type": "string",
+                      "pattern": "^(s3://.+)?$"
+                    },
+                    "endpointURL": {
+                      "type": "string",
+                      "pattern": "^(https?://.+)?$"
+                    },
+                    "serverName": {
+                      "type": "string"
+                    },
+                    "existingSecret": {
+                      "type": "string"
+                    },
+                    "accessKeyIdKey": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "secretAccessKeyKey": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "endpointCA": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "secretName": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -110,33 +334,76 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "activeDeadlineSeconds": { "type": "integer", "minimum": 60 },
-        "backoffLimit": { "type": "integer", "minimum": 0 }
+        "activeDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 60
+        },
+        "backoffLimit": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
+        "enabled": {
+          "type": "boolean"
+        },
         "ingressController": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "namespace": { "type": "string", "minLength": 1 },
-            "podLabels": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" } }
+            "namespace": {
+              "type": "string",
+              "minLength": 1
+            },
+            "podLabels": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           }
         },
         "monitoring": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "namespace": { "type": "string", "minLength": 1 } }
+          "properties": {
+            "namespace": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         },
-        "clientNamespaces": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        "clientNamespaces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       }
     },
-    "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
-    "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
-    "tolerations": { "type": "array", "items": { "type": "object" } }
+    "podAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
   }
 }

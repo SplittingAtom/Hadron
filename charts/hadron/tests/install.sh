@@ -6,7 +6,8 @@
 #
 # Needs kubectl and helm pointed at a cluster you can throw away, the image already loaded
 # into it, and (for the cnpg case) the CloudNativePG operator installed. It creates and
-# deletes the namespaces hadron-test-external and hadron-test-cnpg and nothing else.
+# deletes the namespaces hadron-test-external, hadron-test-cnpg, hadron-test-backup and
+# hadron-test-restore, and nothing else.
 set -eu
 
 CHART=charts/hadron
@@ -110,6 +111,7 @@ run_case() { # run_case <namespace> <helm values args...>
 	kubectl delete namespace "$ns" --wait=false > /dev/null
 }
 
+if [ -z "${ONLY_BACKUP:-}" ]; then
 # --- postgres.mode: external -----------------------------------------------------------------
 NS=hadron-test-external
 kubectl delete namespace "$NS" --ignore-not-found --wait > /dev/null
@@ -154,5 +156,128 @@ NS=hadron-test-cnpg
 kubectl delete namespace "$NS" --ignore-not-found --wait > /dev/null
 kubectl create namespace "$NS"
 run_case "$NS" --set postgres.mode=cnpg
+fi
 
-say "chart installs in both database modes"
+# --- Backup to object storage, then restore into a fresh cluster ------------------------------
+# A MinIO pod stands in for the S3 store. The source instance backs up to it; a second
+# release in another namespace is created from that backup and must serve the same data,
+# including the original API key.
+NS=hadron-test-backup
+RNS=hadron-test-restore
+kubectl delete namespace "$NS" "$RNS" --ignore-not-found --wait > /dev/null
+kubectl create namespace "$NS"
+kubectl create namespace "$RNS"
+S3_KEY=$(openssl rand -hex 8)
+S3_SECRET=$(openssl rand -hex 20)
+for n in "$NS" "$RNS"; do
+	kubectl -n "$n" create secret generic hadron-backup \
+		--from-literal=access-key-id="$S3_KEY" --from-literal=secret-access-key="$S3_SECRET"
+	kubectl -n "$n" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+done
+kubectl -n "$NS" apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: minio }
+spec:
+  selector: { matchLabels: { app: minio } }
+  template:
+    metadata: { labels: { app: minio } }
+    spec:
+      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      volumes:
+        - { name: data, emptyDir: {} }
+      initContainers:
+        # A directory under the data root is a bucket.
+        - name: make-bucket
+          image: busybox:1.36
+          command: ["mkdir", "-p", "/data/backups"]
+          volumeMounts: [{ name: data, mountPath: /data }]
+      containers:
+        - name: minio
+          image: cgr.dev/chainguard/minio:latest
+          args: ["server", "/data"]
+          volumeMounts: [{ name: data, mountPath: /data }]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: hadron-backup, key: access-key-id } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: hadron-backup, key: secret-access-key } }
+          readinessProbe:
+            httpGet: { path: /minio/health/ready, port: 9000 }
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata: { name: minio }
+spec:
+  selector: { app: minio }
+  ports: [{ port: 9000 }]
+YAML
+kubectl -n "$NS" rollout status deploy/minio --timeout=180s
+S3_ENDPOINT="http://minio.$NS.svc:9000"
+
+store_args() { # store_args <backup|recovery>
+	echo "--set postgres.cnpg.$1.enabled=true \
+		--set postgres.cnpg.$1.objectStore.destinationPath=s3://backups/hadron \
+		--set postgres.cnpg.$1.objectStore.endpointURL=$S3_ENDPOINT \
+		--set postgres.cnpg.$1.objectStore.existingSecret=hadron-backup"
+}
+
+# wait_backups <namespace> <count>: until that many backups have completed.
+wait_backups() {
+	i=0
+	while [ "$i" -lt 90 ]; do
+		done_=$(kubectl -n "$1" get backups.postgresql.cnpg.io \
+			-o jsonpath='{range .items[*]}{.status.phase}{"\n"}{end}' 2>/dev/null | grep -c '^completed$' || true)
+		[ "$done_" -ge "$2" ] && return 0
+		i=$((i + 1)); sleep 4
+	done
+	kubectl -n "$1" get backups.postgresql.cnpg.io -o wide >&2 || true
+	kubectl -n "$1" logs hadron-pg-1 --tail=40 >&2 || true
+	return 1
+}
+
+say "$NS: helm install with backups on"
+# shellcheck disable=SC2046
+helm install hadron "$CHART" -n "$NS" $(common_args) --set postgres.mode=cnpg $(store_args backup) \
+	|| { diagnose "$NS"; exit 1; }
+# The schedule takes one backup immediately.
+wait_backups "$NS" 1 || { echo "the scheduled backup did not complete" >&2; diagnose "$NS"; exit 1; }
+echo "backup: the scheduled backup completed"
+
+# Write data after that backup, then take a second one on demand.
+exercise "$NS" BKP || { diagnose "$NS"; exit 1; }
+SRC_KEY=$key
+SRC_SLUG=$slug
+kubectl -n "$NS" apply -f - <<'YAML'
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: { name: on-demand }
+spec:
+  cluster: { name: hadron-pg }
+YAML
+wait_backups "$NS" 2 || { echo "the on-demand backup did not complete" >&2; diagnose "$NS"; exit 1; }
+echo "backup: the on-demand backup completed"
+
+say "$RNS: helm install from the backup"
+# The restored database keeps backing up, to its own folder.
+# shellcheck disable=SC2046
+helm install hadron "$CHART" -n "$RNS" $(common_args) --set postgres.mode=cnpg \
+	$(store_args recovery) --set postgres.cnpg.recovery.objectStore.serverName=hadron-pg \
+	$(store_args backup) --set postgres.cnpg.backup.objectStore.serverName=hadron-pg-restored \
+	|| { diagnose "$RNS"; exit 1; }
+
+# The restored instance serves the ticket written before the backup, to the original key.
+body=$(call "$RNS" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 \
+	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1")
+echo "$body" | grep -q '"title":"Smoke ticket"' \
+	|| { echo "restored instance did not return the ticket: $body" >&2; diagnose "$RNS"; exit 1; }
+echo "restore: the restored instance serves the source's ticket to the source's API key"
+wait_backups "$RNS" 1 || { echo "the restored database did not back up" >&2; diagnose "$RNS"; exit 1; }
+echo "restore: the restored database backs up to its own folder"
+
+helm uninstall hadron -n "$RNS" --wait > /dev/null
+helm uninstall hadron -n "$NS" --wait > /dev/null
+kubectl delete namespace "$NS" "$RNS" --wait=false > /dev/null
+
+say "chart installs in both database modes, backs up and restores"

@@ -1,5 +1,19 @@
 {{- if eq .Values.postgres.mode "cnpg" }}
 {{- $c := .Values.postgres.cnpg }}
+{{- $backup := $c.backup }}
+{{- $recovery := $c.recovery }}
+{{- if $backup.enabled }}
+{{- if not $backup.objectStore.destinationPath }}{{ fail "postgres.cnpg.backup.objectStore.destinationPath is required when backups are enabled, e.g. s3://my-bucket/hadron" }}{{ end }}
+{{- if not $backup.objectStore.existingSecret }}{{ fail "postgres.cnpg.backup.objectStore.existingSecret is required when backups are enabled: a Secret with the object store's access key id and secret access key" }}{{ end }}
+{{- end }}
+{{- if $recovery.enabled }}
+{{- if not $recovery.objectStore.destinationPath }}{{ fail "postgres.cnpg.recovery.objectStore.destinationPath is required to restore" }}{{ end }}
+{{- if not $recovery.objectStore.serverName }}{{ fail "postgres.cnpg.recovery.objectStore.serverName is required to restore: the folder the source database wrote to (by default its Cluster name)" }}{{ end }}
+{{- if not $recovery.objectStore.existingSecret }}{{ fail "postgres.cnpg.recovery.objectStore.existingSecret is required to restore" }}{{ end }}
+{{- if and $backup.enabled (eq $backup.objectStore.destinationPath $recovery.objectStore.destinationPath) (eq (include "hadron.backupServerName" .) $recovery.objectStore.serverName) }}
+{{- fail "the restored database would write its backups over the backup it is restored from: give postgres.cnpg.backup.objectStore.serverName a new name (or use another destinationPath)" }}
+{{- end }}
+{{- end }}
 # Bundled CloudNativePG Cluster (requires the CloudNativePG operator). CloudNativePG creates the
 # Secret <cluster>-app with the owner's connection URL; the API and the migrate Job read it.
 apiVersion: postgresql.cnpg.io/v1
@@ -21,8 +35,47 @@ spec:
   resources:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- if $backup.enabled }}
+  backup:
+    retentionPolicy: {{ $backup.retentionPolicy | quote }}
+    barmanObjectStore:
+      {{- include "hadron.barmanObjectStore" (dict "store" $backup.objectStore "serverName" (include "hadron.backupServerName" .)) | nindent 6 }}
+  {{- end }}
   bootstrap:
+    {{- if $recovery.enabled }}
+    # Created by restoring a backup. Read only when the Cluster is first created.
+    recovery:
+      source: restore-source
+      database: hadron
+      owner: hadron
+      {{- with $recovery.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
     initdb:
       database: hadron
       owner: hadron
+    {{- end }}
+  {{- if $recovery.enabled }}
+  externalClusters:
+    - name: restore-source
+      barmanObjectStore:
+        {{- include "hadron.barmanObjectStore" (dict "store" $recovery.objectStore "serverName" $recovery.objectStore.serverName) | nindent 8 }}
+  {{- end }}
+{{- if $backup.enabled }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ include "hadron.cnpgClusterName" . }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $backup.schedule | quote }}
+  immediate: {{ $backup.immediate }}
+  backupOwnerReference: self
+  cluster:
+    name: {{ include "hadron.cnpgClusterName" . }}
+{{- end }}
 {{- end }}

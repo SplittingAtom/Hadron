@@ -86,6 +86,54 @@ postgres:
       limits: { memory: 512Mi }
     # Namespace of the CloudNativePG operator, admitted by the database NetworkPolicy.
     operatorNamespace: cnpg-system
+    # Continuous backup to S3-compatible storage: WAL archiving plus scheduled base backups, so
+    # the database can be restored to any moment inside the retention window. Uses
+    # CloudNativePG's built-in Barman object store support.
+    backup:
+      enabled: false
+      # When base backups are taken. CloudNativePG's six-field cron (seconds first):
+      # the default is 02:00 every day.
+      schedule: "0 0 2 * * *"
+      # Take one base backup as soon as the schedule is created.
+      immediate: true
+      # How far back a restore can go. Older backups and WAL are deleted.
+      retentionPolicy: 30d
+      objectStore:
+        # Required when enabled, e.g. s3://my-bucket/hadron.
+        destinationPath: ""
+        # For S3-compatible stores that are not AWS, e.g. https://s3.example.com.
+        endpointURL: ""
+        # Folder under destinationPath. Empty: the Cluster's name. A restored database must
+        # not write to the folder it was restored from; see recovery below.
+        serverName: ""
+        # Required when enabled: a Secret with the access key id and the secret access key.
+        existingSecret: ""
+        accessKeyIdKey: access-key-id
+        secretAccessKeyKey: secret-access-key
+        # For an endpoint whose certificate is signed by a private CA: a Secret holding the
+        # CA certificate.
+        endpointCA:
+          secretName: ""
+          key: ca.crt
+    # Create the database by restoring a backup instead of starting empty. Read only when the
+    # Cluster is first created. See docs/backup-restore.md.
+    recovery:
+      enabled: false
+      # Restore to this moment (RFC 3339, e.g. 2026-01-31T12:00:00Z). Empty: the latest
+      # recoverable point.
+      targetTime: ""
+      # Where the backup is. Same fields as backup.objectStore; serverName is required and is
+      # the folder the source database wrote to (by default its Cluster name).
+      objectStore:
+        destinationPath: ""
+        endpointURL: ""
+        serverName: ""
+        existingSecret: ""
+        accessKeyIdKey: access-key-id
+        secretAccessKeyKey: secret-access-key
+        endpointCA:
+          secretName: ""
+          key: ca.crt
 
 # Schema migrations run in a Job: a pre-install and pre-upgrade hook, except on the first
 # install with postgres.mode cnpg, where the database only exists once the release is applied
