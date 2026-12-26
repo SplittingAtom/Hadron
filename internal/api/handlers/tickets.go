@@ -377,6 +377,11 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 
 	ticket, err := h.svc.Claim(r.Context(), project.ID, ticketID, req)
 	if err != nil {
+		var conflict *service.ClaimConflictError
+		if errors.As(err, &conflict) {
+			writeError(w, r, http.StatusConflict, "CONFLICT", err.Error())
+			return
+		}
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}

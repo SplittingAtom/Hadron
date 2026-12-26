@@ -559,14 +559,20 @@ func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.
 	return err
 }
 
-func (r *TicketRepo) Claim(ctx context.Context, projectID, ticketID uuid.UUID, assignedTo, agentProvider string) error {
+// Claim moves a claimable ticket to in_progress for the given agent. The
+// expected status is part of the UPDATE, so of several simultaneous claims
+// exactly one changes the row. It reports whether this call was that one.
+func (r *TicketRepo) Claim(ctx context.Context, projectID, ticketID uuid.UUID, assignedTo, agentProvider string) (bool, error) {
 	now := time.Now()
-	_, err := r.pool.Exec(ctx,
+	tag, err := r.pool.Exec(ctx,
 		`UPDATE tickets SET status='in_progress', assigned_to=$1, agent_provider=$2, started_at=$3, attempts=attempts+1
-		 WHERE id=$4 AND project_id=$5`,
+		 WHERE id=$4 AND project_id=$5 AND status IN ('ready', 'assigned', 'changes_requested')`,
 		assignedTo, agentProvider, now, ticketID, projectID,
 	)
-	return err
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *TicketRepo) Complete(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) error {

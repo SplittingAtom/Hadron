@@ -223,14 +223,42 @@ func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid
 	return s.repo.UpdateStatus(ctx, projectID, ticketID, req.Status)
 }
 
+// ClaimConflictError reports that a ticket cannot be claimed because another
+// agent already holds it. Handlers map it to 409.
+type ClaimConflictError struct {
+	Holder string
+	Status models.TicketStatus
+}
+
+func (e *ClaimConflictError) Error() string {
+	if e.Holder == "" {
+		return fmt.Sprintf("ticket was claimed by another request (current status: %s)", e.Status)
+	}
+	return fmt.Sprintf("ticket is already claimed by %s (current status: %s)", e.Holder, e.Status)
+}
+
+// claimable returns nil when the ticket's status allows a claim. A ticket that
+// is already in progress is a conflict naming its holder; any other status is
+// a plain refusal.
+func claimable(t *models.Ticket) error {
+	switch t.Status {
+	case models.TicketStatusReady, models.TicketStatusAssigned, models.TicketStatusChangesRequested:
+		return nil
+	case models.TicketStatusInProgress:
+		return &ClaimConflictError{Holder: t.AssignedTo, Status: t.Status}
+	default:
+		return fmt.Errorf("ticket must be in ready, assigned, or changes_requested status to claim (current: %s)", t.Status)
+	}
+}
+
 func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID, req models.ClaimTicketRequest) (*models.Ticket, error) {
 	t, err := s.repo.GetByID(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
 	}
 
-	if t.Status != models.TicketStatusReady && t.Status != models.TicketStatusAssigned && t.Status != models.TicketStatusChangesRequested {
-		return nil, fmt.Errorf("ticket must be in ready, assigned, or changes_requested status to claim (current: %s)", t.Status)
+	if err := claimable(t); err != nil {
+		return nil, err
 	}
 
 	// A ticket with unfinished blockers cannot be worked on yet.
@@ -250,8 +278,18 @@ func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID
 		return nil, fmt.Errorf("ticket is blocked by unfinished work: %s — complete the blockers first", strings.Join(refs, ", "))
 	}
 
-	if err := s.repo.Claim(ctx, projectID, ticketID, req.AgentID, req.AgentProvider); err != nil {
+	claimed, err := s.repo.Claim(ctx, projectID, ticketID, req.AgentID, req.AgentProvider)
+	if err != nil {
 		return nil, err
+	}
+	if !claimed {
+		// Another request changed the ticket between the check above and the
+		// UPDATE. Report what it is now.
+		current, err := s.repo.GetByID(ctx, projectID, ticketID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, &ClaimConflictError{Holder: current.AssignedTo, Status: current.Status}
 	}
 
 	// Log the claim
