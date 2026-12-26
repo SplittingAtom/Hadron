@@ -1,0 +1,87 @@
+{{- define "hadron.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{- define "hadron.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "hadron.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "hadron.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "hadron.labels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
+{{ include "hadron.selectorLabels" . }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/* The image reference: by digest when one is given, otherwise by tag. One is required. */}}
+{{- define "hadron.image" -}}
+{{- if .Values.image.digest }}
+{{- printf "%s@%s" .Values.image.repository .Values.image.digest }}
+{{- else if .Values.image.tag }}
+{{- printf "%s:%s" .Values.image.repository .Values.image.tag }}
+{{- else }}
+{{- fail "image.digest is required (or image.tag): CI publishes one image per commit on main and prints its digest in the job summary" }}
+{{- end }}
+{{- end }}
+
+{{- define "hadron.cnpgClusterName" -}}
+{{- printf "%s-pg" (include "hadron.fullname" .) }}
+{{- end }}
+
+{{/* The DATABASE_URL env entry, read from a Secret in both modes. */}}
+{{- define "hadron.databaseEnv" -}}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      {{- if eq .Values.postgres.mode "cnpg" }}
+      # Created by CloudNativePG for the database's owner.
+      name: {{ include "hadron.cnpgClusterName" . }}-app
+      key: uri
+      {{- else }}
+      name: {{ required "postgres.external.existingSecret is required when postgres.mode is external" .Values.postgres.external.existingSecret }}
+      key: {{ .Values.postgres.external.urlKey }}
+      {{- end }}
+{{- end }}
+
+{{/* Pod and container security shared by the API pods and the migrate Job. */}}
+{{- define "hadron.podSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 65532
+runAsGroup: 65532
+fsGroup: 65532
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{- define "hadron.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: ["ALL"]
+{{- end }}
+
+{{/* Comma-separated origins the web UI may write from. */}}
+{{- define "hadron.corsOrigins" -}}
+{{- $origins := list }}
+{{- if .Values.ingress.enabled }}
+{{- $origins = append $origins (printf "https://%s" .Values.ingress.host) }}
+{{- end }}
+{{- range .Values.config.extraCorsOrigins }}
+{{- $origins = append $origins . }}
+{{- end }}
+{{- join "," $origins }}
+{{- end }}

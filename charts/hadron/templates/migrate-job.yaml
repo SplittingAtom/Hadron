@@ -1,0 +1,75 @@
+{{- $fullname := include "hadron.fullname" . -}}
+{{- $cnpg := eq .Values.postgres.mode "cnpg" -}}
+{{- /*
+Schema migrations. Upgrades migrate in a pre-upgrade hook. First install: an external database
+migrates in a pre-install hook; a bundled CloudNativePG Cluster only exists once the release is
+applied, so there the Job is an ordinary resource and retries until the database is up. API pods
+report not ready until the migrations are applied, so a failed migration fails `helm install
+--wait`.
+
+With cnpg, "does the Cluster exist yet?" is looked up online, which also covers retrying a
+failed first install with `helm upgrade --install`. Offline renders fall back to install versus
+upgrade.
+*/ -}}
+{{- $clusterExists := .Release.IsUpgrade -}}
+{{- if and $cnpg (lookup "v1" "Namespace" "" "kube-system") -}}
+{{- $clusterExists = not (empty (lookup "postgresql.cnpg.io/v1" "Cluster" .Release.Namespace (include "hadron.cnpgClusterName" .))) -}}
+{{- end -}}
+{{- $hook := "pre-install,pre-upgrade" -}}
+{{- $name := printf "%s-migrate" $fullname -}}
+{{- if and $cnpg $clusterExists -}}
+{{- $hook = "pre-upgrade" -}}
+{{- else if $cnpg -}}
+{{- $hook = "" -}}
+{{- $name = printf "%s-migrate-initial" $fullname -}}
+{{- end -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  {{- if $hook }}
+  annotations:
+    helm.sh/hook: {{ $hook }}
+    helm.sh/hook-weight: "0"
+    # Kept after it finishes so its log can be read; replaced by the next run.
+    helm.sh/hook-delete-policy: before-hook-creation
+  {{- end }}
+spec:
+  backoffLimit: {{ .Values.migrateJob.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrateJob.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "hadron.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "hadron.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "hadron.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate", "up"]
+          securityContext:
+            {{- include "hadron.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "hadron.databaseEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

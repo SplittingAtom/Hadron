@@ -1,0 +1,15 @@
+# Your own PostgreSQL, and a TLS Secret you manage. The Secret "hadron-db" holds the connection
+# URL under the key "url":
+#   kubectl -n hadron create secret generic hadron-db --from-literal=url='postgres://...'
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+ingress:
+  host: hadron.example.com
+  tls:
+    secretName: hadron-example-com-tls
+
+postgres:
+  mode: external
+  external:
+    existingSecret: hadron-db

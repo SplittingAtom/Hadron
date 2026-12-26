@@ -1,0 +1,156 @@
+#!/bin/sh
+# Install the chart on a real cluster in both database modes and exercise the running API.
+# CI runs this on a throwaway kind cluster with the image built from the pull request.
+#
+#   IMAGE_REPOSITORY=hadron IMAGE_TAG=ci sh charts/hadron/tests/install.sh
+#
+# Needs kubectl and helm pointed at a cluster you can throw away, the image already loaded
+# into it, and (for the cnpg case) the CloudNativePG operator installed. It creates and
+# deletes the namespaces hadron-test-external and hadron-test-cnpg and nothing else.
+set -eu
+
+CHART=charts/hadron
+REPO=${IMAGE_REPOSITORY:?set IMAGE_REPOSITORY}
+TAG=${IMAGE_TAG:?set IMAGE_TAG}
+HOST=hadron.example.com
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+say() { printf '\n== %s\n' "$*"; }
+
+diagnose() { # diagnose <namespace>
+	echo "---- diagnostics for $1" >&2
+	kubectl -n "$1" get pods,jobs,svc,ingress,networkpolicy -o wide >&2 || true
+	kubectl -n "$1" get events --sort-by=.lastTimestamp 2>/dev/null | tail -30 >&2 || true
+	kubectl -n "$1" logs -l app.kubernetes.io/name=hadron --all-containers --tail=40 --prefix >&2 || true
+}
+
+# A self-signed certificate stands in for a real one; nothing in the test trusts it.
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$HOST" \
+	-keyout "$WORK/tls.key" -out "$WORK/tls.crt" 2>/dev/null
+
+common_args() {
+	echo "--set image.repository=$REPO --set image.tag=$TAG --set image.pullPolicy=Never \
+		--set ingress.host=$HOST --set ingress.tls.secretName=hadron-tls --wait --timeout 6m"
+}
+
+# call <namespace> <curl args...>: run curl in a pod inside the namespace, the way an
+# in-cluster client reaches the Service. Prints the response body.
+call() {
+	ns=$1; shift
+	name="curl-$(date +%s%N | tail -c 9)"
+	kubectl -n "$ns" run "$name" --quiet --rm -i --restart=Never \
+		--image=curlimages/curl:8.10.1 --command -- curl -sS --max-time 20 "$@"
+}
+
+# exercise <namespace> <project code>: the checks every install must pass. The code must be
+# new to the instance, since project codes are unique.
+exercise() {
+	ns=$1
+	code_=$2
+
+	ready=$(kubectl -n "$ns" get deploy hadron -o jsonpath='{.status.readyReplicas}')
+	[ "$ready" = "2" ] || { echo "expected 2 ready replicas, got '$ready'" >&2; return 1; }
+
+	body=$(call "$ns" http://hadron/ready)
+	echo "ready: $body"
+	echo "$body" | grep -q '"status":"ready"' || return 1
+
+	body=$(call "$ns" http://hadron/api/v1/version)
+	echo "version: $body"
+	echo "$body" | grep -q '"commit"' || return 1
+
+	# The web UI is served.
+	call "$ns" http://hadron/ | grep -qi '<!doctype html' || { echo "web UI not served" >&2; return 1; }
+
+	# A write with no key and no browser context is refused.
+	code=$(call "$ns" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+		-d '{"name":"x","slug":"x"}' http://hadron/api/v1/projects)
+	[ "$code" = "401" ] || { echo "keyless write: status $code, want 401" >&2; return 1; }
+
+	# The same write from the web UI's origin succeeds and returns the project's first key.
+	slug="smoke-$(echo "$code_" | tr 'A-Z' 'a-z')"
+	body=$(call "$ns" -X POST -H 'Content-Type: application/json' -H "Host: $HOST" -H "Origin: https://$HOST" \
+		-d "{\"name\":\"Smoke\",\"slug\":\"$slug\",\"code\":\"$code_\"}" http://hadron/api/v1/projects)
+	key=$(echo "$body" | sed -n 's/.*"api_key":"\([^"]*\)".*/\1/p')
+	[ -n "$key" ] || { echo "project creation returned no key: $body" >&2; return 1; }
+
+	# With that key: create a ticket and read it back by display id. This goes through the
+	# migrated schema, including the ticket counter and the pg_trgm indexes.
+	body=$(call "$ns" -X POST -H 'Content-Type: application/json' -H "X-API-Key: $key" \
+		-d '{"title":"Smoke ticket","description":"created by the chart install test"}' \
+		"http://hadron/api/v1/projects/$slug/tickets")
+	echo "$body" | grep -q "\"display_id\":\"$code_-1\"" || { echo "ticket create: $body" >&2; return 1; }
+	call "$ns" -H "X-API-Key: $key" "http://hadron/api/v1/projects/$slug/tickets/search?q=smoke" \
+		| grep -q "$code_-1" || { echo "search did not find the ticket" >&2; return 1; }
+	echo "api: project, ticket and search work"
+}
+
+run_case() { # run_case <namespace> <helm values args...>
+	ns=$1; shift
+	kubectl -n "$ns" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+
+	say "$ns: helm install"
+	# shellcheck disable=SC2046
+	helm install hadron "$CHART" -n "$ns" $(common_args) "$@" || { diagnose "$ns"; exit 1; }
+	exercise "$ns" SMA || { diagnose "$ns"; exit 1; }
+
+	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods without downtime.
+	say "$ns: helm upgrade"
+	# shellcheck disable=SC2046
+	helm upgrade hadron "$CHART" -n "$ns" $(common_args) "$@" \
+		--set-string podAnnotations.test/rollout="$(date +%s)" || { diagnose "$ns"; exit 1; }
+	kubectl -n "$ns" get job hadron-migrate -o jsonpath='{.status.succeeded}' | grep -q 1 \
+		|| { echo "the pre-upgrade migrate hook did not succeed" >&2; diagnose "$ns"; exit 1; }
+	exercise "$ns" SMB || { diagnose "$ns"; exit 1; }
+
+	helm uninstall hadron -n "$ns" --wait > /dev/null
+	kubectl delete namespace "$ns" --wait=false > /dev/null
+}
+
+# --- postgres.mode: external -----------------------------------------------------------------
+NS=hadron-test-external
+kubectl delete namespace "$NS" --ignore-not-found --wait > /dev/null
+kubectl create namespace "$NS"
+PGPASS=$(openssl rand -hex 16)
+kubectl -n "$NS" create secret generic pg-admin --from-literal=password="$PGPASS"
+kubectl -n "$NS" create secret generic hadron-db \
+	--from-literal=url="postgres://hadron:$PGPASS@postgres:5432/hadron?sslmode=disable"
+kubectl -n "$NS" apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres }
+spec:
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - { name: POSTGRES_DB, value: hadron }
+            - { name: POSTGRES_USER, value: hadron }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: pg-admin, key: password } }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "hadron", "-d", "hadron"] }
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+YAML
+kubectl -n "$NS" rollout status deploy/postgres --timeout=180s
+run_case "$NS" --set postgres.mode=external --set postgres.external.existingSecret=hadron-db
+
+# --- postgres.mode: cnpg ---------------------------------------------------------------------
+NS=hadron-test-cnpg
+kubectl delete namespace "$NS" --ignore-not-found --wait > /dev/null
+kubectl create namespace "$NS"
+run_case "$NS" --set postgres.mode=cnpg
+
+say "chart installs in both database modes"
