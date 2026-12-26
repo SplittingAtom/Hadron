@@ -55,6 +55,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
       name: {{ required "postgres.external.existingSecret is required when postgres.mode is external" .Values.postgres.external.existingSecret }}
       key: {{ .Values.postgres.external.urlKey }}
       {{- end }}
+# Wait for a database that is not reachable yet, instead of exiting.
+- name: DB_CONNECT_TIMEOUT
+  value: "{{ int .Values.config.databaseWaitSeconds }}s"
 {{- end }}
 
 {{/* Pod and container security shared by the API pods and the migrate Job. */}}

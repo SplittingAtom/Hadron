@@ -40,6 +40,9 @@ config:
   requireApiKey: false
   # Origins besides https://<ingress.host> that may write without a key, as the web UI does.
   extraCorsOrigins: []
+  # How long a starting pod (and the migrate Job) waits for the database to answer before it
+  # gives up and is restarted. Long enough for a database that is being created or restored.
+  databaseWaitSeconds: 600
 
 service:
   port: 80

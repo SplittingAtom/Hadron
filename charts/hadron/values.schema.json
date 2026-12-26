@@ -99,6 +99,11 @@
             "type": "string",
             "pattern": "^https?://[^/]+$"
           }
+        },
+        "databaseWaitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
         }
       }
     },

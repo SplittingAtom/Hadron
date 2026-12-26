@@ -91,7 +91,9 @@ spec:
               path: /health
               port: http
             periodSeconds: 2
-            failureThreshold: 30
+            # The server listens once it has reached the database, so the startup budget
+            # is the database wait plus a minute.
+            failureThreshold: {{ add (div (int .Values.config.databaseWaitSeconds) 2) 30 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       {{- with .Values.nodeSelector }}

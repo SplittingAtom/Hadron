@@ -37,11 +37,35 @@ common_args() {
 
 # call <namespace> <curl args...>: run curl in a pod inside the namespace, the way an
 # in-cluster client reaches the Service. Prints the response body.
+#
+# `kubectl run --rm -i` now and then returns before it has relayed the pod's output, so a
+# read that comes back empty is tried again. A request that writes (-X) is sent once.
 call() {
 	ns=$1; shift
-	name="curl-$(date +%s%N | tail -c 9)"
-	kubectl -n "$ns" run "$name" --quiet --rm -i --restart=Never \
-		--image=curlimages/curl:8.10.1 --command -- curl -sS --max-time 20 "$@"
+	try=0
+	tries=3
+	case " $* " in *" -X "*) tries=1 ;; esac
+	while [ "$try" -lt "$tries" ]; do
+		name="curl-$(date +%s%N | tail -c 9)"
+		out=$(kubectl -n "$ns" run "$name" --quiet --rm -i --restart=Never \
+			--image=curlimages/curl:8.10.1 --command -- curl -sS --max-time 20 "$@") || true
+		if [ -n "$out" ]; then
+			printf '%s' "$out"
+			return 0
+		fi
+		try=$((try + 1))
+	done
+	return 1
+}
+
+# no_restarts <namespace>: no Hadron container has restarted. A pod that starts before its
+# database is reachable must wait for it, not exit.
+no_restarts() {
+	restarts=$(kubectl -n "$1" get pods -l app.kubernetes.io/name=hadron \
+		-o jsonpath='{range .items[*]}{.metadata.name}={range .status.containerStatuses[*]}{.restartCount}{end}{"\n"}{end}' \
+		| grep -v '=0$' || true)
+	[ -z "$restarts" ] || { echo "containers restarted: $restarts" >&2; return 1; }
+	echo "restarts: none"
 }
 
 # exercise <namespace> <project code>: the checks every install must pass. The code must be
@@ -97,6 +121,7 @@ run_case() { # run_case <namespace> <helm values args...>
 	# shellcheck disable=SC2046
 	helm install hadron "$CHART" -n "$ns" $(common_args) "$@" || { diagnose "$ns"; exit 1; }
 	exercise "$ns" SMA || { diagnose "$ns"; exit 1; }
+	no_restarts "$ns" || { diagnose "$ns"; exit 1; }
 
 	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods without downtime.
 	say "$ns: helm upgrade"
@@ -106,6 +131,7 @@ run_case() { # run_case <namespace> <helm values args...>
 	kubectl -n "$ns" get job hadron-migrate -o jsonpath='{.status.succeeded}' | grep -q 1 \
 		|| { echo "the pre-upgrade migrate hook did not succeed" >&2; diagnose "$ns"; exit 1; }
 	exercise "$ns" SMB || { diagnose "$ns"; exit 1; }
+	no_restarts "$ns" || { diagnose "$ns"; exit 1; }
 
 	helm uninstall hadron -n "$ns" --wait > /dev/null
 	kubectl delete namespace "$ns" --wait=false > /dev/null
