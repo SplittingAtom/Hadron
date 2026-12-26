@@ -93,6 +93,7 @@ jobs:
   chart-install:
     name: Chart install (kind, both database modes)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       CNPG_MANIFEST: https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.31/releases/cnpg-1.31.0.yaml
     steps:
@@ -108,7 +109,7 @@ jobs:
           kind load docker-image hadron:ci --name hadron
           kubectl apply --server-side -f "$CNPG_MANIFEST"
           kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
-      - name: Install, upgrade and exercise the chart with an external and a bundled database
+      - name: Install and upgrade with an external and a bundled database, then back up and restore
         run: IMAGE_REPOSITORY=hadron IMAGE_TAG=ci sh charts/hadron/tests/install.sh
 
   image:

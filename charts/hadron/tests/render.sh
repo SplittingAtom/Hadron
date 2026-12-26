@@ -96,4 +96,49 @@ has clients 'kubernetes.io/metadata.name: agents'
 render tag -f "$CHART/examples/external.yaml" --set image.digest= --set image.tag=abc123
 has tag 'image: ghcr.io/splittingatom/hadron:abc123'
 
+# --- Backups and restore ------------------------------------------------------------------------
+BACKUP="--set postgres.cnpg.backup.enabled=true --set postgres.cnpg.backup.objectStore.destinationPath=s3://backups/hadron \
+	--set postgres.cnpg.backup.objectStore.endpointURL=https://s3.example.com --set postgres.cnpg.backup.objectStore.existingSecret=hadron-backup"
+RESTORE="--set postgres.cnpg.recovery.enabled=true --set postgres.cnpg.recovery.objectStore.destinationPath=s3://backups/hadron \
+	--set postgres.cnpg.recovery.objectStore.endpointURL=https://s3.example.com --set postgres.cnpg.recovery.objectStore.existingSecret=hadron-backup \
+	--set postgres.cnpg.recovery.objectStore.serverName=hadron-pg"
+
+render defaults $DIGEST $BASE
+lacks defaults 'kind: ScheduledBackup'            # off by default
+lacks defaults 'barmanObjectStore'
+has cnpg 'kind: ScheduledBackup'                  # the example turns backups on
+
+render backup $DIGEST $BASE $BACKUP
+has backup 'kind: ScheduledBackup'
+has backup 'schedule: "0 0 2 \* \* \*"'
+has backup 'retentionPolicy: "30d"'
+has backup 'destinationPath: "s3://backups/hadron"'
+has backup 'serverName: "hadron-pg"'
+has backup 'name: hadron-backup'                  # credentials by reference only
+has backup 'initdb:'
+
+render restore $DIGEST $BASE $RESTORE --set postgres.cnpg.recovery.targetTime=2026-01-31T12:00:00Z
+has restore 'recovery:'
+has restore 'source: restore-source'
+has restore 'targetTime: "2026-01-31T12:00:00Z"'
+lacks restore 'initdb:'
+lacks restore 'kind: ScheduledBackup'
+
+# Restoring with backups on must write to a new folder, never over the source.
+render restore-backup $DIGEST $BASE $BACKUP $RESTORE --set postgres.cnpg.backup.objectStore.serverName=hadron-pg-2
+has restore-backup 'serverName: "hadron-pg-2"'
+has restore-backup 'serverName: "hadron-pg"$'
+refuses restore-over-source 'write its backups over the backup it is restored from' $DIGEST $BASE $BACKUP $RESTORE
+refuses backup-no-path 'destinationPath is required' $DIGEST $BASE --set postgres.cnpg.backup.enabled=true
+refuses backup-no-secret 'existingSecret is required' $DIGEST $BASE --set postgres.cnpg.backup.enabled=true \
+	--set postgres.cnpg.backup.objectStore.destinationPath=s3://backups/hadron
+refuses restore-no-server 'serverName is required' $DIGEST $BASE --set postgres.cnpg.recovery.enabled=true \
+	--set postgres.cnpg.recovery.objectStore.destinationPath=s3://backups/hadron
+
+for name in backup restore restore-backup; do
+	if grep -n -i -E 'postgres(ql)?://|password:|hdn_proj_' "$OUT/$name.yaml"; then
+		fail "$name: the render contains what looks like a credential"
+	fi
+done
+
 echo "chart: lint and render checks passed"
