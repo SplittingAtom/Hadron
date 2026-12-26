@@ -63,42 +63,43 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {
-		// Public endpoints (no auth required)
-		r.Post("/projects", cfg.ProjectHandler.Create)
+		// A credential sent in a header the server does not read is an error,
+		// not a keyless request.
+		r.Use(middleware.RejectUnrecognisedAuth)
+
+		// Global reads (no key required)
 		r.Get("/projects", cfg.ProjectHandler.List)
 		r.Get("/onboarding", cfg.OnboardingHandler.Get)
 		r.Get("/agent-api", cfg.AgentAPIHandler.Get)
-
-		// Cross-project agent activity feed (global, no auth required)
 		r.Get("/activity", cfg.ActivityHandler.Get)
-
-		// Suggestions (global, no auth required)
-		r.Post("/suggestions", cfg.SuggestionHandler.Create)
 		r.Get("/suggestions", cfg.SuggestionHandler.List)
-		r.Patch("/suggestions", cfg.SuggestionHandler.UpdateStatus)
 
-		// Project-scoped routes (auth required)
+		// Global writes: a valid key for any project, or the web UI.
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.RequireAnyKeyOrBrowser(cfg.ProjectSvc, allowedOrigins))
+			r.Post("/projects", cfg.ProjectHandler.Create)
+			r.Post("/suggestions", cfg.SuggestionHandler.Create)
+			r.Patch("/suggestions", cfg.SuggestionHandler.UpdateStatus)
+		})
+
+		// Project-scoped routes. Reads are keyless unless REQUIRE_API_KEY is
+		// set; every write needs a key for this project or the web UI.
 		r.Route("/projects/{slug}", func(r chi.Router) {
 			r.Use(middleware.APIKeyAuth(cfg.ProjectSvc))
+			r.Use(middleware.RequireKeyOrBrowser(allowedOrigins))
 
 			// Project management
 			r.Get("/", cfg.ProjectHandler.Get)
 			r.Patch("/", cfg.ProjectHandler.Update)
 			r.Delete("/", cfg.ProjectHandler.Delete)
 
-			// API keys (up to 10 named keys per project). Minting, rotating
-			// and revoking a credential is limited to callers holding a key
-			// for this project or using the web UI; listing is not, since it
-			// returns key prefixes rather than secrets.
+			// API keys (up to 10 named keys per project). Listing returns key
+			// prefixes, never secrets.
 			r.Route("/keys", func(r chi.Router) {
 				r.Get("/", cfg.ProjectHandler.ListKeys)
-
-				r.Group(func(r chi.Router) {
-					r.Use(middleware.RequireKeyOrBrowser(allowedOrigins))
-					r.Post("/", cfg.ProjectHandler.CreateKey)
-					r.Post("/{keyID}/rotate", cfg.ProjectHandler.RotateKey)
-					r.Delete("/{keyID}", cfg.ProjectHandler.DeleteKey)
-				})
+				r.Post("/", cfg.ProjectHandler.CreateKey)
+				r.Post("/{keyID}/rotate", cfg.ProjectHandler.RotateKey)
+				r.Delete("/{keyID}", cfg.ProjectHandler.DeleteKey)
 			})
 
 			// Sub-projects

@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-// TestAuthMatrix pins down how APIKeyAuth resolves a project. These are
-// characterization tests: they record what the middleware does today so the
-// keyless fallback can be changed deliberately rather than by accident.
-func TestAuthMatrix(t *testing.T) {
+// TestProjectResolution pins down how APIKeyAuth resolves a project for a
+// read. TestAuthMatrix covers who may write.
+func TestProjectResolution(t *testing.T) {
 	ts := newTestServer(t)
 	project := ts.newProject()
 	path := "/api/v1/projects/" + project.Slug + "/tickets"
@@ -33,9 +32,8 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	})
 
-	// The web UI calls the API without a key and relies on the project slug in
-	// the URL. That fallback grants full read AND write access to anyone who
-	// can reach the server — the behaviour a REQUIRE_API_KEY option would gate.
+	// Reads need no key on a trusted network: the project comes from the slug
+	// in the URL. REQUIRE_API_KEY closes this.
 	t.Run("no key falls back to the slug in the URL", func(t *testing.T) {
 		ts.do(http.MethodGet, path, "", nil).expectStatus(t, http.StatusOK)
 	})
@@ -146,9 +144,9 @@ func TestKeyManagementRequiresKeyOrBrowser(t *testing.T) {
 
 	t.Run("keyless without an origin is refused", func(t *testing.T) {
 		resp := ts.do(http.MethodPost, path, "", map[string]any{"name": unique("curl")}).
-			expectStatus(t, http.StatusForbidden)
-		if got := resp.errorCode(t); got != "FORBIDDEN" {
-			t.Errorf("error code = %q, want FORBIDDEN", got)
+			expectStatus(t, http.StatusUnauthorized)
+		if got := resp.errorCode(t); got != "UNAUTHORIZED" {
+			t.Errorf("error code = %q, want UNAUTHORIZED", got)
 		}
 	})
 
@@ -160,7 +158,7 @@ func TestKeyManagementRequiresKeyOrBrowser(t *testing.T) {
 	t.Run("keyless with a foreign origin is refused", func(t *testing.T) {
 		ts.doWithHeaders(http.MethodPost, path, "", map[string]any{"name": unique("evil")},
 			map[string]string{"Origin": "http://evil.example.com"}).
-			expectStatus(t, http.StatusForbidden)
+			expectStatus(t, http.StatusUnauthorized)
 	})
 
 	t.Run("a key for this project is allowed", func(t *testing.T) {
@@ -178,7 +176,7 @@ func TestKeyManagementRequiresKeyOrBrowser(t *testing.T) {
 			ID string `json:"id"`
 		}
 		resp.decodeData(t, &keys)
-		ts.do(http.MethodDelete, path+"/"+keys[0].ID, "", nil).expectStatus(t, http.StatusForbidden)
+		ts.do(http.MethodDelete, path+"/"+keys[0].ID, "", nil).expectStatus(t, http.StatusUnauthorized)
 	})
 }
 
@@ -188,8 +186,9 @@ func TestRequireAPIKeyClosesKeylessFallback(t *testing.T) {
 	t.Setenv("REQUIRE_API_KEY", "true")
 
 	ts := newTestServer(t)
-	// Project creation is a global route and stays open; the key it returns is
-	// the only way into the project once the fallback is closed.
+	// Project creation is a global route: the web UI can still create one, and
+	// the key it returns is the only way into the project once the fallback
+	// is closed.
 	project := ts.newProject()
 	path := "/api/v1/projects/" + project.Slug + "/tickets"
 

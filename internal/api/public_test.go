@@ -45,22 +45,22 @@ func TestProjectLifecycle(t *testing.T) {
 
 	t.Run("duplicate slug is rejected", func(t *testing.T) {
 		project := ts.newProject()
-		ts.do(http.MethodPost, "/api/v1/projects", "", map[string]any{
+		ts.do(http.MethodPost, "/api/v1/projects", project.APIKey, map[string]any{
 			"name": "Duplicate",
 			"slug": project.Slug,
 		}).expectStatus(t, http.StatusBadRequest)
 	})
 
 	t.Run("missing name is rejected", func(t *testing.T) {
-		ts.do(http.MethodPost, "/api/v1/projects", "", map[string]any{
+		ts.doWithHeaders(http.MethodPost, "/api/v1/projects", "", map[string]any{
 			"slug": unique("noname"),
-		}).expectStatus(t, http.StatusBadRequest)
+		}, ts.browserHeaders()).expectStatus(t, http.StatusBadRequest)
 	})
 
 	t.Run("missing slug is rejected", func(t *testing.T) {
-		ts.do(http.MethodPost, "/api/v1/projects", "", map[string]any{
+		ts.doWithHeaders(http.MethodPost, "/api/v1/projects", "", map[string]any{
 			"name": "No Slug",
-		}).expectStatus(t, http.StatusBadRequest)
+		}, ts.browserHeaders()).expectStatus(t, http.StatusBadRequest)
 	})
 
 	t.Run("created project appears in the list", func(t *testing.T) {

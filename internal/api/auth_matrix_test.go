@@ -1,0 +1,228 @@
+package api_test
+
+import (
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/splittingatom/hadron/internal/api"
+)
+
+type route struct {
+	method string
+	path   string // with path parameters filled in
+	group  string // first path segment after the project, or "global"
+}
+
+var pathParam = regexp.MustCompile(`\{[^}]+\}`)
+
+// allRoutes walks the real router and returns every /api/v1 route, with path
+// parameters filled in for the given project. Walking the router, rather than
+// listing routes by hand, means a route added later is covered without anyone
+// remembering to add it here.
+func allRoutes(t *testing.T, slug, ticketID string) []route {
+	t.Helper()
+	var routes []route
+	err := chi.Walk(api.BuildRouter(testPool, nil),
+		func(method, pattern string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+			if !strings.HasPrefix(pattern, "/api/v1/") {
+				return nil
+			}
+			pattern = strings.TrimSuffix(pattern, "/")
+			group := "global"
+			if rest, ok := strings.CutPrefix(pattern, "/api/v1/projects/{slug}"); ok {
+				group = "project"
+				if seg := strings.Split(strings.TrimPrefix(rest, "/"), "/")[0]; seg != "" {
+					group = seg
+				}
+			}
+			path := strings.ReplaceAll(pattern, "{slug}", slug)
+			path = strings.ReplaceAll(path, "{ticketID}", ticketID)
+			// Any other id: a UUID that matches nothing.
+			path = pathParam.ReplaceAllString(path, "00000000-0000-4000-8000-000000000000")
+			routes = append(routes, route{method: method, path: path, group: group})
+			return nil
+		})
+	if err != nil {
+		t.Fatalf("walk routes: %v", err)
+	}
+	return routes
+}
+
+func isWrite(method string) bool {
+	return method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions
+}
+
+// TestAuthMatrix checks the access rules on every route the router serves:
+//
+//   - a write with no key and no browser context is 401
+//   - any request with an auth header the server does not read is 401, and the
+//     message names X-API-Key
+//   - a read with no key is served
+//
+// It then checks, for one write in every route group, that a project key and
+// the web UI are both let through.
+func TestAuthMatrix(t *testing.T) {
+	ts := newTestServer(t)
+	project := ts.newProject()
+	ticketID := ts.newTicket(project, "Auth matrix ticket")
+	routes := allRoutes(t, project.Slug, ticketID)
+
+	groups := map[string]bool{}
+	writes := 0
+	for _, rt := range routes {
+		groups[rt.group] = true
+		if isWrite(rt.method) {
+			writes++
+		}
+	}
+	// Guard against the walk silently finding nothing.
+	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "tickets", "analytics", "ignite"} {
+		if !groups[want] {
+			t.Fatalf("route walk found no %q routes; groups: %v", want, groups)
+		}
+	}
+	if writes < 25 {
+		t.Fatalf("route walk found only %d writes", writes)
+	}
+
+	t.Run("a write with no key and no browser context is 401", func(t *testing.T) {
+		for _, rt := range routes {
+			if !isWrite(rt.method) {
+				continue
+			}
+			resp := ts.do(rt.method, rt.path, "", map[string]any{})
+			if resp.Status != http.StatusUnauthorized {
+				t.Errorf("%s %s [%s]: status = %d, want 401; body: %s", rt.method, rt.path, rt.group, resp.Status, resp.Body)
+			}
+		}
+	})
+
+	t.Run("a write from a foreign origin is 401", func(t *testing.T) {
+		for _, rt := range routes {
+			if !isWrite(rt.method) {
+				continue
+			}
+			resp := ts.doWithHeaders(rt.method, rt.path, "", map[string]any{},
+				map[string]string{"Origin": "http://other.example.com"})
+			if resp.Status != http.StatusUnauthorized {
+				t.Errorf("%s %s [%s]: status = %d, want 401", rt.method, rt.path, rt.group, resp.Status)
+			}
+		}
+	})
+
+	t.Run("an unrecognised auth header is 401 and the message names X-API-Key", func(t *testing.T) {
+		for _, rt := range routes {
+			for _, withKey := range []bool{false, true} {
+				key := ""
+				if withKey {
+					key = project.APIKey
+				}
+				resp := ts.doWithHeaders(rt.method, rt.path, key, nil,
+					map[string]string{"Authorization": "Bearer " + project.APIKey})
+				if resp.Status != http.StatusUnauthorized {
+					t.Errorf("%s %s [%s]: status = %d, want 401", rt.method, rt.path, rt.group, resp.Status)
+					continue
+				}
+				if msg := resp.errorMessage(t); !strings.Contains(msg, "X-API-Key") {
+					t.Errorf("%s %s: message %q does not name X-API-Key", rt.method, rt.path, msg)
+				}
+			}
+		}
+		for _, header := range []string{"Proxy-Authorization", "Api-Key", "X-Auth-Token", "X-Access-Token"} {
+			ts.doWithHeaders(http.MethodGet, "/api/v1/projects", "", nil, map[string]string{header: "anything"}).
+				expectStatus(t, http.StatusUnauthorized)
+		}
+	})
+
+	t.Run("a read with no key is served", func(t *testing.T) {
+		for _, rt := range routes {
+			if isWrite(rt.method) {
+				continue
+			}
+			resp := ts.do(rt.method, rt.path, "", nil)
+			// Routes addressed with the placeholder id answer 400 or 404;
+			// what matters is that access was not refused.
+			if resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden {
+				t.Errorf("%s %s [%s]: status = %d, want the read to be served", rt.method, rt.path, rt.group, resp.Status)
+			}
+		}
+	})
+
+	// One representative write per route group. Each is sent twice: with the
+	// project's key, and keyless from the web UI. Bodies are valid so that a
+	// 2xx proves the request reached the handler and did its work.
+	base := "/api/v1/projects/" + project.Slug
+	representative := []struct {
+		group, method, path string
+		body                func() map[string]any
+	}{
+		{"global", http.MethodPost, "/api/v1/projects", func() map[string]any {
+			s := unique("matrix")
+			return map[string]any{"name": s, "slug": s}
+		}},
+		{"global", http.MethodPost, "/api/v1/suggestions", func() map[string]any {
+			return map[string]any{"project_slug": project.Slug, "body": "a suggestion", "author": "matrix"}
+		}},
+		{"project", http.MethodPatch, base, func() map[string]any {
+			return map[string]any{"description": "updated by the auth matrix"}
+		}},
+		{"keys", http.MethodPost, base + "/keys", func() map[string]any {
+			return map[string]any{"name": unique("matrix-key")}
+		}},
+		{"sub-projects", http.MethodPost, base + "/sub-projects", func() map[string]any {
+			s := unique("sub")
+			return map[string]any{"name": s, "slug": s}
+		}},
+		{"specs", http.MethodPost, base + "/specs", func() map[string]any {
+			return map[string]any{"title": "Matrix spec", "description": "d", "author": "matrix"}
+		}},
+		{"memories", http.MethodPost, base + "/memories", func() map[string]any {
+			return map[string]any{"body": "a memory", "author": "matrix"}
+		}},
+		{"tickets", http.MethodPost, base + "/tickets", func() map[string]any {
+			return map[string]any{"title": "Matrix ticket", "description": "d"}
+		}},
+		{"tickets", http.MethodPost, base + "/tickets/" + ticketID + "/log", func() map[string]any {
+			return map[string]any{"message": "logged by the auth matrix"}
+		}},
+		{"tickets", http.MethodPatch, base + "/tickets/" + ticketID, func() map[string]any {
+			return map[string]any{"title": "Auth matrix ticket, renamed"}
+		}},
+	}
+
+	covered := map[string]bool{}
+	for _, rep := range representative {
+		covered[rep.group] = true
+		t.Run("allowed: "+rep.method+" "+rep.path, func(t *testing.T) {
+			withKey := ts.do(rep.method, rep.path, project.APIKey, rep.body())
+			if withKey.Status < 200 || withKey.Status > 299 {
+				t.Errorf("with a key: status = %d, want 2xx; body: %s", withKey.Status, withKey.Body)
+			}
+			fromUI := ts.doWithHeaders(rep.method, rep.path, "", rep.body(), ts.browserHeaders())
+			if fromUI.Status < 200 || fromUI.Status > 299 {
+				t.Errorf("from the web UI: status = %d, want 2xx; body: %s", fromUI.Status, fromUI.Body)
+			}
+		})
+	}
+
+	// Every group that has a write must have a representative above.
+	for _, rt := range routes {
+		if isWrite(rt.method) && !covered[rt.group] {
+			t.Errorf("route group %q has writes but no representative in the allowed-write table", rt.group)
+		}
+	}
+
+	t.Run("a global write with an invalid key is 401", func(t *testing.T) {
+		ts.do(http.MethodPost, "/api/v1/suggestions", "hdn_proj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_zz",
+			map[string]any{"project_slug": project.Slug, "body": "x"}).expectStatus(t, http.StatusUnauthorized)
+	})
+
+	t.Run("a write identified only by Referer is allowed", func(t *testing.T) {
+		ts.doWithHeaders(http.MethodPost, base+"/memories", "", map[string]any{"body": "via referer"},
+			map[string]string{"Referer": ts.URL + "/projects/" + project.Slug}).
+			expectStatus(t, http.StatusCreated)
+	})
+}

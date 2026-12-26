@@ -69,20 +69,27 @@ make test           # Run tests
 
 ## Access Control
 
-Hadron assumes a trusted network. Three rules govern project-scoped routes:
+Hadron assumes a trusted network. These rules govern the API:
 
+- **Send the key as `X-API-Key`.** A request that carries a credential in a
+  header the server does not read (`Authorization`, for example) is refused with
+  401 and a message naming `X-API-Key`. It is never treated as keyless.
 - **An API key is scoped to its project.** Addressing another project's URL with
   it returns 403 rather than silently operating on the key's own project.
-- **Without a key, the project comes from the URL slug.** This is how the web UI
-  works, and it grants full read and write access to anyone who can reach the
-  port. Set `REQUIRE_API_KEY=true` to close it.
-- **Minting, rotating and revoking keys** additionally requires either a key for
-  that project or a request from the web UI, identified by its `Origin`. Listing
-  keys is open — it returns prefixes, not secrets.
+- **Reads need no key.** Without one, the project comes from the URL slug. Set
+  `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
+  sends no key, so its project pages stop working in that mode.
+- **Every write needs a key or the web UI.** `POST`, `PATCH` and `DELETE` are
+  accepted with a valid key for the project, or from the web UI in a browser,
+  identified by an `Origin` that is the server's own host or one of
+  `CORS_ORIGINS`. Anything else gets 401.
+- **Writes outside a project** (creating a project, suggestions) accept a valid
+  key for any project, or the web UI. On an empty instance no key exists yet, so
+  the first project is created in the web UI or by `hadron project import`.
 
-The `Origin` check keeps agents from minting credentials for themselves; it is
-not a security boundary, since `Origin` can be set by any client. Put Hadron on
-a trusted network, or set `REQUIRE_API_KEY=true` and distribute keys.
+The `Origin` check keeps an agent that forgot its key from writing
+unattributed; it is not a security boundary, since `Origin` can be set by any
+client. Put Hadron on a trusted network.
 
 ## Testing
 
@@ -305,7 +312,7 @@ Environment variables for the API server:
 | `ENV` | production | `development` enables debug logging |
 | `CORS_ORIGINS` | — | Comma-separated allowed origins |
 | `AUTO_MIGRATE` | true | Apply pending migrations when `serve` starts |
-| `REQUIRE_API_KEY` | false | Require an API key on every project-scoped route |
+| `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
 | `LOG_LEVEL` | info | Log level |
 
 Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
