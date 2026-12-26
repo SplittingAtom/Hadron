@@ -33,6 +33,7 @@ Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` +
 
 - Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `.
 - Errors: non-2xx with ` + "`" + `{"error": {"code": "...", "message": "..."}}` + "`" + ` — the message states what to fix (e.g. names the blockers preventing a claim).
+- Auth: send the key as ` + "`" + `X-API-Key` + "`" + ` and nothing else. Every write (POST, PATCH, DELETE) without a valid key is 401. A credential in any other header, such as ` + "`" + `Authorization: Bearer` + "`" + `, is 401 too. Reads work without a key.
 - Ticket IDs: display IDs (` + "`" + `CAT-7` + "`" + `) and UUIDs are interchangeable in every path below.
 - Ticket JSON is large. Trim with jq to keep your context lean:
   ` + "`" + `| jq '.data | {display_id, title, status, priority, description, acceptance_criteria, spec_id}'` + "`" + `

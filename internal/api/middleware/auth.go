@@ -25,8 +25,8 @@ type AuthMethod string
 const (
 	// AuthMethodAPIKey means the caller presented a valid X-API-Key.
 	AuthMethodAPIKey AuthMethod = "api_key"
-	// AuthMethodKeyless means the project came from the URL slug alone —
-	// the path the web UI uses on a trusted network.
+	// AuthMethodKeyless means the project came from the URL slug alone. Reads
+	// are served that way; writes also need RequireKeyOrBrowser to pass.
 	AuthMethodKeyless AuthMethod = "keyless"
 )
 
@@ -43,9 +43,10 @@ func GetAuthMethod(ctx context.Context) AuthMethod {
 }
 
 // RequireAPIKeyEnabled reports whether the keyless slug fallback is disabled.
-// It defaults to false: on a trusted LAN the web UI calls the API without a
-// key. Set REQUIRE_API_KEY=true to demand a key on every project-scoped route,
-// which is what a deployment reachable beyond a trusted network should do.
+// It defaults to false: on a trusted network reads need no key, and the web UI
+// writes without one (see RequireKeyOrBrowser). Set REQUIRE_API_KEY=true to
+// demand a key on every project-scoped route, reads included; the bundled web
+// UI sends no key, so its project pages stop working in that mode.
 func RequireAPIKeyEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("REQUIRE_API_KEY"))) {
 	case "1", "true", "yes", "on":
@@ -120,46 +121,116 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 	}
 }
 
-// RequireKeyOrBrowser restricts a route to callers that either presented an API
-// key for this project or are the web UI in a browser.
+// unrecognisedAuthHeaders are headers a client might reasonably use to send a
+// credential that this server does not read. Hadron reads X-API-Key only.
+var unrecognisedAuthHeaders = []string{
+	"Authorization",
+	"Proxy-Authorization",
+	"Api-Key",
+	"X-Auth-Token",
+	"X-Access-Token",
+}
+
+// RejectUnrecognisedAuth refuses a request that carries a credential in a
+// header the server does not read. Without this the header is ignored and the
+// request is treated as keyless, so a client that sends its key the wrong way
+// gets no error and its writes are not attributed to the key.
+func RejectUnrecognisedAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, name := range unrecognisedAuthHeaders {
+			if r.Header.Get(name) != "" {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
+					"the "+name+" header is not recognised; send the project API key in the X-API-Key header")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+const writeRefusedMessage = "writes require a project API key in the X-API-Key header, or a request from the web UI"
+
+// isSafeMethod reports whether the method only reads.
+func isSafeMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
+}
+
+// originChecker decides whether a request comes from the web UI in a browser.
 //
-// Browsers attach an Origin header to the state-changing methods this guards,
-// same-origin included; command-line agents using curl send none. Requests are
-// accepted when that Origin (or, failing that, the Referer) is the server's own
-// host or one of the configured CORS origins — the Vite dev server on another
-// port is cross-origin and already listed there.
+// Browsers attach an Origin header to every state-changing request, same-origin
+// included; command-line agents using curl send none. A request is accepted
+// when that Origin (or, failing that, the Referer) is the server's own host or
+// one of the configured CORS origins: the Vite dev server on another port is
+// cross-origin and already listed there.
 //
 // Origin is trivially spoofed, so this is a guardrail for a trusted network,
-// not a security boundary: it stops an agent from minting credentials for
-// itself, it does not stop someone who has decided to. Set REQUIRE_API_KEY to
-// turn credential management into a key-only operation.
-func RequireKeyOrBrowser(allowedOrigins []string) func(http.Handler) http.Handler {
-	allowed := make(map[string]bool, len(allowedOrigins))
+// not a security boundary: it stops an agent that forgot its key from writing
+// unattributed, it does not stop someone who has decided to.
+type originChecker map[string]bool
+
+func newOriginChecker(allowedOrigins []string) originChecker {
+	allowed := make(originChecker, len(allowedOrigins))
 	for _, o := range allowedOrigins {
 		if host := originHost(strings.TrimSpace(o)); host != "" {
 			allowed[host] = true
 		}
 	}
+	return allowed
+}
+
+func (c originChecker) fromBrowser(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		origin = r.Header.Get("Referer")
+	}
+	host := originHost(origin)
+	return host != "" && (host == r.Host || c[host])
+}
+
+// RequireKeyOrBrowser guards project-scoped routes, after APIKeyAuth. Reads
+// pass. A write passes only when the caller presented an API key for this
+// project or is the web UI in a browser; anything else gets 401.
+func RequireKeyOrBrowser(allowedOrigins []string) func(http.Handler) http.Handler {
+	origins := newOriginChecker(allowedOrigins)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if GetAuthMethod(r.Context()) == AuthMethodAPIKey {
+			if isSafeMethod(r.Method) ||
+				GetAuthMethod(r.Context()) == AuthMethodAPIKey ||
+				origins.fromBrowser(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", writeRefusedMessage)
+		})
+	}
+}
 
-			origin := r.Header.Get("Origin")
-			if origin == "" {
-				origin = r.Header.Get("Referer")
-			}
+// RequireAnyKeyOrBrowser guards the routes that sit outside any project
+// (creating a project, suggestions). Reads pass. A write passes with a valid
+// API key for any project, or from the web UI in a browser.
+func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, allowedOrigins []string) func(http.Handler) http.Handler {
+	origins := newOriginChecker(allowedOrigins)
 
-			if host := originHost(origin); host != "" && (host == r.Host || allowed[host]) {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isSafeMethod(r.Method) {
 				next.ServeHTTP(w, r)
 				return
 			}
-
-			writeError(w, http.StatusForbidden, "FORBIDDEN",
-				"API key management requires an API key for this project, or a request from the web UI")
+			if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
+				if _, err := projectSvc.AuthenticateKey(r.Context(), apiKey); err != nil {
+					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+			if origins.fromBrowser(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", writeRefusedMessage)
 		})
 	}
 }

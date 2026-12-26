@@ -181,10 +181,12 @@ func (ts *testServer) newProject() testProject {
 	ts.t.Helper()
 	slug := unique("proj")
 
-	resp := ts.do(http.MethodPost, "/api/v1/projects", "", map[string]any{
+	// No key can exist before the first project, so creation goes the way the
+	// web UI does it: a same-origin browser request.
+	resp := ts.doWithHeaders(http.MethodPost, "/api/v1/projects", "", map[string]any{
 		"name": "Test " + slug,
 		"slug": slug,
-	}).expectStatus(ts.t, http.StatusCreated)
+	}, ts.browserHeaders()).expectStatus(ts.t, http.StatusCreated)
 
 	var out struct {
 		ID     string `json:"id"`
