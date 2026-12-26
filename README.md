@@ -377,7 +377,9 @@ oversight surface:
 - **Docs** — this documentation, rendered in-app
 - **Suggestions** — lightweight feedback inbox across projects
 - **Project settings** (gear icon) — edit project fields, rotate the API key, and copy a ready-made agent onboarding snippet (rotating the key embeds the fresh key into the snippet)
-- Light/dark theme toggle
+- Three themes (Light, Dark, Tokyo Night) on a toggle; the choice is remembered, and the first visit follows the system preference
+
+The look comes from theme tokens in `web/src/index.css`: components are styled through the token names (`--background`, `--primary`, `--status-*`, ...) and never with fixed colours, and status, type and priority colours are defined once in `web/src/lib/tones.ts`. Fonts are bundled into the build; nothing is fetched from a third party at run time.
 
 ## Configuration
 
@@ -412,3 +414,5 @@ Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
 Copyright 2026 SplittingAtom.
 
 Licensed under the [MIT License](LICENSE).
+
+The web UI bundles the Inter, Outfit, JetBrains Mono and Crimson Pro typefaces, each under the [SIL Open Font License 1.1](https://openfontlicense.org), through the `@fontsource-variable` packages.

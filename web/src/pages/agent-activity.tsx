@@ -93,8 +93,8 @@ export function AgentActivityPage() {
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link to="/projects" className="flex items-center gap-2 text-lg font-bold">
-            <Atom className="h-6 w-6" />
+          <Link to="/projects" className="flex items-center gap-2 font-display text-lg font-bold">
+            <Atom className="h-6 w-6 text-primary" />
             Hadron
           </Link>
           <span className="text-muted-foreground">/</span>
@@ -102,10 +102,10 @@ export function AgentActivityPage() {
             <Radio className="h-5 w-5" />
             <h1 className="text-xl font-bold">Agent Activity</h1>
             {interval !== false && (
-              <span className="flex items-center gap-1.5 rounded-full bg-green-500/10 px-2.5 py-0.5 text-xs font-medium text-green-600 dark:text-green-400">
+              <span className="flex items-center gap-1.5 rounded-full bg-status-success/10 px-2.5 py-0.5 text-xs font-medium text-status-success">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-green-500" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-success opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
                 </span>
                 Live
               </span>
@@ -347,15 +347,15 @@ function StatCard({
 function eventIcon(eventType: string) {
   switch (eventType) {
     case "started":
-      return <Play className="h-4 w-4 text-blue-500" />;
+      return <Play className="h-4 w-4 text-status-info" />;
     case "completed":
-      return <CheckCircle2 className="h-4 w-4 text-green-500" />;
+      return <CheckCircle2 className="h-4 w-4 text-status-success" />;
     case "progress":
       return <MessageSquare className="h-4 w-4 text-muted-foreground" />;
     case "error":
     case "failed":
     case "blocked":
-      return <AlertTriangle className="h-4 w-4 text-red-500" />;
+      return <AlertTriangle className="h-4 w-4 text-status-error" />;
     default:
       return <CircleDot className="h-4 w-4 text-muted-foreground" />;
   }

@@ -6,7 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hadron</title>
     <script>
-      (function(){var t=localStorage.getItem("hadron_theme");if(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme:dark)").matches))document.documentElement.classList.add("dark")})()
+      // Applies the stored theme before the first paint. Keep in step with src/lib/theme.ts.
+      (function(){try{var t=localStorage.getItem("hadron_theme")}catch(e){}if(t!=="light"&&t!=="dark"&&t!=="tokyo-night")t=matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";if(t!=="light")document.documentElement.classList.add(t)})()
     </script>
   </head>
   <body>

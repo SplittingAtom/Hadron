@@ -4,7 +4,7 @@ import rehypeHighlight from "rehype-highlight";
 
 export function Markdown({ children }: { children: string }) {
   return (
-    <div className="prose prose-sm max-w-none dark:prose-invert">
+    <div className="prose max-w-none dark:prose-invert">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}

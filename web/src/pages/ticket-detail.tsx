@@ -460,9 +460,9 @@ export function TicketDetailPage() {
                   <li key={ac.id} className="flex items-start gap-2">
                     {result ? (
                       result.passed ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" />
                       ) : (
-                        <Circle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+                        <Circle className="mt-0.5 h-4 w-4 shrink-0 text-status-error" />
                       )
                     ) : (
                       <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />

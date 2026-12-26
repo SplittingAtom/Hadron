@@ -39,7 +39,7 @@ export function ProjectListPage() {
     <div className="mx-auto max-w-4xl px-6 py-12">
       <div className="mb-8 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Atom className="h-8 w-8" />
+          <Atom className="h-8 w-8 text-primary" />
           <h1 className="text-3xl font-bold">Hadron</h1>
         </div>
         <div className="flex gap-2">
@@ -133,7 +133,7 @@ export function ProjectListPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {projectList.map((p) => (
             <Link key={p.id} to={`/projects/${p.slug}`}>
-              <Card className="transition-shadow hover:shadow-md">
+              <Card>
                 <CardHeader>
                   <CardTitle>{p.name}</CardTitle>
                 </CardHeader>

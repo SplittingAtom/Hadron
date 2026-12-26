@@ -1,34 +1,29 @@
 import { useEffect, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { Moon, Sparkles, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { applyTheme, NEXT_LABEL, nextTheme, readTheme, type Theme } from "@/lib/theme";
 
-function getInitialTheme(): "light" | "dark" {
-  const stored = localStorage.getItem("hadron_theme");
-  if (stored === "dark" || stored === "light") return stored;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
+const ICON: Record<Theme, typeof Sun> = { light: Sun, dark: Moon, "tokyo-night": Sparkles };
 
+/** Cycles Light, Dark, Tokyo Night. The icon shows the current theme. */
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
+  const [theme, setTheme] = useState<Theme>(readTheme);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    localStorage.setItem("hadron_theme", theme);
+    applyTheme(theme);
   }, [theme]);
 
+  const Icon = ICON[theme];
   return (
     <Button
       variant="ghost"
       size="sm"
       className="h-8 w-8 p-0"
-      onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-      title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+      onClick={() => setTheme(nextTheme(theme))}
+      title={NEXT_LABEL[theme]}
+      aria-label={NEXT_LABEL[theme]}
     >
-      {theme === "dark" ? (
-        <Sun className="h-4 w-4" />
-      ) : (
-        <Moon className="h-4 w-4" />
-      )}
+      <Icon className="h-4 w-4" />
     </Button>
   );
 }

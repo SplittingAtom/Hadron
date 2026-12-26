@@ -5,18 +5,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { swatch, ticketStatusTone } from "@/lib/tones";
 import type { Ticket, TicketStatus } from "@/lib/types";
-
-const stripColors: Record<TicketStatus, string> = {
-  backlog: "bg-gray-400 dark:bg-gray-500",
-  ready: "bg-blue-500",
-  assigned: "bg-indigo-500",
-  in_progress: "bg-yellow-500",
-  in_review: "bg-purple-500",
-  done: "bg-green-500",
-  blocked: "bg-red-500",
-  changes_requested: "bg-orange-500",
-};
 
 // Workflow-progress order so the strip reads left-to-right as "most done first".
 const statusOrder: Record<TicketStatus, number> = {
@@ -59,7 +49,7 @@ export function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: 
                     e.stopPropagation();
                     navigate(`/projects/${slug}/tickets/${t.display_id ?? t.id}`);
                   }}
-                  className={`h-3.5 w-3.5 cursor-pointer rounded-sm transition-shadow hover:ring-2 hover:ring-ring ${stripColors[t.status]}`}
+                  className={`h-3.5 w-3.5 cursor-pointer rounded-sm transition-shadow hover:ring-2 hover:ring-ring ${swatch[ticketStatusTone[t.status]]}`}
                 />
               </TooltipTrigger>
               <TooltipContent>

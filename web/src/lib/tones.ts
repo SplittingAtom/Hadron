@@ -1,0 +1,64 @@
+import type { PriorityLevel, SpecStatus, TicketStatus, TicketType } from "@/lib/types";
+
+// Every status, type and priority colour in the UI comes from here, and every
+// entry is built from theme tokens, so each theme shows them in its own palette.
+// A tone is a soft pill (tinted background, coloured text) and a solid swatch
+// (for dots, strips and bars).
+
+export type Tone = "neutral" | "info" | "cyan" | "warning" | "violet" | "success" | "danger" | "attention";
+
+export const pill: Record<Tone, string> = {
+  neutral: "bg-muted text-muted-foreground",
+  info: "bg-status-info/15 text-status-info",
+  cyan: "bg-chart-5/15 text-chart-5",
+  warning: "bg-status-warning/15 text-status-warning",
+  violet: "bg-chart-4/15 text-chart-4",
+  success: "bg-status-success/15 text-status-success",
+  danger: "bg-status-error/15 text-status-error",
+  // Shares the warning hue; the outline tells the two apart.
+  attention: "border-status-warning/60 bg-transparent text-status-warning",
+};
+
+export const swatch: Record<Tone, string> = {
+  neutral: "bg-muted-foreground/50",
+  info: "bg-status-info",
+  cyan: "bg-chart-5",
+  warning: "bg-status-warning",
+  violet: "bg-chart-4",
+  success: "bg-status-success",
+  danger: "bg-status-error",
+  attention: "bg-status-warning/50",
+};
+
+export const ticketStatusTone: Record<TicketStatus, Tone> = {
+  backlog: "neutral",
+  ready: "info",
+  assigned: "cyan",
+  in_progress: "warning",
+  in_review: "violet",
+  done: "success",
+  blocked: "danger",
+  changes_requested: "attention",
+};
+
+export const specStatusTone: Record<SpecStatus, Tone> = {
+  draft: "neutral",
+  review: "info",
+  approved: "cyan",
+  in_progress: "warning",
+  complete: "success",
+};
+
+export const ticketTypeTone: Record<TicketType, Tone> = {
+  feature: "violet",
+  enhancement: "info",
+  optimization: "cyan",
+  bug: "danger",
+};
+
+export const priorityTone: Record<PriorityLevel, Tone> = {
+  critical: "danger",
+  high: "warning",
+  medium: "info",
+  low: "neutral",
+};

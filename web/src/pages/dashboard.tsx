@@ -162,7 +162,7 @@ export function DashboardPage() {
         {/* Specs card — selects the specs list panel */}
         <Card
           onClick={() => setActivePanel("specs")}
-          className={`cursor-pointer transition-shadow hover:shadow-md ${activePanel === "specs" ? "ring-2 ring-ring" : ""}`}
+          className={`cursor-pointer ${activePanel === "specs" ? "glow-active" : ""}`}
         >
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">
@@ -181,7 +181,7 @@ export function DashboardPage() {
         {/* Tickets card — selects the tickets list panel */}
         <Card
           onClick={() => setActivePanel("tickets")}
-          className={`cursor-pointer transition-shadow hover:shadow-md ${activePanel === "tickets" ? "ring-2 ring-ring" : ""}`}
+          className={`cursor-pointer ${activePanel === "tickets" ? "glow-active" : ""}`}
         >
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">

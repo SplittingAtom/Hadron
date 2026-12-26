@@ -262,7 +262,7 @@ export function AnalyticsPage() {
                     </div>
                     <div className="mt-1 h-2 w-full rounded bg-muted">
                       <div
-                        className="h-2 rounded bg-green-500"
+                        className="h-2 rounded bg-status-success"
                         style={{ width: `${sp.progress}%` }}
                       />
                     </div>
