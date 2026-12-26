@@ -33,6 +33,7 @@ type RouterConfig struct {
 	SuggestionHandler *handlers.SuggestionHandler
 	ActivityHandler   *handlers.ActivityHandler
 	VersionHandler    *handlers.VersionHandler
+	ReadyHandler      *handlers.ReadyHandler
 	StaticFS          fs.FS // Embedded React SPA (nil in dev mode)
 }
 
@@ -70,6 +71,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 			"commit":  build.Commit,
 		})
 	})
+
+	// Readiness check: 200 only when the database answers and the schema is
+	// current. Kubernetes stops routing to a pod that fails it.
+	r.Get("/ready", cfg.ReadyHandler.Get)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		// A credential sent in a header the server does not read is an error,

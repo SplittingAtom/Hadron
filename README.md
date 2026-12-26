@@ -315,6 +315,14 @@ Environment variables for the API server:
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
 | `LOG_LEVEL` | info | Log level |
 
+### Health endpoints
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /health` | Liveness. Answers 200 whenever the process is serving; does not touch the database. Reports `version` and `commit`. |
+| `GET /ready` | Readiness. 200 when the database answers and no migration is pending; otherwise 503 with a `reason`. |
+| `GET /api/v1/version` | The running build's `version` and `commit`. |
+
 Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
 
 | Variable | Default | Description |
