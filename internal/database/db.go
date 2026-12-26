@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -33,6 +34,43 @@ func Connect(ctx context.Context) (*pgxpool.Pool, error) {
 	}
 
 	return pool, nil
+}
+
+// Pending returns the versions of the migrations that have not been applied,
+// in order. A database that has never been migrated reports all of them.
+func Pending(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
+	// An empty directory name (none found) fails here with a clear error.
+	entries, err := os.ReadDir(findMigrationDir())
+	if err != nil {
+		return nil, fmt.Errorf("read migrations directory: %w", err)
+	}
+
+	// to_regclass answers NULL when the table does not exist, which is the
+	// state of a database no migration has touched.
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("query database: %w", err)
+	}
+	applied := map[string]bool{}
+	if exists {
+		rows, _ := pool.Query(ctx, `SELECT version FROM schema_migrations`)
+		versions, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return nil, fmt.Errorf("query applied migrations: %w", err)
+		}
+		for _, v := range versions {
+			applied[v] = true
+		}
+	}
+
+	const suffix = ".up.sql"
+	var pending []string
+	for _, e := range entries { // ReadDir returns entries sorted by name
+		if version, ok := strings.CutSuffix(e.Name(), suffix); ok && !applied[version] {
+			pending = append(pending, version)
+		}
+	}
+	return pending, nil
 }
 
 func Migrate(ctx context.Context, pool *pgxpool.Pool, direction string) error {
