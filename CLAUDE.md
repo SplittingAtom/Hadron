@@ -1,0 +1,54 @@
+# Hadron
+
+Ticketing for human and AI coding agents: one Go binary (`hadron`) with an embedded React UI,
+and PostgreSQL. The requirement for the current release is `Specs/` (v0.2).
+
+**This repository is public.** Never put API keys, tokens, passwords, private IP addresses,
+internal hostnames or cluster details in a tracked file, a commit message, a pull request or
+an issue. That includes chart defaults, examples, tests and docs. Use `example.com` hostnames.
+Anything local (keys, addresses, your instance's URL) goes in `CLAUDE.local.md`, which is
+git-ignored.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/hadron` | Entry point: `serve`, `migrate`, `mcp-server`, and the CLI client |
+| `internal/api` | Router, middleware, handlers, and the integration test suite |
+| `internal/service` | Business rules |
+| `internal/repository` | Plain SQL through pgx. No ORM |
+| `internal/models` | Structs, enums, allowed status transitions |
+| `internal/database` | Pool and the file-based migration runner |
+| `internal/cli`, `internal/mcp` | Thin HTTP clients of the REST API |
+| `migrations/` | Numbered `NNN_name.up.sql` and `.down.sql` pairs |
+| `web/` | React UI (Vite, Tailwind, shadcn/ui); embedded with the `embedspa` build tag |
+| `charts/hadron` | Helm chart, the only supported deployment |
+
+## Rules
+
+- **Every change arrives by pull request** to `main`, from a branch named
+  `hdn-<ticket>-<slug>`, with the ticket key (`HDN-n`) in the title. CI must pass.
+- **Images are built by CI from a commit on `main`.** Never deploy a local build or an
+  unpushed branch.
+- **Tests.** Every new endpoint has integration tests in `internal/api` (real router, real
+  database). New Go and web code meets 80% coverage; CI checks the lines a pull request
+  changes.
+- **Migrations** are additive and reversible, with up and down files.
+- **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
+  stale and overdue states are computed when read.
+- **No new MCP tools.** Existing endpoints, statuses and tickets keep working for projects
+  that do not use lanes.
+- **Style.** Thin handlers, a service layer, repositories with plain SQL, and the
+  `{data, meta}` response envelope. Run `gofmt`.
+- **Docker Compose is for local development and the tests only.**
+
+## Commands
+
+```bash
+make test-integration            # Go tests against a throwaway Postgres (Docker only)
+go vet ./... && gofmt -l ./cmd ./internal
+cd web && npm ci && npm run lint && npm run test:coverage && npm run build
+```
+
+To run the Go tests against your own scratch database, set `HADRON_TEST_DATABASE_URL`.
+Without it the integration tests skip.

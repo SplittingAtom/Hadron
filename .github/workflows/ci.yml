@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go (vet, unit and integration tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: hadron_test
+          POSTGRES_USER: hadron
+          POSTGRES_PASSWORD: itest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hadron -d hadron_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      HADRON_TEST_DATABASE_URL: postgres://hadron:itest@localhost:5432/hadron_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out="$(gofmt -l ./cmd ./internal)"
+          if [ -n "$out" ]; then echo "gofmt needed on:"; echo "$out"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test (unit and API integration suite)
+        run: |
+          go test ./... -count=1 -coverpkg=./... -coverprofile=coverage.out 2>&1 | tee test.log
+          # The integration suite skips without a database; in CI that is a failure.
+          if grep -q "HADRON_TEST_DATABASE_URL" test.log; then
+            echo "integration tests were skipped" >&2; exit 1
+          fi
+      - name: Convert coverage profile
+        run: python3 scripts/coverprofile-to-lcov.py coverage.out > go.lcov
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-coverage
+          path: go.lcov
+
+  web:
+    name: Web (lint, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:coverage
+      - run: npm run build
+      - name: Make coverage paths repo-relative
+        run: sed -i 's#^SF:#SF:web/#' coverage/lcov.info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-coverage
+          path: web/coverage/lcov.info
+
+  chart:
+    name: Chart (lint, render)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: helm lint and template
+        run: |
+          if [ ! -d charts/hadron ]; then
+            echo "::notice::charts/hadron does not exist yet (HDN-46); nothing to lint"
+            exit 0
+          fi
+          helm lint charts/hadron
+          helm template hadron charts/hadron --namespace hadron > /dev/null
+          for f in charts/hadron/examples/*.yaml; do
+            [ -e "$f" ] || continue
+            helm lint charts/hadron -f "$f"
+            helm template hadron charts/hadron --namespace hadron -f "$f" > /dev/null
+          done
+
+  coverage:
+    name: Coverage of new code (80%)
+    if: github.event_name == 'pull_request'
+    needs: [go, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: go-coverage
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-coverage
+          path: web/coverage
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet "diff-cover==9.*"
+      - name: Coverage of lines changed in this pull request
+        run: |
+          set +e
+          diff-cover go.lcov web/coverage/lcov.info \
+            --compare-branch "origin/${{ github.base_ref }}" \
+            --fail-under 80 \
+            --format markdown:diff-coverage.md
+          status=$?
+          cat diff-coverage.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
