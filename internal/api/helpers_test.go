@@ -103,6 +103,14 @@ func (r *apiResponse) expectStatus(t *testing.T, want int) *apiResponse {
 	return r
 }
 
+// decodeJSON decodes the whole response body into target.
+func (r *apiResponse) decodeJSON(t *testing.T, target any) {
+	t.Helper()
+	if err := json.Unmarshal(r.Body, target); err != nil {
+		t.Fatalf("decode body: %v; body: %s", err, r.Body)
+	}
+}
+
 // decodeData unwraps the {"data": ...} envelope into target.
 func (r *apiResponse) decodeData(t *testing.T, target any) {
 	t.Helper()

@@ -118,7 +118,7 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | GET /tickets/{id} | — | Full detail incl. criteria, links, evidence |
 | POST /tickets | {title*, description*, ticket_type, priority, spec_id, acceptance_criteria, effort, labels} + Idempotency-Key header | 201 created / 200 idempotent replay |
-| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress |
+| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
 | POST /tickets/{id}/transition | {status*} | See status flow below |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, message*, metadata} | event_type: started, progress, thought, error, completed |
