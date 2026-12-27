@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -98,7 +99,9 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
   close <ticket-id> [--pr <n>]      Close a ticket from its merged pull request (needs gh)
-  log <ticket-id> "message"         Append execution log entry`)
+  log <ticket-id> [--kind=K] "message"
+                                    Append execution log entry; kind is info (default),
+                                    warning, decision, queue_drop or flake`)
 }
 
 func cmdIgnite(c *Client, base string) error {
@@ -432,19 +435,45 @@ func cmdForget(c *Client, base string, args []string) error {
 	return nil
 }
 
-func cmdLog(c *Client, base string, args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: hadron log <ticket-id> \"message\"")
-	}
+const logUsage = `usage: hadron log <ticket-id> [--kind=info|warning|decision|queue_drop|flake] "message"`
 
-	data, err := c.Post(base+"/tickets/"+args[0]+"/log", map[string]string{
-		"event_type": "progress",
-		"message":    strings.Join(args[1:], " "),
-	})
+// parseLogArgs reads the arguments of `hadron log`: the ticket, an optional
+// --kind (as --kind=K or --kind K, anywhere after the ticket) and the message,
+// which is every other word.
+func parseLogArgs(args []string) (ticket string, body map[string]string, err error) {
+	if len(args) < 2 {
+		return "", nil, errors.New(logUsage)
+	}
+	body = map[string]string{"event_type": "progress"}
+	var words []string
+	rest := args[1:]
+	for i := 0; i < len(rest); i++ {
+		switch {
+		case strings.HasPrefix(rest[i], "--kind="):
+			body["kind"] = strings.TrimPrefix(rest[i], "--kind=")
+		case rest[i] == "--kind" && i+1 < len(rest):
+			i++
+			body["kind"] = rest[i]
+		default:
+			words = append(words, rest[i])
+		}
+	}
+	if len(words) == 0 {
+		return "", nil, errors.New(logUsage)
+	}
+	body["message"] = strings.Join(words, " ")
+	return args[0], body, nil
+}
+
+func cmdLog(c *Client, base string, args []string) error {
+	ticket, body, err := parseLogArgs(args)
 	if err != nil {
 		return err
 	}
-	_ = data
+	// The API checks the kind and lists the valid ones when it refuses.
+	if _, err := c.Post(base+"/tickets/"+ticket+"/log", body); err != nil {
+		return err
+	}
 	fmt.Println("Log entry added.")
 	return nil
 }

@@ -296,6 +296,7 @@ func defineTools() []Tool {
 				Properties: map[string]Property{
 					"ticket_id":  {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
 					"event_type": {Type: "string", Description: "Event type: started, progress, thought, error, completed", Enum: []string{"started", "progress", "thought", "error", "completed"}},
+					"kind":       {Type: "string", Description: "What sort of note this is; info when omitted", Enum: []string{"info", "warning", "decision", "queue_drop", "flake"}},
 					"message":    {Type: "string", Description: "Log message"},
 				},
 				Required: []string{"ticket_id", "message"},
