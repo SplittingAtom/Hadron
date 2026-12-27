@@ -9,6 +9,7 @@ import { LaneStatusBadge, StaleFlag } from "@/components/lanes/badges";
 import { GatesAwaitingOwner } from "@/components/lanes/gates-awaiting";
 import { LaneFacts, LaneNext } from "@/components/lanes/lane-facts";
 import { WaveStrip } from "@/components/lanes/wave-strip";
+import { ProjectTelemetry } from "@/components/telemetry/telemetry";
 import { useLaneDetails, useLanes, useLiveDecisions, useRuns } from "@/hooks/use-lanes";
 import { LANE_REFRESH_MS, isOpenLane, laneDecisions, runsOfLane, sortLanes } from "@/lib/lanes";
 import type { AgentRun, Decision, Lane, LaneDetail } from "@/lib/types";
@@ -167,6 +168,8 @@ export function LanesPage() {
           openDecisions={open.data}
         />
       ))}
+
+      {sorted.length > 0 && <ProjectTelemetry slug={slug!} />}
     </div>
   );
 }
