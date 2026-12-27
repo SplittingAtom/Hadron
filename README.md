@@ -63,6 +63,8 @@ helm install hadron charts/hadron --namespace hadron --create-namespace \
 - **Backups** of the bundled database go to S3-compatible storage, through CloudNativePG's
   built-in Barman Cloud support or the Barman Cloud plugin; see
   [docs/backup-restore.md](docs/backup-restore.md).
+- **Monitoring.** `GET /api/v1/metrics` serves Prometheus metrics for every project; see
+  [Metrics](#metrics) for what they are and the chart's `metrics.*` values.
 - **Credentials** are never values: the chart reads them from Kubernetes Secrets.
 
 [`charts/hadron/values.yaml`](charts/hadron/values.yaml) documents every setting, and
@@ -218,6 +220,9 @@ Hadron assumes a trusted network. These rules govern the API:
 - **Reads need no key.** Without one, the project comes from the URL slug. Set
   `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
   sends no key, so its project pages stop working in that mode.
+- **The metrics endpoint has a token of its own.** `GET /api/v1/metrics` is open like the
+  other reads unless `HADRON_METRICS_TOKEN` is set; then it takes that token as
+  `Authorization: Bearer <token>` and nothing else. See [Metrics](#metrics).
 - **Every write needs a key or the web UI.** `POST`, `PATCH` and `DELETE` are
   accepted with a valid key for the project, or from the web UI in a browser,
   identified by an `Origin` that is the server's own host or one of
@@ -631,6 +636,7 @@ Environment variables for the API server:
 | `MIGRATE_LOCK_TIMEOUT` | `5m` | How long `migrate up`, `migrate down` and a migrating `serve` wait for another migration that is running, as a duration. `0` means do not wait |
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
 | `LOG_LEVEL` | info | Log level |
+| `HADRON_METRICS_TOKEN` | — | Bearer token that `GET /api/v1/metrics` requires. Unset or empty: the endpoint is open. The chart sets it from the Secret named in `metrics.token.existingSecret` |
 | `SHUTDOWN_DRAIN` | `0` | How long `serve` keeps serving after SIGTERM or an interrupt before it shuts down, as a duration (`5s`). During it `/ready` answers 503 and responses ask clients to close their connections. The chart sets it from `config.shutdownDrainSeconds` (default 5) |
 | `SHUTDOWN_TIMEOUT` | `10s` | How long requests in flight get to finish once the server has stopped listening; after that they are cut off. The chart sets `10s` and a termination grace period of drain + 15 seconds |
 
@@ -641,6 +647,64 @@ Environment variables for the API server:
 | `GET /health` | Liveness. Answers 200 whenever the process is serving; does not touch the database. Reports `version` and `commit`. |
 | `GET /ready` | Readiness. 200 when the database answers and no migration is pending; otherwise 503 with a `reason`. Also 503 (`shutting down`) from the moment the server is told to stop. |
 | `GET /api/v1/version` | The running build's `version` and `commit`. |
+| `GET /api/v1/metrics` | Prometheus metrics; see [Metrics](#metrics). 503 when the database cannot be read in time. |
+
+### Metrics
+
+`GET /api/v1/metrics` answers a Prometheus scrape in the text exposition format, for every
+project of the instance at once. It is the one success of the API that is not JSON.
+
+| Metric | Type | Labels | What it is |
+|--------|------|--------|------------|
+| `hadron_lanes` | gauge | `project`, `status` | Lanes by status; all five statuses, also at 0 |
+| `hadron_lane_stale` | gauge | `project`, `lane` | 1 when an active lane's heartbeat is older than the project's `lane_stale_minutes` |
+| `hadron_lane_agent_cap` | gauge | `project`, `lane` | The lane's agent cap |
+| `hadron_agent_runs_running` | gauge | `project`, `lane`, `role` | Agent runs running now. `lane` is empty for runs outside a lane |
+| `hadron_agent_runs_overdue` | gauge | `project`, `lane`, `role` | Runs running for longer than the project's `run_overdue_minutes` for their role |
+| `hadron_gates_awaiting_owner` | gauge | `project` | Gates submitted and not decided |
+| `hadron_decisions_open` | gauge | `project` | Decisions without an answer |
+| `hadron_agent_run_tokens_total` | counter | `project`, `role`, `model` | Tokens of agent runs, in plus out, measured and estimated together |
+| `hadron_agent_run_dollars_total` | counter | `project`, `role`, `model` | Dollars of agent runs |
+| `hadron_ticket_events_total` | counter | `project`, `type`, `result` | Milestone events. `result` is a `ci` result, a review verdict or a `merge_dropped` reason, and empty for the other types |
+| `hadron_stage_seconds` | summary | `project`, `stage`, `quantile` | Stage durations over the last 7 days: quantiles 0.5 and 0.9, and `hadron_stage_seconds_count` |
+
+- **What the endpoint exposes.** Project slugs, the display ids of open lanes (`HDN-L3`),
+  counts, and token and dollar totals by role and model. No ticket id, title, description,
+  agent name, key or log text is in it. `model` is whatever clients reported as a run's model.
+- **Who may read it.** Anyone who can reach the API, as with its other reads, unless
+  `HADRON_METRICS_TOKEN` is set. Then a request must send `Authorization: Bearer <token>`;
+  anything else gets 401, a project API key included.
+- **Series are bounded by what is open.** A lane has its own series while it is planned,
+  active or at its gate; once closed or abandoned it is only counted in `hadron_lanes`.
+- **The two cost counters are sums over the runs on record**, running runs included. A
+  correction to a run's figures or model can lower one, which `rate()` and `increase()` read
+  as a counter reset. `hadron_stage_seconds_count` is the number of tickets in the 7-day
+  window, so it falls as well as rises, and there is no `_sum`.
+- **Cost.** One read of the database answers every scrape for 10 seconds, and nothing runs
+  between scrapes. Scrape every 15 seconds or slower. A read that takes more than 5 seconds
+  is given up and the scrape gets 503.
+- **Replicas.** Every pod answers for the whole instance. When each pod is scraped, as a
+  `ServiceMonitor` does, every series arrives once per pod: aggregate with
+  `max by (project, ...)`, not `sum`.
+
+The chart's values for it:
+
+| Value | Default | What it does |
+|-------|---------|--------------|
+| `metrics.token.existingSecret` | `""` | A Secret in the release namespace holding the bearer token. Empty: the endpoint is open. The pods read it at start, so restart the Deployment after changing it |
+| `metrics.token.key` | `token` | The key of that Secret that holds the token |
+| `metrics.serviceMonitor.enabled` | `false` | Create a `ServiceMonitor` for the Prometheus Operator, whose CRDs must be installed. It scrapes the Service's `http` port and sends the token when one is configured |
+| `metrics.serviceMonitor.interval` | `30s` | How often to scrape. 15s or more |
+| `metrics.serviceMonitor.scrapeTimeout` | `10s` | How long a scrape may take |
+| `metrics.serviceMonitor.labels` | `{}` | Extra labels on the `ServiceMonitor`, for a Prometheus that selects monitors by label |
+| `networkPolicy.monitoring.namespace` | `monitoring` | The namespace the Prometheus runs in, which the NetworkPolicy admits to the API |
+
+```bash
+kubectl -n hadron create secret generic hadron-metrics --from-literal=token="$(openssl rand -hex 32)"
+helm upgrade hadron charts/hadron --namespace hadron --reuse-values \
+  --set metrics.token.existingSecret=hadron-metrics \
+  --set metrics.serviceMonitor.enabled=true
+```
 
 Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
 
