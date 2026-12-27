@@ -36,9 +36,10 @@ import (
 // checked against what the entry promises.
 
 const (
-	apiPrefix   = "/api/v1"
-	projectPath = apiPrefix + "/projects/{slug}"
-	ticketPath  = projectPath + "/tickets/{ticketID}"
+	apiPrefix    = "/api/v1"
+	projectPath  = apiPrefix + "/projects/{slug}"
+	ticketPath   = projectPath + "/tickets/{ticketID}"
+	decisionPath = projectPath + "/decisions/{decisionID}"
 )
 
 // routeDoc is what the document says about one route beyond what the router
@@ -343,6 +344,48 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Delete a memory",
 	},
 
+	// Decisions.
+	"POST " + projectPath + "/decisions": {
+		Summary: "Ask a question for the owner, or record a decision with its answer",
+		Description: "A decision is about exactly one thing: the request needs at least one of ticket_id, spec_id and lane_id, and takes no more than one. " +
+			"Without chosen the record is an open question. With chosen it is recorded as decided, and decided_by is then required: who made the decision, which may not be who is entering it. " +
+			"A key names one current decision of the project: a key that is taken is 409 DUPLICATE_DECISION_KEY. " +
+			"supersedes names a decision this record replaces, by key or UUID; the old record is kept, marked superseded, and may hand its key on. " +
+			"Any key may call this, and so may the web UI. When the decision is about a ticket, the ticket's log gets an entry of kind decision.",
+		Body: typeOf[models.CreateDecisionRequest](),
+		Data: typeOf[models.Decision](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + projectPath + "/decisions": {
+		Summary:     "List and search decisions, newest first",
+		Description: "Superseded records are history and are listed only with status=superseded.",
+		Query: withPagination(
+			openapi.Param{Name: "q", Description: "Text to find, in any case, in the key, the question, the options, the chosen value or the note."},
+			openapi.Param{Name: "status", Description: "open (no answer yet), decided, or superseded. Open and decided when left out."},
+			openapi.Param{Name: "key", Description: "Decisions with exactly this key, in any case."},
+			openapi.Param{Name: "ticket_id", Description: "Decisions about this ticket: its display id or its UUID."},
+			openapi.Param{Name: "spec_id", Type: typeOf[uuid.UUID](), Description: "Decisions about this spec."},
+			openapi.Param{Name: "lane_id", Description: "Decisions about this lane: its display id or its UUID."},
+		),
+		Data: typeOf[models.Decision](), Page: true,
+	},
+	"GET " + decisionPath: {
+		Summary:     "One decision, with the records it replaced",
+		Description: "history holds the superseded records behind this one, the most recent first; it is empty for a decision that replaced nothing.",
+		Data:        typeOf[models.DecisionDetail](),
+	},
+	"POST " + decisionPath + "/answer": {
+		Summary: "Record the answer to a decision",
+		Description: "decided_by is who made the decision; who entered it is kept beside it as recorded_by (agent_id, or else the key's label or name, or web_ui). " +
+			"An open decision is answered in place: 200. One that already has an answer is 409 DECISION_ANSWERED, quoting it, unless supersede is true: " +
+			"then the answer is written as a new record with the same key, question, options and target, the old record is kept as history, and the status is 201. " +
+			"A record that has itself been superseded is 409 DECISION_SUPERSEDED. Any key may call this, and so may the web UI.",
+		Body:        typeOf[models.AnswerDecisionRequest](),
+		Data:        typeOf[models.Decision](),
+		AlsoSuccess: []int{http.StatusCreated},
+		Errors:      []int{http.StatusConflict},
+	},
+
 	// Analytics.
 	"GET " + projectPath + "/analytics": {
 		Summary: "Counts, velocity, cost and agent figures for the project",
@@ -575,6 +618,7 @@ var pathParams = map[string]string{
 	"subSlug":     "The sub-project's slug.",
 	"keyID":       "The key's UUID.",
 	"memoryID":    "The memory's UUID.",
+	"decisionID":  "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
 }
 
 // errorCodes are the values of error.code. A test reads the handlers and the
@@ -596,6 +640,9 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "DUPLICATE_KEY_NAME", Status: http.StatusConflict, Meaning: "The project already has a key of this name."},
 	{Code: "KEY_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has as many keys as it may hold."},
 	{Code: "LAST_KEY", Status: http.StatusConflict, Meaning: "The project's only key cannot be revoked."},
+	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
+	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
+	{Code: "DECISION_SUPERSEDED", Status: http.StatusConflict, Meaning: "The decision record has been replaced by a newer one and cannot be changed."},
 	{Code: "INTERNAL_ERROR", Status: http.StatusInternalServerError, Meaning: "The server failed. The cause is in its log, not in the message."},
 }
 
