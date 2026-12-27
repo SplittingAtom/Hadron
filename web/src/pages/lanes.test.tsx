@@ -16,6 +16,7 @@ import {
   wave,
   waveTicket,
 } from "@/test/lane-fixtures";
+import { emptyTelemetry } from "@/test/telemetry-fixtures";
 import { LANE_REFRESH_MS } from "@/lib/lanes";
 import type { AgentRun, Decision, LaneDetail, LaneLogEntry } from "@/lib/types";
 import { ENDED_RUNS_SHOWN } from "@/components/lanes/lane-runs";
@@ -74,6 +75,9 @@ function serverFor(extra: Record<string, Answer> = {}) {
       world.details.find((d) => d.display_id === params.laneID || d.id === params.laneID) ??
       refuse(404, "NOT_FOUND", "lane not found"),
     "GET /projects/{slug}/lanes/{laneID}/log": ({ query }: Call) => paginate(world.log, query),
+    // The Lanes page also shows the project's telemetry (telemetry.test.tsx).
+    "GET /projects/{slug}/telemetry": emptyTelemetry({ scope: "project", lane: undefined }),
+    "GET /projects/{slug}/lanes/{laneID}/telemetry": emptyTelemetry(),
     "GET /projects/{slug}/runs": ({ query }: Call) => {
       const status = query.get("status");
       const laneId = query.get("lane");
@@ -383,10 +387,10 @@ describe("Lane page", () => {
     // The tabs, with what they hold.
     const tabs = await waitFor(() => {
       const names = screen.getAllByRole("tab").map((t) => t.textContent);
-      expect(names).toEqual(["Plan", "Runs (2 running)", "Log", "Gate (rejected)", "Decisions (1 open)"]);
+      expect(names).toEqual(["Plan", "Runs (2 running)", "Log", "Gate (rejected)", "Decisions (1 open)", "Telemetry"]);
       return names;
     });
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toHaveLength(6);
     expect(screen.getByRole("tab", { name: "Plan" }).getAttribute("aria-selected")).toBe("true");
 
     // Wave 1: deployed, both tickets done, each with its stage, milestone and pull request.

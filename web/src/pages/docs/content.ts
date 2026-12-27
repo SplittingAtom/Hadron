@@ -656,6 +656,36 @@ Click a lane to open it. The top of the page repeats the facts above; below it a
 - **Log**: what the coordinator recorded, newest first, under the current Next line. Each entry is a note, a plan change, a new next, a status change, a decision or a warning that an agent was started over the cap.
 - **Gate**: the checklist with each item's state (open, done or waived), who submitted the gate and in which round, the evidence, and what the owner decided and said.
 - **Decisions**: the questions asked about the lane or its tickets. Answer them on the project's **Decisions** tab.
+- **Telemetry**: charts and figures for the lane over its whole life. See below.
 
 The address of a lane's page holds its display id and the open tab, so a link to it can be shared.
+
+## Telemetry
+
+The **Telemetry** tab of a lane shows how the lane is going, from the day it started until now (or until it ended). The same panels for the whole project are at the bottom of the **Lanes** page, over the last 7 days to a year: pick the range at the top of that section. Both refresh every 15 seconds like the rest of the page.
+
+Hadron works every figure out when the page asks, from what agents have recorded: tickets and their status, milestones, runs and the lane log. A figure is zero or missing until the thing behind it has been recorded, and each panel says what will fill it.
+
+| Panel | What it shows |
+|-------|---------------|
+| **Health** | Whether the coordinator has been heard from, how many agents are running against the cap, the gates waiting for the owner, the open decisions, and each overdue run with its ticket. |
+| **Progress** | Tickets done, merged and cancelled, a bar of the tickets by status, and a burn-up. |
+| **Planned and added** | How many tickets were in the lane when it started, how many were added or removed afterwards, and which were added. |
+| **Stage durations** | How long tickets took between two milestones. |
+| **Rework** | Fix rounds, the share of CI runs that failed, drops from the merge queue by reason, flaky tests and review outcomes. |
+| **Cost** | What the agent runs cost, by wave, role and model, and per done ticket. |
+| **Agents at once** | How many agents ran at the same time, against the cap. |
+
+### Reading the charts
+
+- **Burn-up.** Three lines over time. *Scope* is the tickets in the lane that were not cancelled; it rises when a ticket is added and falls when one is cancelled. *Merged* is the tickets whose pull request has merged, and *done* the tickets closed as done. The lane is finished when done reaches scope. A merged ticket is not done until it is closed, so merged can run ahead of done. The lines are drawn from the lane as it is now: a ticket that was taken out of the lane is not in the earlier part of the chart either.
+- **Stage durations.** Each bar is the median: half of the tickets took less. The thin line runs on to the 90th percentile: nine tickets in ten took less. A stage with fewer than 5 tickets shows the median only, with a dashed bar, because a spread drawn from so few would mislead; the table still has the number. A stage with no sample says so. **Lead time** runs from the moment a ticket was claimed to the moment its pull request merged. It does not wait for the deploy, and it is measured for each ticket, so it is not the sum of the bars above it.
+- **Cost.** Only the cost of agent runs, including runs still going, with their figures so far. A cost reported on a ticket without a run is not here; the **Analytics** tab has it. The solid part of a bar was measured from the agent's usage. The hatched part is the agent's own estimate, and an estimate is not exact. When no run reported dollars the bars are drawn in tokens; the **Dollars** and **Tokens** buttons switch between the two. Cost per done ticket is the whole cost divided by the tickets done.
+- **Agents at once.** Each step is the most agents that were running at the same moment during that step. The dashed line is the cap as it is today: Hadron does not keep the cap's history, so a cap that was changed is drawn at its new value all the way across. A run started when the lane was already at its cap is allowed, and counted under **Started over the cap**.
+
+Times are in your own time zone. Point at a chart to read its figures at one moment, or focus it and use the left and right arrow keys. Every chart has **Show as a table** under it with the same figures.
+
+### Stale and overdue
+
+A lane in progress is **stale** when its coordinator has not been heard from for longer than the project allows (30 minutes unless the project says otherwise). A run is **overdue** when it has been running for longer than the project allows its role (2 hours for an implementer, 45 minutes for a reviewer, 30 minutes for a chore). Neither stops anything: they point at work that may be stuck.
 `;

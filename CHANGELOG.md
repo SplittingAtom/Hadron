@@ -470,6 +470,15 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     the Prometheus Operator, with `interval`, `scrapeTimeout` and `labels`.
     `metrics.token.existingSecret` and `metrics.token.key` name a Secret holding the token:
     the pods require it and the `ServiceMonitor` sends it. The token is never a value.
+- **Telemetry in the web UI** (HDN-31). A lane's page has a **Telemetry** tab that draws
+  `GET /lanes/{id}/telemetry`: health with the overdue runs, progress with a burn-up, planned
+  against added, stage durations (median and 90th percentile, the median alone below five
+  samples), rework, cost by wave, role and model with measured and estimated apart, and agents
+  running at once against the cap. The Lanes page shows the same for the project from
+  `GET /telemetry?days=`, over 7 days to a year. Each chart has its figures as a table and an
+  empty state. Nothing changes for an API client: no endpoint, field or parameter was added.
+  The charts are drawn by the UI itself, so the build has no new dependency, and they are in
+  a part of the build fetched when telemetry is first shown.
 
 ### Changed
 

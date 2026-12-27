@@ -12,6 +12,7 @@ import { LaneFacts, LaneNext } from "@/components/lanes/lane-facts";
 import { LaneLog } from "@/components/lanes/lane-log";
 import { LanePlan } from "@/components/lanes/lane-plan";
 import { LaneRuns } from "@/components/lanes/lane-runs";
+import { LaneTelemetry } from "@/components/telemetry/telemetry";
 import { useLane, useLiveDecisions, useRuns } from "@/hooks/use-lanes";
 import { ApiError } from "@/lib/api";
 import { currentGate, gateStatusLabel, laneDecisions } from "@/lib/lanes";
@@ -75,6 +76,11 @@ const laneTabs: LaneTab[] = [
     render: ({ slug, decisions }) => (
       <LaneDecisions slug={slug} decisions={decisions.data} isLoading={decisions.isLoading} error={decisions.error} />
     ),
+  },
+  {
+    id: "telemetry",
+    label: () => "Telemetry",
+    render: ({ slug, lane }) => <LaneTelemetry slug={slug} laneId={lane.display_id} />,
   },
 ];
 
