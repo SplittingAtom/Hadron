@@ -87,7 +87,7 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/sub-projects":      pageParams,
 	"GET " + projectRoute + "/specs":             join([]QueryParam{enumParam("status", models.SpecStatus(""))}, pageParams),
 	"DELETE " + projectRoute + "/specs/{specID}": actorParam,
-	"GET " + projectRoute + "/ignite":            params("agent"),
+	"GET " + projectRoute + "/ignite":            params("agent", "format"),
 	"GET " + projectRoute + "/memories":          {intParam("limit", 1, 200)},
 	"GET " + projectRoute + "/analytics":         {intParam("days", 1, 365)},
 	"GET " + projectRoute + "/telemetry":         {intParam("days", 1, service.MaxTelemetryDays)},

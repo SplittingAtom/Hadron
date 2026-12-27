@@ -40,20 +40,59 @@ func (f *laneFixture) laneHints(lane string) []string {
 	}
 }
 
-// lanesClose are the lines that close the Lanes section: how to read a
-// ticket and what it has, and what the addresses and commands are.
+// lanesClose are the lines that close the Lanes section: the coordinator's
+// write calls, how to read a ticket and what it has, and what the addresses
+// and commands are.
 func (f *laneFixture) lanesClose() []string {
 	tickets := f.base + "/tickets/{id}"
+	return append(f.writeCalls(false),
+		"Read a ticket: GET "+tickets+" (hadron ticket {id}); its log: GET "+tickets+"/log; its milestone events: GET "+tickets+
+			"/events (hadron event {id}); decisions about it: GET "+f.base+"/decisions?ticket_id={id} (hadron decision ls --ticket={id}).",
+		lanesFooter)
+}
+
+// writeCalls are the coordinator's write calls as the Lanes section prints
+// them, once: a line for each action, the REST call beside the command.
+// closesOnMerge is the project's merged_means_done.
+func (f *laneFixture) writeCalls(closesOnMerge bool) []string {
+	closes := ""
+	if closesOnMerge {
+		closes = "; merged_means_done is on here, so a merged event has already closed its ticket"
+	}
 	return []string{
-		"Read a ticket: GET " + tickets + " (hadron ticket {id}); its log: GET " + tickets + "/log; its milestone events: GET " + tickets +
-			"/events (hadron event {id}); decisions about it: GET " + f.base + "/decisions?ticket_id={id} (hadron decision ls --ticket={id}).",
-		lanesFooter,
+		"Write calls (REST | CLI); {ticket} and {wave} are display ids, {run} a run's id from its line, {deploy} the id a deploy's start answers with, or its wave; other values are examples:",
+		"- Milestone event (run_id optional; types and data, * required: pr_opened pr_number* pr_url* branch; ci result* minutes attempt; " +
+			"review run_id verdict* fix_now follow_up dropped; fix_round round* reason; merge_queued pr_number*; merge_dropped reason*; merged pr_number* commit_sha*; " +
+			"flaky_test test* ticket; deployed deploy_id* environment version commit_sha; a deploy record writes deployed itself): " +
+			"POST " + f.base + `/tickets/{ticket}/events {"type":"merged","data":{"pr_number":65,"commit_sha":"abc1234"},"run_id":"{run}"} | ` +
+			"hadron event {ticket} merged pr_number=65 commit_sha=abc1234 --run={run}",
+		"- Start a run (it counts against the agent cap; keep the id it answers with): " +
+			"POST " + f.base + `/runs {"ticket":"{ticket}","role":"implementer","model":"...","label":"..."} | ` +
+			"hadron run start {ticket} --role=implementer --model=... --label=...",
+		"- End a run, over or its agent gone (succeeded, failed or abandoned; the totals come from the agent's own usage report): " +
+			"POST " + f.base + `/runs/{run}/end {"status":"succeeded","tokens_in":310000,"tokens_out":21000,"dollars":1.42} | ` +
+			"hadron run end {run} succeeded --tokens-in=310000 --tokens-out=21000 --dollars=1.42",
+		"- Move a wave (planned, active, merged, closed; cancelled from planned or active; a move the work does not bear out is refused, naming what is in the way), POST " + f.base + "/waves/{wave}/transition with: " +
+			`{"status":"active"} | hadron wave start {wave}; {"status":"merged"} | hadron wave merged {wave}; {"status":"closed"} | hadron wave close {wave}; ` +
+			`{"status":"cancelled","reason":"..."} | hadron wave cancel {wave} --reason=...`,
+		"- Deploy a merged wave (a succeeded finish moves it to deployed and writes its tickets' deployed events; failed, with notes, changes only the record): " +
+			"POST " + f.base + `/waves/{wave}/deploys {"environment":"production","version":"..."} | hadron deploy start {wave} --env=production --version=...; ` +
+			"POST " + f.base + `/deploys/{deploy}/finish {"status":"succeeded"} | hadron deploy finish {deploy} succeeded`,
+		"- Close a ticket whose pull request is merged (the command reads the pull request with gh, then completes the ticket with it as evidence, transitions it to done and logs the close; " +
+			"the REST call completes and transitions from the evidence it is sent" + closes + "): " +
+			"POST " + f.base + `/tickets/bulk/close {"tickets":["{ticket}"],"pr_url":"https://example.com/pull/65","commit_sha":"abc1234"} | ` +
+			"hadron close {ticket} --pr 65",
 	}
 }
 
-// endRunHint is the line under a lane's running runs.
-func (f *laneFixture) endRunHint() string {
-	return "End a run that is over or whose agent is gone: POST " + f.base + `/runs/{run}/end {"status":"succeeded"} (hadron run end {run} succeeded; or failed, abandoned).`
+// runsHeading is the line over a lane's running runs.
+func runsHeading(n, limit int) string {
+	runs := fmt.Sprintf("%d runs", n)
+	if n == 1 {
+		runs = "1 run"
+	}
+	return fmt.Sprintf("Running: %s (agent cap %d). Last sign is the newest the server has of a run: an event carrying its id, "+
+		"an entry in its ticket's log since it started (anyone's), or an update of the run.", runs, limit)
 }
 
 var runID = regexp.MustCompile(`run [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
@@ -61,10 +100,21 @@ var runID = regexp.MustCompile(`run [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 // noRunIDs writes each run's id in a briefing as "run ID".
 func noRunIDs(briefing string) string { return runID.ReplaceAllString(briefing, "run ID") }
 
-const (
-	lanesFooter   = "(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools.)"
-	liveElsewhere = "Another coordinator appears to be live (a heartbeat within 30 min): confirm with the owner before writing to this lane."
-)
+const lanesFooter = "(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools. " +
+	`Every call with every field: GET /api/v1/agent-api, section "Coordinating a lane".)`
+
+// takeOver is how the Coordinator line says a lane is taken over.
+func (f *laneFixture) takeOver(lane string) string {
+	return "PATCH " + f.base + "/lanes/" + lane + ` {"coordinator":"<your id>"} (hadron lane edit ` + lane +
+		" --coordinator=<your id>); a heartbeat names nobody and never changes the coordinator."
+}
+
+// liveElsewhere closes the Coordinator line of a lane written to within the
+// stale window by a session that is not its coordinator.
+func (f *laneFixture) liveElsewhere(lane string) string {
+	return "Any write to a lane is its heartbeat, so a coordinator was here within 30 min and may be gone: " +
+		"confirm with the owner before writing to this lane, then take it over: " + f.takeOver(lane)
+}
 
 // section returns one "## " section of a briefing, heading included, or ""
 // when the briefing has no section whose heading starts with title.
@@ -173,19 +223,20 @@ func TestIgniteLanesSection(t *testing.T) {
 	want := strings.Join(append(append([]string{
 		"## Lanes (1 active)",
 		"### " + lane.DisplayID + " Lanes in the briefing (active)",
-		"Coordinator: coord-1, last heartbeat 13 min ago; you asked as tester. " + liveElsewhere,
+		"Coordinator: coord-1, last write to the lane 13 min ago (it set Next); you asked as tester. " + f.liveElsewhere(lane.DisplayID),
 		"Goal: A coordinator resumes from ignite alone.",
 		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active, 0/3 done, 0 of 1 merged ticket deployed, 2 not merged yet; " + later.DisplayID + " planned, 0/1 done",
 		"Wave " + current.DisplayID + ` "REST", active. 3 tickets, in order:`,
-		"- " + merged.DisplayID + " [ready, merged] Merged ticket: merged #41, 0 min ago; not deployed",
-		"- " + inCI.DisplayID + " [in_progress, building] Ticket in CI: ci fail, 7 min ago; PR #42 https://example.com/pr/42; running: implementer (first try), 42 min",
-		"- " + untouched.DisplayID + " [backlog] Ticket not started: no milestone yet",
+		"- " + merged.DisplayID + " [status ready, stage merged] Merged ticket: merged #41, 0 min ago; not deployed",
+		"- " + inCI.DisplayID + " [status in_progress, stage building] Ticket in CI: ci fail, 7 min ago; PR #42 https://example.com/pr/42; running: implementer (first try), 42 min",
+		"- " + untouched.DisplayID + " [status backlog] Ticket not started: no milestone yet",
 		"Unfinished in other waves:",
 		"- " + later.DisplayID + " (planned): " + elsewhere.DisplayID + " [backlog]",
-		"Running: 2 runs (agent cap 3)",
-		"- implementer, model-a, " + inCI.DisplayID + ", running 42 min (first try), PR #42, run ID",
-		"- reviewer, model not recorded, no ticket, running 0 min, run ID",
-		f.endRunHint(),
+		runsHeading(2, 3),
+		// The test's own change of the run's start is the newest the server
+		// has of the first run; nothing was ever heard of the second.
+		"- implementer, model-a, " + inCI.DisplayID + ", running 42 min (first try), PR #42, last sign 0 min ago: run updated, run ID",
+		"- reviewer, model not recorded, no ticket, running 0 min, no sign since it started, run ID",
 		"Next: Fix CI on " + inCI.DisplayID + ", then start the CLI wave. (said 13 min ago)",
 		"Waiting on open decisions: LQ-1 (below)",
 	}, f.laneHints(lane.DisplayID)...), f.lanesClose()...), "\n")
@@ -213,7 +264,7 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 	wantLines(t, lanes,
 		"## Lanes (2 active)",
 		"### "+lane.DisplayID+" Bare lane (active)",
-		"Coordinator: none named, last heartbeat 0 min ago; you asked as tester. "+liveElsewhere,
+		"Coordinator: none named, last write to the lane 0 min ago (a status entry in the lane log); you asked as tester. "+f.liveElsewhere(lane.DisplayID),
 		"Waves: none planned yet.",
 		"Running: no runs (agent cap 3)",
 		"Next: not set",
@@ -223,8 +274,7 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 		t.Errorf("a lane without a goal or decisions has lines for them:\n%s", lanes)
 	}
 	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NULL WHERE id = $1`, second.ID)
-	wantLines(t, f.briefing(t), "Coordinator: none named, no heartbeat yet; you asked as tester. Nobody appears to be working on it. To take it over, name yourself (PATCH "+
-		f.base+"/lanes/"+second.DisplayID+` {"coordinator":"<your id>"}; hadron lane edit `+second.DisplayID+" --coordinator=<your id>).")
+	wantLines(t, f.briefing(t), "Coordinator: none named, no write to the lane yet; you asked as tester. Nobody appears to be working on it. To take it over: "+f.takeOver(second.DisplayID))
 
 	// With no active wave, the first planned wave is where the lane is.
 	w1 := f.wave(t, lane.DisplayID, "")
@@ -269,15 +319,15 @@ func TestIgniteLanesMilestones(t *testing.T) {
 		data      map[string]any
 		want      string
 	}{
-		{"pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}, "[backlog, in_ci] Ticket pr_opened: pr_opened #7, 0 min ago; PR #7 https://example.com/pr/7"},
-		{"ci", map[string]any{"result": "pass", "minutes": 3, "attempt": 1}, "[backlog, in_review] Ticket ci: ci pass, 0 min ago"},
-		{"fix_round", map[string]any{"round": 2, "reason": "review"}, "[backlog, building] Ticket fix_round: fix_round 2, 0 min ago"},
-		{"merge_queued", map[string]any{"pr_number": 7}, "[backlog, in_merge_queue] Ticket merge_queued: merge_queued #7, 0 min ago"},
-		{"merge_dropped", map[string]any{"reason": "flaky"}, "[backlog, building] Ticket merge_dropped: merge_dropped flaky, 0 min ago"},
-		{"merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}, "[backlog, merged] Ticket merged: merged #7, 0 min ago; not deployed"},
-		{"deployed", map[string]any{"deploy_id": "d-1"}, "[backlog, deployed] Ticket deployed: deployed d-1, 0 min ago"},
+		{"pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}, "[status backlog, stage in_ci] Ticket pr_opened: pr_opened #7, 0 min ago; PR #7 https://example.com/pr/7"},
+		{"ci", map[string]any{"result": "pass", "minutes": 3, "attempt": 1}, "[status backlog, stage in_review] Ticket ci: ci pass, 0 min ago"},
+		{"fix_round", map[string]any{"round": 2, "reason": "review"}, "[status backlog, stage building] Ticket fix_round: fix_round 2, 0 min ago"},
+		{"merge_queued", map[string]any{"pr_number": 7}, "[status backlog, stage in_merge_queue] Ticket merge_queued: merge_queued #7, 0 min ago"},
+		{"merge_dropped", map[string]any{"reason": "flaky"}, "[status backlog, stage building] Ticket merge_dropped: merge_dropped flaky, 0 min ago"},
+		{"merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}, "[status backlog, stage merged] Ticket merged: merged #7, 0 min ago; not deployed"},
+		{"deployed", map[string]any{"deploy_id": "d-1"}, "[status backlog, stage deployed] Ticket deployed: deployed d-1, 0 min ago"},
 		// A flaky test is an observation and moves nothing.
-		{"flaky_test", map[string]any{"test": "TestSometimes"}, "[backlog] Ticket flaky_test: no milestone yet"},
+		{"flaky_test", map[string]any{"test": "TestSometimes"}, "[status backlog] Ticket flaky_test: no milestone yet"},
 	}
 	var ids []string
 	for _, c := range cases {
@@ -300,8 +350,8 @@ func TestIgniteLanesMilestones(t *testing.T) {
 		wantLines(t, lanes, "- "+ids[i]+" "+c.want)
 	}
 	wantLines(t, lanes,
-		"- "+asked.DisplayID+" [backlog, waiting_on_owner] Ticket with a question: merge_queued #8, 0 min ago",
-		"- "+claimed.DisplayID+" [in_progress, building] Ticket claimed: no milestone yet")
+		"- "+asked.DisplayID+" [status backlog, stage waiting_on_owner] Ticket with a question: merge_queued #8, 0 min ago",
+		"- "+claimed.DisplayID+" [status in_progress, stage building] Ticket claimed: no milestone yet")
 
 	// The stage in the briefing is the stage the ticket's own read gives.
 	for _, id := range append(ids, asked.DisplayID, claimed.DisplayID) {
@@ -310,9 +360,9 @@ func TestIgniteLanesMilestones(t *testing.T) {
 			Stage  string `json:"stage"`
 		}
 		f.do(http.MethodGet, "/tickets/"+id, nil).expectStatus(t, http.StatusOK).decodeData(t, &ticket)
-		state := ticket.Status
+		state := "status " + ticket.Status
 		if ticket.Stage != "" {
-			state += ", " + ticket.Stage
+			state += ", stage " + ticket.Stage
 		}
 		if !strings.Contains(lanes, "- "+id+" ["+state+"] ") {
 			t.Errorf("%s is [%s] by its own read, and the briefing differs:\n%s", id, state, lanes)
@@ -408,17 +458,18 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	lines := strings.Split(lanes, "\n")
 	// Heading, lane, coordinator, goal, waves, current wave and 6 tickets,
 	// the other waves' unfinished tickets (a heading and two waves), running
-	// and 6 runs with how to end one, next, decisions, two lines of the
-	// lane's addresses, the tickets' addresses, the footer.
-	if len(lines) != 29 {
-		t.Errorf("the Lanes section has %d lines, want 29:\n%s", len(lines), lanes)
+	// and 6 runs, next, decisions, two lines of the lane's addresses, the
+	// seven lines of the write calls, the tickets' addresses, the footer.
+	if len(lines) != 35 {
+		t.Errorf("the Lanes section has %d lines, want 35:\n%s", len(lines), lanes)
 	}
 	if len(lines) >= 40 {
 		t.Errorf("the Lanes section has %d lines, want fewer than 40", len(lines))
 	}
 	for _, line := range lines {
-		// The longest are the lines of addresses, each written whole.
-		if len(line) > 400 {
+		// The longest are the lines of addresses, each written whole, and of
+		// those the milestone event's, which names every type's data fields.
+		if len(line) > 650 {
 			t.Errorf("a line of %d characters: %s", len(line), line)
 		}
 	}
@@ -436,15 +487,15 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	wantLines(t, lanes,
 		"Wave "+waves[1].DisplayID+` "Two", active. 15 tickets, in order:`,
 		"(3 more: GET "+f.base+"/lanes/"+lane.DisplayID+")",
-		"Running: 12 runs (agent cap 3)",
+		runsHeading(12, 3),
 		"(2 more: GET "+f.base+"/runs?status=running&lane="+lane.DisplayID+")",
 	)
-	// 12 tickets and 10 runs, each with its pointer to the rest, and the 17
+	// 12 tickets and 10 runs, each with its pointer to the rest, and the 23
 	// lines a lane has whatever its size.
-	if n := len(strings.Split(lanes, "\n")); n != 41 {
-		t.Errorf("the Lanes section of an oversized lane has %d lines, want 41:\n%s", n, lanes)
+	if n := len(strings.Split(lanes, "\n")); n != 47 {
+		t.Errorf("the Lanes section of an oversized lane has %d lines, want 47:\n%s", n, lanes)
 	}
-	if !strings.Contains(lanes, " [backlog] "+strings.Repeat("A long title ", 12)+"A lo...: no milestone yet\n") {
+	if !strings.Contains(lanes, " [status backlog] "+strings.Repeat("A long title ", 12)+"A lo...: no milestone yet\n") {
 		t.Errorf("a long title is not cut:\n%s", lanes)
 	}
 }
