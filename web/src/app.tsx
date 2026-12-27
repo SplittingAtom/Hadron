@@ -15,6 +15,8 @@ import { OnboardingPage } from "@/pages/onboarding";
 import { SuggestionsPage } from "@/pages/suggestions";
 import { DocsLayout } from "@/pages/docs/docs-layout";
 import { DocsPage } from "@/pages/docs/docs-page";
+import { UpdateNotice } from "@/components/shared/update-notice";
+import { WhatsNew } from "@/components/shared/whats-new";
 
 export function App() {
   return (
@@ -43,6 +45,8 @@ export function App() {
           <Route path="decisions" element={<DecisionsPage />} />
         </Route>
       </Routes>
+      <WhatsNew />
+      <UpdateNotice />
     </div>
   );
 }

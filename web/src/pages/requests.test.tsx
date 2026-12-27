@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { paginate, strictServer, type Answer } from "@/test/strict-server";
+import { BUILD_FILE_REQUEST, paginate, strictServer, type Answer } from "@/test/strict-server";
 import { listTickets, ticket, ticketsIn } from "@/test/fixtures";
 import { ActivityPage } from "./activity";
 import { AgentActivityPage } from "./agent-activity";
@@ -20,6 +20,8 @@ import { SpecListPage } from "./spec-list";
 import { SubProjectsPage } from "./sub-projects";
 import { SuggestionsPage } from "./suggestions";
 import { TicketDetailPage } from "./ticket-detail";
+import { UpdateNotice } from "@/components/shared/update-notice";
+import { WhatsNew } from "@/components/shared/whats-new";
 
 // Every page is opened against a stand-in for the server that refuses what
 // the server refuses: an unknown route, query parameter or body field, and a
@@ -265,6 +267,24 @@ describe("what each page asks the server for", () => {
     const server = open(path, pattern, page);
     expect(await requests(server)).toEqual([...asks].sort());
     expect(server.refusals).toEqual([]);
+  });
+});
+
+describe("what the shell around every page asks the server for", () => {
+  // app.tsx puts these two beside the routes. What's new is compiled into the
+  // build and asks for nothing; the update notice asks for the one file that
+  // is not part of the API, and only once the page has been open a while.
+  it("the update notice asks for build.json when the window gains focus; What's new asks for nothing", async () => {
+    document.head.innerHTML = '<meta name="hadron-build" content="build-under-test">';
+    const server = open("/projects", "/projects", <><WhatsNew /><UpdateNotice /></>);
+    await screen.findByRole("dialog", { name: "What's new in Hadron" });
+    expect(server.calls).toEqual([]);
+
+    fireEvent.focus(window);
+    await waitFor(() => expect(server.calls.map((c) => c.route)).toEqual([BUILD_FILE_REQUEST]));
+    expect(server.refusals).toEqual([]);
+    document.head.innerHTML = "";
+    window.localStorage.clear();
   });
 });
 

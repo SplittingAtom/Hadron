@@ -16,6 +16,7 @@ import {
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import {
@@ -138,6 +139,7 @@ export function AgentActivityPage() {
           >
             <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
           </Button>
+          <WhatsNewButton />
           <ThemeToggle />
         </div>
       </div>

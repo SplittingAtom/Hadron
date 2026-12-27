@@ -1,0 +1,7 @@
+{
+  "title": "Costs show tokens beside dollars",
+  "summary": "Wherever a cost is shown, its tokens are shown with it, and tokens alone when no dollar amount was reported. A cost reported in tokens no longer reads as $0.00.",
+  "area": "Analytics",
+  "link": "/docs/analytics",
+  "icon": "coins"
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Questions for you have their own tab",
+  "summary": "A project's Decisions tab lists every open question, the longest-waiting first, with a count on the tab, and a searchable list of the decisions made. Answer with one of the options or in your own words.",
+  "area": "Decisions",
+  "link": "/docs/specs-and-tickets",
+  "icon": "question"
+}

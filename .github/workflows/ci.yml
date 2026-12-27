@@ -169,6 +169,19 @@ jobs:
           test "$(jq -r .commit health.json)" = "$GITHUB_SHA"
           test "$(jq -r .data.commit version.json)" = "$GITHUB_SHA"
           curl -fsS http://localhost:18881/ | grep -qi '<!doctype html'
+          # The web UI as an open page needs it after a deploy: the page and
+          # build.json carry one build id, index.html is revalidated, hashed
+          # assets are immutable, and a missing asset is a 404, not the page.
+          curl -fsS -D index.headers -o index.html http://localhost:18881/
+          grep -qi '^cache-control: no-cache' index.headers
+          curl -fsS -D build.headers -o build.json http://localhost:18881/build.json
+          grep -qi '^cache-control: no-store' build.headers
+          build="$(jq -er .id build.json)"
+          grep -q "<meta name=\"hadron-build\" content=\"$build\"" index.html
+          asset="$(grep -o '/assets/[^"]*\.js' index.html | head -n 1)"
+          curl -fsS -D asset.headers -o /dev/null "http://localhost:18881$asset"
+          grep -qi '^cache-control: .*immutable' asset.headers
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18881/assets/no-such-file.js)" = 404
       # Publishing happens here and nowhere else: only for a push to main.
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -1,0 +1,7 @@
+{
+  "title": "Cards show where a ticket is in the pipeline",
+  "summary": "A board card and the ticket page show a stage, such as building, in CI, in review, merged or deployed, taken from the milestones agents report. Waiting on owner means a question is open.",
+  "area": "Board",
+  "link": "/docs/specs-and-tickets",
+  "icon": "board"
+}

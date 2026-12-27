@@ -1,0 +1,6 @@
+{
+  "title": "The sub-project form says why a save was refused",
+  "summary": "The form no longer sends a blank name or a malformed slug, and when a create, a save or a delete is refused it shows the reason.",
+  "area": "Projects",
+  "icon": "folder"
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Approving a spec asks who approves it",
+  "summary": "Hadron has no login, so approving a spec asks for your name and keeps it on the spec.",
+  "area": "Specs",
+  "link": "/docs/specs-and-tickets",
+  "icon": "ticket"
+}

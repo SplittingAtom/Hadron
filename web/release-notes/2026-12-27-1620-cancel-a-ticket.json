@@ -1,0 +1,7 @@
+{
+  "title": "Cancel a ticket instead of deleting it",
+  "summary": "A ticket that will not be done can be cancelled from its page. Hadron asks for the reason, and a cancelled ticket no longer blocks the tickets that waited on it.",
+  "area": "Tickets",
+  "link": "/docs/specs-and-tickets",
+  "icon": "ticket"
+}

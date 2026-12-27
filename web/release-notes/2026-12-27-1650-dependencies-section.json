@@ -1,0 +1,7 @@
+{
+  "title": "Add and remove dependencies on the ticket page",
+  "summary": "A ticket's page lists what it waits on and what waits on it, with the status of each, and both lists can be changed after the ticket is created.",
+  "area": "Tickets",
+  "link": "/docs/specs-and-tickets",
+  "icon": "link"
+}

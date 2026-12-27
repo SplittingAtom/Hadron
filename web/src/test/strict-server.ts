@@ -190,6 +190,12 @@ export const routes: Record<string, RouteSpec> = {
   [`POST ${T}/log`]: { body: fields("event_type", "kind", "message", "metadata") },
 };
 
+// The one request the UI makes outside the API: the build's id, in a file the
+// web build writes and the server hands out as it is, without the envelope
+// (internal/spa). The update notice asks for it. An answer under this key
+// replaces the default.
+export const BUILD_FILE_REQUEST = "GET /build.json";
+
 // One request the page made.
 export interface Call {
   method: string;
@@ -325,6 +331,15 @@ export function strictServer(answers: Record<string, Answer> = {}) {
   async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
     const url = new URL(String(input), "http://hadron.example.com");
     const method = init?.method ?? "GET";
+    if (!url.pathname.startsWith("/api/v1/")) {
+      const request = `${method} ${url.pathname}${url.search}`;
+      if (request !== BUILD_FILE_REQUEST) {
+        refusals.push(`${request}: no such route`);
+        return respond(404, { error: { code: "NOT_FOUND", message: "not found" } });
+      }
+      calls.push({ method, path: url.pathname, route: request, params: {}, query: url.searchParams });
+      return respond(200, answers[request] ?? { id: "build-under-test" });
+    }
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const request = `${method} ${path}${url.search}`;
 
