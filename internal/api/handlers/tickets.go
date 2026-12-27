@@ -15,11 +15,19 @@ import (
 )
 
 type TicketHandler struct {
-	svc *service.TicketService
+	svc       *service.TicketService
+	decisions *service.DecisionService
 }
 
 func NewTicketHandler(svc *service.TicketService) *TicketHandler {
 	return &TicketHandler{svc: svc}
+}
+
+// WithDecisions makes the read of one ticket carry the decisions that bear
+// on it.
+func (h *TicketHandler) WithDecisions(decisions *service.DecisionService) *TicketHandler {
+	h.decisions = decisions
+	return h
 }
 
 // resolveTicketID accepts either a UUID or a display_id (e.g. "CAT-19") and returns the ticket UUID.
@@ -308,6 +316,12 @@ func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.AttachReferences(r.Context(), project.ID, ticket); err != nil {
 		writeInternal(w, r, err, "failed to resolve ticket references")
 		return
+	}
+	if h.decisions != nil {
+		if err := h.decisions.AttachToTicket(r.Context(), project.ID, ticket); err != nil {
+			writeInternal(w, r, err, "failed to list the ticket's decisions")
+			return
+		}
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
 }
