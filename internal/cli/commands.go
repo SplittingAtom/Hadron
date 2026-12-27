@@ -139,6 +139,7 @@ Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its U
                                     --cap needs an owner key
   lane ls [--status=S]              List lanes
   lane show <lane>                  A lane with its waves and their tickets in rank order
+  lane telemetry <lane>             Progress, median lead time, cost, running agents against the cap, stale or not
   lane edit <lane> [--name=N] [--goal=G] [--spec=UUID|none] [--cap=N] [--coordinator=ID] [--requires=GATE|none]
                                     Change a lane; --cap needs an owner key. --requires names the
                                     gate that must be approved before the lane starts

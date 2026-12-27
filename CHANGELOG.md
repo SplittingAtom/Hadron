@@ -360,6 +360,30 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     `transition` (`{"from":"in_review","to":"done"}`). `hadron event` prints it.
   - With the setting off, which is the default, no event changes a ticket's status. A wrong
     close is undone with the owner-only reopen.
+- **Telemetry for a lane and for the project** (HDN-27). `GET /lanes/{id}/telemetry` covers a
+  lane's whole life and `GET /telemetry?days=` the project over a window (30 days by default,
+  365 at most). Both return the same groups, each always present:
+  - **progress** with a burn-up of scope, merged and done tickets; **plan**: tickets planned
+    against added and removed after the lane started, from wave membership and the lane log's
+    plan changes.
+  - **stages**: p50 and p90 of build, pull request to first CI pass, review, merge queue, merged
+    to deployed and lead time, from milestone events and the claim or first implementer run.
+    Each interval runs to the first event of its kind at or after its start, one sample per
+    ticket at most; the reference says what a missing, repeated or out-of-order event does.
+  - **rework**: fix rounds, CI fail rate, queue drops by reason, flaky tests and review
+    findings. **cost** of agent runs by lane, wave, role and model and per done ticket, split
+    into measured and estimated. **concurrency**: the most runs at once per bucket against the
+    agent cap. **health**: stale lanes, overdue runs, gates awaiting the owner, open decisions.
+  - The two series have at most 60 buckets, from one minute wide, so a lane a few hours old
+    shows a curve. Every figure is aggregated in SQL; a lane of 50 tickets with 650 events and
+    150 runs is computed in about 20 ms.
+  - `hadron lane telemetry <lane>` prints progress, median lead time, cost, running agents
+    against the cap and whether the lane is stale, on one line.
+- **Stale lanes and overdue runs** (HDN-27), computed when read and never stored. Every lane
+  answer carries `stale` (an active lane whose last heartbeat is older than the project's
+  `lane_stale_minutes`, or that has none) and `heartbeat_age_seconds`. Every run answer carries
+  `overdue` (running for longer than its role's `run_overdue_minutes`) and, while it runs,
+  `overdue_after_seconds`.
 - **The web UI has a Lanes page and a page for each lane** (HDN-29). Both only read, and ask
   again every 15 seconds while their tab is visible.
   - **Lanes** (a tab of the project) lists the lanes, active first, then at a gate, then

@@ -483,6 +483,7 @@ by the UUID that `run start` prints.
 hadron lane new "Phase 2 API" --goal="Lanes recorded"   # lane HDN-L3 created (planned, cap 3): Phase 2 API. The cap is the project's default
 hadron lane ls --status=active
 hadron lane show HDN-L3                  # The lane, its waves and their tickets in rank order
+hadron lane telemetry HDN-L3             # lane HDN-L3 active: 2/4 done (50%), lead time p50 3h50m (n=3), cost $10.50 over 5 runs, running 1/2, 1 overdue, not stale
 hadron lane edit HDN-L3 --name="Phase 2" # Also --goal, --spec, --coordinator, --requires
 hadron lane edit HDN-L3 --cap=4          # Needs an owner key, as --cap on lane new does; the change is written to the lane log
 hadron settings set default-agent-cap 4  # Needs an owner key: the cap of lanes created from now on
