@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useSpec, useSpecTickets, useUpdateSpec, useTransitionSpec } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,6 +32,9 @@ export function SpecDetailPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [architecture, setArchitecture] = useState("");
+  // The UI has no login, so the approver gives a name; the server records it.
+  const [approving, setApproving] = useState(false);
+  const [approver, setApprover] = useState("");
 
   function startEditing() {
     if (!spec) return;
@@ -49,7 +52,22 @@ export function SpecDetailPage() {
   }
 
   function handleTransition(status: SpecStatus) {
+    if (status === "approved") {
+      setApproving(true);
+      return;
+    }
+    setApproving(false);
     transitionMutation.mutate({ slug: slug!, specId: specId!, status });
+  }
+
+  function handleApprove(e: FormEvent) {
+    e.preventDefault();
+    const approvedBy = approver.trim();
+    if (!approvedBy) return;
+    transitionMutation.mutate(
+      { slug: slug!, specId: specId!, status: "approved", approvedBy },
+      { onSuccess: () => setApproving(false) },
+    );
   }
 
   if (isLoading) return <p className="text-muted-foreground">Loading spec...</p>;
@@ -71,6 +89,7 @@ export function SpecDetailPage() {
           </h2>
           <p className="text-sm text-muted-foreground">
             by {spec.author} &middot; Updated {new Date(spec.updated_at).toLocaleDateString()}
+            {spec.approved_by && <> &middot; Approved by {spec.approved_by}</>}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -99,6 +118,30 @@ export function SpecDetailPage() {
           )}
         </div>
       </div>
+
+      {approving && (
+        <form onSubmit={handleApprove} className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label="Approved by"
+            placeholder="Your name, recorded as the approver"
+            value={approver}
+            onChange={(e) => setApprover(e.target.value)}
+            className="max-w-xs"
+            autoFocus
+          />
+          <Button type="submit" size="sm" disabled={!approver.trim() || transitionMutation.isPending}>
+            Approve
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setApproving(false)}>
+            Cancel
+          </Button>
+        </form>
+      )}
+      {transitionMutation.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {transitionMutation.error.message}
+        </p>
+      )}
 
       {/* Content: split pane for editing, single view for reading */}
       <div className={editing ? "grid gap-6 lg:grid-cols-2" : ""}>

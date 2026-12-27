@@ -70,11 +70,13 @@ export function useTransitionTicket() {
       slug,
       ticketId,
       status,
+      reason,
     }: {
       slug: string;
       ticketId: string;
       status: string;
-    }) => tickets.transition(slug, ticketId, status),
+      reason?: string;
+    }) => tickets.transition(slug, ticketId, status, reason),
     onSuccess: (_d, vars) =>
       qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
   });

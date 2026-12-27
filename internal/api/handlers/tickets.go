@@ -290,13 +290,28 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.Transition(r.Context(), project.ID, ticketID, req); err != nil {
+	actor := requestActor(r, req.AgentID)
+	if err := h.svc.Transition(r.Context(), project.ID, ticketID, req, actor); err != nil {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
 	ticket, _ := h.svc.GetByID(r.Context(), project.ID, ticketID)
 	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+// requestActor names who is making a request, from what the request carries.
+// An agent names itself in the body, as it does when it claims a ticket.
+// Otherwise the caller is known only by how it reached the API: with a project
+// key, or from the web UI.
+func requestActor(r *http.Request, agentID string) string {
+	if id := strings.TrimSpace(agentID); id != "" {
+		return id
+	}
+	if middleware.GetAuthMethod(r.Context()) == middleware.AuthMethodAPIKey {
+		return "api_key"
+	}
+	return "web_ui"
 }
 
 func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {

@@ -105,18 +105,25 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 		}
 	}
 
-	// Recent completions, with their evidence.
-	done, _, err := s.ticketRepo.List(ctx, project.ID,
-		models.TicketFilter{Status: []models.TicketStatus{models.TicketStatusDone}, Sort: "updated_at", Order: "desc"},
+	// Recently closed: completions with their evidence, and cancellations, so
+	// nobody picks up work that was called off.
+	closed, _, err := s.ticketRepo.List(ctx, project.ID,
+		models.TicketFilter{
+			Status: []models.TicketStatus{models.TicketStatusDone, models.TicketStatusCancelled},
+			Sort:   "closed_at", Order: "desc",
+		},
 		models.PaginationParams{Page: 1, PerPage: igniteListLimit},
 	)
 	if err != nil {
-		return "", fmt.Errorf("list done: %w", err)
+		return "", fmt.Errorf("list closed: %w", err)
 	}
-	if len(done) > 0 {
-		b.WriteString("\n## Recently completed\n")
-		for _, t := range done {
+	if len(closed) > 0 {
+		b.WriteString("\n## Recently closed\n")
+		for _, t := range closed {
 			line := fmt.Sprintf("%s %s", ticketRef(&t), t.Title)
+			if t.Status == models.TicketStatusCancelled {
+				line += " [cancelled]"
+			}
 			if t.CompletionSummary != "" {
 				line += fmt.Sprintf(" — %q", truncate(t.CompletionSummary, 120))
 			}

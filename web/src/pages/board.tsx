@@ -68,6 +68,10 @@ export function BoardPage() {
     return ticketList.filter((t) => t.status === status);
   }
 
+  // Cancelled tickets are closed and have no column: the board shows work
+  // that is to be done or was done.
+  const cancelledCount = ticketsInColumn("cancelled").length;
+
   function handleDrop(ticketId: string, newStatus: TicketStatus) {
     transitionMutation.mutate({ slug: slug!, ticketId, status: newStatus });
   }
@@ -218,6 +222,12 @@ export function BoardPage() {
           </DialogContent>
         </Dialog>
       </div>
+
+      {cancelledCount > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {cancelledCount} cancelled {cancelledCount === 1 ? "ticket is" : "tickets are"} not shown.
+        </p>
+      )}
 
       {ticketList.length === 0 ? (
         <Card>

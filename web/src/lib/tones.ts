@@ -5,7 +5,7 @@ import type { PriorityLevel, SpecStatus, TicketStatus, TicketType } from "@/lib/
 // A tone is a soft pill (tinted background, coloured text) and a solid swatch
 // (for dots, strips and bars).
 
-export type Tone = "neutral" | "info" | "cyan" | "warning" | "violet" | "success" | "danger" | "attention";
+export type Tone = "neutral" | "info" | "cyan" | "warning" | "violet" | "success" | "danger" | "attention" | "closed";
 
 export const pill: Record<Tone, string> = {
   neutral: "bg-muted text-muted-foreground",
@@ -17,6 +17,8 @@ export const pill: Record<Tone, string> = {
   danger: "bg-status-error/15 text-status-error",
   // Shares the warning hue; the outline tells the two apart.
   attention: "border-status-warning/60 bg-transparent text-status-warning",
+  // Work that will not be done: drained of colour and struck through.
+  closed: "border-border bg-transparent text-muted-foreground line-through",
 };
 
 export const swatch: Record<Tone, string> = {
@@ -28,6 +30,7 @@ export const swatch: Record<Tone, string> = {
   success: "bg-status-success",
   danger: "bg-status-error",
   attention: "bg-status-warning/50",
+  closed: "bg-muted-foreground/20",
 };
 
 export const ticketStatusTone: Record<TicketStatus, Tone> = {
@@ -39,6 +42,7 @@ export const ticketStatusTone: Record<TicketStatus, Tone> = {
   done: "success",
   blocked: "danger",
   changes_requested: "attention",
+  cancelled: "closed",
 };
 
 export const specStatusTone: Record<SpecStatus, Tone> = {

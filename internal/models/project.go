@@ -1,6 +1,7 @@
 package models
 
 import (
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,19 @@ type SubProject struct {
 	Path        string    `json:"path,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// projectCodePattern is the one definition of a valid project code. The web
+// UI's create form repeats it in web/src/lib/project-code.ts.
+var projectCodePattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
+
+// ProjectCodeRule says what a valid project code is, for error messages.
+const ProjectCodeRule = "use 2 to 10 capital letters and digits, starting with a letter"
+
+// ValidProjectCode reports whether code can be a project's code: the prefix of
+// its tickets' display ids, such as HDN in HDN-12.
+func ValidProjectCode(code string) bool {
+	return projectCodePattern.MatchString(code)
 }
 
 // CreateProjectRequest is the input for creating a project.

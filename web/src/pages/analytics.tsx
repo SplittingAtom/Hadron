@@ -107,6 +107,7 @@ export function AnalyticsPage() {
               <p className="text-4xl font-bold">{summary.overview.tickets_done}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 completed of {summary.overview.tickets_total} total
+                {summary.overview.tickets_cancelled > 0 && `, ${summary.overview.tickets_cancelled} cancelled`}
               </p>
             </div>
           </CardContent>

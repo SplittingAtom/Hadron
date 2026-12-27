@@ -25,6 +25,7 @@ curl -X POST http://localhost:18881/api/v1/projects \
   -d '{
     "name": "My Project",
     "slug": "my-project",
+    "code": "MYP",
     "description": "Description of your project",
     "repository": "https://github.com/org/repo",
     "default_branch": "main"
@@ -255,6 +256,9 @@ backlog → ready → assigned → in_progress → in_review → done
                                          ↘ blocked
                               changes_requested ↗
 ` + "```" + `
+
+Any open ticket can also move to ` + "`" + `cancelled` + "`" + ` (work that will not be done), with a required reason.
+` + "`" + `done` + "`" + ` and ` + "`" + `cancelled` + "`" + ` are closed and final; both record ` + "`" + `closed_at` + "`" + ` and ` + "`" + `closed_by` + "`" + `.
 
 ## Spec Status Flow
 

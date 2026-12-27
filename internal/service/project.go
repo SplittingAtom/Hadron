@@ -33,6 +33,15 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	if req.Slug == "" {
 		return nil, fmt.Errorf("slug is required")
 	}
+	// Tickets take their display ids from the code, so a project needs one
+	// from the start. A project that predates this rule gets its code from
+	// `hadron project import --code`.
+	if req.Code == "" {
+		return nil, fmt.Errorf("code is required: the short prefix of the project's ticket ids, such as HDN for HDN-1; %s", models.ProjectCodeRule)
+	}
+	if !models.ValidProjectCode(req.Code) {
+		return nil, fmt.Errorf("code %q is not valid: %s", req.Code, models.ProjectCodeRule)
+	}
 	if req.DefaultBranch == "" {
 		req.DefaultBranch = "main"
 	}

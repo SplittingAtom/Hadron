@@ -202,7 +202,12 @@ func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUI
 	return s.repo.Update(ctx, projectID, ticketID, req)
 }
 
-func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid.UUID, req models.TransitionTicketRequest) error {
+// Transition moves a ticket to another status. actor is who asked for it; it
+// is recorded as closed_by when the move closes the ticket.
+//
+// Cancelling is allowed from every open status and needs a reason, which is
+// kept in the ticket's log. Done and cancelled are final.
+func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid.UUID, req models.TransitionTicketRequest, actor string) error {
 	t, err := s.repo.GetByID(ctx, projectID, ticketID)
 	if err != nil {
 		return err
@@ -217,10 +222,42 @@ func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid
 		}
 	}
 	if !allowed {
+		if t.Status.IsClosed() {
+			return fmt.Errorf("invalid transition from %s to %s: a %s ticket is closed", t.Status, req.Status, t.Status)
+		}
 		return fmt.Errorf("invalid transition from %s to %s", t.Status, req.Status)
 	}
 
-	return s.repo.UpdateStatus(ctx, projectID, ticketID, req.Status)
+	reason := strings.TrimSpace(req.Reason)
+	if req.Status == models.TicketStatusCancelled && reason == "" {
+		return fmt.Errorf("reason is required to cancel a ticket: say why the work will not be done")
+	}
+	if len(actor) > 255 {
+		return fmt.Errorf("agent_id must be 255 characters or fewer")
+	}
+
+	moved, err := s.repo.UpdateStatus(ctx, projectID, ticketID, t.Status, req.Status, actor)
+	if err != nil {
+		return err
+	}
+	if !moved {
+		return fmt.Errorf("ticket is no longer %s: another request changed it; read it again and retry", t.Status)
+	}
+
+	if req.Status == models.TicketStatusCancelled {
+		_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
+			TicketID:  ticketID,
+			Attempt:   t.Attempts,
+			EventType: "cancelled",
+			Message:   fmt.Sprintf("Cancelled by %s: %s", actor, reason),
+			Metadata: map[string]string{
+				"reason":      reason,
+				"closed_by":   actor,
+				"from_status": string(t.Status),
+			},
+		})
+	}
+	return nil
 }
 
 // ClaimConflictError reports that a ticket cannot be claimed because another

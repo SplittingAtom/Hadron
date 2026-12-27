@@ -157,10 +157,11 @@ export const specs = {
     }),
   delete: (slug: string, specId: string) =>
     request<void>(`/projects/${slug}/specs/${specId}`, { method: "DELETE" }),
-  transition: (slug: string, specId: string, status: string) =>
+  // The server refuses a transition to "approved" without approvedBy.
+  transition: (slug: string, specId: string, status: string, approvedBy?: string) =>
     request<Spec>(`/projects/${slug}/specs/${specId}/transition`, {
       method: "POST",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(approvedBy ? { status, approved_by: approvedBy } : { status }),
     }),
   listTickets: (slug: string, specId: string) =>
     request<Ticket[]>(`/projects/${slug}/specs/${specId}/tickets`),
@@ -192,10 +193,11 @@ export const tickets = {
     request<void>(`/projects/${slug}/tickets/${ticketId}`, {
       method: "DELETE",
     }),
-  transition: (slug: string, ticketId: string, status: string) =>
+  // reason is required by the server when the new status is cancelled.
+  transition: (slug: string, ticketId: string, status: string, reason?: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/transition`, {
       method: "POST",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(reason ? { status, reason } : { status }),
     }),
   next: (slug: string) =>
     request<Ticket>(`/projects/${slug}/tickets/next`),

@@ -60,11 +60,13 @@ export function useTransitionSpec() {
       slug,
       specId,
       status,
+      approvedBy,
     }: {
       slug: string;
       specId: string;
       status: string;
-    }) => specs.transition(slug, specId, status),
+      approvedBy?: string;
+    }) => specs.transition(slug, specId, status, approvedBy),
     onSuccess: (_d, vars) =>
       qc.invalidateQueries({ queryKey: ["specs", vars.slug] }),
   });
