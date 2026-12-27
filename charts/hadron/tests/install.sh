@@ -92,6 +92,21 @@ exercise() {
 	ready=$(kubectl -n "$ns" get deploy hadron -o jsonpath='{.status.readyReplicas}')
 	[ "$ready" = "2" ] || { echo "expected 2 ready replicas, got '$ready'" >&2; return 1; }
 
+	# TEMPORARY (HDN-82 investigation): what is reachable right after a rollout.
+	i=0
+	while [ "$i" -lt 12 ]; do
+		echo "probe $i $(date +%T.%N)"
+		kubectl -n "$ns" get endpointslices -l kubernetes.io/service-name=hadron \
+			-o jsonpath='{range .items[*].endpoints[*]}  ep {.addresses[0]} ready={.conditions.ready} terminating={.conditions.terminating}{"\n"}{end}' || true
+		kubectl -n "$ns" get pods -l app.kubernetes.io/component=api \
+			-o jsonpath='{range .items[*]}  pod {.metadata.name} {.status.podIP} deleting={.metadata.deletionTimestamp}{"\n"}{end}' || true
+		echo "  service: $(call "$ns" -o /dev/null -w '%{http_code}' --connect-timeout 2 http://hadron/ready 2>&1 || true)"
+		for ip in $(kubectl -n "$ns" get pods -l app.kubernetes.io/component=api -o jsonpath='{.items[*].status.podIP}'); do
+			echo "  direct $ip: $(call "$ns" -o /dev/null -w '%{http_code}' --connect-timeout 2 "http://$ip:18881/ready" 2>&1 || true)"
+		done
+		i=$((i + 1))
+	done
+
 	# Retried: right after a rollout the cluster's NetworkPolicy rules for the new pods can
 	# lag their readiness by a few seconds.
 	body=$(call "$ns" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 http://hadron/ready)
