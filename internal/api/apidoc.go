@@ -264,9 +264,11 @@ var routeDocs = map[string]routeDoc{
 
 	// Sub-projects.
 	"POST " + projectPath + "/sub-projects": {
-		Summary: "Create a sub-project",
-		Body:    typeOf[models.CreateSubProjectRequest](),
-		Data:    typeOf[models.SubProject](), Status: http.StatusCreated,
+		Summary:     "Create a sub-project",
+		Description: "The slug is the sub-project's address under the project: " + models.SubProjectSlugRule + ". 409 DUPLICATE_SUB_PROJECT_SLUG when the project already has it.",
+		Body:        typeOf[models.CreateSubProjectRequest](),
+		Data:        typeOf[models.SubProject](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
 	},
 	"GET " + projectPath + "/sub-projects": {
 		Summary: "List sub-projects",
@@ -278,9 +280,10 @@ var routeDocs = map[string]routeDoc{
 		Data:    typeOf[models.SubProject](),
 	},
 	"PATCH " + projectPath + "/sub-projects/{subSlug}": {
-		Summary: "Change a sub-project",
-		Body:    typeOf[models.UpdateSubProjectRequest](),
-		Data:    typeOf[models.SubProject](),
+		Summary:     "Change a sub-project",
+		Description: "Only the fields sent change. The name cannot be emptied, and the slug does not change.",
+		Body:        typeOf[models.UpdateSubProjectRequest](),
+		Data:        typeOf[models.SubProject](),
 	},
 	"DELETE " + projectPath + "/sub-projects/{subSlug}": {
 		Summary: "Delete a sub-project",
@@ -641,11 +644,12 @@ var routeDocs = map[string]routeDoc{
 		Data:        typeOf[models.BulkResponse](),
 	},
 	"POST " + ticketPath + "/claim": {
-		Summary:     "Claim a ticket: ready, assigned or changes_requested becomes in_progress",
-		Description: "409 CONFLICT names the holder when another agent has it; 400 when it is blocked or not claimable.",
-		Body:        typeOf[models.ClaimTicketRequest](),
-		Data:        ticketType,
-		Errors:      []int{http.StatusConflict},
+		Summary: "Claim a ticket: ready, assigned or changes_requested becomes in_progress",
+		Description: "409 CONFLICT names the holder when another agent has it; 400 when it is blocked or not claimable. " +
+			"The ticket is assigned to agent_id; a claim that sends none is recorded under the key's agent label, or else its name.",
+		Body:   typeOf[models.ClaimTicketRequest](),
+		Data:   ticketType,
+		Errors: []int{http.StatusConflict},
 	},
 	"POST " + ticketPath + "/complete": {
 		Summary:     "Complete a ticket with evidence: in_progress becomes in_review",
@@ -681,9 +685,10 @@ var routeDocs = map[string]routeDoc{
 		Data: typeOf[models.ExecutionLogEntry](), Page: true,
 	},
 	"POST " + ticketPath + "/log": {
-		Summary: "Append an entry to the ticket's execution log",
-		Body:    typeOf[models.AppendLogRequest](),
-		Data:    typeOf[models.ExecutionLogEntry](), Status: http.StatusCreated,
+		Summary:     "Append an entry to the ticket's execution log",
+		Description: "An entry says something: send at least one of message and metadata.",
+		Body:        typeOf[models.AppendLogRequest](),
+		Data:        typeOf[models.ExecutionLogEntry](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},
 	},
 	"GET " + ticketPath + "/events": {
@@ -795,6 +800,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "DELETED", Status: http.StatusConflict, Meaning: "The record, or one the request names, was deleted and cannot be changed or used."},
 	{Code: "DUPLICATE_PROJECT_SLUG", Status: http.StatusConflict, Meaning: "Another project has this slug."},
 	{Code: "DUPLICATE_PROJECT_CODE", Status: http.StatusConflict, Meaning: "Another project has this code."},
+	{Code: "DUPLICATE_SUB_PROJECT_SLUG", Status: http.StatusConflict, Meaning: "Another sub-project of the project has this slug."},
 	{Code: "PROJECT_CODE_IN_USE", Status: http.StatusConflict, Meaning: "The project's tickets already use its code, so it cannot change."},
 	{Code: "DUPLICATE_KEY_NAME", Status: http.StatusConflict, Meaning: "The project already has a key of this name."},
 	{Code: "KEY_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has as many keys as it may hold."},

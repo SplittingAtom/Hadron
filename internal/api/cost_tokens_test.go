@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 )
@@ -19,9 +20,14 @@ func TestAnalyticsTokenTotals(t *testing.T) {
 	// A ticket nobody claimed: 55 estimated tokens.
 	unclaimed := l.ticketIn(t, "ready")
 	l.post(t, unclaimed, "cost", map[string]any{"tokens_in": 50, "tokens_out": 5}).expectStatus(t, http.StatusOK)
-	// A ticket claimed without an agent id: 7 measured tokens.
+	// A ticket claimed without an agent id before HDN-92, when such a claim
+	// left assigned_to empty (it is now the key's label or name): 7 measured
+	// tokens. Rows like it remain, so the row is written as it was then.
 	unnamed := l.ticketIn(t, "ready")
 	l.post(t, unnamed, "claim", map[string]any{"agent_provider": "test"}).expectStatus(t, http.StatusOK)
+	if _, err := testPool.Exec(context.Background(), `UPDATE tickets SET assigned_to = '' WHERE id = $1`, unnamed); err != nil {
+		t.Fatal(err)
+	}
 	l.post(t, unnamed, "cost", map[string]any{"tokens_out": 7, "estimated": false}).expectStatus(t, http.StatusOK)
 	// A ticket with no cost adds nothing.
 	l.ticketIn(t, "ready")
@@ -84,8 +90,8 @@ func TestAnalyticsTokenTotals(t *testing.T) {
 		t.Errorf("weekly_cost_by_day = %+v, want today's %d tokens last", o.WeeklyByDay, total)
 	}
 
-	// By agent. A ticket nobody claimed is under "unassigned"; one claimed
-	// without an agent id is under the empty label, as it was before.
+	// By agent. A ticket nobody claimed is under "unassigned"; one whose
+	// assigned_to is empty is under the empty label, as it was before.
 	want := []breakdown{
 		{Label: "agent-1", Count: 1, Tokens: 301200, Measured: 1200, Estimated: 300000},
 		{Label: "unassigned", Count: 2, Tokens: 55, Measured: 0, Estimated: 55},

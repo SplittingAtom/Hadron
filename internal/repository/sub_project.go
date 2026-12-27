@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,20 +18,37 @@ func NewSubProjectRepo(pool *pgxpool.Pool) *SubProjectRepo {
 	return &SubProjectRepo{pool: pool}
 }
 
+// DuplicateSubProjectError is returned when the project already has a
+// sub-project with the slug a new one was given.
+type DuplicateSubProjectError struct {
+	Slug string
+}
+
+func (e *DuplicateSubProjectError) Error() string {
+	return fmt.Sprintf("slug %q is already used by another sub-project of this project", e.Slug)
+}
+
 func (r *SubProjectRepo) Create(ctx context.Context, projectID uuid.UUID, sp *models.SubProject) error {
 	sp.ProjectID = projectID
-	return r.pool.QueryRow(ctx,
+	err := r.pool.QueryRow(ctx,
 		`INSERT INTO sub_projects (project_id, name, slug, description, path)
 		 VALUES ($1, $2, $3, $4, $5)
 		 RETURNING id, created_at, updated_at`,
 		projectID, sp.Name, sp.Slug, sp.Description, sp.Path,
 	).Scan(&sp.ID, &sp.CreatedAt, &sp.UpdatedAt)
+	if isUniqueViolation(err, "sub_projects_project_id_slug_key") {
+		// The database's own text never reaches a caller.
+		return &DuplicateSubProjectError{Slug: sp.Slug}
+	}
+	return err
 }
 
+// GetBySlug reads one sub-project. The description and path columns allow
+// NULL, which a row not written through the API may hold; it reads as empty.
 func (r *SubProjectRepo) GetBySlug(ctx context.Context, projectID uuid.UUID, slug string) (*models.SubProject, error) {
 	sp := &models.SubProject{}
 	err := r.pool.QueryRow(ctx,
-		`SELECT id, project_id, name, slug, description, path, created_at, updated_at
+		`SELECT id, project_id, name, slug, COALESCE(description, ''), COALESCE(path, ''), created_at, updated_at
 		 FROM sub_projects WHERE project_id = $1 AND slug = $2`, projectID, slug,
 	).Scan(&sp.ID, &sp.ProjectID, &sp.Name, &sp.Slug, &sp.Description, &sp.Path, &sp.CreatedAt, &sp.UpdatedAt)
 	if err != nil {
@@ -47,7 +65,7 @@ func (r *SubProjectRepo) List(ctx context.Context, projectID uuid.UUID, params m
 	}
 
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, project_id, name, slug, description, path, created_at, updated_at
+		`SELECT id, project_id, name, slug, COALESCE(description, ''), COALESCE(path, ''), created_at, updated_at
 		 FROM sub_projects WHERE project_id = $1 ORDER BY name ASC LIMIT $2 OFFSET $3`,
 		projectID, params.PerPage, params.Offset(),
 	)

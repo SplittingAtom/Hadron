@@ -217,6 +217,7 @@ var oneOfThese = map[string][]string{
 	"POST /api/v1/projects/{slug}/tickets/{ticketID}/dependencies":   {"blocked_by", "blocks"},
 	"DELETE /api/v1/projects/{slug}/tickets/{ticketID}/dependencies": {"blocked_by", "blocks"},
 	"POST /api/v1/projects/{slug}/tickets/bulk/label":                {"add", "remove"},
+	"POST /api/v1/projects/{slug}/tickets/{ticketID}/log":            {"message", "metadata"},
 	// Exactly one of them, which the server checks and the description says.
 	"POST /api/v1/projects/{slug}/decisions": {"ticket_id", "spec_id", "lane_id"},
 }
