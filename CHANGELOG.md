@@ -80,6 +80,13 @@ change below.
   out changes nothing. Before, there was no way to clear it, and choosing "No sub-project" in
   the web UI saved without changing anything.
 - A save the server refuses is now shown on the ticket's edit form (HDN-91).
+- **A cost reported as tokens only no longer reads as `$0.00`** (HDN-94). The web UI shows tokens
+  beside dollars wherever it shows a cost (`$4.10 · 302k tokens`), and tokens alone when the
+  dollars are zero. `GET /projects/{slug}/analytics` adds token totals (tokens in plus out) next
+  to every dollar figure, split into measured and estimated: `total_tokens`, `total_tokens_split`,
+  `weekly_tokens` and `weekly_tokens_split` in `overview`; `tokens`, `measured_tokens` and
+  `estimated_tokens` on each cost breakdown row; `total_tokens` and `total_tokens_split` on each
+  agent; `tokens` on each day of `weekly_cost_by_day`. No field is removed or renamed.
 
 ### Removed
 

@@ -139,13 +139,13 @@ describe("CostDisplay", () => {
         }}
       />,
     );
-    const el = screen.getByText("$1.50");
-    expect(el.getAttribute("title")).toBe("1200 in / 300 out; $1.25 measured, $0.25 estimated");
+    const el = screen.getByText("$1.50 · 1.5k tokens");
+    expect(el.getAttribute("title")).toBe("1200 in / 300 out; $1.25 and 1.2k tokens measured, $0.25 and 300 tokens estimated");
   });
 
   it("keeps the old hover text for a cost with no split, and a dash for no cost", () => {
     render(<CostDisplay cost={{ tokens_in: 5, tokens_out: 6, dollars: 2 }} />);
-    expect(screen.getByText("$2.00").getAttribute("title")).toBe("5 in / 6 out");
+    expect(screen.getByText("$2.00 · 11 tokens").getAttribute("title")).toBe("5 in / 6 out");
     cleanup();
     render(<CostDisplay />);
     expect(screen.getByText("-")).toBeTruthy();

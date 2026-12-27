@@ -49,6 +49,7 @@ import {
   Plus,
 } from "lucide-react";
 import { allTicketStatuses, openTicketStatuses } from "@/lib/ticket-status";
+import { formatCost } from "@/lib/cost";
 import type {
   TicketType,
   PriorityLevel,
@@ -224,7 +225,7 @@ export function DashboardPage() {
             <div className="flex items-start justify-between">
               <div className="min-w-0">
                 <p className="text-sm text-muted-foreground">Total Cost</p>
-                <p className="mt-1 text-xl font-bold">${overview.total_cost.toFixed(2)}</p>
+                <p className="mt-1 text-xl font-bold">{formatCost(overview.total_cost, overview.total_tokens)}</p>
               </div>
               <DollarSign className="h-5 w-5 shrink-0 text-muted-foreground" />
             </div>
@@ -240,7 +241,7 @@ export function DashboardPage() {
             <div className="flex items-start justify-between">
               <div className="min-w-0">
                 <p className="text-sm text-muted-foreground">This Week</p>
-                <p className="mt-1 text-xl font-bold">${overview.weekly_cost.toFixed(2)}</p>
+                <p className="mt-1 text-xl font-bold">{formatCost(overview.weekly_cost, overview.weekly_tokens)}</p>
               </div>
               <DollarSign className="h-5 w-5 shrink-0 text-muted-foreground" />
             </div>
@@ -625,12 +626,14 @@ function StatusBreakdown({ items }: { items: StatusCount[] }) {
 // heatmap: one cell per day, shaded on a sequential blue ramp (light = little
 // spend, dark = the week's peak). Exact amounts are on hover.
 function WeekSpendHeatmap({ days }: { days: DailyCostPoint[] }) {
-  const max = days.reduce((m, d) => Math.max(m, d.dollars), 0);
+  // Shaded by dollars, or by tokens in a week with no dollars reported.
+  const inTokens = days.every((d) => d.dollars <= 0);
+  const spend = (d: DailyCostPoint) => (inTokens ? (d.tokens ?? 0) : d.dollars);
+  const max = days.reduce((m, d) => Math.max(m, spend(d)), 0);
 
-  function level(dollars: number): number {
-    if (dollars <= 0) return 0;
-    if (max <= 0) return 1;
-    return Math.min(5, Math.max(1, Math.ceil((dollars / max) * 5)));
+  function level(amount: number): number {
+    if (amount <= 0) return 0;
+    return Math.min(5, Math.max(1, Math.ceil((amount / max) * 5)));
   }
 
   // Parse "YYYY-MM-DD" as a local date so the weekday label doesn't shift by tz.
@@ -646,12 +649,13 @@ function WeekSpendHeatmap({ days }: { days: DailyCostPoint[] }) {
           <div
             key={d.date}
             className="aspect-square rounded-[3px] border border-border/60"
-            style={{ backgroundColor: `var(--heat-${level(d.dollars)})` }}
+            data-level={level(spend(d))}
+            style={{ backgroundColor: `var(--heat-${level(spend(d))})` }}
             title={`${localDate(d.date).toLocaleDateString(undefined, {
               weekday: "long",
               month: "short",
               day: "numeric",
-            })}: $${d.dollars.toFixed(2)}`}
+            })}: ${formatCost(d.dollars, d.tokens)}`}
           />
         ))}
       </div>
@@ -686,7 +690,7 @@ function CostTypeBreakdown({ items }: { items: CostBreakdown[] }) {
       {items.map((item) => (
         <div key={item.label} className="flex items-center justify-between text-xs">
           <span className="capitalize text-muted-foreground">{item.label}</span>
-          <span className="font-medium">${item.dollars.toFixed(2)}</span>
+          <span className="font-medium">{formatCost(item.dollars, item.tokens)}</span>
         </div>
       ))}
     </div>

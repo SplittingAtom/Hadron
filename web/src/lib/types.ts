@@ -97,7 +97,7 @@ export interface AgentCost {
   estimated?: CostPart;
 }
 
-// How much of a dollar total was measured and how much estimated.
+// How much of a total, in dollars or in tokens, was measured and how much estimated.
 export interface CostSplit {
   measured: number;
   estimated: number;
@@ -286,11 +286,17 @@ export interface AnalyticsOverview {
   weekly_cost_split?: CostSplit;
   weekly_cost_by_type: CostBreakdown[] | null;
   weekly_cost_by_day: DailyCostPoint[] | null;
+  // Tokens in plus tokens out, beside the dollar totals.
+  total_tokens?: number;
+  total_tokens_split?: CostSplit;
+  weekly_tokens?: number;
+  weekly_tokens_split?: CostSplit;
 }
 
 export interface DailyCostPoint {
   date: string;
   dollars: number;
+  tokens?: number;
 }
 
 export interface VelocityPoint {
@@ -304,6 +310,9 @@ export interface CostBreakdown {
   measured_dollars?: number;
   estimated_dollars?: number;
   count: number;
+  tokens?: number;
+  measured_tokens?: number;
+  estimated_tokens?: number;
 }
 
 export interface AgentStats {
@@ -314,6 +323,8 @@ export interface AgentStats {
   total_cost: number;
   total_cost_split?: CostSplit;
   avg_cost: number;
+  total_tokens?: number;
+  total_tokens_split?: CostSplit;
 }
 
 export interface SpecProgress {

@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TypeBadge } from "@/components/shared/type-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { CostDisplay } from "@/components/shared/cost-display";
+import { hasCost } from "@/lib/cost";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import {
@@ -305,7 +306,7 @@ function TicketCard({ ticket, slug, subProjects }: { ticket: Ticket; slug: strin
           {ticket.assigned_to && (
             <p className="text-xs text-muted-foreground">{ticket.assigned_to}</p>
           )}
-          {ticket.cost && ticket.cost.dollars > 0 && (
+          {hasCost(ticket.cost) && (
             <CostDisplay cost={ticket.cost} />
           )}
         </CardContent>

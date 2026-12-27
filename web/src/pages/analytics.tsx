@@ -14,7 +14,8 @@ import {
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { CostSplitBar, CostSplitText } from "@/components/shared/cost-split";
-import { rowSplit } from "@/lib/cost";
+import { agentLabel, barScale, formatCost, rowSplit, rowTokenSplit } from "@/lib/cost";
+import type { CostBreakdown } from "@/lib/types";
 import { BarChart3, Download } from "lucide-react";
 
 export function AnalyticsPage() {
@@ -92,12 +93,22 @@ export function AnalyticsPage() {
           </CardHeader>
           <CardContent>
             <div className="text-center">
-              <p className="text-4xl font-bold">${summary.overview.total_cost.toFixed(2)}</p>
-              <CostSplitText split={summary.overview.total_cost_split} className="block text-sm" />
-              <p className="mt-1 text-sm text-muted-foreground">
-                ${summary.overview.weekly_cost.toFixed(2)} this week
+              <p className="text-4xl font-bold">
+                {formatCost(summary.overview.total_cost, summary.overview.total_tokens)}
               </p>
-              <CostSplitText split={summary.overview.weekly_cost_split} className="block" />
+              <CostSplitText
+                split={summary.overview.total_cost_split}
+                tokens={summary.overview.total_tokens_split}
+                className="block text-sm"
+              />
+              <p className="mt-1 text-sm text-muted-foreground">
+                {formatCost(summary.overview.weekly_cost, summary.overview.weekly_tokens)} this week
+              </p>
+              <CostSplitText
+                split={summary.overview.weekly_cost_split}
+                tokens={summary.overview.weekly_tokens_split}
+                className="block"
+              />
             </div>
           </CardContent>
         </Card>
@@ -155,27 +166,7 @@ export function AnalyticsPage() {
             {!summary.cost_by_type?.length ? (
               <p className="text-sm text-muted-foreground">No cost data.</p>
             ) : (
-              <div className="space-y-2">
-                {summary.cost_by_type.map((item) => {
-                  const total = summary.cost_by_type!.reduce((s, v) => s + v.dollars, 0);
-                  return (
-                    <div key={item.label}>
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="capitalize">{item.label} ({item.count})</span>
-                        <span className="font-mono">${item.dollars.toFixed(2)}</span>
-                      </div>
-                      <CostSplitBar
-                        dollars={item.dollars}
-                        measured={item.measured_dollars}
-                        estimated={item.estimated_dollars}
-                        of={total}
-                        color="bg-chart-1"
-                      />
-                      {item.dollars > 0 && <CostSplitText split={rowSplit(item)} />}
-                    </div>
-                  );
-                })}
-              </div>
+              <CostRows rows={summary.cost_by_type} color="bg-chart-1" label={(l) => l} labelClass="capitalize" />
             )}
           </CardContent>
         </Card>
@@ -189,27 +180,7 @@ export function AnalyticsPage() {
             {!summary.cost_by_agent?.length ? (
               <p className="text-sm text-muted-foreground">No agent cost data.</p>
             ) : (
-              <div className="space-y-2">
-                {summary.cost_by_agent.map((item) => {
-                  const total = summary.cost_by_agent!.reduce((s, v) => s + v.dollars, 0);
-                  return (
-                    <div key={item.label}>
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="font-mono">{item.label} ({item.count})</span>
-                        <span className="font-mono">${item.dollars.toFixed(2)}</span>
-                      </div>
-                      <CostSplitBar
-                        dollars={item.dollars}
-                        measured={item.measured_dollars}
-                        estimated={item.estimated_dollars}
-                        of={total}
-                        color="bg-chart-2"
-                      />
-                      {item.dollars > 0 && <CostSplitText split={rowSplit(item)} />}
-                    </div>
-                  );
-                })}
-              </div>
+              <CostRows rows={summary.cost_by_agent} color="bg-chart-2" label={agentLabel} labelClass="font-mono" />
             )}
           </CardContent>
         </Card>
@@ -240,14 +211,22 @@ export function AnalyticsPage() {
                   <tbody>
                     {summary.agents.map((a) => (
                       <tr key={a.agent} className="border-b last:border-0">
-                        <td className="py-2 font-mono">{a.agent}</td>
+                        <td className="py-2 font-mono">{agentLabel(a.agent)}</td>
                         <td className="py-2 text-right">{a.done}</td>
                         <td className="py-2 text-right">{a.total}</td>
                         <td className="py-2 text-right">{a.success_rate.toFixed(0)}%</td>
-                        <td className="py-2 text-right font-mono">${a.avg_cost.toFixed(2)}</td>
                         <td className="py-2 text-right font-mono">
-                          ${a.total_cost.toFixed(2)}
-                          {a.total_cost > 0 && <CostSplitText split={a.total_cost_split} className="block font-sans" />}
+                          {formatCost(a.avg_cost, a.done > 0 ? Math.round((a.total_tokens ?? 0) / a.done) : 0)}
+                        </td>
+                        <td className="py-2 text-right font-mono">
+                          {formatCost(a.total_cost, a.total_tokens)}
+                          {(a.total_cost > 0 || (a.total_tokens ?? 0) > 0) && (
+                            <CostSplitText
+                              split={a.total_cost_split}
+                              tokens={a.total_tokens_split}
+                              className="block font-sans"
+                            />
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -289,6 +268,40 @@ export function AnalyticsPage() {
           </CardContent>
         </Card>
       </div>
+    </div>
+  );
+}
+
+// The rows of a cost breakdown: label and count, the cost, a bar for the
+// row's share of the whole, and how the cost splits.
+function CostRows({
+  rows,
+  color,
+  label,
+  labelClass,
+}: {
+  rows: CostBreakdown[];
+  color: string;
+  label: (name: string) => string;
+  labelClass: string;
+}) {
+  const scale = barScale(rows);
+  return (
+    <div className="space-y-2">
+      {rows.map((item) => (
+        <div key={item.label}>
+          <div className="flex items-center justify-between text-sm">
+            <span className={labelClass}>
+              {label(item.label)} ({item.count})
+            </span>
+            <span className="font-mono">{formatCost(item.dollars, item.tokens)}</span>
+          </div>
+          <CostSplitBar {...scale.amounts(item)} of={scale.of} color={color} />
+          {(item.dollars > 0 || (item.tokens ?? 0) > 0) && (
+            <CostSplitText split={rowSplit(item)} tokens={rowTokenSplit(item)} />
+          )}
+        </div>
+      ))}
     </div>
   );
 }
