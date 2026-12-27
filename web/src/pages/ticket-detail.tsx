@@ -38,6 +38,7 @@ import { Markdown } from "@/components/shared/markdown";
 import { TextWithReferences } from "@/components/shared/ticket-references";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
+import { TicketDependencies } from "@/components/shared/ticket-dependencies";
 import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
 import {
   CheckCircle2,
@@ -186,6 +187,10 @@ export function TicketDetailPage() {
   // A deleted ticket is shown as it was and offers nothing that would change it.
   const deleted = Boolean(ticket.deleted_at);
   const nextStatuses = deleted ? [] : (ticketTransitions[ticket.status] ?? []);
+  // A ticket with unfinished blockers cannot be started; the server refuses it too.
+  const openBlockers = (ticket.dependencies ?? []).filter(
+    (d) => d.direction === "blocked_by" && d.blocking,
+  );
 
   return (
     <div className="space-y-6">
@@ -236,7 +241,9 @@ export function TicketDetailPage() {
               size="sm"
               variant="outline"
               onClick={() => handleTransition(s)}
-              disabled={transitionMutation.isPending}
+              disabled={
+                transitionMutation.isPending || (s === "in_progress" && openBlockers.length > 0)
+              }
             >
               <ArrowRight className="mr-1 h-3 w-3" />
               {s === "cancelled" ? "cancel" : statusLabel(s)}
@@ -300,6 +307,19 @@ export function TicketDetailPage() {
           )}
         </div>
       </div>
+
+      {!cancelOpen && transitionMutation.error && (
+        <p role="alert" className="text-sm text-status-error">
+          {transitionMutation.error.message}
+        </p>
+      )}
+      {!deleted && openBlockers.length > 0 && !ticket.closed_at && (
+        <p role="note" className="text-sm text-muted-foreground">
+          Blocked by {openBlockers.map((d) => d.display_id ?? d.ticket_id.slice(0, 8)).join(", ")}:
+          this ticket cannot be started until {openBlockers.length === 1 ? "it is" : "they are"} done
+          or cancelled.
+        </p>
+      )}
 
       {/* Priority (read mode) or Type/Priority/Effort selectors (edit mode) */}
       {editing ? (
@@ -612,6 +632,8 @@ export function TicketDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      <TicketDependencies slug={slug!} ticket={ticket} readOnly={deleted} />
 
       {/* Linked Tickets */}
       {ticket.links && ticket.links.length > 0 && (

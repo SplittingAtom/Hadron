@@ -341,8 +341,16 @@ Tickets can have blocking dependencies:
 - **Blocked By** — This ticket is waiting on other tickets
 
 These are enforced: the next-ticket endpoint skips tickets with unfinished
-blockers, and claiming a blocked ticket returns an error naming the blockers
-so the agent knows what to finish first.
+blockers, and claiming a blocked ticket, or moving it to \`in_progress\` from
+its page or the board, returns an error naming the blockers so the agent
+knows what to finish first. A blocker stops blocking once it is done,
+cancelled or deleted.
+
+Dependencies can be set when a ticket is created and changed afterwards: on
+the ticket's page, with \`hadron block HDN-1 HDN-2\` and \`hadron unblock\`, or
+with \`POST\` and \`DELETE /tickets/{id}/dependencies\`. Each one shows on both
+tickets. A ticket cannot depend on itself, on a ticket in another project, or
+on a ticket that already waits on it.
 
 Tickets can also carry informational links that don't affect scheduling:
 
@@ -489,6 +497,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
+| \`hadron block HDN-1 HDN-2\` | HDN-2 cannot start until HDN-1 is finished (\`hadron unblock\` removes it) |
 | \`hadron remember "..."\` | Store project memory |
 | \`hadron log HDN-1 [--kind=warning] "..."\` | Log an event; kind is \`info\` (default), \`warning\`, \`decision\`, \`queue_drop\` or \`flake\` |
 

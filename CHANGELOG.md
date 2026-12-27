@@ -8,6 +8,26 @@ changes in a release is its merged pull requests.
 Earlier v0.2 changes are described in the merged pull requests; this section starts with the
 change below.
 
+### Added
+
+- **Dependencies can be added and removed after a ticket is created** (HDN-70, requirement R5).
+  `POST` and `DELETE /projects/{slug}/tickets/{id}/dependencies` take
+  `{"blocked_by": [...], "blocks": [...]}`, display ids or UUIDs; `DELETE` also takes them as
+  query parameters. A ticket read by id carries `dependencies`, which describes both
+  directions with display id, title, status and whether the dependency still blocks.
+  `blocks` and `blocked_by` are unchanged. `hadron block` and `hadron unblock` do the same.
+
+### Changed
+
+- **A ticket with an unfinished blocker cannot be moved to `in_progress`** (HDN-70).
+  `POST /tickets/{id}/transition` now refuses it, as `claim` already did, so the board does
+  too. Moves between `backlog`, `ready` and `assigned` are not affected.
+- **The refusal for a blocked ticket has the error code `BLOCKED`**, from `claim` and from
+  `transition`. `claim` answered `BAD_REQUEST` before; the status (400) and the message, which
+  names the blockers, are the same.
+- **`POST /tickets` refuses a new ticket that would close a dependency cycle** through
+  existing tickets (400, naming `blocks[i]`).
+
 ### Removed
 
 - **Ticket fields `review_status`, `tests_passed` and `git_issue_url`** (HDN-61, requirement F7

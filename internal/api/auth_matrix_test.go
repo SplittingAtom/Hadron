@@ -68,6 +68,7 @@ func TestAuthMatrix(t *testing.T) {
 	ts := newTestServer(t)
 	project := ts.newProject()
 	ticketID := ts.newTicket(project, "Auth matrix ticket")
+	otherTicketID := ts.newTicket(project, "Auth matrix blocker")
 	routes := allRoutes(t, project.Slug, ticketID)
 
 	groups := map[string]bool{}
@@ -207,6 +208,12 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"tickets", http.MethodPost, base + "/tickets/" + ticketID + "/log", func() map[string]any {
 			return map[string]any{"message": "logged by the auth matrix"}
+		}},
+		{"tickets", http.MethodPost, base + "/tickets/" + ticketID + "/dependencies", func() map[string]any {
+			return map[string]any{"blocked_by": []string{otherTicketID}}
+		}},
+		{"tickets", http.MethodDelete, base + "/tickets/" + ticketID + "/dependencies", func() map[string]any {
+			return map[string]any{"blocked_by": []string{otherTicketID}}
 		}},
 		{"tickets", http.MethodPatch, base + "/tickets/" + ticketID, func() map[string]any {
 			return map[string]any{"title": "Auth matrix ticket, renamed"}
