@@ -215,7 +215,7 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 		"### "+lane.DisplayID+" Bare lane (active)",
 		"Coordinator: none named, last heartbeat 0 min ago; you asked as tester. "+liveElsewhere,
 		"Waves: none planned yet.",
-		"Running: no runs (agent cap 2)",
+		"Running: no runs (agent cap 3)",
 		"Next: not set",
 		"### "+second.DisplayID+" Second lane (active)",
 	)
@@ -436,7 +436,7 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	wantLines(t, lanes,
 		"Wave "+waves[1].DisplayID+` "Two", active. 15 tickets, in order:`,
 		"(3 more: GET "+f.base+"/lanes/"+lane.DisplayID+")",
-		"Running: 12 runs (agent cap 2)",
+		"Running: 12 runs (agent cap 3)",
 		"(2 more: GET "+f.base+"/runs?status=running&lane="+lane.DisplayID+")",
 	)
 	// 12 tickets and 10 runs, each with its pointer to the rest, and the 17

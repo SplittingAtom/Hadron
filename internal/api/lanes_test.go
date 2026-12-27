@@ -94,6 +94,7 @@ type laneFixture struct {
 	project testProject
 	base    string
 	code    string
+	owner   string
 }
 
 func newLaneFixture(t *testing.T) *laneFixture {
@@ -115,6 +116,15 @@ func laneFixtureFor(t *testing.T, ts *testServer, project testProject) *laneFixt
 
 func (f *laneFixture) do(method, path string, body any) *apiResponse {
 	return f.ts.do(method, f.base+path, f.project.APIKey, body)
+}
+
+// asOwner asks with an owner key of the project, which setting an agent cap
+// takes.
+func (f *laneFixture) asOwner(method, path string, body any) *apiResponse {
+	if f.owner == "" {
+		f.owner = f.ts.newOwnerKey(f.project, unique("owner"))
+	}
+	return f.ts.do(method, f.base+path, f.owner, body)
 }
 
 func (f *laneFixture) lane(t *testing.T, name string) laneView {
@@ -299,7 +309,7 @@ func TestLaneCreateListGetUpdate(t *testing.T) {
 		expectStatus(t, http.StatusCreated).decodeData(t, &spec)
 
 	var first laneView
-	f.do(http.MethodPost, "/lanes", map[string]any{
+	f.asOwner(http.MethodPost, "/lanes", map[string]any{
 		"name": "  Record  ", "goal": "Lanes recorded end to end", "spec_id": spec.ID, "agent_cap": 4, "coordinator": "claude-coordinator",
 	}).expectStatus(t, http.StatusCreated).decodeData(t, &first)
 	if first.DisplayID != f.code+"-L1" || first.Number != 1 || first.Name != "Record" || first.Status != "planned" ||
@@ -310,8 +320,8 @@ func TestLaneCreateListGetUpdate(t *testing.T) {
 		t.Errorf("a new lane has no heartbeat")
 	}
 	second := f.lane(t, "Deploys")
-	if second.DisplayID != f.code+"-L2" || second.AgentCap != 2 {
-		t.Errorf("second lane = %+v, want %s-L2 with the default cap of 2", second, f.code)
+	if second.DisplayID != f.code+"-L2" || second.AgentCap != 3 {
+		t.Errorf("second lane = %+v, want %s-L2 with the default cap of 3", second, f.code)
 	}
 
 	t.Run("list", func(t *testing.T) {
@@ -370,7 +380,7 @@ func TestLaneCreateListGetUpdate(t *testing.T) {
 
 	t.Run("update", func(t *testing.T) {
 		var got laneView
-		f.do(http.MethodPatch, "/lanes/"+first.DisplayID, map[string]any{
+		f.asOwner(http.MethodPatch, "/lanes/"+first.DisplayID, map[string]any{
 			"name": "Record, renamed", "goal": "", "agent_cap": 3, "coordinator": "claude-other",
 		}).expectStatus(t, http.StatusOK).decodeData(t, &got)
 		if got.Name != "Record, renamed" || got.Goal != "" || got.AgentCap != 3 || got.Coordinator != "claude-other" || got.SpecID != spec.ID {
@@ -400,12 +410,12 @@ func TestLaneCreateListGetUpdate(t *testing.T) {
 			{http.MethodPost, "/lanes", map[string]any{"goal": "no name"}, "name: a lane needs a name"},
 			{http.MethodPost, "/lanes", map[string]any{"name": "   "}, "name: a lane needs a name"},
 			{http.MethodPost, "/lanes", map[string]any{"name": long}, "name: expected 255 characters or fewer"},
-			{http.MethodPost, "/lanes", map[string]any{"name": "L", "agent_cap": 0}, "agent_cap: expected 1 or more, got 0"},
+			{http.MethodPost, "/lanes", map[string]any{"name": "L", "agent_cap": 0}, "agent_cap: expected a whole number of agents from 1 to 100, got 0"},
 			{http.MethodPost, "/lanes", map[string]any{"name": "L", "coordinator": long}, "coordinator: expected 255 characters or fewer"},
 			{http.MethodPost, "/lanes", map[string]any{"name": "L", "spec_id": unknown}, "spec_id: no spec " + unknown},
 			{http.MethodPost, "/lanes", map[string]any{"name": "L", "status": "active"}, "status: unknown field"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"name": ""}, "name: a lane needs a name"},
-			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"agent_cap": -1}, "agent_cap: expected 1 or more"},
+			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"agent_cap": -1}, "agent_cap: expected a whole number of agents from 1 to 100, got -1"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"coordinator": long}, "coordinator: expected 255"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"spec_id": unknown}, "spec_id: no spec"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"next": "x"}, "next: next cannot be changed via PATCH"},

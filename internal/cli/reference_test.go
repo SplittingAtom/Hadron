@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -132,6 +133,12 @@ func TestReferenceCLIWalkthroughRuns(t *testing.T) {
 		"tickets": []string{here("CAT-7"), here("CAT-8")}, "summary": "Merged",
 		"pr_url": "https://github.com/example/app/pull/41", "commit_sha": "abc1234",
 	})
+
+	// The walkthrough's owner set the project's default agent cap to 2.
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE projects SET settings = '{"default_agent_cap": 2}' WHERE slug = $1`, in.slug); err != nil {
+		t.Fatalf("set the default agent cap: %v", err)
+	}
 
 	commands := map[string]command{
 		"lane": cmdLane, "wave": cmdWave, "run": cmdRun, "event": cmdEvent, "deploy": cmdDeploy, "hb": cmdHeartbeat, "decision": cmdDecision,

@@ -97,7 +97,7 @@ func TestLaneCommands(t *testing.T) {
 	other := in.newLane("Later")
 	want(t, in.ok(cmdLane, "ls"),
 		laneLine(laneView{DisplayID: lane, Status: "planned", AgentCap: 3, Name: "Phase 2 API"})+"\n"+
-			laneLine(laneView{DisplayID: other, Status: "planned", AgentCap: 2, Name: "Later"})+"\n")
+			laneLine(laneView{DisplayID: other, Status: "planned", AgentCap: 3, Name: "Later"})+"\n")
 
 	// The commands take the display id in any case.
 	want(t, in.ok(cmdLane, "start", strings.ToLower(lane), "--reason=wave 1 is planned"), "lane "+lane+" active\n")
@@ -108,8 +108,13 @@ func TestLaneCommands(t *testing.T) {
 	want(t, in.ok(cmdLane, "edit", lane, "--name=Phase 2", "--goal=Lanes and waves", "--coordinator=claude-b", "--spec=none"),
 		"lane "+lane+" updated (active, cap 3): Phase 2\n")
 
-	// The project's first key is an owner key, which the cap needs.
+	// The cap is the owner's: the project's first key is an agent key, and
+	// is refused until it is an owner key.
+	contains(t, in.refused(cmdLane, "edit", lane, "--cap=4"), "OWNER_KEY_REQUIRED", "the owner sets agent caps", "from 3 to 4")
+	contains(t, in.refused(cmdLane, "new", "Wide", "--cap=9"), "OWNER_KEY_REQUIRED", "default_agent_cap, which is 3")
+	in.asOwner()
 	want(t, in.ok(cmdLane, "edit", lane, "--cap=4"), "lane "+lane+" updated (active, cap 4): Phase 2\n")
+	contains(t, in.ok(cmdLane, "log", lane, "--kind=plan_change"), "Agent cap of lane "+lane+" changed from 3 to 4")
 	in.ok(cmdLane, "edit", lane, "--cap=3")
 
 	// The heartbeat prints when the lane was last heard from.
@@ -242,6 +247,8 @@ var runStarted = regexp.MustCompile(`^run ([0-9a-f-]{36}) started`)
 
 func TestRunCommands(t *testing.T) {
 	in := newInstance(t)
+	// A cap other than the project's default takes an owner key.
+	in.asOwner()
 	lane := in.newLane("Runs", "--cap=1")
 	in.ok(cmdLane, "start", lane)
 	ticket := in.newTicket("in_progress")
@@ -260,15 +267,11 @@ func TestRunCommands(t *testing.T) {
 	want(t, out, "run "+first+" started ("+ticket.DisplayID+", implementer, fable): lane "+lane+" 1/1 agent\n")
 
 	// The second goes over it: started all the same, with the server's warning.
+	// The warning is on the run start line, which stays one line.
 	out = in.ok(cmdRun, "start", "--ticket="+ticket.DisplayID, "--lane="+lane, "--role=reviewer")
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("run start over the cap printed %q", out)
-	}
-	second := runStarted.FindStringSubmatch(lines[0])[1]
-	want(t, lines[0], "run "+second+" started ("+ticket.DisplayID+", reviewer): lane "+lane+" 2/1 agent")
-	contains(t, lines[1], "warning: lane "+lane+" already had 1 running of its agent cap of 1")
-	contains(t, in.ok(cmdLane, "log", lane, "--kind=cap_exceeded"), "cap_exceeded", "Run started over the agent cap")
+	second := runStarted.FindStringSubmatch(out)[1]
+	want(t, out, "run "+second+" started ("+ticket.DisplayID+", reviewer): lane "+lane+" 2/1 agent; warning: over agent cap 2/1 in lane "+lane+"\n")
+	contains(t, in.ok(cmdLane, "log", lane, "--kind=cap_exceeded"), "cap_exceeded", "Run started over agent cap 2/1 in lane "+lane)
 
 	// A run with no lane has no lane count.
 	out = in.ok(cmdRun, "start", "--role=chore", "--label=tidy up", "--measured")

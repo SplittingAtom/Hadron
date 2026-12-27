@@ -14,12 +14,21 @@ import (
 )
 
 func writeJSON(w http.ResponseWriter, r *http.Request, statusCode int, data any) {
+	writeJSONWarning(w, r, statusCode, data, "")
+}
+
+// writeJSONWarning answers as writeJSON does, with the warning, when there is
+// one, in meta.warnings: the request succeeded, and the caller should read it.
+func writeJSONWarning(w http.ResponseWriter, r *http.Request, statusCode int, data any, warning string) {
 	resp := models.APIResponse{
 		Data: data,
 		Meta: &models.ResponseMeta{
 			RequestID: w.Header().Get("X-Request-ID"),
 			Timestamp: time.Now().UTC(),
 		},
+	}
+	if warning != "" {
+		resp.Meta.Warnings = []string{warning}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)

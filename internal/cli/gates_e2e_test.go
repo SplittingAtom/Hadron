@@ -127,7 +127,7 @@ func TestGateCommands(t *testing.T) {
 	contains(t, in.ok(cmdLane, "show", waiting), "requires: gate "+gate+" (submitted): Ready to ship\n")
 	contains(t, in.ok(cmdGate, "show", gate), "unblocks: lane "+waiting+" (planned)\n")
 	contains(t, in.refused(cmdLane, "start", waiting), "requires gate "+gate, "which is submitted, not approved")
-	want(t, in.ok(cmdLane, "edit", waiting, "--requires=none"), "lane "+waiting+" updated (planned, cap 2): Next lane\n")
+	want(t, in.ok(cmdLane, "edit", waiting, "--requires=none"), "lane "+waiting+" updated (planned, cap 3): Next lane\n")
 	if strings.Contains(in.ok(cmdLane, "show", waiting), "requires:") {
 		t.Error("lane show still prints the requirement after --requires=none")
 	}

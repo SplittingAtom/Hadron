@@ -85,8 +85,8 @@ func TestProjectSettingsDefaults(t *testing.T) {
 	// A project that never set anything reads its defaults, from every
 	// endpoint that returns a project.
 	assertSettings(t, f.read(t), false, 30, defaultOverdue)
-	if cap := f.read(t).DefaultAgentCap; cap != nil {
-		t.Errorf("default_agent_cap = %d on a project that never set it, want it left out", *cap)
+	if cap := f.read(t).DefaultAgentCap; cap == nil || *cap != 3 {
+		t.Errorf("default_agent_cap = %v on a project that never set it, want the default 3", cap)
 	}
 
 	var listed []struct {
@@ -255,7 +255,7 @@ func TestDefaultAgentCapTakesAnOwnerKey(t *testing.T) {
 	}
 	// A refusal stores nothing, the other settings in the request included.
 	refused(t, f.patch(f.project.APIKey, map[string]any{"default_agent_cap": 5, "lane_stale_minutes": 12}))
-	if got := f.read(t); got.DefaultAgentCap != nil || *got.LaneStaleMinutes != 30 {
+	if got := f.read(t); *got.DefaultAgentCap != 3 || *got.LaneStaleMinutes != 30 {
 		t.Errorf("a refused request stored something: %+v", got)
 	}
 

@@ -522,13 +522,29 @@ type LaneUpdate struct {
 	ClearSpec   bool
 	AgentCap    *int
 	Coordinator *string
+	// Entry, when set, is written to the lane's log with the change, all or
+	// nothing.
+	Entry *models.LaneLogEntry
 }
 
 // Update changes a lane's fields and sets its heartbeat. An unknown lane
 // gives pgx.ErrNoRows.
 func (r *LaneRepo) Update(ctx context.Context, projectID, id uuid.UUID, u LaneUpdate) (*models.Lane, error) {
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := updateLaneTx(ctx, tx, projectID, id, u); err != nil || u.Entry == nil {
+			return err
+		}
+		return appendLaneLogTx(ctx, tx, u.Entry)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.GetByID(ctx, projectID, id)
+}
+
+func updateLaneTx(ctx context.Context, tx pgx.Tx, projectID, id uuid.UUID, u LaneUpdate) error {
 	var updated uuid.UUID
-	if err := r.pool.QueryRow(ctx,
+	return tx.QueryRow(ctx,
 		`UPDATE lanes
 		    SET name = COALESCE($3, name),
 		        goal = COALESCE($4, goal),
@@ -539,10 +555,7 @@ func (r *LaneRepo) Update(ctx context.Context, projectID, id uuid.UUID, u LaneUp
 		  WHERE project_id = $1 AND id = $2
 		  RETURNING id`,
 		projectID, id, u.Name, u.Goal, u.ClearSpec, u.SpecID, u.AgentCap, u.Coordinator,
-	).Scan(&updated); err != nil {
-		return nil, err
-	}
-	return r.GetByID(ctx, projectID, id)
+	).Scan(&updated)
 }
 
 // SetNext replaces a lane's next, stamps next_updated_at and the heartbeat,

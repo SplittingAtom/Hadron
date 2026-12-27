@@ -18,7 +18,7 @@ type CreateLaneRequest struct {
 	// SpecID is the spec the lane delivers.
 	SpecID *uuid.UUID `json:"spec_id,omitempty"`
 	// AgentCap is how many agents the lane may run at once.
-	AgentCap    *int   `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 or more. 2 when left out."`
+	AgentCap    *int   `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 to 100. Owner key only: leave it out, and the lane gets the project's settings.default_agent_cap (3 unless the owner changed it). An agent key or the web UI that names any other number gets 403 OWNER_KEY_REQUIRED."`
 	Coordinator string `json:"coordinator,omitempty" doc:"Who coordinates the lane: an agent id."`
 	// RequiresGateID is the gate that must be approved before the lane may
 	// start.
@@ -35,7 +35,7 @@ type UpdateLaneRequest struct {
 	// DetachSpec takes the lane out of its spec. The handler sets it when the
 	// body carries "spec_id": null.
 	DetachSpec  bool    `json:"-"`
-	AgentCap    *int    `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 or more."`
+	AgentCap    *int    `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 to 100. Owner key only: an agent key or the web UI that sends a number other than the lane's own gets 403 OWNER_KEY_REQUIRED. A change is written to the lane log."`
 	Coordinator *string `json:"coordinator,omitempty"`
 	// RequiresGateID changes the gate the lane waits on before it may start.
 	RequiresGateID *string `json:"requires_gate_id,omitempty" openapi:"nullable" expect:"a gate's display id or UUID, or null to lift the requirement" doc:"A gate of another lane of this project that the owner must approve before this lane may start, by display id or UUID, or null to lift the requirement. Only a planned lane takes it."`

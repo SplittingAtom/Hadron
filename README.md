@@ -210,7 +210,9 @@ Hadron assumes a trusted network. These rules govern the API:
   asks for `owner`. Only an owner key of the project can create, rotate or revoke an
   owner key; an agent key, and the web UI, which sends no key, get 403 with code
   `OWNER_KEY_REQUIRED`. Reopening a `done` or `cancelled` ticket
-  (`POST /tickets/{id}/reopen`, or `hadron reopen`) is owner-only too. Agent keys
+  (`POST /tickets/{id}/reopen`, or `hadron reopen`) is owner-only too, and so are
+  deciding a gate and setting an agent cap: a lane's `agent_cap` and the project's
+  `default_agent_cap`. Agent keys
   are managed as before, by any key of the project or the web UI. A project's first
   owner key is created on the server: see [Owner keys](#owner-keys).
 - **Reads need no key.** Without one, the project comes from the URL slug. Set
@@ -423,7 +425,9 @@ A coordinator that runs several sub-agents through a batch of tickets records it
 pipeline in Hadron. None of it is required: a project without lanes works as before.
 
 - **Lanes and waves.** A lane (`HDN-L1`) is a planned stretch of work with a goal, an agent
-  cap and a `next` line. Its waves (`HDN-L1-W1`) are batches of tickets in rank order. While
+  cap and a `next` line. The cap is the owner's: a new lane gets the project's
+  `default_agent_cap` setting (3 unless the owner changed it), and only an owner key changes
+  that setting or a lane's cap. An agent key and the web UI get 403 `OWNER_KEY_REQUIRED`. Its waves (`HDN-L1-W1`) are batches of tickets in rank order. While
   a wave is active, `GET /tickets/next` hands out its tickets first.
 - **Agent runs.** One record per sub-agent launch (`POST /runs`), ended with its outcome and
   token usage (`POST /runs/{id}/end`). A ticket's cost includes its ended runs. Starting a
@@ -476,10 +480,12 @@ the API's message and exits non-zero. A lane is named `HDN-L3`, a wave `HDN-L3-W
 by the UUID that `run start` prints.
 
 ```bash
-hadron lane new "Phase 2 API" --goal="Lanes recorded" --cap=3   # lane HDN-L3 created (planned, cap 3): Phase 2 API
+hadron lane new "Phase 2 API" --goal="Lanes recorded"   # lane HDN-L3 created (planned, cap 3): Phase 2 API. The cap is the project's default
 hadron lane ls --status=active
 hadron lane show HDN-L3                  # The lane, its waves and their tickets in rank order
-hadron lane edit HDN-L3 --cap=4          # Also --name, --goal, --spec, --coordinator; --cap needs an owner key
+hadron lane edit HDN-L3 --name="Phase 2" # Also --goal, --spec, --coordinator, --requires
+hadron lane edit HDN-L3 --cap=4          # Needs an owner key, as --cap on lane new does; the change is written to the lane log
+hadron settings set default-agent-cap 4  # Needs an owner key: the cap of lanes created from now on
 hadron lane start HDN-L3                 # planned -> active
 hadron lane next HDN-L3 "Merge wave 1, then plan wave 2"
 hadron lane log HDN-L3 "CI is slow today"          # A note; --kind=plan_change --reason="..." or --kind=decision --decision=CR-4
@@ -519,7 +525,8 @@ hadron decision ls --status=open
 `commit_sha=1234567` is sent as a string and `pr_number=41` as a number, and only the first `=`
 splits a pair, so a URL with a query string is taken whole. `hadron event` with no arguments
 lists the types and their fields. Starting a run in a lane that is at its agent cap still
-starts it, and prints the server's warning on a second line.
+starts it, and prints the server's warning at the end of the line
+(`; warning: over agent cap 3/2 in lane HDN-L3`).
 
 ### MCP Server (for Claude Code)
 

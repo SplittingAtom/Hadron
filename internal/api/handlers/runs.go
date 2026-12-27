@@ -68,7 +68,9 @@ func (h *RunHandler) Start(w http.ResponseWriter, r *http.Request) {
 		writeRunError(w, r, err, "failed to start the run")
 		return
 	}
-	writeJSON(w, r, http.StatusCreated, run)
+	// A run started over its lane's agent cap is recorded all the same, with
+	// the warning beside the run and in meta.warnings.
+	writeJSONWarning(w, r, http.StatusCreated, run, run.Warning)
 }
 
 // Update changes a run's label, model, worktree, branch or figures.

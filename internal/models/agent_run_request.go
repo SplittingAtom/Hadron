@@ -101,6 +101,8 @@ type AgentRunView struct {
 	// ran when it has ended.
 	DurationSeconds int64 `json:"duration_seconds"`
 	// Warning is set on the answer to POST /runs when the run was started
-	// with the lane already at its agent cap.
-	Warning string `json:"warning,omitempty"`
+	// with the lane already at its agent cap: "over agent cap 3/2 in lane
+	// HDN-L1", the runs now running over the cap. The same text is in
+	// meta.warnings.
+	Warning string `json:"warning,omitempty" doc:"Set on the answer to POST /runs when the run was started with its lane already at its agent cap: over agent cap 3/2 in lane HDN-L1 (3 running, a cap of 2). The same text is in meta.warnings."`
 }
