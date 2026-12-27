@@ -11,6 +11,15 @@ export function useTickets(slug: string, params?: Record<string, string>) {
   });
 }
 
+// Every ticket of the project, however many pages that takes.
+export function useAllTickets(slug: string) {
+  return useQuery({
+    queryKey: ["tickets", slug, "all"],
+    queryFn: () => tickets.listAll(slug),
+    enabled: !!slug,
+  });
+}
+
 export function useTicketsPaginated(slug: string, params?: Record<string, string>) {
   return useQuery<PaginatedData<Ticket>>({
     queryKey: ["tickets-paginated", slug, params],

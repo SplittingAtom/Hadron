@@ -25,6 +25,17 @@ var deferredTicketFilters = [][2]string{
 
 const maxTicketQuery = 500
 
+// ticketFilterParams are the query parameters parseTicketFilter reads. A name
+// that is not here never reaches it: StrictQuery refuses the request. The
+// deferred filters are listed so that they get their own answer.
+var ticketFilterParams = params(
+	"status", "type", "ticket_type", "priority", "spec_id", "sub_project_id", "assigned_to",
+	"label", "search", "q",
+	"created_after", "created_before", "closed_after", "closed_before", "updated_after",
+	"sort", "order",
+	"stage", "wave", "lane",
+)
+
 // parseTicketFilter reads the ticket filters and the sort from the query
 // string. GET /tickets, /tickets/count and /tickets/summary share it. An error
 // names the parameter and says what was expected.

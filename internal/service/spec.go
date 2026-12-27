@@ -80,7 +80,11 @@ func (s *SpecService) Transition(ctx context.Context, projectID, specID uuid.UUI
 		}
 	}
 	if !allowed {
-		return fmt.Errorf("invalid transition from %s to %s", spec.Status, req.Status)
+		if len(valid) == 0 {
+			return fmt.Errorf("invalid transition from %s to %s: a %s spec does not change status", spec.Status, req.Status, spec.Status)
+		}
+		return fmt.Errorf("invalid transition from %s to %s; from %s a spec can move to %s",
+			spec.Status, req.Status, spec.Status, joinValues(valid))
 	}
 
 	if req.Status == models.SpecStatusApproved && req.ApprovedBy == "" {

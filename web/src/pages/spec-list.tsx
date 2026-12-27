@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useSpecs, useCreateSpec } from "@/hooks/use-specs";
-import { useTickets } from "@/hooks/use-tickets";
+import { useAllTickets } from "@/hooks/use-tickets";
 import { TicketStatusStrip } from "@/components/shared/ticket-status-strip";
 import type { Ticket } from "@/lib/types";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,7 +26,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Plus, FileText } from "lucide-react";
-import type { SpecStatus } from "@/lib/types";
 
 const statusOptions: Array<{ value: string; label: string }> = [
   { value: "all", label: "All Statuses" },
@@ -43,7 +42,7 @@ export function SpecListPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data: specList, isLoading, error, refetch } = useSpecs(slug!, params);
-  const { data: allTickets } = useTickets(slug!, { per_page: "500" });
+  const { data: allTickets } = useAllTickets(slug!);
   const createMutation = useCreateSpec();
 
   const ticketsBySpec = useMemo(() => {
@@ -81,7 +80,6 @@ export function SpecListPage() {
           goals: [],
           architecture: "",
           acceptance_criteria: [],
-          status: "draft" as SpecStatus,
           author: author.trim() || "unknown",
         },
       },

@@ -23,14 +23,13 @@ func NewProjectHandler(svc *service.ProjectService) *ProjectHandler {
 
 func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req models.CreateProjectRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
 	result, err := h.svc.Create(r.Context(), req)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 
@@ -67,8 +66,7 @@ func (h *ProjectHandler) Get(w http.ResponseWriter, r *http.Request) {
 func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	var req models.UpdateProjectRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -78,7 +76,7 @@ func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to update project")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, project)
@@ -91,7 +89,7 @@ func (h *ProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to delete project")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -117,8 +115,7 @@ func (h *ProjectHandler) ListKeys(w http.ResponseWriter, r *http.Request) {
 func (h *ProjectHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	var req models.CreateAPIKeyRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -132,7 +129,7 @@ func (h *ProjectHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, repository.ErrDuplicateKeyName):
 			writeError(w, r, http.StatusConflict, "DUPLICATE_KEY_NAME", err.Error())
 		default:
-			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+			writeRefusal(w, r, err)
 		}
 		return
 	}

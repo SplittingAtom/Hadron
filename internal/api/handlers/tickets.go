@@ -1,9 +1,7 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,7 +36,23 @@ func (h *TicketHandler) resolveTicketID(r *http.Request, projectID uuid.UUID) (u
 // POST /tickets, and tickets have no wave yet. They are refused rather than
 // ignored: a ticket created without the placement that was asked for reads as
 // a ticket that was placed.
-var deferredCreateFields = []string{"wave", "wave_id", "wave_position", "lane", "lane_id"}
+var deferredCreateFields = refuseFields(
+	"placing a ticket in a wave is not available yet; it arrives with lanes and waves. Leave the field out to create the ticket",
+	"wave", "wave_id", "wave_position", "lane", "lane_id")
+
+// refusedUpdateFields are ticket fields PATCH does not change, with where to
+// change them instead.
+var refusedUpdateFields = map[string]string{
+	"status": "status cannot be changed via PATCH — use POST /tickets/{id}/transition instead",
+}
+
+func refuseFields(reason string, names ...string) map[string]string {
+	refused := make(map[string]string, len(names))
+	for _, name := range names {
+		refused[name] = reason
+	}
+	return refused
+}
 
 func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 	project := middleware.GetProject(r.Context())
@@ -47,24 +61,8 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The body is decoded twice: once for its fields, once for their names,
-	// so that a field which cannot be honoured yet is refused, not dropped.
-	var raw json.RawMessage
 	var req models.CreateTicketRequest
-	var sent map[string]json.RawMessage
-	if err := decodeJSON(r, &raw); err != nil || json.Unmarshal(raw, &sent) != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
-		return
-	}
-	for _, field := range deferredCreateFields {
-		if _, present := sent[field]; present {
-			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST",
-				field+": placing a ticket in a wave is not available yet; it arrives with lanes and waves. Leave the field out to create the ticket")
-			return
-		}
-	}
-	if err := json.Unmarshal(raw, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if _, ok := decodeBodyFields(w, r, &req, deferredCreateFields); !ok {
 		return
 	}
 
@@ -78,7 +76,7 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 		if writeDeleted(w, r, err) {
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 
@@ -185,7 +183,10 @@ func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.LinkTicketRequest
-	if err := decodeJSON(r, &req); err != nil || req.TicketID == "" {
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.TicketID == "" {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "ticket_id and link_type are required")
 		return
 	}
@@ -204,13 +205,13 @@ func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 
 	ticket, err := h.svc.GetByID(r.Context(), project.ID, sourceID)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to get ticket")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
@@ -245,7 +246,7 @@ func (h *TicketHandler) RemoveLink(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "link not found")
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -302,7 +303,7 @@ func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to get ticket")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
@@ -321,31 +322,15 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Decode into a raw map first to check for disallowed fields
-	var raw map[string]any
-	if err := decodeJSON(r, &raw); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
-		return
-	}
-	if _, hasStatus := raw["status"]; hasStatus {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "status cannot be changed via PATCH — use POST /tickets/{id}/transition instead")
-		return
-	}
-
-	detachSpec, err := checkSpecID(raw)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
-		return
-	}
-
-	// Re-marshal into the typed request
-	rawBytes, _ := json.Marshal(raw)
+	// "spec_id": null takes the ticket out of its spec; leaving spec_id out
+	// leaves the spec alone. The decoded request cannot tell the two apart,
+	// so the fields that were sent are read as well.
 	var req models.UpdateTicketRequest
-	if err := json.Unmarshal(rawBytes, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	sent, ok := decodeBodyFields(w, r, &req, refusedUpdateFields)
+	if !ok {
 		return
 	}
-	req.DetachSpec = detachSpec
+	req.DetachSpec = string(sent["spec_id"]) == "null"
 
 	ticket, err := h.svc.Update(r.Context(), project.ID, ticketID, req)
 	if err != nil {
@@ -361,35 +346,10 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to update ticket")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
-}
-
-// checkSpecID looks at the spec_id of a PATCH body before it is decoded. A
-// spec has no id but its UUID. It reports true when the body carries
-// "spec_id": null, which takes the ticket out of its spec; a body without
-// spec_id leaves the spec alone.
-func checkSpecID(raw map[string]any) (detach bool, err error) {
-	value, present := raw["spec_id"]
-	if !present {
-		return false, nil
-	}
-	if value == nil {
-		return true, nil
-	}
-	text, isString := value.(string)
-	if _, parseErr := uuid.Parse(text); !isString || parseErr != nil {
-		return false, fmt.Errorf("spec_id: expected the UUID of a spec, or null to take the ticket out of its spec, got %v", jsonText(value))
-	}
-	return false, nil
-}
-
-// jsonText renders a decoded JSON value the way it was sent.
-func jsonText(value any) string {
-	b, _ := json.Marshal(value)
-	return string(b)
 }
 
 func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
@@ -406,8 +366,7 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.TransitionTicketRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -416,7 +375,7 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		if writeDeleted(w, r, err) {
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 
@@ -463,7 +422,7 @@ func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to delete ticket")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -496,7 +455,7 @@ func (h *TicketHandler) GetNext(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "no ready tickets found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to find the next ticket")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
@@ -516,8 +475,7 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.ClaimTicketRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -531,7 +489,7 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusConflict, "CONFLICT", err.Error())
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
@@ -551,8 +509,7 @@ func (h *TicketHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.CompleteTicketRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -561,7 +518,7 @@ func (h *TicketHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		if writeDeleted(w, r, err) {
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
@@ -581,8 +538,7 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.ReportCostRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -600,7 +556,7 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to record cost")
 		return
 	}
 	// "status" is what the endpoint has always returned; "cost" is the
@@ -624,8 +580,7 @@ func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) 
 	criterionID := chi.URLParam(r, "criterionID")
 
 	var req models.ReportCriterionRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -637,7 +592,7 @@ func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) 
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to record criterion")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
@@ -657,8 +612,7 @@ func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.PostNotesRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -670,7 +624,7 @@ func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to save notes")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
@@ -690,8 +644,7 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.AppendLogRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -709,7 +662,7 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to append to the log")
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, entry)
@@ -734,7 +687,7 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to read the log")
 		return
 	}
 
@@ -747,7 +700,7 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	entries, total, err := h.svc.GetLog(r.Context(), ticketID, kinds, params)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to read the log")
 		return
 	}
 	if entries == nil {

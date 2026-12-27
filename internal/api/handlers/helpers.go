@@ -3,10 +3,12 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/service"
 )
@@ -57,11 +59,8 @@ func writePaginated(w http.ResponseWriter, r *http.Request, items any, total int
 	writeJSON(w, r, http.StatusOK, data)
 }
 
-func decodeJSON(r *http.Request, v any) error {
-	defer r.Body.Close()
-	return json.NewDecoder(r.Body).Decode(v)
-}
-
+// parsePagination reads page and per_page. StrictQuery has already refused a
+// value outside their range, so what is left is a valid number or nothing.
 func parsePagination(r *http.Request) models.PaginationParams {
 	p := models.DefaultPagination()
 	if v := r.URL.Query().Get("page"); v != "" {
@@ -70,7 +69,7 @@ func parsePagination(r *http.Request) models.PaginationParams {
 		}
 	}
 	if v := r.URL.Query().Get("per_page"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 200 {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= MaxPerPage {
 			p.PerPage = n
 		}
 	}
@@ -86,4 +85,43 @@ func writeDeleted(w http.ResponseWriter, r *http.Request, err error) bool {
 	}
 	writeError(w, r, http.StatusConflict, "DELETED", err.Error())
 	return true
+}
+
+// writeInternal answers 500 with a fixed message and logs the cause. The
+// cause is not sent: it can hold database text, which is no use to a client
+// and says more about the server than it should.
+func writeInternal(w http.ResponseWriter, r *http.Request, err error, message string) {
+	slog.Error(message,
+		"error", err,
+		"method", r.Method,
+		"path", r.URL.Path,
+		"request_id", w.Header().Get("X-Request-ID"),
+	)
+	writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", message)
+}
+
+// writeRefusal answers 400 with the reason a service gave for refusing a
+// request. A service's own errors are written for the caller. An error that
+// came up from the database is not: it is answered in fixed words, 400 when
+// the request broke a rule the database holds and 500 otherwise.
+func writeRefusal(w http.ResponseWriter, r *http.Request, err error) {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+	message := ""
+	switch pgErr.Code {
+	case "23503": // foreign_key_violation
+		message = "the request refers to a record that does not exist in this project"
+	case "23505": // unique_violation
+		message = "a record with the same unique value (a slug, code or name) already exists"
+	case "23502", "23514", "22P02", "22001": // not_null, check, invalid text, too long
+		message = "a field holds a value the server cannot store: it is missing, too long or not one of the allowed values"
+	default:
+		writeInternal(w, r, err, "the request could not be carried out")
+		return
+	}
+	slog.Warn("request refused by the database", "error", err, "method", r.Method, "path", r.URL.Path)
+	writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", message)
 }

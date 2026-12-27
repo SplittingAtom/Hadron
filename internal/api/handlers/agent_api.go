@@ -204,6 +204,18 @@ A value a filter cannot use is 400, with a message naming the parameter and what
 
 ` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. Counts by lane and by wave are not available yet. Both leave deleted tickets out.
 
+## Errors and strict inputs
+
+An error is ` + "`" + `{"error": {"code", "message"}}` + "`" + `. A request the server cannot accept is 400 ` + "`" + `BAD_REQUEST` + "`" + `, and the message starts with the field or parameter at fault and says what it expects:
+
+- A body field of the wrong shape: ` + "`" + `acceptance_criteria[0]: expected {id, description, passed?}, got a string` + "`" + ` (a question mark marks a field that may be left out).
+- A value outside an enum lists the valid ones: ` + "`" + `priority: "urgent" is not a valid priority; valid values are critical, high, medium, low` + "`" + `.
+- A body field or query parameter the endpoint does not take is refused, not ignored, and the message lists the ones it takes: ` + "`" + `colour: unknown field; accepted fields are ...` + "`" + `. Names are case-sensitive.
+- ` + "`" + `per_page` + "`" + ` is 1 to 200 and ` + "`" + `page` + "`" + ` starts at 1; a value outside a range is refused, not replaced by a default.
+- A body that is empty, not JSON (the message gives the line and column) or more than one JSON value is refused. ` + "`" + `null` + "`" + ` for a field is the same as leaving it out, except ` + "`" + `spec_id` + "`" + ` in a PATCH.
+
+Fix what the message names and send the request again; nothing was written.
+
 ## Status flow
 
 ` + "```" + `
