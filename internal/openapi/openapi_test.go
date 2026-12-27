@@ -643,3 +643,61 @@ func TestParameterWithARange(t *testing.T) {
 		t.Errorf("the range is not in the JSON: %s", raw)
 	}
 }
+
+type payload map[string]any
+
+type circle struct {
+	Radius int `json:"radius" openapi:"required"`
+}
+
+type square struct {
+	Side  int    `json:"side" openapi:"required"`
+	Label string `json:"label,omitempty"`
+}
+
+type drawing struct {
+	Kind  string  `json:"kind"`
+	Shape payload `json:"shape" doc:"The fields of the kind."`
+}
+
+// A type with variants is anyOf the structs it can be, as a request and as a
+// response, and a value conforms when it fits one of them.
+func TestReflectorVariants(t *testing.T) {
+	cfg := testConfig()
+	cfg.Variants = map[reflect.Type][]reflect.Type{TypeOf[payload](): {TypeOf[circle](), TypeOf[square]()}}
+	doc, r := Build(cfg, []Operation{
+		{Method: "POST", Path: "/api/v1/drawings", Access: AccessWrite, Body: TypeOf[drawing](), Success: 201, Data: TypeOf[drawing]()},
+	})
+	if len(r.Problems) != 0 {
+		t.Fatalf("problems = %v", r.Problems)
+	}
+	for _, name := range []string{"OpenapidrawingInput", "Openapidrawing"} {
+		shape := r.Schemas()[name].Properties["shape"]
+		if shape == nil || len(shape.AnyOf) != 2 || shape.Description != "The fields of the kind." || shape.Type != "" {
+			t.Fatalf("%s.shape = %+v", name, shape)
+		}
+		for what, c := range map[string]struct {
+			value any
+			ok    bool
+		}{
+			"the first variant":                   {map[string]any{"radius": 2.0}, true},
+			"the second variant":                  {map[string]any{"side": 2.0, "label": "a"}, true},
+			"neither":                             {map[string]any{"depth": 2.0}, false},
+			"a variant's field of the wrong type": {map[string]any{"radius": "wide"}, false},
+			"not an object":                       {"round", false},
+		} {
+			if problems := doc.Conforms(shape, c.value); (len(problems) == 0) != c.ok {
+				t.Errorf("%s, %s: problems = %v, want ok = %v", name, what, problems, c.ok)
+			}
+		}
+	}
+	// A request field is not nullable unless it says so.
+	if problems := doc.Conforms(r.Schemas()["OpenapidrawingInput"].Properties["shape"], nil); len(problems) == 0 {
+		t.Error("null fits the request's shape")
+	}
+	// Without variants the type is the map it is.
+	plain := NewReflector()
+	if s := plain.Request(TypeOf[payload]()); s.Type != "object" || len(s.AnyOf) != 0 {
+		t.Errorf("without variants: %+v", s)
+	}
+}

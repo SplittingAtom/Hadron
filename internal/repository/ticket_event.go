@@ -36,6 +36,11 @@ func scanTicketEvent(row pgx.Row, e *models.TicketEvent) error {
 	return nil
 }
 
+// querier is what a pool and a transaction have in common.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // Create stores an event, unless the ticket already has the same one
 // (models.TicketEvent.DedupeKey says what "the same" is). created is false
 // when it was a duplicate; e then holds the event that was stored first, with
@@ -45,6 +50,41 @@ func scanTicketEvent(row pgx.Row, e *models.TicketEvent) error {
 // The check is the insert itself, against a unique index, so two reports of
 // one event that arrive together still leave one row.
 func (r *TicketEventRepo) Create(ctx context.Context, e *models.TicketEvent) (created bool, err error) {
+	return createTicketEvent(ctx, r.pool, e)
+}
+
+// Record is Create for an event that is also written to the ticket's
+// execution log, in one transaction: an event that is stored has its log
+// entry, and a duplicate writes neither. mirror builds the entry from the
+// event as it was stored.
+func (r *TicketEventRepo) Record(ctx context.Context, e *models.TicketEvent, mirror func(*models.TicketEvent) *models.ExecutionLogEntry) (created bool, err error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+
+	created, err = createTicketEvent(ctx, tx, e)
+	if err != nil {
+		return false, err
+	}
+	if created {
+		entry := mirror(e)
+		metadataJSON, err := json.Marshal(entry.Metadata)
+		if err != nil {
+			return false, fmt.Errorf("marshal log metadata: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
+			 VALUES ($1, $2, $3, $4, $5, $6)`,
+			e.TicketID, entry.Attempt, entry.EventType, string(entry.Kind), entry.Message, metadataJSON); err != nil {
+			return false, err
+		}
+	}
+	return created, tx.Commit(ctx)
+}
+
+func createTicketEvent(ctx context.Context, q querier, e *models.TicketEvent) (created bool, err error) {
 	if e.Source == "" {
 		e.Source = models.EventSourceCoordinator
 	}
@@ -56,16 +96,27 @@ func (r *TicketEventRepo) Create(ctx context.Context, e *models.TicketEvent) (cr
 	if err != nil {
 		return false, fmt.Errorf("marshal event data: %w", err)
 	}
-	var dedupeKey *string
-	if key := e.DedupeKey(); key != "" {
-		dedupeKey = &key
-	}
 	var occurredAt any // NULL takes the column default, now
 	if !e.OccurredAt.IsZero() {
 		occurredAt = e.OccurredAt
 	}
 
-	err = scanTicketEvent(r.pool.QueryRow(ctx,
+	// A queueing and a drop are told apart by what came before them; see
+	// models.TicketEvent.QueueRound.
+	if counterpart := queueCounterpart(e.Type); counterpart != "" {
+		if err := q.QueryRow(ctx,
+			`SELECT count(*) FROM ticket_events
+			  WHERE ticket_id = $1 AND type = $2 AND occurred_at <= COALESCE($3, NOW())`,
+			e.TicketID, string(counterpart), occurredAt).Scan(&e.QueueRound); err != nil {
+			return false, err
+		}
+	}
+	var dedupeKey *string
+	if key := e.DedupeKey(); key != "" {
+		dedupeKey = &key
+	}
+
+	err = scanTicketEvent(q.QueryRow(ctx,
 		`INSERT INTO ticket_events (ticket_id, lane_id, wave_id, run_id, type, occurred_at, source, data, dedupe_key)
 		 VALUES ($1, $2, $3, $4, $5, COALESCE($6, NOW()), $7, $8, $9)
 		 ON CONFLICT (ticket_id, type, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
@@ -79,12 +130,25 @@ func (r *TicketEventRepo) Create(ctx context.Context, e *models.TicketEvent) (cr
 		return false, err
 	}
 	// The insert met an event with the same key and wrote nothing.
-	err = scanTicketEvent(r.pool.QueryRow(ctx,
+	err = scanTicketEvent(q.QueryRow(ctx,
 		`SELECT `+ticketEventColumns+` FROM ticket_events
 		  WHERE ticket_id = $1 AND type = $2 AND dedupe_key = $3`,
 		e.TicketID, string(e.Type), dedupeKey,
 	), e)
 	return false, err
+}
+
+// queueCounterpart is the event type whose count places a merge_queued or a
+// merge_dropped event: each is counted against the other. Empty for any
+// other type.
+func queueCounterpart(t models.EventType) models.EventType {
+	switch t {
+	case models.EventTypeMergeQueued:
+		return models.EventTypeMergeDropped
+	case models.EventTypeMergeDropped:
+		return models.EventTypeMergeQueued
+	}
+	return ""
 }
 
 // ListByTicket returns a ticket's events, oldest first.
@@ -95,8 +159,87 @@ func (r *TicketEventRepo) ListByTicket(ctx context.Context, ticketID uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	return collectTicketEvents(rows)
+}
 
+// ListPage returns one page of a ticket's events, oldest first, and how many
+// there are in all. With types it returns only events of those types.
+func (r *TicketEventRepo) ListPage(ctx context.Context, ticketID uuid.UUID, types []models.EventType, params models.PaginationParams) ([]models.TicketEvent, int, error) {
+	// An empty array means no filter.
+	filter := make([]string, len(types))
+	for i, t := range types {
+		filter[i] = string(t)
+	}
+	const where = ` FROM ticket_events WHERE ticket_id = $1 AND (cardinality($2::text[]) = 0 OR type = ANY($2::text[]))`
+
+	var total int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*)`+where, ticketID, filter).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+ticketEventColumns+where+` ORDER BY occurred_at, created_at, id LIMIT $3 OFFSET $4`,
+		ticketID, filter, params.PerPage, params.Offset())
+	if err != nil {
+		return nil, 0, err
+	}
+	events, err := collectTicketEvents(rows)
+	return events, total, err
+}
+
+// latestEventOrder puts a ticket's latest event first: the one that occurred
+// last, and of two that occurred together the one reported last.
+const latestEventOrder = `occurred_at DESC, created_at DESC, id DESC`
+
+// Latest returns the ticket's latest event, or pgx.ErrNoRows when it has
+// none. A ticket's stage is derived from it.
+func (r *TicketEventRepo) Latest(ctx context.Context, ticketID uuid.UUID) (*models.TicketEvent, error) {
+	e := &models.TicketEvent{}
+	if err := scanTicketEvent(r.pool.QueryRow(ctx,
+		`SELECT `+ticketEventColumns+` FROM ticket_events WHERE ticket_id = $1
+		  ORDER BY `+latestEventOrder+` LIMIT 1`, ticketID), e); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// LatestByTickets is Latest for many tickets in one query, for a list. A
+// ticket without events is absent from the map.
+func (r *TicketEventRepo) LatestByTickets(ctx context.Context, ticketIDs []uuid.UUID) (map[uuid.UUID]models.TicketEvent, error) {
+	latest := map[uuid.UUID]models.TicketEvent{}
+	if len(ticketIDs) == 0 {
+		return latest, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT DISTINCT ON (ticket_id) `+ticketEventColumns+` FROM ticket_events
+		  WHERE ticket_id = ANY($1) ORDER BY ticket_id, `+latestEventOrder, ticketIDs)
+	if err != nil {
+		return nil, err
+	}
+	events, err := collectTicketEvents(rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range events {
+		latest[e.TicketID] = e
+	}
+	return latest, nil
+}
+
+// OpenWave returns the wave the ticket is in now, and that wave's lane: the
+// one wave of the ticket that is not closed or cancelled. Both are nil for a
+// ticket that is in no open wave.
+func (r *TicketEventRepo) OpenWave(ctx context.Context, ticketID uuid.UUID) (laneID, waveID *uuid.UUID, err error) {
+	err = r.pool.QueryRow(ctx,
+		`SELECT w.lane_id, w.id FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id
+		  WHERE wt.ticket_id = $1 AND wt.wave_open`, ticketID).Scan(&laneID, &waveID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, nil
+	}
+	return laneID, waveID, err
+}
+
+func collectTicketEvents(rows pgx.Rows) ([]models.TicketEvent, error) {
+	defer rows.Close()
 	events := []models.TicketEvent{}
 	for rows.Next() {
 		var e models.TicketEvent
