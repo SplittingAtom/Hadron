@@ -111,7 +111,7 @@ func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision) (*models.
 
 	if d.SupersedesID != nil {
 		tag, err := tx.Exec(ctx,
-			`UPDATE decisions SET superseded_at = NOW(), updated_at = NOW()
+			`UPDATE decisions SET superseded_at = NOW()
 			 WHERE id = $1 AND project_id = $2 AND superseded_at IS NULL`,
 			*d.SupersedesID, d.ProjectID)
 		if err != nil {
@@ -160,7 +160,7 @@ func nullable(s string) *string {
 func (r *DecisionRepo) Answer(ctx context.Context, projectID, id uuid.UUID, chosen, note, decidedBy string, decidedAt time.Time, recordedBy string) (bool, error) {
 	tag, err := r.pool.Exec(ctx,
 		`UPDATE decisions
-		 SET chosen = $3, note = $4, decided_by = $5, decided_at = $6, recorded_by = $7, updated_at = NOW()
+		 SET chosen = $3, note = $4, decided_by = $5, decided_at = $6, recorded_by = $7
 		 WHERE id = $1 AND project_id = $2 AND chosen IS NULL AND superseded_at IS NULL`,
 		id, projectID, chosen, nullable(note), decidedBy, decidedAt, recordedBy)
 	if err != nil {
@@ -274,13 +274,15 @@ func (r *DecisionRepo) CountOpen(ctx context.Context, projectID uuid.UUID) (int,
 
 // ListForTicket returns the current decisions, open and decided, that bear on
 // a ticket, oldest first: the ones about the ticket itself, about its spec,
-// and about a lane that has the ticket in one of its waves.
+// and about a lane that has the ticket in one of its waves. A cancelled wave
+// does not count: the ticket was planned there and not worked there.
 func (r *DecisionRepo) ListForTicket(ctx context.Context, projectID, ticketID uuid.UUID) ([]models.Decision, error) {
 	return r.query(ctx,
 		decisionSelect+`WHERE d.project_id = $1 AND d.superseded_at IS NULL AND (
 			d.ticket_id = $2
 			OR d.spec_id = (SELECT spec_id FROM tickets WHERE id = $2 AND project_id = $1)
-			OR d.lane_id IN (SELECT w.lane_id FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id WHERE wt.ticket_id = $2)
+			OR d.lane_id IN (SELECT w.lane_id FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id
+			                  WHERE wt.ticket_id = $2 AND w.status <> 'cancelled')
 		 )
 		 ORDER BY d.created_at, d.id`,
 		projectID, ticketID)

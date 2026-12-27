@@ -48,8 +48,14 @@ CREATE INDEX idx_decisions_ticket ON decisions(ticket_id) WHERE ticket_id IS NOT
 CREATE INDEX idx_decisions_spec ON decisions(spec_id) WHERE spec_id IS NOT NULL;
 CREATE INDEX idx_decisions_lane ON decisions(lane_id) WHERE lane_id IS NOT NULL;
 
+CREATE TRIGGER trg_decisions_updated_at
+    BEFORE UPDATE ON decisions FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
 -- A lane log entry of kind decision names its record. Migration 015 created
--- the column; the table it points at exists only now.
+-- the column; the table it points at exists only now. There are no decisions
+-- yet, so a value already in the column names nothing and is cleared, or the
+-- foreign key could not be added.
+UPDATE lane_log SET decision_id = NULL WHERE decision_id IS NOT NULL;
 ALTER TABLE lane_log
     ADD CONSTRAINT lane_log_decision_id_fkey FOREIGN KEY (decision_id) REFERENCES decisions(id) ON DELETE SET NULL;
 CREATE INDEX idx_lane_log_decision ON lane_log(decision_id) WHERE decision_id IS NOT NULL;

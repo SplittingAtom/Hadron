@@ -16,8 +16,10 @@ type Enum interface {
 }
 
 // Efforts, LinkTypes, SpecStatuses and SuggestionStatuses list every value of
-// their enum. TicketStatuses, TicketTypes and Priorities are in ticket.go,
-// LogKinds in log_kind.go and DecisionStatuses in decision.go.
+// their enum. TicketStatuses, TicketTypes and Priorities are in ticket.go and
+// LogKinds in log_kind.go. LaneStatuses, WaveStatuses and LaneLogKinds are in
+// lane.go, RunRoles and RunStatuses in agent_run.go, and EventTypes and
+// EventSources in ticket_event.go. DecisionStatuses are in decision.go.
 var (
 	Efforts            = []Effort{EffortTrivial, EffortSmall, EffortMedium, EffortLarge, EffortEpic}
 	LinkTypes          = []TicketLinkType{LinkTypeDuplicates, LinkTypeSupersedes, LinkTypeRelated}
@@ -51,6 +53,27 @@ func (SuggestionStatus) EnumValues() []string { return enumStrings(SuggestionSta
 
 func (LogKind) EnumName() string     { return "log kind" }
 func (LogKind) EnumValues() []string { return enumStrings(LogKinds) }
+
+func (LaneStatus) EnumName() string     { return "lane status" }
+func (LaneStatus) EnumValues() []string { return enumStrings(LaneStatuses) }
+
+func (WaveStatus) EnumName() string     { return "wave status" }
+func (WaveStatus) EnumValues() []string { return enumStrings(WaveStatuses) }
+
+func (LaneLogKind) EnumName() string     { return "lane log kind" }
+func (LaneLogKind) EnumValues() []string { return enumStrings(LaneLogKinds) }
+
+func (RunRole) EnumName() string     { return "run role" }
+func (RunRole) EnumValues() []string { return enumStrings(RunRoles) }
+
+func (RunStatus) EnumName() string     { return "run status" }
+func (RunStatus) EnumValues() []string { return enumStrings(RunStatuses) }
+
+func (EventType) EnumName() string     { return "event type" }
+func (EventType) EnumValues() []string { return enumStrings(EventTypes) }
+
+func (EventSource) EnumName() string     { return "event source" }
+func (EventSource) EnumValues() []string { return enumStrings(EventSources) }
 
 func enumStrings[T ~string](values []T) []string {
 	out := make([]string, len(values))

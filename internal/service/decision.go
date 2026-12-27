@@ -466,7 +466,8 @@ func (s *DecisionService) CountOpen(ctx context.Context, projectID uuid.UUID) (i
 
 // ListForTicket returns the current decisions that bear on a ticket, open
 // and decided, oldest first: those about the ticket, about its spec, and
-// about a lane that has the ticket in a wave. A ticket's brief shows them.
+// about a lane that has the ticket in a wave that was not cancelled. A
+// ticket's brief shows them.
 func (s *DecisionService) ListForTicket(ctx context.Context, projectID, ticketID uuid.UUID) ([]models.Decision, error) {
 	return s.repo.ListForTicket(ctx, projectID, ticketID)
 }

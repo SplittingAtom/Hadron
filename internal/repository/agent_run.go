@@ -1,0 +1,131 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/splittingatom/hadron/internal/models"
+)
+
+// AgentRunRepo reads and writes agent runs.
+type AgentRunRepo struct {
+	pool *pgxpool.Pool
+}
+
+func NewAgentRunRepo(pool *pgxpool.Pool) *AgentRunRepo {
+	return &AgentRunRepo{pool: pool}
+}
+
+const agentRunColumns = `id, project_id, lane_id, wave_id, ticket_id, role, model, label, parent_run_id,
+	worktree, branch, status, outcome, resumed_from, started_at, ended_at,
+	tokens_in, tokens_out, dollars::float8, estimated, created_at, updated_at`
+
+func scanAgentRun(row pgx.Row) (*models.AgentRun, error) {
+	run := &models.AgentRun{}
+	err := row.Scan(&run.ID, &run.ProjectID, &run.LaneID, &run.WaveID, &run.TicketID, &run.Role, &run.Model,
+		&run.Label, &run.ParentRunID, &run.Worktree, &run.Branch, &run.Status, &run.Outcome, &run.ResumedFrom,
+		&run.StartedAt, &run.EndedAt, &run.TokensIn, &run.TokensOut, &run.Dollars, &run.Estimated,
+		&run.CreatedAt, &run.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// Create stores a new run and fills in its id and times. It writes every
+// field of run except those: an empty role is implementer, an empty status is
+// running, and a zero started_at is now. Estimated is stored as it is given,
+// so a caller that takes it from a request applies the request's default
+// (estimated unless it says measured) first.
+func (r *AgentRunRepo) Create(ctx context.Context, projectID uuid.UUID, run *models.AgentRun) error {
+	if run.Role == "" {
+		run.Role = models.RunRoleImplementer
+	}
+	if run.Status == "" {
+		run.Status = models.RunStatusRunning
+	}
+	var startedAt any // NULL takes the column default, now
+	if !run.StartedAt.IsZero() {
+		startedAt = run.StartedAt
+	}
+	run.ProjectID = projectID
+	return r.pool.QueryRow(ctx,
+		`INSERT INTO agent_runs (project_id, lane_id, wave_id, ticket_id, role, model, label, parent_run_id,
+			worktree, branch, status, outcome, resumed_from, started_at, ended_at,
+			tokens_in, tokens_out, dollars, estimated)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, NOW()), $15,
+			$16, $17, $18, $19)
+		 RETURNING id, started_at, created_at, updated_at`,
+		projectID, run.LaneID, run.WaveID, run.TicketID, string(run.Role), run.Model, run.Label, run.ParentRunID,
+		run.Worktree, run.Branch, string(run.Status), run.Outcome, run.ResumedFrom, startedAt, run.EndedAt,
+		run.TokensIn, run.TokensOut, run.Dollars, run.Estimated,
+	).Scan(&run.ID, &run.StartedAt, &run.CreatedAt, &run.UpdatedAt)
+}
+
+// GetByID returns one of the project's runs, or pgx.ErrNoRows.
+func (r *AgentRunRepo) GetByID(ctx context.Context, projectID, id uuid.UUID) (*models.AgentRun, error) {
+	return scanAgentRun(r.pool.QueryRow(ctx,
+		`SELECT `+agentRunColumns+` FROM agent_runs WHERE project_id = $1 AND id = $2`, projectID, id))
+}
+
+// AgentRunFilter narrows a list of runs. A nil or empty field does not
+// filter.
+type AgentRunFilter struct {
+	LaneID   *uuid.UUID
+	WaveID   *uuid.UUID
+	TicketID *uuid.UUID
+	Status   models.RunStatus
+}
+
+// List returns the project's runs that match the filter, newest first, and
+// how many match in all.
+func (r *AgentRunRepo) List(ctx context.Context, projectID uuid.UUID, f AgentRunFilter, params models.PaginationParams) ([]models.AgentRun, int, error) {
+	where := []string{`project_id = $1`}
+	args := []any{projectID}
+	add := func(column string, value any) {
+		args = append(args, value)
+		where = append(where, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	if f.LaneID != nil {
+		add("lane_id", *f.LaneID)
+	}
+	if f.WaveID != nil {
+		add("wave_id", *f.WaveID)
+	}
+	if f.TicketID != nil {
+		add("ticket_id", *f.TicketID)
+	}
+	if f.Status != "" {
+		add("status", string(f.Status))
+	}
+	cond := strings.Join(where, " AND ")
+
+	var total int
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM agent_runs WHERE `+cond, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, params.PerPage, params.Offset())
+	rows, err := r.pool.Query(ctx,
+		fmt.Sprintf(`SELECT %s FROM agent_runs WHERE %s ORDER BY started_at DESC, id LIMIT $%d OFFSET $%d`,
+			agentRunColumns, cond, len(args)-1, len(args)),
+		args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	runs := []models.AgentRun{}
+	for rows.Next() {
+		run, err := scanAgentRun(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		runs = append(runs, *run)
+	}
+	return runs, total, rows.Err()
+}

@@ -28,6 +28,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"012_soft_delete":                nil,
 	"013_execution_log_kind":         nil, // new column; an older log entry takes the default kind, info
 	"014_cost_measured_estimated":    markCostsEstimated,
+	"015_lanes_waves_runs_events":    nil, // new tables and a counter; an older project has no lanes and starts numbering them at 1
 	"016_decisions":                  nil, // new table; an older export has no decisions
 }
 

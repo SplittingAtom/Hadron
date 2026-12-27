@@ -682,6 +682,16 @@ func TestDecisionsForLaterWork(t *testing.T) {
 		t.Fatalf("put the ticket in a wave: %v", err)
 	}
 
+	// It was planned in a wave of the third lane, which was cancelled.
+	cancelledLane, _ := ts.newLane(p, 3)
+	if _, err := testPool.Exec(ctx,
+		`WITH wave AS (INSERT INTO waves (lane_id, seq, status) VALUES ($1, 1, 'cancelled') RETURNING id)
+		 INSERT INTO wave_tickets (wave_id, ticket_id) SELECT wave.id, $2 FROM wave`,
+		cancelledLane, ticket.ID); err != nil {
+		t.Fatalf("put the ticket in a cancelled wave: %v", err)
+	}
+	ts.ask(p, map[string]any{"key": "L-3", "question": "About a lane it left?", "lane_id": cancelledLane})
+
 	onTicket := ts.ask(p, map[string]any{"key": "T-1", "question": "About the ticket?", "ticket_id": ticket.ID})
 	ts.ask(p, map[string]any{"key": "S-1", "question": "About its spec?", "spec_id": specID, "chosen": "yes", "decided_by": "owner"})
 	onLane := ts.ask(p, map[string]any{"key": "L-1", "question": "About its lane?", "lane_id": laneID})
@@ -717,11 +727,11 @@ func TestDecisionsForLaterWork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListOpen: %v", err)
 	}
-	if got := keysOf(open); got != "T-1:open,L-2:open,U-1:open" {
+	if got := keysOf(open); got != "L-3:open,T-1:open,L-2:open,U-1:open" {
 		t.Errorf("open questions = %q", got)
 	}
-	if n, err := svc.CountOpen(ctx, projectID); err != nil || n != 3 {
-		t.Errorf("CountOpen = %d, %v; want 3", n, err)
+	if n, err := svc.CountOpen(ctx, projectID); err != nil || n != 4 {
+		t.Errorf("CountOpen = %d, %v; want 4", n, err)
 	}
 
 	status := models.DecisionStatusOpen
