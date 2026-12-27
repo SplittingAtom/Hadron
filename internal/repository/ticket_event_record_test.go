@@ -142,7 +142,7 @@ func TestTicketEventQueueRounds(t *testing.T) {
 	}
 }
 
-func TestTicketEventLatestListPageAndOpenWave(t *testing.T) {
+func TestTicketEventLatestListPageAndWave(t *testing.T) {
 	ctx := context.Background()
 	repo := repository.NewTicketEventRepo(pool(t))
 	project := newProject(t, true)
@@ -192,26 +192,76 @@ func TestTicketEventLatestListPageAndOpenWave(t *testing.T) {
 		t.Errorf("a ticket without events: %v, %d, %v", page, total, err)
 	}
 
-	// The open wave of a ticket, and none once the wave is closed.
-	if laneID, waveID, err := repo.OpenWave(ctx, ticket); err != nil || laneID != nil || waveID != nil {
+	// The wave of a ticket: its open wave, then the closed wave it was put
+	// in last; a cancelled wave does not count.
+	if laneID, waveID, err := repo.WaveOf(ctx, ticket); err != nil || laneID != nil || waveID != nil {
 		t.Errorf("a ticket in no wave: %v, %v, %v", laneID, waveID, err)
 	}
 	lane := newLane(t, project.ID)
-	wave := newWave(t, lane.ID)
 	waves := repository.NewWaveRepo(pool(t))
-	if _, err := waves.AddTicket(ctx, wave.ID, ticket, 1); err != nil {
-		t.Fatal(err)
+	is := func(when string, want *models.Wave) {
+		t.Helper()
+		laneID, waveID, err := repo.WaveOf(ctx, ticket)
+		openID, openErr := waves.OpenWaveOf(ctx, ticket)
+		switch {
+		case err != nil || openErr != nil:
+			t.Errorf("%s: %v, %v", when, err, openErr)
+		case want == nil:
+			if laneID != nil || waveID != nil || openID != nil {
+				t.Errorf("%s: wave = %v, %v, open %v, want none", when, laneID, waveID, openID)
+			}
+		case laneID == nil || *laneID != lane.ID || waveID == nil || *waveID != want.ID:
+			t.Errorf("%s: wave = %v, %v, want %s", when, laneID, waveID, want.ID)
+		case (openID != nil) != (want.Status != models.WaveStatusClosed):
+			t.Errorf("%s: open wave = %v", when, openID)
+		}
 	}
-	laneID, waveID, err := repo.OpenWave(ctx, ticket)
-	if err != nil || laneID == nil || *laneID != lane.ID || waveID == nil || *waveID != wave.ID {
-		t.Errorf("open wave = %v, %v, %v", laneID, waveID, err)
+	move := func(w *models.Wave, to models.WaveStatus) {
+		t.Helper()
+		moved, err := waves.SetStatus(ctx, project.ID, w.ID, w.Status, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*w = *moved
 	}
-	if _, err := waves.SetStatus(ctx, project.ID, wave.ID, models.WaveStatusPlanned, models.WaveStatusCancelled); err != nil {
-		t.Fatal(err)
+	join := func(w *models.Wave) {
+		t.Helper()
+		if _, err := waves.AddTicket(ctx, w.ID, ticket, 1); err != nil {
+			t.Fatal(err)
+		}
+		if has, err := waves.HasTicket(ctx, w.ID, ticket); err != nil || !has {
+			t.Errorf("the wave does not have the ticket it was given: %v, %v", has, err)
+		}
 	}
-	if laneID, waveID, err := repo.OpenWave(ctx, ticket); err != nil || laneID != nil || waveID != nil {
-		t.Errorf("after the wave is cancelled: %v, %v, %v", laneID, waveID, err)
+
+	called := newWave(t, lane.ID)
+	if has, err := waves.HasTicket(ctx, called.ID, ticket); err != nil || has {
+		t.Errorf("a wave the ticket is not in has it: %v, %v", has, err)
 	}
+	join(called)
+	is("in a planned wave", called)
+	move(called, models.WaveStatusCancelled)
+	is("after its only wave is cancelled", nil)
+
+	first := newWave(t, lane.ID)
+	join(first)
+	move(first, models.WaveStatusActive)
+	move(first, models.WaveStatusMerged)
+	move(first, models.WaveStatusClosed)
+	is("after its wave closed", first)
+
+	second := newWave(t, lane.ID)
+	join(second)
+	is("in a second wave", second)
+	move(second, models.WaveStatusActive)
+	move(second, models.WaveStatusMerged)
+	move(second, models.WaveStatusClosed)
+	is("after both closed", second)
+
+	third := newWave(t, lane.ID)
+	join(third)
+	move(third, models.WaveStatusCancelled)
+	is("after a later wave was cancelled", second)
 }
 
 func TestLaneTouch(t *testing.T) {
@@ -261,7 +311,7 @@ func TestTicketEventReadsReportDatabaseFailures(t *testing.T) {
 	if _, err := repo.LatestByTickets(ctx, []uuid.UUID{uuid.New()}); err == nil {
 		t.Error("latest of many on a closed pool succeeded")
 	}
-	if _, _, err := repo.OpenWave(ctx, uuid.New()); err == nil {
-		t.Error("open wave on a closed pool succeeded")
+	if _, _, err := repo.WaveOf(ctx, uuid.New()); err == nil {
+		t.Error("the wave of a ticket on a closed pool succeeded")
 	}
 }

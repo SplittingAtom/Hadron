@@ -358,7 +358,7 @@ var routeDocs = map[string]routeDoc{
 			"Without chosen the record is an open question. With chosen it is recorded as decided, and decided_by is then required: who made the decision, which may not be who is entering it. " +
 			"A key names one current decision of the project: a key that is taken is 409 DUPLICATE_DECISION_KEY. " +
 			"supersedes names a decision this record replaces, by key or UUID; the old record is kept, marked superseded, and may hand its key on. " +
-			"Any key may call this, and so may the web UI. When the decision is about a ticket, the ticket's log gets an entry of kind decision.",
+			"Any key may call this, and so may the web UI. When the decision is about a ticket, the ticket's log gets an entry of kind decision. When it is about a lane, the lane's log gets one, with decision_id, and the lane's heartbeat is set.",
 		Body: typeOf[models.CreateDecisionRequest](),
 		Data: typeOf[models.Decision](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},
@@ -386,7 +386,7 @@ var routeDocs = map[string]routeDoc{
 		Description: "decided_by is who made the decision; who entered it is kept beside it as recorded_by (agent_id, or else the key's label or name, or web_ui). " +
 			"An open decision is answered in place: 200. One that already has an answer is 409 DECISION_ANSWERED, quoting it, unless supersede is true: " +
 			"then the answer is written as a new record with the same key, question, options and target, the old record is kept as history, and the status is 201. " +
-			"A record that has itself been superseded is 409 DECISION_SUPERSEDED. Any key may call this, and so may the web UI.",
+			"A record that has itself been superseded is 409 DECISION_SUPERSEDED. Any key may call this, and so may the web UI. An answer to a decision about a lane, in place or superseding, writes an entry of kind decision to the lane's log.",
 		Body:        typeOf[models.AnswerDecisionRequest](),
 		Data:        typeOf[models.Decision](),
 		AlsoSuccess: []int{http.StatusCreated},
@@ -702,7 +702,7 @@ var routeDocs = map[string]routeDoc{
 	"POST " + ticketPath + "/events": {
 		Summary: "Record a milestone event on a ticket",
 		Description: "data holds the fields of the event's type and is checked against them. " +
-			"The event takes lane_id and wave_id from the wave the ticket is in, is written to the ticket's execution log as a milestone entry, and counts as a heartbeat for the lane. It does not change the ticket's status. " +
+			"The event takes lane_id and wave_id from the open wave the ticket is in, or when it is in none from the closed wave it was put in last, so an event reported after its wave closed keeps that wave. It is written to the ticket's execution log as a milestone entry, and counts as a heartbeat for the lane. It does not change the ticket's status. " +
 			"An event the ticket already has is not stored again: the answer is 200 with the event stored first, where a new event is 201. " +
 			"pr_opened and merged are the same event when they name the same pull request; ci when it names the same attempt; " +
 			"merge_queued when it names the same pull request and no merge_dropped came in between; merge_dropped when no merge_queued came in between. Every other event is stored.",
@@ -714,7 +714,7 @@ var routeDocs = map[string]routeDoc{
 	// Agent runs.
 	"POST " + projectPath + "/runs": {
 		Summary:     "Record the launch of a sub-agent",
-		Description: "The run starts as running. lane, wave and ticket name records of the project by display id or UUID; a run that names a wave and no lane is in the wave's lane. resumed_from and parent_run_id are runs of the project. The run's figures count as estimated unless estimated is false. Starting a run in a lane is a heartbeat of the lane. A run started in a lane that is already at its agent cap is started all the same: the answer carries a warning and the lane's log gets a cap_exceeded entry.",
+		Description: "The run starts as running. lane, wave and ticket name records of the project by display id or UUID; a run that names a wave and no lane is in the wave's lane, and a run that names a ticket and no wave is in the ticket's open wave and that wave's lane. A wave the ticket is not a ticket of, or a lane that is not the lane of the ticket's open wave, is 400 naming the field; a closed wave may be named for one of its tickets. resumed_from and parent_run_id are runs of the project. The run's figures count as estimated unless estimated is false. Starting a run in a lane is a heartbeat of the lane. A run started in a lane that is already at its agent cap is started all the same: the answer carries a warning and the lane's log gets a cap_exceeded entry.",
 		Body:        typeOf[models.StartRunRequest](),
 		Data:        typeOf[models.AgentRunView](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},

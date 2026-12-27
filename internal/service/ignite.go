@@ -179,7 +179,7 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	if len(specs) > 0 {
 		b.WriteString("\n## Active specs\n")
 		for _, sp := range specs {
-			fmt.Fprintf(&b, "- %q (%s) — %d/%d tickets done\n", sp.Title, sp.Status, sp.Done, sp.Total)
+			fmt.Fprintf(&b, "- %q (%s) — %d/%s done\n", sp.Title, sp.Status, sp.Done, counted(sp.Total, "ticket"))
 		}
 	}
 

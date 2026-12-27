@@ -350,7 +350,7 @@ func TestMilestoneEventLaneWaveAndRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a ticket whose wave is closed has no lane or wave", func(t *testing.T) {
+	t.Run("a ticket whose only wave was cancelled has no lane or wave", func(t *testing.T) {
 		other := e.ticketIn(t, "in_progress")
 		_, closing := e.wave(t, other)
 		if _, err := repository.NewWaveRepo(testPool).SetStatus(context.Background(), e.projectID, closing.ID,

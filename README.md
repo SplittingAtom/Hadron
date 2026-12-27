@@ -392,15 +392,18 @@ pipeline in Hadron. None of it is required: a project without lanes works as bef
   a wave is active, `GET /tickets/next` hands out its tickets first.
 - **Agent runs.** One record per sub-agent launch (`POST /runs`), ended with its outcome and
   token usage (`POST /runs/{id}/end`). A ticket's cost includes its ended runs. Starting a
-  run over the lane's agent cap succeeds with a warning.
+  run over the lane's agent cap succeeds with a warning. A run that names a ticket belongs to
+  the ticket's open wave and its lane.
 - **Milestone events and stage.** `POST /tickets/{id}/events` records a pipeline step
   (`pr_opened`, `ci`, `review`, `fix_round`, `merge_queued`, `merge_dropped`, `merged`,
   `flaky_test`, `deployed`). Every ticket read carries a `stage` derived from them:
   `building`, `in_ci`, `in_review`, `in_merge_queue`, `merged`, `deployed`, or
   `waiting_on_owner` while a decision about the ticket is open. Nobody sets the stage.
+  An event belongs to the ticket's open wave, or to the closed wave it was in last.
 - **Decisions.** `POST /decisions` asks the owner a question about a ticket, a spec or a
   lane; `POST /decisions/{id}/answer`, or the Decisions tab of the web UI, records the
-  answer. Records are superseded, never edited.
+  answer. Records are superseded, never edited. A decision about a lane is written to the
+  lane's log when it is asked, answered or superseded.
 
 The "Coordinating a lane" section of `GET /api/v1/agent-api` is the whole loop, call by call
 with every body: plan a lane and its waves, start runs, report events, set `next`, heartbeat,

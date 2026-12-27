@@ -47,6 +47,14 @@ func (f *runFixture) wave(t *testing.T, lane *models.Lane) *models.Wave {
 	return wave
 }
 
+// join puts a ticket in a wave: a run that names both needs them to agree.
+func (f *runFixture) join(t *testing.T, wave *models.Wave, ticket string) {
+	t.Helper()
+	if _, err := repository.NewWaveRepo(testPool).AddTicket(context.Background(), wave.ID, uuid.MustParse(ticket), 1); err != nil {
+		t.Fatalf("add ticket to wave: %v", err)
+	}
+}
+
 func (f *runFixture) heartbeat(t *testing.T, lane *models.Lane) *time.Time {
 	t.Helper()
 	got, err := repository.NewLaneRepo(testPool).GetByID(context.Background(), uuid.MustParse(f.project.ID), lane.ID)
@@ -110,6 +118,7 @@ func TestRunStart(t *testing.T) {
 	lane := f.lane(t, 2)
 	wave := f.wave(t, lane)
 	ticket := f.ts.newTicket(f.project, "A ticket with a run")
+	f.join(t, wave, ticket)
 	var shown struct {
 		DisplayID string `json:"display_id"`
 	}
@@ -580,6 +589,7 @@ func TestRunList(t *testing.T) {
 	laneA, laneB := f.lane(t, 5), f.lane(t, 5)
 	waveA := f.wave(t, laneA)
 	ticket := f.ts.newTicket(f.project, "A ticket in the list")
+	f.join(t, waveA, ticket)
 
 	inA := f.start(t, map[string]any{"lane": laneA.DisplayID, "label": "running in A"})
 	inWave := f.start(t, map[string]any{"wave": waveA.DisplayID, "ticket": ticket, "label": "ended in A's wave"})
@@ -772,6 +782,7 @@ func TestRunDisplayIDs(t *testing.T) {
 	lane := f.lane(t, 5)
 	wave := f.wave(t, lane)
 	ticket := f.ts.newTicket(f.project, "A ticket with a run")
+	f.join(t, wave, ticket)
 	ticketName := f.ts.ticketDisplayID(f.project, ticket)
 
 	check := func(what string, run models.AgentRunView) {
