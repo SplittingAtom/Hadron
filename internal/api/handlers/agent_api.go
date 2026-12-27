@@ -193,6 +193,11 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
 | POST /api/v1/suggestions | {project_slug*, body*, author} | File a suggestion against a project |
 | PATCH /api/v1/suggestions | ?id= {status*} | Set a suggestion's status |
+| POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (HDN-L3, HDN-L3-W2, HDN-12) or a UUID of this project; a wave without a lane puts the run in the wave's lane. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
+| PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
+| POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
+| GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one |
+
 ## Decisions
 
 A decision is a question for the owner and, once it is answered, the answer. It is a record, not a log line, so a brief or a review can find it. A decision with no answer is an open question.

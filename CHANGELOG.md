@@ -92,6 +92,24 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     outside the agent work loop), and CI checks its endpoints, body fields and query
     parameters against the OpenAPI document.
 
+- **Agent runs, and ticket cost from runs** (HDN-13, requirement R9). A run is one launch of a
+  sub-agent: `POST /runs` starts it (`role`, `model`, `label`, `lane`, `wave`, `ticket`,
+  `resumed_from`, `parent_run_id`, `worktree`, `branch`, `estimated`), `PATCH /runs/{id}` changes
+  its label, model, worktree, branch or figures, `POST /runs/{id}/end` ends it with a `status`
+  (`succeeded`, `failed`, `abandoned`), an `outcome` and its final `tokens_in`, `tokens_out` and
+  `dollars`, and `GET /runs?status=&lane=&wave=&ticket=` lists runs with `duration_seconds`.
+  Ending a run twice is 409 `RUN_ENDED`. Lanes, waves and tickets are named by display id or
+  UUID. A run's figures are its totals and count as estimated unless `estimated` is `false`.
+  - When a run with a ticket ends, the ticket's cost is recomputed. `cost.runs` is the sum of
+    the ticket's ended runs, with the figures of each model in `cost.runs.by_model`;
+    `cost.reported` is what `POST /tickets/{id}/cost` added. Both count and neither overwrites
+    the other: `tokens_in`, `tokens_out`, `dollars`, `measured` and `estimated` are the sum of
+    the two, so a client that reads those reads the whole cost. A ticket without ended runs has
+    neither `reported` nor `runs`, and its cost reports work as before.
+  - Starting, changing or ending a run in a lane is a heartbeat of the lane. A run started in
+    a lane already at its agent cap still starts: the answer has a `warning` and the lane's log
+    gets a `cap_exceeded` entry.
+
 ### Changed
 
 - **Behaviour change (CLI): `hadron migrate down` reverses one migration, not all of them**

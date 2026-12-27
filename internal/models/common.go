@@ -61,6 +61,13 @@ type AcceptanceCriterion struct {
 // AgentCost tracks token usage and cost. TokensIn, TokensOut and Dollars are
 // the totals; Measured and Estimated say how much of each came from measured
 // figures and how much from estimates, and always add up to the totals.
+//
+// A ticket's cost comes from two sources that are kept apart: cost reports
+// (POST /tickets/{id}/cost) and agent runs that have ended. A ticket without
+// runs has neither Reported nor Runs, and everything above is its reports. A
+// ticket with runs has both: Reported is the sum of its reports, Runs the sum
+// of its ended runs, and the totals and the two sides above are the sum of
+// the two. Neither source overwrites the other.
 type AgentCost struct {
 	TokensIn  int64    `json:"tokens_in"`
 	TokensOut int64    `json:"tokens_out"`
@@ -68,6 +75,11 @@ type AgentCost struct {
 	Model     string   `json:"model,omitempty"`
 	Measured  CostPart `json:"measured"`
 	Estimated CostPart `json:"estimated"`
+	// Reported is the part that came from cost reports. Set with Runs.
+	Reported *CostSides `json:"reported,omitempty"`
+	// Runs is the part that came from the ticket's ended agent runs, with
+	// the figures of each model. Set once a run of the ticket has ended.
+	Runs *RunCost `json:"runs,omitempty"`
 }
 
 // CriterionResult records pass/fail on a criterion.
