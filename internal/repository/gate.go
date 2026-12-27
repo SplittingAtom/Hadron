@@ -288,6 +288,11 @@ func (r *GateRepo) Submit(ctx context.Context, projectID, id uuid.UUID, evidence
 		if g.laneStatus != models.LaneStatusActive && g.laneStatus != models.LaneStatusAtGate {
 			return ErrLaneNotActive
 		}
+		// Approving closes the lane, so the owner is not asked while the
+		// lane has work going on. The lane's lock holds it so until commit.
+		if err := refuseUnfinishedLaneTx(ctx, tx, g.laneID); err != nil {
+			return err
+		}
 		// Items change only under the gate's lock, which this transaction
 		// holds, so the count cannot go stale before the update.
 		var open int
@@ -339,6 +344,13 @@ func (r *GateRepo) Decide(ctx context.Context, projectID, id uuid.UUID, approve 
 		}
 		if g.laneStatus != models.LaneStatusAtGate {
 			return ErrLaneNotAtGate
+		}
+		// What was true at the submission is checked again at the approval,
+		// in its transaction: a deploy or a run may have started since.
+		if approve {
+			if err := refuseUnfinishedLaneTx(ctx, tx, g.laneID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE gates SET status = $2, decided_by = $3, decided_at = NOW(), decision_notes = $4
@@ -569,18 +581,55 @@ func requiredGateError(err error) error {
 // A lane that is not planned, or that the project does not have, gives
 // pgx.ErrNoRows: the requirement is about starting, and a lane that has
 // started is past it. A gate that does not exist, belongs to this lane or to
-// another project gives ErrRequiredGateInvalid.
+// another project gives ErrRequiredGateInvalid, one whose lane waits on this
+// lane ErrRequiredGateCycle, and one that is not approved in an abandoned lane
+// ErrRequiredGateAbandoned. The last two are checked in the transaction of
+// the write, with the project's requirement writes held one after another, so
+// two lanes told at once to require each other's gates cannot both be.
 func (r *LaneRepo) SetRequiredGate(ctx context.Context, projectID, id uuid.UUID, gateID *uuid.UUID) (*models.Lane, error) {
-	var updated uuid.UUID
-	if err := r.pool.QueryRow(ctx,
-		`UPDATE lanes SET requires_gate_id = $3, last_heartbeat_at = NOW()
-		  WHERE project_id = $1 AND id = $2 AND status = 'planned'
-		  RETURNING id`,
-		projectID, id, gateID,
-	).Scan(&updated); err != nil {
-		return nil, requiredGateError(err)
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if gateID != nil {
+			if err := lockRequirementTx(ctx, tx, projectID, &id, *gateID); err != nil {
+				return err
+			}
+		}
+		var updated uuid.UUID
+		return requiredGateError(tx.QueryRow(ctx,
+			`UPDATE lanes SET requires_gate_id = $3, last_heartbeat_at = NOW()
+			  WHERE project_id = $1 AND id = $2 AND status = 'planned'
+			  RETURNING id`,
+			projectID, id, gateID,
+		).Scan(&updated))
+	})
+	if err != nil {
+		return nil, err
 	}
 	return r.GetByID(ctx, projectID, id)
+}
+
+// lockRequirementTx prepares the write of a required gate: it makes the
+// project's requirement writes run one after another, locks the lane that is
+// changing and the gate's lane, and refuses a gate the lane cannot wait on
+// (checkRequirementTx). laneID is nil for a lane that is being created.
+func lockRequirementTx(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, laneID *uuid.UUID, gateID uuid.UUID) error {
+	if err := lockRequirementsTx(ctx, tx, projectID); err != nil {
+		return err
+	}
+	gateLane, err := gateLaneTx(ctx, tx, gateID)
+	if err != nil {
+		return err
+	}
+	locks := []uuid.UUID{}
+	if gateLane != uuid.Nil {
+		locks = append(locks, gateLane)
+	}
+	if laneID != nil {
+		locks = append(locks, *laneID)
+	}
+	if err := lockLanesTx(ctx, tx, locks); err != nil {
+		return err
+	}
+	return checkRequirementTx(ctx, tx, laneID, gateID)
 }
 
 // ListRequiring returns the lanes that wait on a gate, in number order: the

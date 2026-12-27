@@ -165,6 +165,15 @@ func (s *DeployService) Start(ctx context.Context, projectID uuid.UUID, wave *mo
 	err = s.deploys.CreateLogged(ctx, projectID, wave.ID, d, func(created *models.Deploy) *models.LaneLogEntry {
 		return deployEntry(created, deployName(created)+" started", deployMetadata("deploy_started", created, actor, nil))
 	})
+	if errors.Is(err, repository.ErrDeployWaveNotMerged) {
+		// The wave moved while this request was being handled.
+		status := "no longer merged or deployed"
+		if now, getErr := s.waves.GetByID(ctx, projectID, wave.ID); getErr == nil {
+			status = string(now.Status)
+		}
+		return nil, &DeployConflictError{Code: DeployCodeWaveNotMerged, Message: fmt.Sprintf(
+			"wave %s is %s: a deploy is started on a wave that is merged, or deployed already for a redeploy", wave.DisplayID, status)}
+	}
 	if errors.Is(err, repository.ErrDeployRunning) {
 		message := fmt.Sprintf("a deploy of wave %s to %s is already running", wave.DisplayID, environment)
 		if running, runErr := s.deploys.Running(ctx, wave.ID, environment); runErr == nil {

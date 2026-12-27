@@ -464,6 +464,46 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `HDN-7 already done, closed by coord-1 (ec639f9a1b2c): nothing to do` and writes nothing; it
   used to fail with "is already done". The same line is printed when a `merged` event closes
   the ticket while the command is at work, in a project with `merged_means_done` on.
+- **Breaking: a lane's and a wave's transitions are tied to the work** (HDN-98). A move that
+  the work does not bear out is refused with 400, and the message names what is in the way by
+  the id to act on it with and says what to do. Nothing is forced: the way past a refusal is
+  the call that deals with what it names. Each check is made in the transaction of the move,
+  under the lane's row lock, so a request that arrives at the same moment is either seen by
+  the check or refused itself.
+  - A wave starts only in an active lane: start the lane first.
+  - A wave is marked `merged`, or `deployed` by hand, only when each of its tickets that is
+    not cancelled is done or has a `merged` event. `deployed` by hand is also refused while a
+    deploy of the wave runs and when the wave has deploy records of which none succeeded.
+  - A wave is `closed` only when each of its tickets is done or cancelled and no deploy of it
+    runs. A ticket that will not finish in the wave is moved out with `PUT /waves/{id}/tickets`.
+  - A wave is `cancelled` only with a `reason`, and not while an agent run of it is running.
+  - A lane is `closed` only when, besides its waves being closed or cancelled, no agent run
+    and no deploy of it is running and no decision about it or one of its tickets is open.
+  - A lane that has a gate is not closed by hand: it closes when the owner approves the gate.
+    A lane with no gate closes by hand as before.
+  - A lane is `abandoned` only with a `reason`, and not while a run or a deploy of it is
+    running. An open or rejected gate and open decisions do not stop it; the lane log entry
+    names them. It is refused while a planned lane requires the lane's gate, which would then
+    never be approved: lift or change that requirement first.
+  - A gate is submitted, and approved, only when no deploy of the lane is running and no
+    decision about the lane or its tickets is open, as well as the waves and runs checked
+    before. The approval's check is now made in the transaction that closes the lane.
+  - A lane whose gate is submitted takes no new wave (400) and no new agent run (409
+    `GATE_SUBMITTED`): the owner decides on the lane as it stands. Withdraw the gate first.
+  - A deploy is started only on a wave that is merged or deployed when the start is written,
+    not when it was read.
+  - Two lanes told at the same moment to require each other's gates: one is refused. It used
+    to be possible for both to be stored, and neither lane could then start.
+  - A lane or a wave that reached its status under the earlier rules is read as before, and
+    the same calls get it on: end the run, finish the deploy, answer the decision, finish the
+    ticket or move it out of the wave.
+  - `hadron wave cancel` and `hadron lane close --abandon` take `--reason`; the usage text and
+    the lane walkthrough in the agent API reference follow the rules.
+- **Timestamps of every record are returned in UTC** (HDN-98), ending in `Z`. They used to
+  carry the offset of the server process's time zone when that was not UTC.
+- **A ticket moved to `done` with `POST /tickets/{id}/transition` gets a `completed` log
+  entry** (HDN-98), "Marked done by coord-1: the reason", as `complete` and a closing `merged`
+  event write one. A bulk close still writes its own single entry.
 - **Breaking: only an owner key sets an agent cap** (HDN-24, decisions D10 and D12; owner
   decision of 2026-12-27). A client that set a cap with an agent key, or the web UI, is now
   refused with 403 `OWNER_KEY_REQUIRED`:

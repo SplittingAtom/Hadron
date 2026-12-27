@@ -17,7 +17,8 @@ const laneUsage = `usage: hadron lane <command>
   next <lane> "what the coordinator does next"
   log <lane> [--kind=note|plan_change|decision] [--reason="..."] [--wave=<wave>] [--decision=<key>] "message"
   log <lane> [--kind=K] [--page=N]        (no message: read the log, newest first)
-  close <lane> [--reason="..."] [--abandon]
+  close <lane> [--reason="..."]
+  close <lane> --abandon --reason="why it will not be finished"
 --cap needs an owner key in HADRON_API_KEY: the owner sets agent caps. A new
 lane gets the project's default agent cap.`
 
@@ -230,14 +231,15 @@ func laneEdit(c *Client, base string, args []string, out io.Writer) error {
 }
 
 // laneTransition is `lane start` and `lane close`. Start moves the lane to
-// active. Close moves it to closed, or with --abandon to abandoned; the API
-// refuses either while a wave of the lane is still open.
+// active. Close moves it to closed, or with --abandon to abandoned, which
+// needs --reason. The API refuses either while the lane has an open wave or a
+// running run or deploy, and says what is in the way.
 func laneTransition(c *Client, base string, args []string, out io.Writer, verb string) error {
 	var flags []string
 	usage := "usage: hadron lane start <lane> [--reason=\"...\"]"
 	if verb == "close" {
 		flags = []string{"abandon"}
-		usage = "usage: hadron lane close <lane> [--reason=\"...\"] [--abandon]"
+		usage = "usage: hadron lane close <lane> [--reason=\"...\"]   (or --abandon --reason=\"why it will not be finished\")"
 	}
 	a, err := parseArgs(args, []string{"reason"}, flags)
 	if err != nil {

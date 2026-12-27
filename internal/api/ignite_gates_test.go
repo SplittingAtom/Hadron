@@ -45,7 +45,7 @@ func TestIgniteGates(t *testing.T) {
 		"- " + firstGate.DisplayID + " (lane " + first.DisplayID + "): Rate limits are ready to ship. Submitted by coord-1, round 1, waiting 3h.\n" +
 		"- " + secondGate.DisplayID + " (lane " + second.DisplayID + "): Session expiry is ready. Submitted by coord-2, round 1, waiting 12 min.\n" +
 		"(Only the owner decides a gate, with an owner key: an agent does not approve or reject one, its own least of all. " +
-		"The lane is at_gate and is not moved by hand while it waits. Read a gate with GET " + f.base + "/gates/<gate> (hadron gate show <gate>); " +
+		"The lane is at_gate: it is not moved by hand and takes no new wave or run while it waits. Read a gate with GET " + f.base + "/gates/<gate> (hadron gate show <gate>); " +
 		"to change one that is submitted, take it back first with POST " + f.base + "/gates/<gate>/withdraw (hadron gate withdraw <gate>).)"
 	if awaiting != want {
 		t.Errorf("the section is:\n%s\nwant:\n%s", awaiting, want)

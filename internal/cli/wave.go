@@ -12,10 +12,10 @@ const waveUsage = `usage: hadron wave <command>
   set <wave> <ticket>... --reason="why the plan changed"      (the whole wave, in rank order)
   set <wave> --empty --reason="..."
   rename <wave> "name"
-  start <wave> [--reason="..."]
-  merged <wave> [--reason="..."]
-  close <wave> [--reason="..."]
-  cancel <wave> [--reason="..."]`
+  start <wave> [--reason="..."]                               (its lane must be active)
+  merged <wave> [--reason="..."]                              (each ticket merged, done or cancelled)
+  close <wave> [--reason="..."]                               (each ticket done or cancelled)
+  cancel <wave> --reason="why its work will not be done"`
 
 // plannedReason is the reason `wave plan --tickets` gives for the wave's
 // first membership when the caller gives none. The API needs one for every
@@ -41,7 +41,8 @@ type waveTicketView struct {
 // waveVerbs maps the transition commands to the status each asks for. The
 // API's flow is planned -> active -> merged -> deployed -> closed, with
 // cancelled from planned or active; deployed is reached by a deploy that
-// succeeded (hadron deploy finish).
+// succeeded (hadron deploy finish). The API refuses a move the wave's work
+// does not bear out, and a cancel without a reason, in its own words.
 var waveVerbs = map[string]string{
 	"start":  "active",
 	"merged": "merged",
@@ -172,6 +173,9 @@ func waveTransition(c *Client, base string, args []string, out io.Writer, verb s
 		return err
 	}
 	if len(a.pos) != 1 {
+		if verb == "cancel" {
+			return errors.New(`usage: hadron wave cancel <wave> --reason="why its work will not be done"`)
+		}
 		return fmt.Errorf("usage: hadron wave %s <wave> [--reason=\"...\"]", verb)
 	}
 	body := map[string]any{"status": waveVerbs[verb]}

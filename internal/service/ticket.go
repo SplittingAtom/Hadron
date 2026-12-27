@@ -466,8 +466,15 @@ func (s *TicketService) specChange(ctx context.Context, t *models.Ticket, to *uu
 // is recorded as closed_by when the move closes the ticket.
 //
 // Cancelling is allowed from every open status and needs a reason, which is
-// kept in the ticket's log. Done and cancelled are final.
+// kept in the ticket's log. Done and cancelled are final, and each writes an
+// entry to the ticket's log saying who closed it.
 func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid.UUID, req models.TransitionTicketRequest, actor string) error {
+	return s.transition(ctx, projectID, ticketID, req, actor, true)
+}
+
+// transition is Transition. With logDone false a move to done writes no log
+// entry: the caller writes its own, with the evidence.
+func (s *TicketService) transition(ctx context.Context, projectID, ticketID uuid.UUID, req models.TransitionTicketRequest, actor string, logDone bool) error {
 	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return err
@@ -511,6 +518,27 @@ func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid
 	}
 	if !moved {
 		return fmt.Errorf("ticket is no longer %s: another request changed it; read it again and retry", t.Status)
+	}
+
+	// A ticket closed by hand says so in its log, as one closed by complete
+	// or by a merged event does.
+	if req.Status == models.TicketStatusDone && logDone {
+		message := "Marked done by " + actor
+		if actor == "" {
+			message = "Marked done"
+		}
+		metadata := map[string]string{"closed_by": actor, "from_status": string(t.Status)}
+		if reason != "" {
+			message += ": " + reason
+			metadata["reason"] = reason
+		}
+		_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
+			TicketID:  ticketID,
+			Attempt:   t.Attempts,
+			EventType: "completed",
+			Message:   message,
+			Metadata:  metadata,
+		})
 	}
 
 	if req.Status == models.TicketStatusCancelled {

@@ -142,19 +142,23 @@ Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its U
   lane edit <lane> [--name=N] [--goal=G] [--spec=UUID|none] [--cap=N] [--coordinator=ID] [--requires=GATE|none]
                                     Change a lane; --cap needs an owner key. --requires names the
                                     gate that must be approved before the lane starts
-  lane start <lane>                 planned -> active
+  lane start <lane>                 planned -> active; a wave starts only in an active lane
   lane next <lane> "text"           Say what the coordinator does next
   lane log <lane> [--kind=note|plan_change|decision] [--reason=R] [--wave=W] [--decision=KEY] "message"
                                     Append to the lane log; with no message, read it
-  lane close <lane> [--reason=R] [--abandon]
-                                    -> closed (or abandoned); every wave must be closed or cancelled
+  lane close <lane> [--reason=R]    -> closed: every wave closed or cancelled, no run or deploy running,
+                                    no open decision. A lane with a gate closes by its approval instead
+  lane close <lane> --abandon --reason=R
+                                    -> abandoned, with the reason; waves, runs and deploys as for closed
   wave plan <lane> ["name"] [--tickets=T1,T2 [--reason=R]]
                                     Add a planned wave at the end of the lane
   wave set <wave> <ticket>... --reason="..."
                                     Replace the wave's tickets, in rank order (--empty for none)
   wave rename <wave> "name"
-  wave start|merged|close|cancel <wave> [--reason=R]
-                                    planned -> active -> merged -> closed; cancel from planned or active
+  wave start|merged|close <wave> [--reason=R]
+                                    planned -> active -> merged -> closed. merged needs each ticket
+                                    merged (or done, or cancelled); close needs each done or cancelled
+  wave cancel <wave> --reason=R     From planned or active, with the reason; no run of it running
   deploy start <wave> --env=E [--version=V] [--commit=SHA] [--notes=N]
                                     Record that a merged wave is being deployed; prints the deploy's id
   deploy finish <deploy|wave> <succeeded|failed|rolled_back> [--browser-passed=N] [--browser-failed=N]

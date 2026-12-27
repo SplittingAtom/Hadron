@@ -296,38 +296,20 @@ func itemsOpenError(gate *models.Gate, open []string) error {
 		gate.DisplayID, len(open), noun, strings.Join(open, "; "))
 }
 
-// unfinished lists what in the gate's lane is still going on: the waves that
-// are neither closed nor cancelled, and the agent runs that have not ended.
-// Approving a gate closes its lane, and a lane does not close over either.
-func (s *GateService) unfinished(ctx context.Context, gate *models.Gate) ([]string, error) {
-	waves, err := s.waves.ListByLane(ctx, gate.LaneID)
-	if err != nil {
-		return nil, err
-	}
-	var open []string
-	for _, w := range waves {
-		if !w.Status.IsClosed() {
-			open = append(open, fmt.Sprintf("wave %s (%s)", w.DisplayID, w.Status))
-		}
-	}
-	runs, err := s.runs.ListRunningInLanes(ctx, gate.ProjectID, []uuid.UUID{gate.LaneID})
-	if err != nil {
-		return nil, err
-	}
-	for _, run := range runs {
-		name := fmt.Sprintf("run %s (%s", run.ID, run.Role)
-		if run.TicketDisplayID != "" {
-			name += ", " + run.TicketDisplayID
-		}
-		open = append(open, name+", running)")
-	}
-	return open, nil
+// unfinishedRefusal words the repository's refusal of a submission or an
+// approval over work the lane still has going on. Approving a gate closes
+// its lane, so both follow the rules of closing a lane.
+func unfinishedRefusal(gate *models.Gate, verb, after string, u repository.Unfinished) error {
+	what, do := describeUnfinished(u, "", "")
+	return fmt.Errorf("gate %s cannot be %s while lane %s has %s; approving the gate closes the lane, so %s first%s",
+		gate.DisplayID, verb, gate.LaneDisplayID, what, do, after)
 }
 
 // Submit asks the owner to decide. The gate needs evidence, a checklist with
-// no open item, and a lane with nothing left running: approving closes the
-// lane, so the owner is not asked while a wave is open or a run has not
-// ended. The lane moves to at_gate.
+// no open item, and a lane with nothing left going on: approving closes the
+// lane, so the owner is not asked while a wave is open, a run or a deploy is
+// running, or a decision about the lane or its tickets is open. The lane
+// moves to at_gate.
 func (s *GateService) Submit(ctx context.Context, gate *models.Gate, req models.SubmitGateRequest, actor string) (*models.GateDetail, error) {
 	evidence := strings.TrimSpace(req.Evidence)
 	if evidence == "" {
@@ -346,17 +328,14 @@ func (s *GateService) Submit(ctx context.Context, gate *models.Gate, req models.
 	if len(open) > 0 {
 		return nil, itemsOpenError(gate, open)
 	}
-	unfinished, err := s.unfinished(ctx, gate)
-	if err != nil {
-		return nil, err
-	}
-	if len(unfinished) > 0 {
-		return nil, fmt.Errorf("gate %s cannot be submitted while lane %s has unfinished work: %s; approving the gate closes the lane, "+
-			"so close or cancel each wave and end each run first", gate.DisplayID, gate.LaneDisplayID, strings.Join(unfinished, ", "))
-	}
 
+	// What the lane still has going on is read by the repository, in the
+	// transaction of the submission.
+	var unfinished *repository.UnfinishedError
 	_, err = s.gates.Submit(ctx, gate.ProjectID, gate.ID, evidence, actor)
 	switch {
+	case errors.As(err, &unfinished):
+		return nil, unfinishedRefusal(gate, "submitted", "", unfinished.Unfinished)
 	case errors.Is(err, repository.ErrGateNotEditable):
 		return nil, notEditable(s.current(ctx, gate), "cannot be submitted")
 	case errors.Is(err, repository.ErrGateItemsOpen):
@@ -403,7 +382,8 @@ func (s *GateService) Withdraw(ctx context.Context, gate *models.Gate, req model
 // is that key.
 //
 // Approving closes the gate's lane, and is refused while the lane has work
-// that started after the gate was submitted. Rejecting returns the lane to
+// that started after the gate was submitted: a deploy that is running, a
+// decision that was opened. Rejecting returns the lane to
 // active and needs notes: they are what the coordinator reads to know what
 // to change, and the reason of the lane log entry.
 func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.DecideGateRequest, decidedBy string) (*models.GateDetail, error) {
@@ -417,19 +397,14 @@ func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.
 	case gate.Status != models.GateStatusSubmitted:
 		return nil, notSubmitted(gate, "decided")
 	}
-	if approve {
-		unfinished, err := s.unfinished(ctx, gate)
-		if err != nil {
-			return nil, err
-		}
-		if len(unfinished) > 0 {
-			return nil, fmt.Errorf("gate %s cannot be approved while lane %s has unfinished work: %s; approving closes the lane. "+
-				"Reject the gate with notes, or have the coordinator finish that work", gate.DisplayID, gate.LaneDisplayID, strings.Join(unfinished, ", "))
-		}
-	}
 
+	// An approval is checked against the lane's work by the repository, in
+	// the transaction of the decision.
+	var unfinished *repository.UnfinishedError
 	_, err := s.gates.Decide(ctx, gate.ProjectID, gate.ID, approve, decidedBy, notes)
 	switch {
+	case errors.As(err, &unfinished):
+		return nil, unfinishedRefusal(gate, "approved", ", or reject the gate with notes", unfinished.Unfinished)
 	case errors.Is(err, repository.ErrGateNotSubmitted):
 		return nil, notSubmitted(s.current(ctx, gate), "decided")
 	case errors.Is(err, repository.ErrLaneNotAtGate):

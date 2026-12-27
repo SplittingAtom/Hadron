@@ -593,7 +593,7 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 			b.WriteString(line + "\n")
 		}
 		if len(current) == 0 {
-			b.WriteString("Every wave is closed or cancelled: plan another wave or close the lane.\n")
+			b.WriteString("Every wave is closed or cancelled: plan another wave, or end the lane. A lane with a gate ends by submitting the gate; one without is closed by hand, once no run or deploy is running and no decision about it is open.\n")
 		}
 	}
 	// A wave whose tickets are all finished stays where it is until the
@@ -611,7 +611,7 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 					w.DisplayID, waveAddr, w.DisplayID)
 			}
 		case models.WaveStatusMerged, models.WaveStatusDeployed:
-			fmt.Fprintf(b, "%s is %s with nothing unfinished and still open: the coordinator closes it once its deploy is checked (POST %s {\"status\":\"closed\"}; hadron wave close %s).\n",
+			fmt.Fprintf(b, "%s is %s with nothing unfinished and still open: the coordinator closes it once its deploy is checked and finished (POST %s {\"status\":\"closed\"}; hadron wave close %s).\n",
 				w.DisplayID, w.Status, waveAddr, w.DisplayID)
 		}
 	}

@@ -290,7 +290,7 @@ func (s *TicketService) closeWithEvidence(ctx context.Context, t *models.Ticket,
 	if _, err := s.Complete(ctx, t.ProjectID, t.ID, evidence); err != nil {
 		return err
 	}
-	if err := s.Transition(ctx, t.ProjectID, t.ID, models.TransitionTicketRequest{Status: models.TicketStatusDone}, actor); err != nil {
+	if err := s.transition(ctx, t.ProjectID, t.ID, models.TransitionTicketRequest{Status: models.TicketStatusDone}, actor, false); err != nil {
 		return fmt.Errorf("%s is in review with the evidence recorded, but was not moved to done: %w. Close it again to finish", name, err)
 	}
 

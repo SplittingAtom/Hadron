@@ -79,7 +79,7 @@ func (r *DeployRepo) query(ctx context.Context, sql string, args ...any) ([]mode
 // already has a deploy running to that environment ErrDeployRunning. Whether
 // the wave is in a status that can be deployed is the caller's to decide.
 func (r *DeployRepo) Create(ctx context.Context, projectID, waveID uuid.UUID, d *models.Deploy) error {
-	return r.CreateLogged(ctx, projectID, waveID, d, nil)
+	return r.create(ctx, projectID, waveID, d, nil, false)
 }
 
 // GetByID returns one of the project's deploys, or pgx.ErrNoRows.

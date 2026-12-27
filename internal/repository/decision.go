@@ -116,6 +116,21 @@ func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision, laneEntry
 	}
 	defer tx.Rollback(ctx)
 
+	// A lane does not close over an open decision about it or its tickets.
+	// The lanes this record bears on are locked first, so the record is
+	// stored either before a lane's close reads its decisions or after the
+	// close has committed.
+	if d.LaneID != nil || d.TicketID != nil {
+		if _, err := tx.Exec(ctx,
+			`SELECT id FROM lanes
+			  WHERE id = $1 OR id IN (
+			        SELECT w.lane_id FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id
+			         WHERE wt.ticket_id = $2 AND w.status <> 'cancelled')
+			  ORDER BY id FOR NO KEY UPDATE`, d.LaneID, d.TicketID); err != nil {
+			return nil, err
+		}
+	}
+
 	if d.SupersedesID != nil {
 		tag, err := tx.Exec(ctx,
 			`UPDATE decisions SET superseded_at = NOW()
@@ -184,6 +199,12 @@ func logDecisionTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, entry *models.L
 func (r *DecisionRepo) Answer(ctx context.Context, projectID, id uuid.UUID, chosen, note, decidedBy string, decidedAt time.Time, recordedBy string, laneEntry *models.LaneLogEntry) (bool, error) {
 	answered := false
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		// The lane before the decision: the order Create takes them in.
+		if laneEntry != nil {
+			if err := lockLanesTx(ctx, tx, []uuid.UUID{laneEntry.LaneID}); err != nil {
+				return err
+			}
+		}
 		tag, err := tx.Exec(ctx,
 			`UPDATE decisions
 			 SET chosen = $3, note = $4, decided_by = $5, decided_at = $6, recorded_by = $7
