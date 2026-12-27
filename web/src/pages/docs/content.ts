@@ -358,6 +358,8 @@ overlapping work, link it instead of leaving the connection implicit.
 ### Display IDs
 
 Every ticket gets a display ID based on the project code: \`HDN-1\`, \`HDN-2\`, etc. These work everywhere a UUID works — in the API, CLI, MCP tools, and the web UI. They're easier to communicate and remember than UUIDs.
+
+A display ID written in a ticket's description, notes, completion evidence or a log message becomes a link to that ticket on the ticket page, and \`GET /tickets/{id}\` lists it under \`references\`. Only tickets of the same project are linked; an ID with no ticket behind it stays plain text.
 `;
 
 export const analytics = `

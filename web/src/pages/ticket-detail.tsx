@@ -35,6 +35,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Markdown } from "@/components/shared/markdown";
+import { TextWithReferences } from "@/components/shared/ticket-references";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
@@ -449,7 +450,7 @@ export function TicketDetailPage() {
               placeholder="Describe the ticket..."
             />
           ) : ticket.description ? (
-            <Markdown>{ticket.description}</Markdown>
+            <Markdown slug={slug} references={ticket.references}>{ticket.description}</Markdown>
           ) : (
             <p className="text-sm text-muted-foreground">No description.</p>
           )}
@@ -549,7 +550,7 @@ export function TicketDetailPage() {
             <CardTitle className="text-base">Agent Notes</CardTitle>
           </CardHeader>
           <CardContent>
-            <Markdown>{ticket.agent_notes}</Markdown>
+            <Markdown slug={slug} references={ticket.references}>{ticket.agent_notes}</Markdown>
           </CardContent>
         </Card>
       )}
@@ -576,7 +577,13 @@ export function TicketDetailPage() {
                       {entry.event_type}
                     </Badge>
                     <LogKindBadge kind={entry.kind} />
-                    <span>{entry.message}</span>
+                    <span>
+                      <TextWithReferences
+                        slug={slug!}
+                        text={entry.message}
+                        references={entry.references}
+                      />
+                    </span>
                   </div>
                 ))}
               </div>
@@ -592,11 +599,19 @@ export function TicketDetailPage() {
             <CardTitle className="text-base">Completion Evidence</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {ticket.completion_summary && <Markdown>{ticket.completion_summary}</Markdown>}
+            {ticket.completion_summary && (
+              <Markdown slug={slug} references={ticket.references}>
+                {ticket.completion_summary}
+              </Markdown>
+            )}
             {ticket.verification && (
               <div className="text-sm">
                 <span className="text-muted-foreground">Verification: </span>
-                {ticket.verification}
+                <TextWithReferences
+                  slug={slug!}
+                  text={ticket.verification}
+                  references={ticket.references}
+                />
               </div>
             )}
             {ticket.commit_sha && (
