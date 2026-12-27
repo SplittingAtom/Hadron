@@ -1,0 +1,30 @@
+import type { ApiKey, ApiKeyRole } from "@/lib/types";
+import type { Tone } from "@/lib/tones";
+
+// An owner key stands out from the agent keys around it.
+export const keyRoleTone: Record<ApiKeyRole, Tone> = {
+  agent: "neutral",
+  owner: "violet",
+};
+
+/** Whether the key's expiry has passed. A key with no expiry never expires. */
+export function isKeyExpired(key: Pick<ApiKey, "expires_at">, now: Date = new Date()): boolean {
+  return !!key.expires_at && new Date(key.expires_at).getTime() <= now.getTime();
+}
+
+/**
+ * Turns the value of a date input (YYYY-MM-DD) into the expiry sent to the
+ * API: the end of that day in the browser's time zone, so a key that "expires
+ * on the 5th" works through the 5th. An empty or unreadable value means no expiry.
+ */
+export function expiryFromDateInput(value: string): string | undefined {
+  if (!value) return undefined;
+  const end = new Date(`${value}T23:59:59`);
+  return Number.isNaN(end.getTime()) ? undefined : end.toISOString();
+}
+
+/** Today as a date input value, in the browser's time zone. */
+export function todayDateInput(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}

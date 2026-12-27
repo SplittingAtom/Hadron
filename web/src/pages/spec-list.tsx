@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useSpecs, useCreateSpec } from "@/hooks/use-specs";
 import { useTickets } from "@/hooks/use-tickets";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { SpecStatusBadge } from "@/components/shared/status-badge";
 import {
   Select,
@@ -56,26 +57,39 @@ export function SpecListPage() {
 
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [author, setAuthor] = useState("");
 
-  function handleCreate() {
+  // The server requires a title, a description and an author.
+  const canCreate = !!title.trim() && !!description.trim() && !createMutation.isPending;
+
+  function handleOpenChange(next: boolean) {
+    setOpen(next);
+    // A refusal from an earlier attempt does not belong to a reopened form.
+    if (next) createMutation.reset();
+  }
+
+  function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!canCreate) return;
     createMutation.mutate(
       {
         slug: slug!,
         data: {
-          title,
-          description: "",
+          title: title.trim(),
+          description: description.trim(),
           goals: [],
           architecture: "",
           acceptance_criteria: [],
           status: "draft" as SpecStatus,
-          author: author || "unknown",
+          author: author.trim() || "unknown",
         },
       },
       {
         onSuccess: (spec) => {
           setOpen(false);
           setTitle("");
+          setDescription("");
           setAuthor("");
           navigate(`/projects/${slug}/specs/${spec.id}`);
         },
@@ -100,7 +114,7 @@ export function SpecListPage() {
               ))}
             </SelectContent>
           </Select>
-          <Dialog open={open} onOpenChange={setOpen}>
+          <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogTrigger asChild>
               <Button size="sm">
                 <Plus className="mr-2 h-4 w-4" />
@@ -111,25 +125,34 @@ export function SpecListPage() {
               <DialogHeader>
                 <DialogTitle>Create Specification</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4">
+              <form onSubmit={handleCreate} className="space-y-4">
                 <Input
+                  aria-label="Title"
                   placeholder="Spec title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
+                <Textarea
+                  aria-label="Description"
+                  placeholder="What this spec is for"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
                 <Input
+                  aria-label="Author"
                   placeholder="Author"
                   value={author}
                   onChange={(e) => setAuthor(e.target.value)}
                 />
-                <Button
-                  onClick={handleCreate}
-                  disabled={!title || createMutation.isPending}
-                  className="w-full"
-                >
+                {createMutation.isError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {createMutation.error.message}
+                  </p>
+                )}
+                <Button type="submit" disabled={!canCreate} className="w-full">
                   Create
                 </Button>
-              </div>
+              </form>
             </DialogContent>
           </Dialog>
         </div>

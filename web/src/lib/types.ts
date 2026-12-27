@@ -310,11 +310,18 @@ export interface ProjectCreateResponse {
   api_key: string;
 }
 
+export type ApiKeyRole = "agent" | "owner";
+
 export interface ApiKey {
   id: string;
   project_id: string;
   name: string;
   key_prefix: string;
+  role: ApiKeyRole;
+  // A label naming the agent the key was issued to.
+  agent_id?: string;
+  // After this moment the key is refused.
+  expires_at?: string;
   last_used_at?: string;
   created_at: string;
 }
@@ -322,4 +329,10 @@ export interface ApiKey {
 // Returned only on create/rotate — includes the plaintext secret once.
 export interface ApiKeyWithSecret extends ApiKey {
   api_key: string;
+}
+
+export interface ApiKeyCreateRequest {
+  name: string;
+  agent_id?: string;
+  expires_at?: string;
 }

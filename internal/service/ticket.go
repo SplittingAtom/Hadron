@@ -384,14 +384,25 @@ func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID
 	return s.repo.GetByID(ctx, projectID, ticketID)
 }
 
+// Complete records what was done on a ticket in progress and moves it to
+// in_review.
+//
+// Called again on a ticket that is already in_review it updates the completion
+// evidence and nothing else: the fields sent replace the stored ones, the
+// fields left out are kept, and the status and completed_at stay as they are.
+// That is how a ticket completed when its pull request was opened gets the
+// merge commit once the pull request is merged.
 func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) (*models.Ticket, error) {
 	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
 	}
 
+	if t.Status == models.TicketStatusInReview {
+		return s.updateEvidence(ctx, t, req)
+	}
 	if t.Status != models.TicketStatusInProgress {
-		return nil, fmt.Errorf("ticket must be in_progress to complete (current: %s)", t.Status)
+		return nil, fmt.Errorf("ticket must be in_progress to complete, or in_review to update its evidence (current: %s)", t.Status)
 	}
 
 	// Completing a ticket is an explicit claim: it must say what was done.
@@ -422,6 +433,47 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 	})
 
 	return s.repo.GetByID(ctx, projectID, ticketID)
+}
+
+// updateEvidence replaces the completion evidence of a ticket in review with
+// the fields of req that are set.
+func (s *TicketService) updateEvidence(ctx context.Context, t *models.Ticket, req models.CompleteTicketRequest) (*models.Ticket, error) {
+	if req == (models.CompleteTicketRequest{}) {
+		return nil, fmt.Errorf("ticket is already in_review: send the evidence to update (summary, branch, pr_url, commit_sha or verification)")
+	}
+
+	updated, err := s.repo.UpdateEvidence(ctx, t.ProjectID, t.ID, req)
+	if err != nil {
+		return nil, err
+	}
+	if !updated {
+		// The ticket left in_review between the read and the update.
+		current, err := s.repo.GetByID(ctx, t.ProjectID, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("ticket must be in_progress to complete, or in_review to update its evidence (current: %s)", current.Status)
+	}
+
+	msg := "Completion evidence updated"
+	if req.CommitSHA != "" {
+		msg += fmt.Sprintf(" (commit %s)", req.CommitSHA)
+	}
+	_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
+		TicketID:  t.ID,
+		Attempt:   t.Attempts,
+		EventType: "progress",
+		Message:   msg,
+		Metadata: map[string]string{
+			"summary":      req.Summary,
+			"commit_sha":   req.CommitSHA,
+			"verification": req.Verification,
+			"branch":       req.Branch,
+			"pr_url":       req.PullRequestURL,
+		},
+	})
+
+	return s.repo.GetByID(ctx, t.ProjectID, t.ID)
 }
 
 func (s *TicketService) ReportCost(ctx context.Context, projectID, ticketID uuid.UUID, req models.ReportCostRequest) error {

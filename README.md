@@ -127,6 +127,12 @@ Hadron assumes a trusted network. These rules govern the API:
   401 and a message naming `X-API-Key`. It is never treated as keyless.
 - **An API key is scoped to its project.** Addressing another project's URL with
   it returns 403 rather than silently operating on the key's own project.
+- **A key has a role, and may have an agent label and an expiry.** `POST
+  /api/v1/projects/{slug}/keys` takes `name` and, optionally, `agent_id` (a label
+  naming the agent the key is for) and `expires_at` (RFC 3339, in the future); the
+  key list shows them. The role is `agent`; asking this endpoint for `owner` is
+  refused with 403. An expired key gets 401 with code `KEY_EXPIRED` and a message
+  saying when it expired. Rotating a key keeps its role, label and expiry.
 - **Reads need no key.** Without one, the project comes from the URL slug. Set
   `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
   sends no key, so its project pages stop working in that mode.
@@ -307,12 +313,13 @@ hadron claim HDN-1             # Claim a ticket
 hadron ticket HDN-1            # View ticket details
 hadron note HDN-1 "Started work on auth module"
 hadron criterion HDN-1 ac-1 pass "All tests passing"
-hadron cost HDN-1 1000 500 0.05 claude-sonnet-4
+hadron cost HDN-1 --tokens-in=1000 --tokens-out=500 --dollars=0.05 --model=claude-sonnet-4
 hadron done HDN-1 --summary="Added login endpoint with tests" \
   --commit=abc1234 --verified="go test ./... — 42/42 passed"
+hadron close HDN-1 --pr 12     # Merged pull request -> evidence, done, logged (reads it with gh)
 hadron link HDN-2 duplicates HDN-1   # Mark HDN-2 as a duplicate of HDN-1
 hadron remember "Deploys go through docker compose; no Go on the host"
-hadron log HDN-1 progress "Implemented login endpoint"
+hadron log HDN-1 "Implemented login endpoint"
 ```
 
 ### MCP Server (for Claude Code)

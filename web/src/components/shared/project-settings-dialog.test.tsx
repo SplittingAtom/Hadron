@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ProjectSettingsDialog } from "./project-settings-dialog";
+import { expiryFromDateInput } from "@/lib/api-keys";
+import type { ApiKey, Project } from "@/lib/types";
+
+const project: Project = {
+  id: "p1",
+  name: "Demo",
+  slug: "demo",
+  code: "DMO",
+  default_branch: "main",
+  created_at: "2030-01-01T00:00:00Z",
+  updated_at: "2030-01-01T00:00:00Z",
+};
+
+const baseKey = {
+  project_id: "p1",
+  created_at: "2030-01-01T00:00:00Z",
+};
+
+let keys: ApiKey[];
+let posted: Record<string, unknown>[];
+
+function envelope(data: unknown, status = 200) {
+  return new Response(JSON.stringify({ data }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  keys = [
+    { ...baseKey, id: "k1", name: "default", key_prefix: "hdn_proj_aaaaaaaa", role: "agent" },
+    {
+      ...baseKey,
+      id: "k2",
+      name: "boss",
+      key_prefix: "hdn_proj_bbbbbbbb",
+      role: "owner",
+      agent_id: "chris",
+      expires_at: "2999-03-04T12:00:00Z",
+    },
+    {
+      ...baseKey,
+      id: "k3",
+      name: "old-worker",
+      key_prefix: "hdn_proj_cccccccc",
+      role: "agent",
+      agent_id: "claude-old",
+      expires_at: "2001-02-03T12:00:00Z",
+    },
+  ];
+  posted = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/projects/demo/keys") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        posted.push(body);
+        const created = {
+          ...baseKey,
+          id: `k${keys.length + 1}`,
+          key_prefix: "hdn_proj_dddddddd",
+          role: "agent" as const,
+          ...body,
+        };
+        keys = [...keys, created];
+        return envelope({ ...created, api_key: "hdn_proj_dddddddd_secret" }, 201);
+      }
+      if (url.endsWith("/projects/demo/keys")) return envelope(keys);
+      return new Response("not found", { status: 404 });
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function openDialog() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ProjectSettingsDialog project={project} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
+}
+
+// The row of the key list that holds the key with this name.
+async function keyRow(name: string) {
+  const label = await screen.findByText(name);
+  return within(label.closest("div.rounded-md") as HTMLElement);
+}
+
+describe("ProjectSettingsDialog key list", () => {
+  it("shows each key's role", async () => {
+    openDialog();
+    expect((await keyRow("default")).getByText("agent")).toBeTruthy();
+    const owner = (await keyRow("boss")).getByText("owner");
+    expect(owner.className).toContain("text-chart-4");
+  });
+
+  it("shows the agent label, or says there is none", async () => {
+    openDialog();
+    expect((await keyRow("boss")).getByText("chris")).toBeTruthy();
+    expect((await keyRow("default")).getByText(/No agent label/)).toBeTruthy();
+  });
+
+  it("shows the expiry, or says there is none", async () => {
+    openDialog();
+    expect((await keyRow("default")).getByText(/no expiry/)).toBeTruthy();
+    const row = await keyRow("boss");
+    expect(row.getByText(/expires .*2999/)).toBeTruthy();
+    expect(row.queryByText("expired")).toBeNull();
+  });
+
+  it("marks a key that is past its expiry", async () => {
+    openDialog();
+    const row = await keyRow("old-worker");
+    expect(row.getByText("expired").className).toContain("text-status-error");
+    expect(row.getByText(/expired .*2001/)).toBeTruthy();
+  });
+});
+
+describe("ProjectSettingsDialog key creation", () => {
+  it("sends the agent label and expiry with the name", async () => {
+    openDialog();
+    await keyRow("default");
+
+    fireEvent.change(screen.getByLabelText("New key name"), { target: { value: " planner " } });
+    fireEvent.change(screen.getByLabelText("Agent label"), { target: { value: " claude-a " } });
+    fireEvent.change(screen.getByLabelText("Expires on"), { target: { value: "2999-01-02" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create Key/ }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual({
+      name: "planner",
+      agent_id: "claude-a",
+      expires_at: expiryFromDateInput("2999-01-02"),
+    });
+
+    // The new key appears with its secret, and the form is cleared.
+    expect(await screen.findByText("hdn_proj_dddddddd_secret")).toBeTruthy();
+    expect((await keyRow("planner")).getByText("claude-a")).toBeTruthy();
+    expect((screen.getByLabelText("Agent label") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Expires on") as HTMLInputElement).value).toBe("");
+  });
+
+  it("sends only the name when the optional fields are empty", async () => {
+    openDialog();
+    await keyRow("default");
+
+    const name = screen.getByLabelText("New key name");
+    fireEvent.change(name, { target: { value: "plain" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual({ name: "plain" });
+  });
+
+  it("does nothing without a name", async () => {
+    openDialog();
+    await keyRow("default");
+    fireEvent.keyDown(screen.getByLabelText("New key name"), { key: "Enter" });
+    expect(posted).toHaveLength(0);
+  });
+});

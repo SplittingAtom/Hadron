@@ -121,11 +121,13 @@ func (h *ProjectHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key, err := h.svc.CreateKey(r.Context(), slug, req.Name)
+	key, err := h.svc.CreateKey(r.Context(), slug, req)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrKeyLimitReached):
 			writeError(w, r, http.StatusConflict, "KEY_LIMIT_REACHED", err.Error())
+		case errors.Is(err, service.ErrOwnerKeyNotAllowed):
+			writeError(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
 		case errors.Is(err, repository.ErrDuplicateKeyName):
 			writeError(w, r, http.StatusConflict, "DUPLICATE_KEY_NAME", err.Error())
 		default:

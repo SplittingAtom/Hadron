@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
@@ -98,6 +100,15 @@ var ErrKeyLimitReached = fmt.Errorf("project has reached the maximum of %d API k
 // ErrLastKey is returned when deleting a key would leave the project with none.
 var ErrLastKey = fmt.Errorf("cannot delete the last remaining API key")
 
+// ErrOwnerKeyNotAllowed is returned when the API is asked to create an owner
+// key. An owner key decides gates and other owner-only actions, so a key
+// must not be able to mint one for itself.
+var ErrOwnerKeyNotAllowed = errors.New("an owner key cannot be created through the API; create it on the server")
+
+// ErrKeyExpired is returned by AuthenticateKey for a key whose expiry has
+// passed. The secret was correct, so the caller may be told why.
+var ErrKeyExpired = errors.New("API key expired")
+
 // ListKeys returns a project's API keys (metadata only — never the secret).
 func (s *ProjectService) ListKeys(ctx context.Context, slug string) ([]models.APIKey, error) {
 	p, err := s.repo.GetBySlug(ctx, slug)
@@ -109,13 +120,35 @@ func (s *ProjectService) ListKeys(ctx context.Context, slug string) ([]models.AP
 
 // CreateKey mints a new named key for the project, enforcing the per-project
 // cap. The plaintext secret is returned exactly once.
-func (s *ProjectService) CreateKey(ctx context.Context, slug, name string) (*models.APIKeyWithSecret, error) {
-	name = strings.TrimSpace(name)
+//
+// Only agent keys can be created here: see ErrOwnerKeyNotAllowed.
+func (s *ProjectService) CreateKey(ctx context.Context, slug string, req models.CreateAPIKeyRequest) (*models.APIKeyWithSecret, error) {
+	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return nil, fmt.Errorf("key name is required")
 	}
 	if len(name) > 100 {
 		return nil, fmt.Errorf("key name must be 100 characters or fewer")
+	}
+
+	switch req.Role {
+	case "", models.KeyRoleAgent:
+	case models.KeyRoleOwner:
+		return nil, ErrOwnerKeyNotAllowed
+	default:
+		return nil, fmt.Errorf("role must be %q or %q", models.KeyRoleAgent, models.KeyRoleOwner)
+	}
+
+	var agentID *string
+	if label := strings.TrimSpace(req.AgentID); label != "" {
+		if len(label) > models.MaxKeyAgentIDLength {
+			return nil, fmt.Errorf("agent_id must be %d characters or fewer", models.MaxKeyAgentIDLength)
+		}
+		agentID = &label
+	}
+
+	if req.ExpiresAt != nil && !req.ExpiresAt.After(time.Now()) {
+		return nil, fmt.Errorf("expires_at must be in the future")
 	}
 
 	p, err := s.repo.GetBySlug(ctx, slug)
@@ -136,7 +169,10 @@ func (s *ProjectService) CreateKey(ctx context.Context, slug, name string) (*mod
 		return nil, fmt.Errorf("generate API key: %w", err)
 	}
 
-	k := &models.APIKey{Name: name, KeyPrefix: prefix, KeyHash: hash}
+	k := &models.APIKey{
+		Name: name, KeyPrefix: prefix, KeyHash: hash,
+		Role: models.KeyRoleAgent, AgentID: agentID, ExpiresAt: req.ExpiresAt,
+	}
 	if err := s.keyRepo.Create(ctx, p.ID, k); err != nil {
 		return nil, err
 	}
@@ -144,7 +180,8 @@ func (s *ProjectService) CreateKey(ctx context.Context, slug, name string) (*mod
 	return &models.APIKeyWithSecret{APIKey: *k, Secret: apiKey}, nil
 }
 
-// RotateKey regenerates the secret for an existing key, keeping its id and name.
+// RotateKey regenerates the secret for an existing key, keeping its id, name,
+// role, agent label and expiry. Rotating does not extend an expiry.
 func (s *ProjectService) RotateKey(ctx context.Context, slug string, keyID uuid.UUID) (*models.APIKeyWithSecret, error) {
 	p, err := s.repo.GetBySlug(ctx, slug)
 	if err != nil {
@@ -183,6 +220,8 @@ func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.
 }
 
 // AuthenticateKey validates an API key and returns the associated project.
+// A correct key that has expired gets an error wrapping ErrKeyExpired, whose
+// text says when it expired.
 func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*models.Project, error) {
 	prefix := extractPrefix(apiKey)
 	if prefix == "" {
@@ -196,6 +235,12 @@ func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*m
 
 	if err := bcrypt.CompareHashAndPassword([]byte(k.KeyHash), []byte(apiKey)); err != nil {
 		return nil, fmt.Errorf("invalid API key")
+	}
+
+	// Checked after the hash, so only a caller holding the secret learns that
+	// the key exists and has expired.
+	if k.Expired(time.Now()) {
+		return nil, fmt.Errorf("%w on %s", ErrKeyExpired, k.ExpiresAt.UTC().Format(time.RFC3339))
 	}
 
 	// Best-effort usage timestamp; never fail auth on this.
