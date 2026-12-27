@@ -30,11 +30,11 @@ func main() {
 	case "serve":
 		runServer()
 	case "migrate":
-		if len(os.Args) < 3 {
-			fmt.Println("Usage: hadron migrate <up|down>")
+		// Arguments and rules (down reverses one migration unless told otherwise) are in internal/database.
+		if err := database.RunMigrate(context.Background(), os.Args[2:], os.Stdout, database.Connect); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
-		runMigration(os.Args[2])
 	case "mcp-server":
 		runMCPServer()
 	case "project":
@@ -131,24 +131,6 @@ func autoMigrateEnabled() bool {
 		slog.Warn("unrecognized AUTO_MIGRATE value, treating as enabled", "value", os.Getenv("AUTO_MIGRATE"))
 		return true
 	}
-}
-
-func runMigration(direction string) {
-	ctx := context.Background()
-
-	pool, err := database.Connect(ctx)
-	if err != nil {
-		fmt.Printf("Failed to connect to database: %v\n", err)
-		os.Exit(1)
-	}
-	defer pool.Close()
-
-	if err := database.Migrate(ctx, pool, direction); err != nil {
-		fmt.Printf("Migration %s failed: %v\n", direction, err)
-		os.Exit(1)
-	}
-
-	fmt.Printf("Migration %s completed successfully\n", direction)
 }
 
 func runMCPServer() {
