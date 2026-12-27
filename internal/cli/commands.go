@@ -98,7 +98,7 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--estimated]
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
-  close <ticket-id> [--pr <n>]      Close a ticket from its merged pull request (needs gh)
+  close <ticket-id>... [--pr <n>]   Close tickets from their merged pull request (needs gh)
   log <ticket-id> [--kind=K] "message"
                                     Append execution log entry; kind is info (default),
                                     warning, decision, queue_drop or flake`)
