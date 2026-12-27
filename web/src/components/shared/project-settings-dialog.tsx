@@ -21,6 +21,9 @@ import {
 } from "@/hooks/use-projects";
 import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboarding";
 import { copyText } from "@/lib/clipboard";
+import { expiryFromDateInput, isKeyExpired, keyRoleTone, todayDateInput } from "@/lib/api-keys";
+import { pill } from "@/lib/tones";
+import { cn } from "@/lib/utils";
 import type { ApiKeyWithSecret, Project } from "@/lib/types";
 import {
   Settings,
@@ -53,6 +56,8 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
 
   // API keys
   const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyAgent, setNewKeyAgent] = useState("");
+  const [newKeyExpiry, setNewKeyExpiry] = useState("");
   const [revealed, setRevealed] = useState<ApiKeyWithSecret | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [confirmRotateId, setConfirmRotateId] = useState<string | null>(null);
@@ -82,6 +87,8 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
       setDefaultBranch(project.default_branch);
       setSaved(false);
       setNewKeyName("");
+      setNewKeyAgent("");
+      setNewKeyExpiry("");
       setRevealed(null);
       setConfirmRotateId(null);
       setConfirmDeleteId(null);
@@ -108,12 +115,21 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   function handleCreateKey() {
     const trimmed = newKeyName.trim();
     if (!trimmed) return;
-    createKeyMutation.mutate(trimmed, {
-      onSuccess: (data) => {
-        setRevealed(data);
-        setNewKeyName("");
+    createKeyMutation.mutate(
+      {
+        name: trimmed,
+        agent_id: newKeyAgent.trim() || undefined,
+        expires_at: expiryFromDateInput(newKeyExpiry),
       },
-    });
+      {
+        onSuccess: (data) => {
+          setRevealed(data);
+          setNewKeyName("");
+          setNewKeyAgent("");
+          setNewKeyExpiry("");
+        },
+      },
+    );
   }
 
   function handleRotate(id: string) {
@@ -251,7 +267,8 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             <p className="text-xs text-muted-foreground">
               Give each agent its own named key. A secret is shown only once —
               when created or rotated. Rotating invalidates the old secret;
-              revoking disables the key immediately.
+              revoking disables the key immediately. A key past its expiry is
+              refused; rotating does not extend it.
             </p>
 
             {keysQuery.isLoading && (
@@ -266,11 +283,33 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             <div className="space-y-2">
               {keys.map((k) => {
                 const isRevealed = revealed?.id === k.id;
+                const expired = isKeyExpired(k);
                 return (
                   <div key={k.id} className="rounded-md border p-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{k.name}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-medium">{k.name}</p>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full border border-transparent px-2 py-0.5 text-xs font-medium",
+                              pill[keyRoleTone[k.role] ?? "neutral"],
+                            )}
+                            title={`Role: ${k.role}`}
+                          >
+                            {k.role}
+                          </span>
+                          {expired && (
+                            <span
+                              className={cn(
+                                "shrink-0 rounded-full border border-transparent px-2 py-0.5 text-xs font-medium",
+                                pill.danger,
+                              )}
+                            >
+                              expired
+                            </span>
+                          )}
+                        </div>
                         <p className="truncate font-mono text-xs text-muted-foreground">
                           {k.key_prefix}…
                         </p>
@@ -280,6 +319,19 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                           {k.last_used_at
                             ? `last used ${formatDate(k.last_used_at)}`
                             : "never used"}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {k.agent_id ? (
+                            <>
+                              Agent <span className="font-mono">{k.agent_id}</span>
+                            </>
+                          ) : (
+                            "No agent label"
+                          )}
+                          {" · "}
+                          {k.expires_at
+                            ? `${expired ? "expired" : "expires"} ${formatDate(k.expires_at)}`
+                            : "no expiry"}
                         </p>
                       </div>
                       <div className="flex shrink-0 gap-1">
@@ -388,9 +440,11 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               </p>
             )}
 
-            {/* Create a new named key */}
-            <div className="flex items-start gap-2">
+            {/* Create a new named key. Keys made here are agent keys. */}
+            <div className="flex flex-wrap items-start gap-2">
               <Input
+                className="min-w-48 flex-1"
+                aria-label="New key name"
                 value={newKeyName}
                 onChange={(e) => setNewKeyName(e.target.value)}
                 onKeyDown={(e) => {
@@ -401,6 +455,25 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 }}
                 placeholder={atCap ? "Key limit reached" : "New key name (e.g. planner-agent)"}
                 maxLength={100}
+                disabled={atCap}
+              />
+              <Input
+                className="w-40"
+                aria-label="Agent label"
+                value={newKeyAgent}
+                onChange={(e) => setNewKeyAgent(e.target.value)}
+                placeholder="Agent label (optional)"
+                maxLength={100}
+                disabled={atCap}
+              />
+              <Input
+                className="w-40"
+                type="date"
+                aria-label="Expires on"
+                title="Expires on (optional)"
+                value={newKeyExpiry}
+                min={todayDateInput()}
+                onChange={(e) => setNewKeyExpiry(e.target.value)}
                 disabled={atCap}
               />
               <Button

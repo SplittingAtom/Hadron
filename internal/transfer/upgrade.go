@@ -22,7 +22,9 @@ type dataUpgrade func(*Document) error
 // migration that is missing here, and a test fails when a migration file has
 // no entry, so a schema change cannot quietly break moving a project from an
 // instance that is still on an older schema.
-var dataUpgrades = map[string]dataUpgrade{}
+var dataUpgrades = map[string]dataUpgrade{
+	"011_api_key_role_label_expiry": nil, // new columns; an older key takes the default role, agent
+}
 
 // applyUpgrades brings doc from its schema version up to target, which is the
 // newest of the applied migrations.

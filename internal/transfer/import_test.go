@@ -414,6 +414,18 @@ func TestImportV010Fixture(t *testing.T) {
 		`SELECT title FROM tickets WHERE display_id = 'FIX-1'`).Scan(&title); err != nil || title != "Parent" {
 		t.Errorf("FIX-1 = %q, %v", title, err)
 	}
+
+	// The fixture's keys predate key roles (migration 011). They arrive as
+	// agent keys with no label and no expiry.
+	var keys, plain int
+	if err := target.QueryRow(context.Background(),
+		`SELECT COUNT(*), COUNT(*) FILTER (WHERE role = 'agent' AND agent_id IS NULL AND expires_at IS NULL)
+		   FROM project_api_keys`).Scan(&keys, &plain); err != nil {
+		t.Fatal(err)
+	}
+	if keys == 0 || plain != keys {
+		t.Errorf("%d of %d imported keys are plain agent keys, want all", plain, keys)
+	}
 }
 
 // TestDatabaseFailures covers a database that cannot be used at all.
