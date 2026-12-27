@@ -71,6 +71,32 @@ func (e *ProjectCodeInUseError) Error() string {
 		e.Current, e.Requested, e.Current)
 }
 
+// ErrOwnerKeyForAgentCap is returned when default_agent_cap is set by anyone
+// but an owner key of the project. Handlers answer it with 403.
+var ErrOwnerKeyForAgentCap = errors.New("settings.default_agent_cap: an owner API key for this project is required to set the default agent cap; " +
+	"an agent key and the web UI cannot set it")
+
+// checkProjectSettings checks the settings a create or update request sent:
+// each value against its range (models.ProjectSettings.Validate), and that
+// default_agent_cap comes with an owner key. A refused value is a
+// ProjectValidationError naming the setting.
+func checkProjectSettings(settings *models.ProjectSettings, owner bool) error {
+	if settings == nil {
+		return nil
+	}
+	if err := settings.Validate(); err != nil {
+		var refused *models.SettingError
+		if errors.As(err, &refused) {
+			return &ProjectValidationError{Field: refused.Field, Message: refused.Error()}
+		}
+		return err
+	}
+	if settings.DefaultAgentCap != nil && !owner {
+		return ErrOwnerKeyForAgentCap
+	}
+	return nil
+}
+
 func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectRequest) (*models.ProjectWithKey, error) {
 	if req.Name == "" {
 		return nil, invalidProject("name", "name is required")
@@ -92,6 +118,11 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	}
 	if req.DefaultBranch == "" {
 		req.DefaultBranch = "main"
+	}
+	// A project has no owner key until one is created on the server, so
+	// nobody creating it can set what only an owner key may.
+	if err := checkProjectSettings(req.Settings, false); err != nil {
+		return nil, err
 	}
 
 	apiKey, prefix, hash, err := generateAPIKey()
@@ -139,9 +170,28 @@ func (s *ProjectService) List(ctx context.Context, params models.PaginationParam
 // is the prefix of the display ids stored on the project's tickets, so it can
 // change only while the project has no tickets; a project that predates codes
 // and has none yet may still be given its first.
-func (s *ProjectService) Update(ctx context.Context, slug string, req models.UpdateProjectRequest) (*models.Project, error) {
+//
+// actor is the key the request authenticated with, nil when it carried none
+// (the web UI). Any writer of the project may change merged_means_done and
+// the thresholds; default_agent_cap takes an owner key.
+func (s *ProjectService) Update(ctx context.Context, slug string, req models.UpdateProjectRequest, actor *models.APIKey) (*models.Project, error) {
 	if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
 		return nil, invalidProject("name", "name cannot be empty")
+	}
+	if req.Settings != nil {
+		// Whether the key is an owner key of this project is asked only when
+		// the answer matters.
+		owner := false
+		if req.Settings.DefaultAgentCap != nil && actor != nil {
+			p, err := s.repo.GetBySlug(ctx, slug)
+			if err != nil {
+				return nil, err
+			}
+			owner = IsOwnerKey(actor, p.ID)
+		}
+		if err := checkProjectSettings(req.Settings, owner); err != nil {
+			return nil, err
+		}
 	}
 	value := func(s *string) string {
 		if s == nil {

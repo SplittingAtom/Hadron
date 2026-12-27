@@ -224,17 +224,21 @@ var routeDocs = map[string]routeDoc{
 		Description: "The answer carries the project's first API key in api_key. It is shown this once.",
 		Body:        typeOf[models.CreateProjectRequest](),
 		Data:        typeOf[models.ProjectWithKey](), Status: http.StatusCreated,
-		Errors: []int{http.StatusConflict},
+		Errors: []int{http.StatusForbidden, http.StatusConflict},
 	},
 	"GET " + projectPath: {
-		Summary: "Get a project",
-		Data:    typeOf[models.Project](),
+		Summary:     "Get a project",
+		Description: "settings carries every setting with the value in effect: merged_means_done, lane_stale_minutes and each role of run_overdue_minutes have their defaults when the project never set them.",
+		Data:        typeOf[models.Project](),
 	},
 	"PATCH " + projectPath: {
 		Summary: "Change a project",
-		Body:    typeOf[models.UpdateProjectRequest](),
-		Data:    typeOf[models.Project](),
-		Errors:  []int{http.StatusConflict},
+		Description: "Only the fields sent change, and within settings only the settings sent: one that is left out is kept, and run_overdue_minutes is merged role by role. " +
+			"A threshold outside 1 to 10080 minutes is 400 naming the setting. An agent key and the web UI may set merged_means_done and the thresholds; " +
+			"settings.default_agent_cap takes an owner key (403 OWNER_KEY_REQUIRED otherwise).",
+		Body:   typeOf[models.UpdateProjectRequest](),
+		Data:   typeOf[models.Project](),
+		Errors: []int{http.StatusForbidden, http.StatusConflict},
 	},
 	"DELETE " + projectPath: {
 		Summary: "Delete a project and everything in it",

@@ -281,6 +281,32 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     `method: plugin`. [docs/backup-restore.md](docs/backup-restore.md) has the steps, how to
     verify and how to go back.
 
+- **Project settings for closing on merge and for the lane and run thresholds** (HDN-23).
+  A project's `settings` has `merged_means_done` (false by default), `lane_stale_minutes` (30)
+  and `run_overdue_minutes` by run role (implementer 120, reviewer 45, chore 30, other 60).
+  They are read with the project (`GET /projects/{slug}`, which now returns every setting with
+  the value in effect) and set with `PATCH /projects/{slug}`:
+  `{"settings":{"merged_means_done":true,"lane_stale_minutes":30,"run_overdue_minutes":{"reviewer":45}}}`.
+  A threshold is a whole number of minutes from 1 to 10080; anything else is 400 and names the
+  setting. An agent key and the web UI may set these. The web UI edits them in Project
+  Settings, under Workflow. `default_agent_cap` is stored there too and takes an owner key
+  (403 `OWNER_KEY_REQUIRED` otherwise); nothing reads it yet.
+  - **With `merged_means_done` on, events move tickets.** A `pr_opened` event moves a ticket
+    that is `in_progress` to `in_review` and records the pull request's URL and branch. A
+    `merged` event moves a ticket in any open status to `done`, also one that is blocked by an
+    unfinished ticket (the log names the blockers) or has criteria without a result, and fills
+    the completion evidence: the merge commit, the URL and branch of the pull request's
+    `pr_opened` event, and the summary "Merged in pull request #63 (ec639f9a1b2c)" when the
+    ticket has none. `closed_at` is set and `closed_by` is the key that reported the event, or
+    `github_sync`. A ticket that is done or cancelled is left alone, and so is every ticket
+    when the event is a repeat of one it has.
+  - The event, the move and their log entries are one transaction. Each move writes a
+    `completed` log entry, as a manual completion does, with `event_id`, `from_status` and
+    `to_status` in its metadata, and the answer to `POST /tickets/{id}/events` carries
+    `transition` (`{"from":"in_review","to":"done"}`). `hadron event` prints it.
+  - With the setting off, which is the default, no event changes a ticket's status. A wrong
+    close is undone with the owner-only reopen.
+
 ### Changed
 
 - **Behaviour change (CLI): `hadron migrate down` reverses one migration, not all of them**
@@ -345,6 +371,19 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 - **Breaking: a ticket log entry needs a message or metadata** (HDN-92). `POST
   /tickets/{id}/log` with neither (or with a blank message and empty metadata) is 400; it used
   to store an empty entry. The CLI and the MCP tool always send a message.
+
+- **`PATCH /projects/{slug}` merges `settings` instead of replacing them** (HDN-23). A
+  setting the request leaves out is kept, `run_overdue_minutes` is merged role by role, and a
+  key in the stored JSON that this build does not know is kept. It used to replace the whole
+  object, so sending one setting dropped the others. An empty `labels` list still removes the
+  labels.
+- **Ignite decides whether a lane's coordinator is live by the project's `lane_stale_minutes`**
+  (HDN-23), 30 unless set. It used a fixed 15 minutes. One threshold now says both that a
+  coordinator is no longer live and that the lane is stale.
+- **`hadron close` on a ticket that is already done succeeds** (HDN-23). It prints
+  `HDN-7 already done, closed by coord-1 (ec639f9a1b2c): nothing to do` and writes nothing; it
+  used to fail with "is already done". The same line is printed when a `merged` event closes
+  the ticket while the command is at work, in a project with `merged_means_done` on.
 
 ### Fixed
 

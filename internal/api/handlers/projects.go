@@ -35,6 +35,7 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	result.Settings = result.Settings.WithDefaults()
 	writeJSON(w, r, http.StatusCreated, result)
 }
 
@@ -47,6 +48,11 @@ func (h *ProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	if projects == nil {
 		projects = []models.Project{}
+	}
+	// Settings are returned as they are in effect: one that was never set
+	// carries its default.
+	for i := range projects {
+		projects[i].Settings = projects[i].Settings.WithDefaults()
 	}
 	writePaginated(w, r, projects, total, params)
 }
@@ -62,6 +68,7 @@ func (h *ProjectHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to get project")
 		return
 	}
+	project.Settings = project.Settings.WithDefaults()
 	writeJSON(w, r, http.StatusOK, project)
 }
 
@@ -72,11 +79,12 @@ func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project, err := h.svc.Update(r.Context(), slug, req)
+	project, err := h.svc.Update(r.Context(), slug, req, middleware.GetAPIKey(r.Context()))
 	if err != nil {
 		writeProjectError(w, r, err, "failed to update project")
 		return
 	}
+	project.Settings = project.Settings.WithDefaults()
 	writeJSON(w, r, http.StatusOK, project)
 }
 
@@ -92,6 +100,8 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallba
 	switch {
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, service.ErrOwnerKeyForAgentCap):
+		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
 	case errors.As(err, &duplicate):

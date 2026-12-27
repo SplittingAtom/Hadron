@@ -536,8 +536,17 @@
           "provider": true,
           "timeout_minutes": true
         },
+        "default_agent_cap": true,
         "default_branch": true,
-        "labels": true
+        "labels": true,
+        "lane_stale_minutes": true,
+        "merged_means_done": true,
+        "run_overdue_minutes": {
+          "chore": true,
+          "implementer": true,
+          "other": true,
+          "reviewer": true
+        }
       }
     }
   },
@@ -645,8 +654,17 @@
           "provider": true,
           "timeout_minutes": true
         },
+        "default_agent_cap": true,
         "default_branch": true,
-        "labels": true
+        "labels": true,
+        "lane_stale_minutes": true,
+        "merged_means_done": true,
+        "run_overdue_minutes": {
+          "chore": true,
+          "implementer": true,
+          "other": true,
+          "reviewer": true
+        }
       },
       "slug": true
     }

@@ -40,14 +40,12 @@ const (
 	igniteReadyScan = 50
 )
 
-// igniteHeartbeatRecent is how long after a lane's last heartbeat its
-// coordinator still counts as live.
-const igniteHeartbeatRecent = 15 * time.Minute
-
-// heartbeatRecent is the seam for HDN-23, which makes the thresholds project
-// settings: until then every project has the constant.
-func (s *IgniteService) heartbeatRecent(_ *models.Project) time.Duration {
-	return igniteHeartbeatRecent
+// heartbeatRecent is how long after a lane's last heartbeat its coordinator
+// still counts as live: the project's lane_stale_minutes (30 unless set). It
+// is the same threshold that makes a lane stale, so a lane is either live or
+// stale and never neither.
+func (s *IgniteService) heartbeatRecent(project *models.Project) time.Duration {
+	return project.Settings.LaneStaleAfter()
 }
 
 // gateLabel marks a ticket that is a gate: the owner's to approve.
