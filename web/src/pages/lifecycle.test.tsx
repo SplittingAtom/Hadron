@@ -24,7 +24,6 @@ function ticket(over: Partial<Ticket>): Ticket {
     priority: "medium",
     status: "in_progress",
     attempts: 0,
-    review_status: "pending",
     created_at: "2026-12-01T10:00:00Z",
     updated_at: "2026-12-01T10:00:00Z",
     ...over,

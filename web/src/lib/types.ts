@@ -78,7 +78,6 @@ export type TicketStatus =
 export type TicketType = "feature" | "enhancement" | "optimization" | "bug";
 export type PriorityLevel = "critical" | "high" | "medium" | "low";
 export type EffortLevel = "trivial" | "small" | "medium" | "large" | "epic";
-export type ReviewStatus = "pending" | "approved" | "rejected";
 
 // One side of a cost: the measured figures or the estimated ones.
 export interface CostPart {
@@ -141,7 +140,6 @@ export interface Ticket {
   priority: PriorityLevel;
   effort?: EffortLevel;
   labels?: string[];
-  git_issue_url?: string;
   branch?: string;
   pull_request_url?: string;
   target_branch?: string;
@@ -157,8 +155,6 @@ export interface Ticket {
   attempts: number;
   cost?: AgentCost;
   criteria_results?: CriterionResult[];
-  tests_passed?: boolean;
-  review_status: ReviewStatus;
   reviewer?: string;
   review_notes?: string;
   blocks?: string[];
