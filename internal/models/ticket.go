@@ -242,6 +242,21 @@ type TicketFilter struct {
 	Order         string
 }
 
+// TicketSummary counts the tickets a filter selects, grouped two ways.
+type TicketSummary struct {
+	Total int `json:"total"`
+	// ByStatus has an entry for every status, zero included.
+	ByStatus map[TicketStatus]int `json:"by_status"`
+	// ByLabel has an entry for each label in use. A ticket with several
+	// labels is counted under each, so the entries do not add up to Total.
+	ByLabel map[string]int `json:"by_label"`
+}
+
+// TicketCount is the answer of GET /tickets/count.
+type TicketCount struct {
+	Count int `json:"count"`
+}
+
 // TicketSortColumns are the columns GET /tickets can sort by. The value says
 // whether the column can be NULL; those sort after the tickets that have one.
 var TicketSortColumns = map[string]bool{
