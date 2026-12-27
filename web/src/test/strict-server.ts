@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import serverRoutes from "./server-routes.json";
 
 // A stand-in for the API that is as strict about its inputs as the server is.
 // A page under test runs with its real hooks and API client; fetch is
@@ -14,11 +15,16 @@ import { vi } from "vitest";
 // expect(server.refusals).toEqual([]) and fail on a request the page should
 // not have sent, whether or not the page shows the error.
 //
-// The tables below are copied from the server: the query parameters from
-// QueryParams (internal/api/handlers/query.go) and ticketFilterParams
-// (ticket_filter.go), the body fields from the request structs in
-// internal/models. They cover the routes the web UI calls. When the server's
-// tables change, these change with them.
+// What the server accepts is not written here. It is server-routes.json, which
+// a Go test (internal/api/web_strict_server_test.go) reads off the server's
+// OpenAPI document, itself built from the router, the query parameters the
+// server enforces (handlers.QueryParams) and its request structs. That test
+// fails when the file and the server differ, and
+//
+//   HADRON_UPDATE_WEB=1 go test ./internal/api -run TestWebStrictServer
+//
+// writes the file again. It holds every route under /api/v1, whether or not
+// the web UI calls it yet.
 
 type Range = [min: number, max: number];
 // A query parameter is any text, an integer in a range, or one or more values
@@ -28,167 +34,12 @@ type QuerySpec = Record<string, true | Range | string[]>;
 // such objects (written as a one-item array).
 type BodySpec = { [field: string]: true | BodySpec | [BodySpec] };
 
-const paging: QuerySpec = { page: [1, 10_000_000], per_page: [1, 200] };
-
-const ticketStatuses = [
-  "backlog", "ready", "assigned", "in_progress", "in_review", "done", "blocked",
-  "changes_requested", "cancelled",
-];
-const ticketTypes = ["feature", "enhancement", "optimization", "bug"];
-const priorities = ["critical", "high", "medium", "low"];
-
-const ticketFilters: QuerySpec = {
-  ...Object.fromEntries(
-    [
-      "spec_id", "sub_project_id", "assigned_to", "label", "search", "q",
-      "created_after", "created_before", "closed_after", "closed_before", "updated_after",
-    ].map((name) => [name, true as const]),
-  ),
-  status: ticketStatuses,
-  type: ticketTypes,
-  ticket_type: ticketTypes,
-  priority: priorities,
-  sort: [
-    "created_at", "updated_at", "closed_at", "started_at", "completed_at", "priority", "status",
-    "ticket_type", "display_id", "title",
-  ],
-  order: ["asc", "desc"],
-};
-
-function fields(...names: string[]): BodySpec {
-  return Object.fromEntries(names.map((name) => [name, true as const]));
-}
-
-const criterion = fields("id", "description", "passed");
-const settings: BodySpec = {
-  ...fields("labels", "default_branch"),
-  agent_defaults: fields("provider", "max_attempts", "timeout_minutes"),
-};
-
-const P = "/projects/{slug}";
-const T = `${P}/tickets/{ticketID}`;
-
 interface RouteSpec {
   query?: QuerySpec;
   body?: BodySpec;
 }
 
-export const routes: Record<string, RouteSpec> = {
-  "GET /version": {},
-  "GET /projects": { query: paging },
-  "POST /projects": {
-    body: { ...fields("name", "slug", "code", "description", "repository", "default_branch"), settings },
-  },
-  "GET /onboarding": { query: { format: true } },
-  "GET /activity": { query: { limit: [1, 200], projects: true } },
-  "GET /suggestions": { query: { status: ["open", "accepted", "dismissed"], ...paging } },
-  "POST /suggestions": { body: fields("project_slug", "body", "author") },
-  "PATCH /suggestions": { query: { id: true }, body: fields("status") },
-
-  [`GET ${P}`]: {},
-  [`PATCH ${P}`]: {
-    body: { ...fields("name", "code", "description", "repository", "default_branch"), settings },
-  },
-  [`DELETE ${P}`]: {},
-  [`GET ${P}/keys`]: {},
-  [`POST ${P}/keys`]: { body: fields("name", "role", "agent_id", "expires_at") },
-  [`POST ${P}/keys/{keyID}/rotate`]: {},
-  [`DELETE ${P}/keys/{keyID}`]: {},
-
-  [`GET ${P}/sub-projects`]: { query: paging },
-  [`POST ${P}/sub-projects`]: { body: fields("name", "slug", "description", "path") },
-  [`GET ${P}/sub-projects/{subSlug}`]: {},
-  [`PATCH ${P}/sub-projects/{subSlug}`]: { body: fields("name", "description", "path") },
-  [`DELETE ${P}/sub-projects/{subSlug}`]: {},
-
-  [`GET ${P}/specs`]: {
-    query: { status: ["draft", "review", "approved", "in_progress", "complete"], ...paging },
-  },
-  [`POST ${P}/specs`]: {
-    body: {
-      ...fields(
-        "sub_project_id", "title", "description", "goals", "architecture", "constraints",
-        "author", "reviewers",
-      ),
-      acceptance_criteria: [criterion],
-    },
-  },
-  [`GET ${P}/specs/{specID}`]: {},
-  [`PATCH ${P}/specs/{specID}`]: {
-    body: {
-      ...fields("title", "description", "goals", "architecture", "constraints", "reviewers"),
-      acceptance_criteria: [criterion],
-    },
-  },
-  [`POST ${P}/specs/{specID}/transition`]: { body: fields("status", "approved_by") },
-  [`GET ${P}/specs/{specID}/tickets`]: {},
-  [`DELETE ${P}/specs/{specID}`]: { query: { agent_id: true } },
-
-  [`GET ${P}/decisions`]: {
-    query: {
-      q: true, status: ["open", "decided", "superseded"], key: true, ticket_id: true,
-      spec_id: true, lane_id: true, ...paging,
-    },
-  },
-  [`POST ${P}/decisions`]: {
-    body: fields(
-      "key", "question", "options", "ticket_id", "spec_id", "lane_id", "supersedes", "chosen",
-      "note", "decided_by", "decided_at", "agent_id",
-    ),
-  },
-  [`GET ${P}/decisions/{decisionID}`]: {},
-  [`POST ${P}/decisions/{decisionID}/answer`]: {
-    body: fields("chosen", "decided_by", "note", "decided_at", "supersede", "agent_id"),
-  },
-
-  [`GET ${P}/analytics`]: { query: { days: [1, 365] } },
-
-  [`GET ${P}/tickets`]: { query: { ...ticketFilters, ...paging } },
-  [`GET ${P}/tickets/count`]: { query: { ...ticketFilters, ...paging } },
-  [`GET ${P}/tickets/summary`]: { query: { ...ticketFilters, ...paging } },
-  [`GET ${P}/tickets/next`]: { query: { type: ticketTypes, priority: priorities } },
-  [`GET ${P}/tickets/search`]: { query: { q: true, limit: [1, 50] } },
-  [`POST ${P}/tickets`]: {
-    body: {
-      ...fields(
-        "sub_project_id", "spec_id", "parent_ticket_id", "title", "description", "ticket_type",
-        "priority", "effort", "labels", "target_branch", "repository", "status", "blocks",
-        "blocked_by", "idempotency_key",
-      ),
-      acceptance_criteria: [criterion],
-      links: [fields("ticket_id", "link_type")],
-    },
-  },
-  [`GET ${T}`]: {},
-  [`PATCH ${T}`]: {
-    body: {
-      ...fields(
-        "sub_project_id", "spec_id", "title", "description", "ticket_type", "priority", "effort",
-        "labels", "target_branch", "repository", "reviewer", "review_notes",
-      ),
-      acceptance_criteria: [criterion],
-    },
-  },
-  [`DELETE ${T}`]: { query: { agent_id: true } },
-  [`POST ${T}/transition`]: { body: fields("status", "reason", "agent_id") },
-  [`POST ${T}/reopen`]: { body: fields("reason", "agent_id") },
-  [`POST ${T}/links`]: { body: fields("ticket_id", "link_type") },
-  [`DELETE ${T}/links/{linkType}/{targetID}`]: {},
-  [`POST ${T}/dependencies`]: { body: fields("blocked_by", "blocks") },
-  [`DELETE ${T}/dependencies`]: {
-    query: { blocked_by: true, blocks: true },
-    body: fields("blocked_by", "blocks"),
-  },
-  [`POST ${T}/claim`]: { body: fields("agent_id", "agent_provider") },
-  [`POST ${T}/complete`]: {
-    body: fields("summary", "branch", "pr_url", "commit_sha", "verification"),
-  },
-  [`POST ${T}/cost`]: { body: fields("tokens_in", "tokens_out", "dollars", "model", "estimated") },
-  [`POST ${T}/notes`]: { body: fields("notes") },
-  [`POST ${T}/criteria/{criterionID}`]: { body: fields("passed", "notes") },
-  [`GET ${T}/log`]: { query: { kind: true, ...paging } },
-  [`POST ${T}/log`]: { body: fields("event_type", "kind", "message", "metadata") },
-};
+export const routes = serverRoutes as unknown as Record<string, RouteSpec>;
 
 // The one request the UI makes outside the API: the build's id, in a file the
 // web build writes and the server hands out as it is, without the envelope

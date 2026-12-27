@@ -1,0 +1,946 @@
+{
+  "DELETE /projects/{slug}": {},
+  "DELETE /projects/{slug}/keys/{keyID}": {},
+  "DELETE /projects/{slug}/memories/{memoryID}": {},
+  "DELETE /projects/{slug}/specs/{specID}": {
+    "query": {
+      "agent_id": true
+    }
+  },
+  "DELETE /projects/{slug}/sub-projects/{subSlug}": {},
+  "DELETE /projects/{slug}/tickets/{ticketID}": {
+    "query": {
+      "agent_id": true
+    }
+  },
+  "DELETE /projects/{slug}/tickets/{ticketID}/dependencies": {
+    "body": {
+      "blocked_by": true,
+      "blocks": true
+    },
+    "query": {
+      "blocked_by": true,
+      "blocks": true
+    }
+  },
+  "DELETE /projects/{slug}/tickets/{ticketID}/links/{linkType}/{targetID}": {},
+  "GET /activity": {
+    "query": {
+      "limit": [
+        1,
+        200
+      ],
+      "projects": true
+    }
+  },
+  "GET /agent-api": {
+    "query": {
+      "format": true
+    }
+  },
+  "GET /onboarding": {
+    "query": {
+      "format": true
+    }
+  },
+  "GET /openapi.json": {},
+  "GET /projects": {
+    "query": {
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ]
+    }
+  },
+  "GET /projects/{slug}": {},
+  "GET /projects/{slug}/analytics": {
+    "query": {
+      "days": [
+        1,
+        365
+      ]
+    }
+  },
+  "GET /projects/{slug}/analytics/export": {},
+  "GET /projects/{slug}/decisions": {
+    "query": {
+      "key": true,
+      "lane_id": true,
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "q": true,
+      "spec_id": true,
+      "status": [
+        "open",
+        "decided",
+        "superseded"
+      ],
+      "ticket_id": true
+    }
+  },
+  "GET /projects/{slug}/decisions/{decisionID}": {},
+  "GET /projects/{slug}/ignite": {
+    "query": {
+      "agent": true
+    }
+  },
+  "GET /projects/{slug}/keys": {},
+  "GET /projects/{slug}/lanes": {
+    "query": {
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "status": [
+        "planned",
+        "active",
+        "at_gate",
+        "closed",
+        "abandoned"
+      ]
+    }
+  },
+  "GET /projects/{slug}/lanes/{laneID}": {},
+  "GET /projects/{slug}/lanes/{laneID}/log": {
+    "query": {
+      "kind": [
+        "note",
+        "plan_change",
+        "next",
+        "status",
+        "decision",
+        "cap_exceeded"
+      ],
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ]
+    }
+  },
+  "GET /projects/{slug}/memories": {
+    "query": {
+      "limit": [
+        1,
+        200
+      ]
+    }
+  },
+  "GET /projects/{slug}/runs": {
+    "query": {
+      "lane": true,
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "status": [
+        "running",
+        "succeeded",
+        "failed",
+        "abandoned"
+      ],
+      "ticket": true,
+      "wave": true
+    }
+  },
+  "GET /projects/{slug}/specs": {
+    "query": {
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "status": [
+        "draft",
+        "review",
+        "approved",
+        "in_progress",
+        "complete"
+      ]
+    }
+  },
+  "GET /projects/{slug}/specs/{specID}": {},
+  "GET /projects/{slug}/specs/{specID}/tickets": {},
+  "GET /projects/{slug}/sub-projects": {
+    "query": {
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ]
+    }
+  },
+  "GET /projects/{slug}/sub-projects/{subSlug}": {},
+  "GET /projects/{slug}/tickets": {
+    "query": {
+      "assigned_to": true,
+      "closed_after": true,
+      "closed_before": true,
+      "created_after": true,
+      "created_before": true,
+      "label": true,
+      "lane": true,
+      "order": [
+        "asc",
+        "desc"
+      ],
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "priority": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ],
+      "q": true,
+      "search": true,
+      "sort": [
+        "closed_at",
+        "completed_at",
+        "created_at",
+        "display_id",
+        "priority",
+        "started_at",
+        "status",
+        "ticket_type",
+        "title",
+        "updated_at"
+      ],
+      "spec_id": true,
+      "stage": [
+        "building",
+        "in_ci",
+        "in_review",
+        "in_merge_queue",
+        "merged",
+        "deployed",
+        "waiting_on_owner"
+      ],
+      "status": [
+        "backlog",
+        "ready",
+        "assigned",
+        "in_progress",
+        "in_review",
+        "done",
+        "blocked",
+        "changes_requested",
+        "cancelled"
+      ],
+      "sub_project_id": true,
+      "ticket_type": [
+        "feature",
+        "enhancement",
+        "optimization",
+        "bug"
+      ],
+      "type": [
+        "feature",
+        "enhancement",
+        "optimization",
+        "bug"
+      ],
+      "updated_after": true,
+      "wave": true
+    }
+  },
+  "GET /projects/{slug}/tickets/count": {
+    "query": {
+      "assigned_to": true,
+      "closed_after": true,
+      "closed_before": true,
+      "created_after": true,
+      "created_before": true,
+      "label": true,
+      "lane": true,
+      "order": [
+        "asc",
+        "desc"
+      ],
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "priority": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ],
+      "q": true,
+      "search": true,
+      "sort": [
+        "closed_at",
+        "completed_at",
+        "created_at",
+        "display_id",
+        "priority",
+        "started_at",
+        "status",
+        "ticket_type",
+        "title",
+        "updated_at"
+      ],
+      "spec_id": true,
+      "stage": [
+        "building",
+        "in_ci",
+        "in_review",
+        "in_merge_queue",
+        "merged",
+        "deployed",
+        "waiting_on_owner"
+      ],
+      "status": [
+        "backlog",
+        "ready",
+        "assigned",
+        "in_progress",
+        "in_review",
+        "done",
+        "blocked",
+        "changes_requested",
+        "cancelled"
+      ],
+      "sub_project_id": true,
+      "ticket_type": [
+        "feature",
+        "enhancement",
+        "optimization",
+        "bug"
+      ],
+      "type": [
+        "feature",
+        "enhancement",
+        "optimization",
+        "bug"
+      ],
+      "updated_after": true,
+      "wave": true
+    }
+  },
+  "GET /projects/{slug}/tickets/next": {
+    "query": {
+      "priority": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ],
+      "type": [
+        "feature",
+        "enhancement",
+        "optimization",
+        "bug"
+      ]
+    }
+  },
+  "GET /projects/{slug}/tickets/search": {
+    "query": {
+      "limit": [
+        1,
+        50
+      ],
+      "q": true
+    }
+  },
+  "GET /projects/{slug}/tickets/summary": {
+    "query": {
+      "assigned_to": true,
+      "closed_after": true,
+      "closed_before": true,
+      "created_after": true,
+      "created_before": true,
+      "label": true,
+      "lane": true,
+      "order": [
+        "asc",
+        "desc"
+      ],
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "priority": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ],
+      "q": true,
+      "search": true,
+      "sort": [
+        "closed_at",
+        "completed_at",
+        "created_at",
+        "display_id",
+        "priority",
+        "started_at",
+        "status",
+        "ticket_type",
+        "title",
+        "updated_at"
+      ],
+      "spec_id": true,
+      "stage": [
+        "building",
+        "in_ci",
+        "in_review",
+        "in_merge_queue",
+        "merged",
+        "deployed",
+        "waiting_on_owner"
+      ],
+      "status": [
+        "backlog",
+        "ready",
+        "assigned",
+        "in_progress",
+        "in_review",
+        "done",
+        "blocked",
+        "changes_requested",
+        "cancelled"
+      ],
+      "sub_project_id": true,
+      "ticket_type": [
+        "feature",
+        "enhancement",
+        "optimization",
+        "bug"
+      ],
+      "type": [
+        "feature",
+        "enhancement",
+        "optimization",
+        "bug"
+      ],
+      "updated_after": true,
+      "wave": true
+    }
+  },
+  "GET /projects/{slug}/tickets/{ticketID}": {},
+  "GET /projects/{slug}/tickets/{ticketID}/events": {
+    "query": {
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "type": [
+        "pr_opened",
+        "ci",
+        "review",
+        "fix_round",
+        "merge_queued",
+        "merge_dropped",
+        "merged",
+        "flaky_test",
+        "deployed"
+      ]
+    }
+  },
+  "GET /projects/{slug}/tickets/{ticketID}/log": {
+    "query": {
+      "kind": [
+        "info",
+        "warning",
+        "decision",
+        "queue_drop",
+        "flake"
+      ],
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ]
+    }
+  },
+  "GET /suggestions": {
+    "query": {
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "status": [
+        "open",
+        "accepted",
+        "dismissed"
+      ]
+    }
+  },
+  "GET /version": {},
+  "PATCH /projects/{slug}": {
+    "body": {
+      "code": true,
+      "default_branch": true,
+      "description": true,
+      "name": true,
+      "repository": true,
+      "settings": {
+        "agent_defaults": {
+          "max_attempts": true,
+          "provider": true,
+          "timeout_minutes": true
+        },
+        "default_branch": true,
+        "labels": true
+      }
+    }
+  },
+  "PATCH /projects/{slug}/lanes/{laneID}": {
+    "body": {
+      "agent_cap": true,
+      "coordinator": true,
+      "goal": true,
+      "name": true,
+      "spec_id": true
+    }
+  },
+  "PATCH /projects/{slug}/runs/{runID}": {
+    "body": {
+      "branch": true,
+      "dollars": true,
+      "estimated": true,
+      "label": true,
+      "model": true,
+      "tokens_in": true,
+      "tokens_out": true,
+      "worktree": true
+    }
+  },
+  "PATCH /projects/{slug}/specs/{specID}": {
+    "body": {
+      "acceptance_criteria": [
+        {
+          "description": true,
+          "id": true,
+          "passed": true
+        }
+      ],
+      "architecture": true,
+      "constraints": true,
+      "description": true,
+      "goals": true,
+      "reviewers": true,
+      "title": true
+    }
+  },
+  "PATCH /projects/{slug}/sub-projects/{subSlug}": {
+    "body": {
+      "description": true,
+      "name": true,
+      "path": true
+    }
+  },
+  "PATCH /projects/{slug}/tickets/{ticketID}": {
+    "body": {
+      "acceptance_criteria": [
+        {
+          "description": true,
+          "id": true,
+          "passed": true
+        }
+      ],
+      "description": true,
+      "effort": true,
+      "labels": true,
+      "priority": true,
+      "repository": true,
+      "review_notes": true,
+      "reviewer": true,
+      "spec_id": true,
+      "sub_project_id": true,
+      "target_branch": true,
+      "ticket_type": true,
+      "title": true
+    }
+  },
+  "PATCH /projects/{slug}/waves/{waveID}": {
+    "body": {
+      "name": true
+    }
+  },
+  "PATCH /suggestions": {
+    "body": {
+      "status": true
+    },
+    "query": {
+      "id": true
+    }
+  },
+  "POST /projects": {
+    "body": {
+      "code": true,
+      "default_branch": true,
+      "description": true,
+      "name": true,
+      "repository": true,
+      "settings": {
+        "agent_defaults": {
+          "max_attempts": true,
+          "provider": true,
+          "timeout_minutes": true
+        },
+        "default_branch": true,
+        "labels": true
+      },
+      "slug": true
+    }
+  },
+  "POST /projects/{slug}/decisions": {
+    "body": {
+      "agent_id": true,
+      "chosen": true,
+      "decided_at": true,
+      "decided_by": true,
+      "key": true,
+      "lane_id": true,
+      "note": true,
+      "options": true,
+      "question": true,
+      "spec_id": true,
+      "supersedes": true,
+      "ticket_id": true
+    }
+  },
+  "POST /projects/{slug}/decisions/{decisionID}/answer": {
+    "body": {
+      "agent_id": true,
+      "chosen": true,
+      "decided_at": true,
+      "decided_by": true,
+      "note": true,
+      "supersede": true
+    }
+  },
+  "POST /projects/{slug}/keys": {
+    "body": {
+      "agent_id": true,
+      "expires_at": true,
+      "name": true,
+      "role": true
+    }
+  },
+  "POST /projects/{slug}/keys/{keyID}/rotate": {},
+  "POST /projects/{slug}/lanes": {
+    "body": {
+      "agent_cap": true,
+      "coordinator": true,
+      "goal": true,
+      "name": true,
+      "spec_id": true
+    }
+  },
+  "POST /projects/{slug}/lanes/{laneID}/heartbeat": {},
+  "POST /projects/{slug}/lanes/{laneID}/log": {
+    "body": {
+      "agent_id": true,
+      "decision_id": true,
+      "kind": true,
+      "message": true,
+      "metadata": true,
+      "reason": true,
+      "wave": true
+    }
+  },
+  "POST /projects/{slug}/lanes/{laneID}/next": {
+    "body": {
+      "agent_id": true,
+      "next": true
+    }
+  },
+  "POST /projects/{slug}/lanes/{laneID}/transition": {
+    "body": {
+      "agent_id": true,
+      "reason": true,
+      "status": true
+    }
+  },
+  "POST /projects/{slug}/lanes/{laneID}/waves": {
+    "body": {
+      "name": true
+    }
+  },
+  "POST /projects/{slug}/memories": {
+    "body": {
+      "author": true,
+      "body": true
+    }
+  },
+  "POST /projects/{slug}/runs": {
+    "body": {
+      "branch": true,
+      "estimated": true,
+      "label": true,
+      "lane": true,
+      "model": true,
+      "parent_run_id": true,
+      "resumed_from": true,
+      "role": true,
+      "ticket": true,
+      "wave": true,
+      "worktree": true
+    }
+  },
+  "POST /projects/{slug}/runs/{runID}/end": {
+    "body": {
+      "dollars": true,
+      "estimated": true,
+      "model": true,
+      "outcome": true,
+      "status": true,
+      "tokens_in": true,
+      "tokens_out": true
+    }
+  },
+  "POST /projects/{slug}/specs": {
+    "body": {
+      "acceptance_criteria": [
+        {
+          "description": true,
+          "id": true,
+          "passed": true
+        }
+      ],
+      "architecture": true,
+      "author": true,
+      "constraints": true,
+      "description": true,
+      "goals": true,
+      "reviewers": true,
+      "sub_project_id": true,
+      "title": true
+    }
+  },
+  "POST /projects/{slug}/specs/{specID}/transition": {
+    "body": {
+      "approved_by": true,
+      "status": true
+    }
+  },
+  "POST /projects/{slug}/sub-projects": {
+    "body": {
+      "description": true,
+      "name": true,
+      "path": true,
+      "slug": true
+    }
+  },
+  "POST /projects/{slug}/tickets": {
+    "body": {
+      "acceptance_criteria": [
+        {
+          "description": true,
+          "id": true,
+          "passed": true
+        }
+      ],
+      "blocked_by": true,
+      "blocks": true,
+      "description": true,
+      "effort": true,
+      "idempotency_key": true,
+      "labels": true,
+      "links": [
+        {
+          "link_type": true,
+          "ticket_id": true
+        }
+      ],
+      "parent_ticket_id": true,
+      "priority": true,
+      "repository": true,
+      "spec_id": true,
+      "status": true,
+      "sub_project_id": true,
+      "target_branch": true,
+      "ticket_type": true,
+      "title": true,
+      "wave": true,
+      "wave_position": true
+    }
+  },
+  "POST /projects/{slug}/tickets/bulk/close": {
+    "body": {
+      "agent_id": true,
+      "branch": true,
+      "commit_sha": true,
+      "pr_url": true,
+      "summary": true,
+      "tickets": true,
+      "verification": true
+    }
+  },
+  "POST /projects/{slug}/tickets/bulk/label": {
+    "body": {
+      "add": true,
+      "remove": true,
+      "tickets": true
+    }
+  },
+  "POST /projects/{slug}/tickets/bulk/link": {
+    "body": {
+      "link_type": true,
+      "ticket_id": true,
+      "tickets": true
+    }
+  },
+  "POST /projects/{slug}/tickets/bulk/transition": {
+    "body": {
+      "agent_id": true,
+      "reason": true,
+      "status": true,
+      "tickets": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/claim": {
+    "body": {
+      "agent_id": true,
+      "agent_provider": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/complete": {
+    "body": {
+      "branch": true,
+      "commit_sha": true,
+      "pr_url": true,
+      "summary": true,
+      "verification": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/cost": {
+    "body": {
+      "dollars": true,
+      "estimated": true,
+      "model": true,
+      "tokens_in": true,
+      "tokens_out": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/criteria/{criterionID}": {
+    "body": {
+      "notes": true,
+      "passed": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/dependencies": {
+    "body": {
+      "blocked_by": true,
+      "blocks": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/events": {
+    "body": {
+      "data": true,
+      "occurred_at": true,
+      "run_id": true,
+      "source": true,
+      "type": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/links": {
+    "body": {
+      "link_type": true,
+      "ticket_id": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/log": {
+    "body": {
+      "event_type": true,
+      "kind": true,
+      "message": true,
+      "metadata": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/notes": {
+    "body": {
+      "notes": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/reopen": {
+    "body": {
+      "agent_id": true,
+      "reason": true
+    }
+  },
+  "POST /projects/{slug}/tickets/{ticketID}/transition": {
+    "body": {
+      "agent_id": true,
+      "reason": true,
+      "status": true
+    }
+  },
+  "POST /projects/{slug}/waves/{waveID}/transition": {
+    "body": {
+      "agent_id": true,
+      "reason": true,
+      "status": true
+    }
+  },
+  "POST /suggestions": {
+    "body": {
+      "author": true,
+      "body": true,
+      "project_slug": true
+    }
+  },
+  "PUT /projects/{slug}/waves/{waveID}/tickets": {
+    "body": {
+      "agent_id": true,
+      "reason": true,
+      "tickets": true
+    }
+  }
+}

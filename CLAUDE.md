@@ -49,6 +49,13 @@ git-ignored.
   older schema is brought past it, and a new project-owned table goes in
   `internal/transfer/tables.go`. A test fails otherwise. Never regenerate the v0.1.0 fixture
   in `internal/transfer/testdata/`.
+- **Two files of the web UI are written from the server**, never by hand:
+  `web/src/lib/ticket-transitions.json` (the ticket page's status buttons, from
+  `models.ValidTicketTransitions`) and `web/src/test/server-routes.json` (what the web tests'
+  stand-in server accepts, from the OpenAPI document). A Go test fails when either differs
+  from the server; `HADRON_UPDATE_WEB=1 go test ./internal/models ./internal/api -run TestWeb`
+  writes them again. A change to the transitions changes what a person sees, so it needs a
+  release note.
 - **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
   stale and overdue states are computed when read.
 - **No new MCP tools.** Existing endpoints, statuses and tickets keep working for projects
