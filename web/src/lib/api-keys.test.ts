@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { expiryFromDateInput, isKeyExpired, keyRoleTone, todayDateInput } from "./api-keys";
+import {
+  expiryFromDateInput,
+  isKeyExpired,
+  keyRoleTone,
+  ownerKeyCommand,
+  todayDateInput,
+} from "./api-keys";
+
+describe("ownerKeyCommand", () => {
+  it("is the server-side command for the project, run through kubectl exec", () => {
+    const command = ownerKeyCommand("demo");
+    expect(command).toContain("kubectl -n <namespace> exec deploy/<release> -- hadron keys create");
+    expect(command).toContain("--project demo --name owner --role owner");
+  });
+});
 
 describe("isKeyExpired", () => {
   const now = new Date("2030-06-15T12:00:00Z");

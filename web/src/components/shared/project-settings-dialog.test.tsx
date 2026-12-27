@@ -127,6 +127,31 @@ describe("ProjectSettingsDialog key list", () => {
   });
 });
 
+describe("ProjectSettingsDialog owner keys", () => {
+  it("offers rotate and revoke for an agent key but not for an owner key", async () => {
+    openDialog();
+    const agent = await keyRow("default");
+    expect(agent.getByTitle("Rotate secret")).toBeTruthy();
+    expect(agent.getByTitle("Revoke key")).toBeTruthy();
+
+    const owner = await keyRow("boss");
+    expect(owner.queryByTitle("Rotate secret")).toBeNull();
+    expect(owner.queryByTitle("Revoke key")).toBeNull();
+    expect(owner.getByText(/with an owner key/)).toBeTruthy();
+  });
+
+  it("says how an owner key is made instead of offering one", async () => {
+    openDialog();
+    await keyRow("default");
+    expect(screen.getByText(/cannot be created in the browser/)).toBeTruthy();
+    expect(
+      screen.getByText(/hadron keys create --project demo --name owner --role owner/),
+    ).toBeTruthy();
+    // The form has no way to ask for a role.
+    expect(screen.queryByLabelText(/role/i)).toBeNull();
+  });
+});
+
 describe("ProjectSettingsDialog key creation", () => {
   it("sends the agent label and expiry with the name", async () => {
     openDialog();

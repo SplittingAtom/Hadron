@@ -28,3 +28,12 @@ export function todayDateInput(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
+
+/**
+ * The server-side command that creates a project's first owner key. It runs
+ * inside the Hadron container, so on Kubernetes it goes through kubectl exec;
+ * the namespace and deployment are whatever the chart was installed as.
+ */
+export function ownerKeyCommand(slug: string): string {
+  return `kubectl -n <namespace> exec deploy/<release> -- hadron keys create --project ${slug} --name owner --role owner`;
+}
