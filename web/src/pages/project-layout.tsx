@@ -1,10 +1,12 @@
 import { Outlet, NavLink, useParams, Link } from "react-router-dom";
 import { useProject } from "@/hooks/use-projects";
 import { useDecisions } from "@/hooks/use-decisions";
+import { useLanes } from "@/hooks/use-lanes";
 import { Badge } from "@/components/ui/badge";
 import { pill } from "@/lib/tones";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { WhatsNewButton } from "@/components/shared/whats-new";
+import { OwnerKeyIndicator } from "@/components/shared/owner-key";
 import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
 import {
   LayoutDashboard,
@@ -38,6 +40,10 @@ export function ProjectLayout() {
   // The questions waiting for the owner, counted on the Decisions tab.
   const { data: openQuestions } = useDecisions(slug!, { status: "open" });
   const waiting = openQuestions?.length ?? 0;
+  // A lane is at its gate exactly while the gate waits for the owner; they
+  // are counted on the Lanes tab.
+  const { data: lanesAtGate } = useLanes(slug!, { status: "at_gate" });
+  const gatesWaiting = lanesAtGate?.length ?? 0;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -57,6 +63,7 @@ export function ProjectLayout() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            <OwnerKeyIndicator slug={slug!} />
             <Link
               to="/activity"
               title="Agent activity across all projects"
@@ -104,6 +111,15 @@ export function ProjectLayout() {
                     aria-label={`${waiting} open ${waiting === 1 ? "question" : "questions"}`}
                   >
                     {waiting}
+                  </Badge>
+                )}
+                {item.to === "lanes" && gatesWaiting > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className={pill.attention}
+                    aria-label={`${gatesWaiting} ${gatesWaiting === 1 ? "gate" : "gates"} awaiting the owner`}
+                  >
+                    {gatesWaiting}
                   </Badge>
                 )}
               </NavLink>

@@ -1,0 +1,7 @@
+{
+  "title": "Reopen a ticket and change agent caps with the owner key",
+  "summary": "A closed ticket has a Reopen button, and a lane's page and Project settings can change the agent cap. Each asks for the owner key, shown as held in the header until you forget it.",
+  "area": "Hadron",
+  "link": "/docs/lanes",
+  "icon": "wrench"
+}

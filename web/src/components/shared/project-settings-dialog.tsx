@@ -19,7 +19,9 @@ import {
   useCreateKey,
   useRotateKey,
   useDeleteKey,
+  useSetDefaultAgentCap,
 } from "@/hooks/use-projects";
+import { AgentCapEditor } from "@/components/shared/agent-cap-editor";
 import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboarding";
 import { copyText } from "@/lib/clipboard";
 import {
@@ -104,6 +106,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const createKeyMutation = useCreateKey(project.slug);
   const rotateKeyMutation = useRotateKey(project.slug);
   const deleteKeyMutation = useDeleteKey(project.slug);
+  const defaultCapMutation = useSetDefaultAgentCap(project.slug);
 
   const keys = keysQuery.data ?? [];
   const atCap = keys.length >= MAX_KEYS;
@@ -388,9 +391,15 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               <p className="mt-1 text-xs text-muted-foreground">
                 How many agents a new lane may run at once. Lanes that exist
                 keep their caps. Only the project's owner changes it, with an
-                owner key:{" "}
+                owner key: here, or with{" "}
                 <span className="font-mono">hadron settings set default-agent-cap N</span>.
               </p>
+              <AgentCapEditor
+                slug={project.slug}
+                what="new lanes"
+                current={defaultAgentCap(project.settings)}
+                save={(cap) => defaultCapMutation.mutateAsync(cap)}
+              />
             </div>
 
             {!workflowToSend && (
