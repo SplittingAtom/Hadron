@@ -1,0 +1,24 @@
+{{- if .Values.metrics.dashboard.enabled }}
+{{- $d := .Values.metrics.dashboard }}
+# The Grafana dashboard over /api/v1/metrics, for a Grafana whose dashboard sidecar loads
+# ConfigMaps by label. The JSON is dashboards/hadron-lanes.json as it is: it is read as a file,
+# so Grafana's own {{ "{{ }}" }} in legends are not taken for chart templates.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "hadron.fullname" . }}-dashboard
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    {{- range $k, $v := $d.labels }}
+    {{- if $v }}
+    {{ $k }}: {{ $v | toString | quote }}
+    {{- end }}
+    {{- end }}
+  {{- with $d.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  hadron-lanes.json: |-
+    {{- .Files.Get "dashboards/hadron-lanes.json" | trim | nindent 4 }}
+{{- end }}

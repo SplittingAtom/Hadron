@@ -697,6 +697,11 @@ The chart's values for it:
 | `metrics.serviceMonitor.interval` | `30s` | How often to scrape. 15s or more |
 | `metrics.serviceMonitor.scrapeTimeout` | `10s` | How long a scrape may take |
 | `metrics.serviceMonitor.labels` | `{}` | Extra labels on the `ServiceMonitor`, for a Prometheus that selects monitors by label |
+| `metrics.dashboard.enabled` | `false` | Create a ConfigMap holding the Grafana dashboard "Hadron lanes", for a Grafana whose sidecar loads dashboards from ConfigMaps |
+| `metrics.dashboard.labels` | `grafana_dashboard: "1"` | Labels on that ConfigMap: what the sidecar selects by. Add to them, or set a key to `null` to drop it |
+| `metrics.dashboard.annotations` | `{}` | Annotations on that ConfigMap, for a sidecar that reads the folder from one (`grafana_folder: Hadron`) |
+| `metrics.prometheusRule.enabled` | `false` | Create a `PrometheusRule` with the alert rules, for the Prometheus Operator, whose CRDs must be installed |
+| `metrics.prometheusRule.labels` | `{}` | Extra labels on the `PrometheusRule`, for a Prometheus that selects rules by label |
 | `networkPolicy.monitoring.namespace` | `monitoring` | The namespace the Prometheus runs in, which the NetworkPolicy admits to the API |
 
 ```bash
@@ -705,6 +710,91 @@ helm upgrade hadron charts/hadron --namespace hadron --reuse-values \
   --set metrics.token.existingSecret=hadron-metrics \
   --set metrics.serviceMonitor.enabled=true
 ```
+
+### Dashboard and alerts
+
+The chart carries a Grafana dashboard and Prometheus alert rules over those metrics. Each is a
+value of its own and all are off by default, so the chart installs on a cluster that has
+neither Grafana nor the Prometheus Operator. In a values file, with the scrape:
+
+```yaml
+metrics:
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: prometheus        # what your Prometheus selects ServiceMonitors by, if anything
+  dashboard:
+    enabled: true
+    annotations:
+      grafana_folder: Hadron     # optional, for a sidecar set up with a folder annotation
+  prometheusRule:
+    enabled: true
+    labels:
+      release: prometheus        # what your Prometheus selects PrometheusRules by, if anything
+networkPolicy:
+  monitoring:
+    namespace: monitoring        # the namespace your Prometheus runs in
+```
+
+What the cluster's monitoring has to be set up to do:
+
+- **Prometheus reaches the pods.** The chart's NetworkPolicy admits one namespace to the API
+  for scraping: `networkPolicy.monitoring.namespace`. Set it to the namespace the Prometheus
+  pods run in, or every scrape times out.
+- **Prometheus selects the `ServiceMonitor` and the `PrometheusRule`.** A Prometheus Operator's
+  `Prometheus` resource picks both by label and by namespace (`serviceMonitorSelector`,
+  `serviceMonitorNamespaceSelector`, `ruleSelector`, `ruleNamespaceSelector`). Give the two
+  resources the labels yours asks for with `metrics.serviceMonitor.labels` and
+  `metrics.prometheusRule.labels`, and make sure its namespace selectors take in the release
+  namespace. kube-prometheus-stack by default selects `release: <its Helm release name>` in
+  every namespace. Check with `kubectl get prometheus -A -o yaml`.
+- **The token.** With `metrics.token.existingSecret` set, the `ServiceMonitor` tells the
+  operator to read the token from that Secret in the release namespace, and the scrape sends
+  it as `Authorization: Bearer`. A Prometheus configured by hand needs the same token in its
+  scrape config (`authorization.credentials_file`), and `metrics_path: /api/v1/metrics`.
+- **Grafana loads the dashboard.** The ConfigMap is for Grafana's dashboard sidecar, which
+  loads every ConfigMap carrying its label (`grafana_dashboard`, with the value `1`, in
+  kube-prometheus-stack; set `metrics.dashboard.labels` to what yours asks for). The sidecar must watch the release namespace:
+  all namespaces, or a list with it in it (`sidecar.dashboards.searchNamespace` in the
+  Grafana chart). Without a sidecar, import
+  [`charts/hadron/dashboards/hadron-lanes.json`](charts/hadron/dashboards/hadron-lanes.json)
+  in Grafana by hand. The dashboard has a **Data source** variable and asks for the
+  Prometheus to read; it needs no plugin.
+- **Alertmanager routes the alerts.** The rules only set a `severity` label (`critical`,
+  `warning` or `info`). Where each severity goes is the Alertmanager's configuration.
+
+**The dashboard**, "Hadron lanes" (uid `hadron-lanes`), has a project and a lane variable and
+shows: lanes by status; stale lanes; agents running against each lane's cap; overdue runs;
+gates awaiting the owner and open decisions, with how long at least one has been waiting;
+tokens and dollars by role and model; milestone events per hour by type and result; the CI
+fail rate over 24 hours; and the median and 90th percentile of each stage with the number of
+tickets behind them. Every query takes the max across pods. The cost panels show the totals
+on record, not an increase over the time range, because a correction can lower them. One
+Prometheus scraping several Hadron instances shows them together, told apart by project slug.
+
+**The alerts** are in
+[`charts/hadron/rules/hadron-alerts.yaml`](charts/hadron/rules/hadron-alerts.yaml), a plain
+Prometheus rule file that a Prometheus without the operator can load as it is:
+
+| Alert | Severity | Fires when |
+|-------|----------|------------|
+| `HadronLaneStale` | warning | A lane has been stale for 15 minutes: with the default `lane_stale_minutes`, 45 minutes after its last heartbeat |
+| `HadronAgentRunOverdue` | warning | A lane and role (or the runs outside a lane) has had an overdue run for 15 minutes |
+| `HadronAgentsOverCap` | warning | A lane has had more agent runs running than its agent cap for 10 minutes |
+| `HadronGateAwaitingOwner` | warning | A project has had a gate awaiting the owner for a day without a break |
+| `HadronDecisionsOpen` | info | A project has had an open decision for a day without a break |
+| `HadronMetricsDown` | critical | No pod has answered a scrape for 10 minutes, or the scrape has no target |
+| `HadronMetricsScrapeFailing` | warning | The scrape of one pod has failed for 15 minutes |
+
+Each names the project and the lane where the metrics have them, and says what to do. The
+two day-long alerts start again when Prometheus loses the series for more than five minutes,
+and they count gates and decisions, not one in particular: the metrics carry no age. The two
+scrape alerts select the scrape by its job, which the chart writes as the release's Service
+name and namespace; they need the `ServiceMonitor` (or a scrape job of that name). No alert
+reads the token or dollar counters.
+
+`sh charts/hadron/tests/monitoring.sh` checks the dashboard's queries and the rules with
+`promtool`, and runs the rules' unit tests (`charts/hadron/tests/alerts_test.yaml`).
 
 Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
 

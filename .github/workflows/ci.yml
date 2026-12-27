@@ -91,6 +91,8 @@ jobs:
       - uses: azure/setup-helm@v4
       - name: helm lint, render and checks on the render
         run: sh charts/hadron/tests/render.sh
+      - name: The Grafana dashboard and the alert rules (promtool check and rule unit tests)
+        run: sh charts/hadron/tests/monitoring.sh
 
   chart-install:
     name: Chart install (kind, both database modes)
