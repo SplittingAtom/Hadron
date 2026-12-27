@@ -36,6 +36,7 @@ type RouterConfig struct {
 	VersionHandler    *handlers.VersionHandler
 	ReadyHandler      *handlers.ReadyHandler
 	EventHandler      *handlers.TicketEventHandler
+	RunHandler        *handlers.RunHandler
 	StaticFS          fs.FS // Embedded React SPA (nil in dev mode)
 }
 
@@ -220,6 +221,15 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				// Milestone events: the pipeline stages a ticket passed through
 				r.Get("/{ticketID}/events", cfg.EventHandler.List)
 				r.Post("/{ticketID}/events", cfg.EventHandler.Create)
+			})
+
+			// Agent runs: one record per launch of a sub-agent. Ending a run
+			// brings its ticket's cost up to date.
+			r.Route("/runs", func(r chi.Router) {
+				r.Post("/", cfg.RunHandler.Start)
+				r.Get("/", cfg.RunHandler.List)
+				r.Patch("/{runID}", cfg.RunHandler.Update)
+				r.Post("/{runID}/end", cfg.RunHandler.End)
 			})
 		})
 	})

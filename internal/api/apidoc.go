@@ -139,6 +139,14 @@ func ticketSortColumns() []string {
 	return columns
 }
 
+// deferredParam reports whether a query parameter a route declares is one it
+// refuses as not available yet. Those are the ticket filters that wait for
+// lanes and waves, on the ticket lists and only there: GET /runs takes lane
+// and wave.
+func deferredParam(key, name string) bool {
+	return strings.HasPrefix(key, "GET "+projectPath+"/tickets") && handlers.DeferredTicketFilter(name)
+}
+
 // queryOf returns the query parameters of a route: the ones the server
 // accepts, each with the description routeDocs gives it. It also returns
 // what is wrong: an accepted parameter with no description, and a described
@@ -148,7 +156,7 @@ func queryOf(key string, described []openapi.Param) ([]openapi.Param, []string) 
 	var problems []string
 	accepted := map[string]bool{}
 	for _, allowed := range handlers.QueryParams[key] {
-		if handlers.DeferredTicketFilter(allowed.Name) {
+		if deferredParam(key, allowed.Name) {
 			continue
 		}
 		accepted[allowed.Name] = true
@@ -563,7 +571,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"POST " + ticketPath + "/cost": {
 		Summary:     "Report cost spent since the last report",
-		Description: "Reports add up. The answer's cost is the ticket's total after this report, split into measured and estimated.",
+		Description: "Reports add up. The answer's cost is the ticket's total after this report, split into measured and estimated. On a ticket with agent runs a report adds to cost.reported, beside what the runs cost in cost.runs, and the totals are the sum of both.",
 		Body:        typeOf[models.ReportCostRequest](),
 		Data:        typeOf[models.CostReportResponse](),
 		Errors:      []int{http.StatusConflict},
@@ -612,6 +620,39 @@ var routeDocs = map[string]routeDoc{
 		Data: typeOf[models.TicketEvent](), Status: http.StatusCreated, AlsoSuccess: []int{http.StatusOK},
 		Errors: []int{http.StatusConflict},
 	},
+
+	// Agent runs.
+	"POST " + projectPath + "/runs": {
+		Summary:     "Record the launch of a sub-agent",
+		Description: "The run starts as running. lane, wave and ticket name records of the project by display id or UUID; a run that names a wave and no lane is in the wave's lane. resumed_from and parent_run_id are runs of the project. The run's figures count as estimated unless estimated is false. Starting a run in a lane is a heartbeat of the lane. A run started in a lane that is already at its agent cap is started all the same: the answer carries a warning and the lane's log gets a cap_exceeded entry.",
+		Body:        typeOf[models.StartRunRequest](),
+		Data:        typeOf[models.AgentRunView](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + projectPath + "/runs": {
+		Summary:     "The project's agent runs, newest first",
+		Description: "Every run carries duration_seconds: how long it has been running, or how long it ran.",
+		Query: withPagination(
+			openapi.Param{Name: "status", Description: "Only runs in this status."},
+			openapi.Param{Name: "lane", Description: "Only runs in this lane: its display id, such as HDN-L3, or its UUID."},
+			openapi.Param{Name: "wave", Description: "Only runs in this wave: its display id, such as HDN-L3-W2, or its UUID."},
+			openapi.Param{Name: "ticket", Description: "Only runs on this ticket: its display id or its UUID."},
+		),
+		Data: typeOf[models.AgentRunView](), Page: true,
+	},
+	"PATCH " + projectPath + "/runs/{runID}": {
+		Summary:     "Change a run's label, model, worktree, branch or figures",
+		Description: "Only the fields sent change. tokens_in, tokens_out and dollars are the run's totals so far and replace what it held; they do not add. A run that has ended can still be corrected, and its ticket's cost is then recomputed.",
+		Body:        typeOf[models.UpdateRunRequest](),
+		Data:        typeOf[models.AgentRunView](),
+	},
+	"POST " + projectPath + "/runs/{runID}/end": {
+		Summary:     "End a running run",
+		Description: "Sets the status (succeeded, failed or abandoned), the outcome, ended_at and the final figures; a figure left out stays as the run held it. When the run has a ticket, the ticket's cost is recomputed: its runs part becomes the sum of the ticket's ended runs, by model, beside what cost reports added, and the totals are the sum of both. A run ends once: ending it again is 409 RUN_ENDED.",
+		Body:        typeOf[models.EndRunRequest](),
+		Data:        typeOf[models.AgentRunView](),
+		Errors:      []int{http.StatusConflict},
+	},
 }
 
 // eventDataVariants are the structs an event's data is one of, in the order
@@ -648,6 +689,7 @@ var pathParams = map[string]string{
 	"subSlug":     "The sub-project's slug.",
 	"keyID":       "The key's UUID.",
 	"memoryID":    "The memory's UUID.",
+	"runID":       "The agent run's UUID.",
 	"decisionID":  "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
 }
 
@@ -670,6 +712,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "DUPLICATE_KEY_NAME", Status: http.StatusConflict, Meaning: "The project already has a key of this name."},
 	{Code: "KEY_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has as many keys as it may hold."},
 	{Code: "LAST_KEY", Status: http.StatusConflict, Meaning: "The project's only key cannot be revoked."},
+	{Code: "RUN_ENDED", Status: http.StatusConflict, Meaning: "The agent run has already ended. A run ends once."},
 	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
 	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
 	{Code: "DECISION_SUPERSEDED", Status: http.StatusConflict, Meaning: "The decision record has been replaced by a newer one and cannot be changed."},

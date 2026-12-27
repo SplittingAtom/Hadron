@@ -86,8 +86,19 @@ export interface CostPart {
   dollars: number;
 }
 
+// What the ended agent runs of one model cost a ticket.
+export interface ModelCost extends CostPart {
+  model: string;
+  runs: number;
+  measured: CostPart;
+  estimated: CostPart;
+}
+
 // tokens_in, tokens_out and dollars are the totals; measured and estimated
-// add up to them.
+// add up to them. A ticket with agent runs also says where its cost came
+// from: reported is what cost reports added, runs the sum of its ended runs.
+// The totals and the two sides are the sum of both, so nothing that shows a
+// cost has to add them.
 export interface AgentCost {
   tokens_in: number;
   tokens_out: number;
@@ -95,6 +106,8 @@ export interface AgentCost {
   model?: string;
   measured?: CostPart;
   estimated?: CostPart;
+  reported?: { measured: CostPart; estimated: CostPart };
+  runs?: { count: number; measured: CostPart; estimated: CostPart; by_model: ModelCost[] };
 }
 
 // How much of a total, in dollars or in tokens, was measured and how much estimated.

@@ -109,6 +109,9 @@ var QueryParams = map[string][]QueryParam{
 	"DELETE " + projectRoute + "/tickets/{ticketID}/dependencies": params("blocked_by", "blocks"),
 	"GET " + projectRoute + "/tickets/{ticketID}/log":             join(params("kind"), pageParams),
 	"GET " + projectRoute + "/tickets/{ticketID}/events":          join([]QueryParam{enumParam("type", models.EventType(""))}, pageParams),
+
+	"GET " + projectRoute + "/runs": join(
+		[]QueryParam{enumParam("status", models.RunStatus("")), param("lane"), param("wave"), param("ticket")}, pageParams),
 }
 
 // maxSearchLimit is the most results GET /tickets/search returns.
