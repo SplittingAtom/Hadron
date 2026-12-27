@@ -73,6 +73,27 @@ with [`hadron project import`](#moving-a-project-between-instances).
 
 To upgrade, run `helm upgrade` with the new `image.digest`.
 
+The chart only ever runs `hadron migrate up`. Reversing a migration is an operator's command,
+run by hand with `DATABASE_URL` set, and it destroys what the migration added (columns,
+tables and the data in them), so take a backup first:
+
+```bash
+hadron migrate status                      # applied and pending migrations
+hadron migrate down                        # reverse the newest applied migration, and only that one
+hadron migrate down 3                      # reverse the newest three
+hadron migrate down --to 012_soft_delete   # reverse everything newer; 012_soft_delete stays applied
+hadron migrate down 3 --dry-run            # print what would be reversed and change nothing
+hadron migrate down --all                  # reverse every migration: an empty database
+```
+
+`down` prints the migrations it is about to reverse, newest first, before it touches the
+database. A count larger than what is applied, or a target that is unknown or not applied, is
+refused and nothing changes. Reversing every migration drops every table, so it is refused
+unless `--all` is given, and then the tables and their row counts are listed first. There is
+no prompt to answer. Each migration is reversed in its own transaction: if one fails, it and
+the older ones stay applied. Run the `hadron` version that applied the newest migration, since
+an older binary has no file to reverse it with.
+
 An upgrade is a rolling update that is meant to drop no requests:
 
 - A new pod is started and must be ready before an old one is told to stop
@@ -132,6 +153,7 @@ To build and run without Docker (requires Go 1.27+ and Node 22+):
 make build          # Build binary
 make dev            # Run with hot-reload
 make migrate-up     # Run database migrations
+make migrate-down   # Reverse the newest migration (one step)
 make test           # Run tests
 ```
 

@@ -87,6 +87,15 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 
 ### Changed
 
+- **Behaviour change (CLI): `hadron migrate down` reverses one migration, not all of them**
+  (HDN-93). It used to reverse every migration and leave an empty database. Now it reverses
+  the newest applied migration and prints it first. For more, give a count
+  (`hadron migrate down 3`) or a target that stays applied
+  (`hadron migrate down --to 012_soft_delete`). Reversing everything needs `--all`, which
+  lists the tables and row counts that are lost; `--dry-run` prints the plan and changes
+  nothing. A script that relied on `migrate down` to empty a database must say
+  `migrate down --all`. `hadron migrate status` lists applied and pending migrations.
+  `migrate up` is unchanged.
 - **Breaking: a cost report adds to the ticket's total** (HDN-73). It used to replace it, so a
   client that resends its running total now counts it twice: send what was spent since the
   last report. The total is split into `measured` and `estimated`; a report counts as

@@ -49,9 +49,11 @@ func Pending(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	return pending, nil
 }
 
+// Migrate applies every pending migration. The only direction is "up":
+// reversing is Down, which never goes further than it is told to.
 func Migrate(ctx context.Context, pool *pgxpool.Pool, direction string) error {
-	if direction != "up" && direction != "down" {
-		return fmt.Errorf("invalid migration direction: %s (use 'up' or 'down')", direction)
+	if direction != "up" {
+		return fmt.Errorf("invalid migration direction: %s (Migrate only goes up; use Down to reverse)", direction)
 	}
 
 	// Ensure schema_migrations table exists
@@ -83,13 +85,6 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, direction string) error {
 	}
 	sort.Strings(files)
 
-	if direction == "down" {
-		// Reverse order for down migrations
-		for i, j := 0, len(files)-1; i < j; i, j = i+1, j-1 {
-			files[i], files[j] = files[j], files[i]
-		}
-	}
-
 	// Get already-applied migrations
 	applied := map[string]bool{}
 	rows, err := pool.Query(ctx, `SELECT version FROM schema_migrations`)
@@ -108,10 +103,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, direction string) error {
 	for _, f := range files {
 		version := strings.TrimSuffix(f, suffix)
 
-		if direction == "up" && applied[version] {
-			continue
-		}
-		if direction == "down" && !applied[version] {
+		if applied[version] {
 			continue
 		}
 
@@ -130,11 +122,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, direction string) error {
 			return fmt.Errorf("execute %s: %w", f, err)
 		}
 
-		if direction == "up" {
-			_, err = pool.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, version)
-		} else {
-			_, err = pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = $1`, version)
-		}
+		_, err = pool.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, version)
 		if err != nil {
 			return fmt.Errorf("record migration %s: %w", version, err)
 		}

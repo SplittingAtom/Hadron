@@ -24,6 +24,12 @@ for f in "$CHART"/examples/*.yaml; do
 	helm lint --strict "$CHART" -f "$f" > /dev/null || { helm lint --strict "$CHART" -f "$f"; fail "lint with $f"; }
 done
 
+# The chart only ever migrates up. Reversing a migration destroys data and is an operator's
+# command, never something a release does.
+if grep -rnE 'migrate"?,? +"?down' "$CHART/templates" "$CHART/values.yaml"; then
+	fail "the chart must never run hadron migrate down"
+fi
+
 # --- Bundled CloudNativePG database, first install -------------------------------------------
 render cnpg -f "$CHART/examples/cnpg.yaml"
 has cnpg 'kind: Cluster'
