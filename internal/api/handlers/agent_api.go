@@ -489,7 +489,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 
 | Endpoint | Body / params | Notes |
 |---|---|---|
-| GET /ignite?agent= | — | Briefing Markdown in data.content. With an active lane it has a Lanes section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
+| GET /ignite?agent= | — | Briefing Markdown in data.content. With an active lane it has a Lanes section, with a submitted gate a Gates awaiting the owner section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?stage= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
@@ -591,7 +591,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 
 ## The briefing
 
-` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. Sections with nothing in them are left out. In order: project notes; Lanes; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
+` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. Sections with nothing in them are left out. In order: project notes; Lanes; Gates awaiting the owner; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
 
 **Lanes** is there when the project has an active lane, and a coordinator can resume a lane from it. For each active lane, in number order:
 
@@ -605,6 +605,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 - ` + "`" + `Running:` + "`" + ` the lane's runs that have not ended, with the agent cap, and for each its role, model, ticket and minutes running. At most 10 are shown;
 - ` + "`" + `Next:` + "`" + ` the lane's ` + "`" + `next` + "`" + ` and when it was said;
 - ` + "`" + `Waiting on open decisions:` + "`" + ` the keys of the unanswered decisions about the lane;
+- the lane's gate, when it has one that is not approved: an open gate with how many of its items are open, and a rejected gate with who rejected it, how long ago, and the owner's notes whole, which are what to act on before submitting the same gate again;
 - the addresses and the CLI commands that read the lane and its log, set ` + "`" + `next` + "`" + ` and send a heartbeat, with the project and the lane filled in.
 
 **Deployed or not.** Hadron keeps no deploy records yet, so this is read from ` + "`" + `deployed` + "`" + ` events. A ticket's work counts as merged when the ticket is done, or its latest milestone is ` + "`" + `merged` + "`" + ` or ` + "`" + `deployed` + "`" + `. In the current wave such a ticket ends ` + "`" + `; not deployed` + "`" + ` when it has no ` + "`" + `deployed` + "`" + ` event, and otherwise shows the event's ` + "`" + `deploy_id` + "`" + ` and age. A wave says ` + "`" + `not deployed` + "`" + `, ` + "`" + `1 of 2 merged tickets deployed (not CAT-8)` + "`" + `, or the latest ` + "`" + `deploy_id` + "`" + ` and age when all its merged tickets have the event. So ` + "`" + `not deployed` + "`" + ` means nobody recorded a deploy, which is what a "deploy" step in ` + "`" + `next` + "`" + ` is checked against.
@@ -614,6 +615,8 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 **With an active lane the rest of the briefing changes too.** A ticket in a wave of an active lane is marked ` + "`" + `(lane CAT-L1, wave CAT-L1-W2)` + "`" + ` in In progress, Ready now, Blocked, Recently closed and In review. Ready now opens by saying that what to do next is the lane's ` + "`" + `Next:` + "`" + ` line, then lists up to five ready tickets of the lanes' open waves in the order of the plan (a planned or merged wave's too; ` + "`" + `GET /tickets/next` + "`" + ` still ranks only an active wave's first), up to five outside any lane, labelled as not the lane's next step, and the ready tickets labelled ` + "`" + `gate` + "`" + ` apart, as the owner's to approve and not work to claim. The workflow reminders give each call as REST, CLI and MCP tool, and say that lanes, waves, runs, events and decisions have no MCP tools.
 
 A lane that is planned, at its gate, closed or abandoned is not listed, and a project with no active lane gets the briefing it would get without lanes.
+
+**Gates awaiting the owner** lists the gates that are ` + "`" + `submitted` + "`" + `, the one that has waited longest first, up to 10: the gate's display id, its lane, its title, who submitted it, the round and how long it has waited. Their lanes are ` + "`" + `at_gate` + "`" + ` and so not in Lanes. Only the owner decides a gate, with an owner key: the section is there so that a session knows what is waiting and does not work around it. See "Lane gates".
 
 **Open decisions** lists up to 10 unanswered decisions, oldest first: the key, what it is about (a ticket, a lane or a spec), the question, the options, who asked and how long it has waited. An open question is not decided: do not act on a guess.
 

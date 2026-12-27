@@ -52,7 +52,8 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		repository.NewAgentRunRepo(pool), laneRepo)
 	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo, memoryRepo).
 		WithLanes(laneRepo, waveRepo, runRepo, eventRepo).
-		WithDecisions(decisionRepo)
+		WithDecisions(decisionRepo).
+		WithGates(gateRepo)
 
 	// Handlers
 	return NewRouter(RouterConfig{

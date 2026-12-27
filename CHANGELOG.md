@@ -225,6 +225,45 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     the value named nothing. `hadron project import` does the same for an export from an older
     schema, and now moves a project whose lanes and gates refer to each other.
   - `migrate down` drops the three tables with their rows, and clears `lanes.requires_gate_id`.
+- **Lane gates with a checklist, and approval by the owner only** (HDN-22). A gate is where a
+  lane ends when the owner has to approve it. Its display id is the lane's with `-G1`
+  (`HDN-L2-G1`), and it works wherever the gate's UUID does.
+  - **Endpoints.** `POST /lanes/{id}/gates` opens a lane's gate (one per lane at a time: 409
+    `LANE_HAS_GATE`); `GET /lanes/{id}/gates` and `GET /gates/{id}` read it with its items, and
+    `GET /lanes/{id}` now carries `gates` and `requires_gate`. `POST /gates/{id}/items` adds a
+    checklist item (`text`, `kind` check, decision or deploy_step, optional `source_ticket`),
+    and `PATCH /gate-items/{id}` marks one done, waives it with a required `waive_note`,
+    reopens or rewords it. `POST /gates/{id}/submit` takes the evidence as Markdown and moves
+    the lane to `at_gate`; `POST /gates/{id}/withdraw` takes a submission back before the owner
+    has decided. `POST /gates/{id}/decide` approves or rejects.
+  - **Only an owner key decides.** An agent key and the web UI get 403 `OWNER_KEY_REQUIRED`.
+    `decided_by` is the key and cannot be named in the body. Approving closes the lane and is
+    final. Rejecting needs notes and returns the lane to `active`; the same gate is changed and
+    submitted again, and `round` counts the submissions. Of two decisions sent at once the
+    second gets 409 `GATE_NOT_SUBMITTED`. The CLI has no command to decide.
+  - **What a submission is refused for** (400, naming each): an item that is neither done nor
+    waived; a wave of the lane that is neither closed nor cancelled; an agent run of the lane
+    that has not ended; a lane that is not active. An approval is refused the same way if such
+    work started after the submission. A submitted or approved gate takes no item and no item
+    change (409 `GATE_NOT_EDITABLE`).
+  - **A lane can wait on a gate.** `requires_gate_id` on `POST /lanes` and `PATCH /lanes/{id}`
+    (a gate's display id or UUID; `null` lifts it; planned lanes only) names a gate of another
+    lane of the project. Starting the lane is 400 naming the gate until the owner has approved
+    it. A lane's own gate, the gate of an abandoned lane and a gate whose lane waits on this
+    one are refused.
+  - **`POST /lanes/{id}/transition` refuses to move a lane by hand while its gate is
+    submitted**, naming the gate: the owner's decision or a withdrawal moves it. A lane
+    without a gate moves as before.
+  - **`ignite`** has a `Gates awaiting the owner` section for submitted gates, longest wait
+    first, with the lane and how long each has waited, and under an active lane the lane's
+    gate: the owner's notes when it was rejected, or how many items are open.
+  - **CLI:** `hadron gate new|show|submit|withdraw`, `hadron gate item add|done|waive|reopen`
+    (an item is its number in `gate show`, or its UUID), and `--requires=<gate>` on
+    `hadron lane new` and `lane edit`.
+  - **The lane log** gets a `note` for a gate opened and an item added, waived (the note is
+    the reason) or reopened, and a `status` entry for each submission, withdrawal and decision.
+    Every gate write is a heartbeat of the lane. An item of kind `decision` is free text: it
+    is not tied to a decision record.
 
 ### Changed
 
