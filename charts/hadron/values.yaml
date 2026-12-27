@@ -20,6 +20,9 @@ imagePullSecrets: []
 
 # API pods. The server keeps no state in memory, so any number is safe. With more than one, a
 # PodDisruptionBudget keeps one serving through a node drain and pods spread over nodes.
+# An upgrade starts a new pod before it stops an old one, so it drops no requests with any
+# number of replicas. With 1, anything that stops the pod without a replacement being ready
+# first (a node drain, a node failure, a crash) is an outage until the new pod is ready.
 replicas: 2
 
 podDisruptionBudget:
@@ -43,6 +46,13 @@ config:
   # How long a starting pod (and the migrate Job) waits for the database to answer before it
   # gives up and is restarted. Long enough for a database that is being created or restored.
   databaseWaitSeconds: 600
+  # How long a pod that has been told to stop (an upgrade, a node drain, a scale-down) keeps
+  # serving before it shuts down. The pod leaves the Service at once, but each node and the
+  # ingress controller need a moment to stop sending to it; a request that arrives in that
+  # moment is served instead of refused. Raise it if your ingress controller or an external
+  # load balancer is slower to notice. The pod's termination grace period is this plus 15
+  # seconds (10 for requests in flight to finish, 5 of margin). 0 turns the drain off.
+  shutdownDrainSeconds: 5
 
 service:
   port: 80

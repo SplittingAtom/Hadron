@@ -49,6 +49,15 @@ grep -A1 'name: AUTO_MIGRATE' "$OUT/cnpg.yaml" | grep -q 'value: "false"' || fai
 # Pods and the migrate Job wait for the database, and the startup probe allows for the wait.
 [ "$(grep -c 'value: "600s"' "$OUT/cnpg.yaml")" -ge 2 ] || fail "cnpg: DB_CONNECT_TIMEOUT is not set on the pods and the migrate Job"
 has cnpg 'failureThreshold: 330'
+# A stopping pod drains before it shuts down, and is given the time to: drain 5s + shutdown
+# timeout 10s + 5s of margin.
+grep -A1 'name: SHUTDOWN_DRAIN' "$OUT/cnpg.yaml" | grep -q 'value: "5s"' || fail "cnpg: SHUTDOWN_DRAIN is not 5s"
+grep -A1 'name: SHUTDOWN_TIMEOUT' "$OUT/cnpg.yaml" | grep -q 'value: "10s"' || fail "cnpg: SHUTDOWN_TIMEOUT is not 10s"
+has cnpg 'terminationGracePeriodSeconds: 20$'
+lacks cnpg 'preStop:'                          # the image has no shell to sleep in
+# A rollout never takes a ready pod away before its replacement is ready.
+has cnpg 'maxUnavailable: 0$'
+has cnpg 'maxSurge: 1$'
 
 # --- Bundled database, upgrade: migrations become a pre-upgrade hook --------------------------
 render cnpg-upgrade -f "$CHART/examples/cnpg.yaml" --is-upgrade
@@ -84,11 +93,23 @@ refuses no-db-secret 'existingSecret is required' $DIGEST $BASE --set postgres.m
 refuses bad-mode 'postgres' $DIGEST $BASE --set postgres.mode=sqlite
 refuses bad-digest 'digest' $BASE --set image.digest=latest
 refuses unknown-key 'replicaCount' $DIGEST $BASE --set replicaCount=3
+refuses negative-drain 'shutdownDrainSeconds' $DIGEST $BASE --set config.shutdownDrainSeconds=-1
+refuses huge-drain 'shutdownDrainSeconds' $DIGEST $BASE --set config.shutdownDrainSeconds=301
 
 # --- Options ----------------------------------------------------------------------------------
 render one-replica -f "$CHART/examples/cnpg.yaml" --set replicas=1
 lacks one-replica 'kind: PodDisruptionBudget'
 lacks one-replica 'topologySpreadConstraints'
+has one-replica 'maxUnavailable: 0$'            # one replica rolls the same way: new pod first
+has one-replica 'maxSurge: 1$'
+
+# The termination grace period follows the drain.
+render long-drain -f "$CHART/examples/cnpg.yaml" --set config.shutdownDrainSeconds=30
+grep -A1 'name: SHUTDOWN_DRAIN' "$OUT/long-drain.yaml" | grep -q 'value: "30s"' || fail "long-drain: SHUTDOWN_DRAIN is not 30s"
+has long-drain 'terminationGracePeriodSeconds: 45$'
+render no-drain -f "$CHART/examples/cnpg.yaml" --set config.shutdownDrainSeconds=0
+grep -A1 'name: SHUTDOWN_DRAIN' "$OUT/no-drain.yaml" | grep -q 'value: "0s"' || fail "no-drain: SHUTDOWN_DRAIN is not 0s"
+has no-drain 'terminationGracePeriodSeconds: 15$'
 
 render no-netpol -f "$CHART/examples/cnpg.yaml" --set networkPolicy.enabled=false
 lacks no-netpol 'kind: NetworkPolicy'
