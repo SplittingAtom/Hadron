@@ -175,7 +175,7 @@ func countMigrations(n int) string {
 
 // appliedVersions returns the applied migrations in ascending order. It
 // creates nothing: a database no migration has touched has none.
-func appliedVersions(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
+func appliedVersions(ctx context.Context, pool querier) ([]string, error) {
 	// to_regclass answers NULL when the table does not exist.
 	var exists bool
 	if err := pool.QueryRow(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
@@ -196,6 +196,10 @@ func appliedVersions(ctx context.Context, pool *pgxpool.Pool) ([]string, error) 
 // writes the versions it will reverse to out before it touches the database,
 // and when opts cannot be met it returns an error and changes nothing.
 // Emptying the database (reversing every applied migration) needs opts.All.
+//
+// It holds the migration lock (MigrateLockKey) from before it reads what is
+// applied until it has finished, so it never runs alongside a Migrate or
+// another Down. A dry run reads only, and takes no lock.
 func Down(ctx context.Context, pool *pgxpool.Pool, opts DownOptions, out io.Writer) error {
 	const suffix = ".down.sql"
 	dir := findMigrationDir()
@@ -209,6 +213,7 @@ func Down(ctx context.Context, pool *pgxpool.Pool, opts DownOptions, out io.Writ
 			known[version] = true
 		}
 	}
+	// A request that cannot be met is refused without waiting for the lock.
 	applied, err := appliedVersions(ctx, pool)
 	if err != nil {
 		return err
@@ -216,6 +221,23 @@ func Down(ctx context.Context, pool *pgxpool.Pool, opts DownOptions, out io.Writ
 	plan, err := planDown(applied, known, opts)
 	if err != nil {
 		return err
+	}
+	var db querier = pool
+	if !opts.DryRun {
+		conn, release, err := lockForMigration(ctx, pool, out)
+		if err != nil {
+			return err
+		}
+		defer release()
+		// Read again under the lock: the command that held it may have
+		// changed what is applied.
+		db = conn
+		if applied, err = appliedVersions(ctx, db); err != nil {
+			return err
+		}
+		if plan, err = planDown(applied, known, opts); err != nil {
+			return err
+		}
 	}
 
 	if len(plan) == 0 {
@@ -236,8 +258,17 @@ func Down(ctx context.Context, pool *pgxpool.Pool, opts DownOptions, out io.Writ
 	}
 	fmt.Fprintf(out, "Newest migration left applied: %s\n", left)
 	if len(plan) == len(applied) {
-		if err := printLoss(ctx, pool, out); err != nil {
+		if err := printLoss(ctx, db, out); err != nil {
 			return err
+		}
+	}
+	// What a down file would refuse is refused here, before anything is
+	// reversed, so a longer plan is not left half done.
+	for _, version := range plan {
+		if check := downChecks[version]; check != nil {
+			if err := check(ctx, db, out); err != nil {
+				return fmt.Errorf("%w. Nothing was changed", err)
+			}
 		}
 	}
 	if opts.DryRun {
@@ -251,7 +282,7 @@ func Down(ctx context.Context, pool *pgxpool.Pool, opts DownOptions, out io.Writ
 			return fmt.Errorf("read %s: %w", version+suffix, err)
 		}
 		fmt.Fprintf(out, "Reversing migration %s...\n", version)
-		if err := reverseOne(ctx, pool, version, string(sql)); err != nil {
+		if err := reverseOne(ctx, db, version, string(sql)); err != nil {
 			return err
 		}
 	}
@@ -259,9 +290,63 @@ func Down(ctx context.Context, pool *pgxpool.Pool, opts DownOptions, out io.Writ
 	return nil
 }
 
+// downChecks holds, for a migration whose down file refuses some data, a check
+// that Down makes before it reverses anything. The down file keeps its own
+// refusal: it is what holds when the file is run any other way.
+var downChecks = map[string]func(ctx context.Context, db querier, out io.Writer) error{
+	"009_project_api_keys": checkProjectKeys,
+}
+
+// checkProjectKeys is the check for 009_project_api_keys, whose older schema
+// keeps exactly one API key on each project. A project with no key cannot be
+// stored there, so reversing is refused; a project with several keeps its
+// oldest, and out is told which keys go.
+func checkProjectKeys(ctx context.Context, db querier, out io.Writer) error {
+	rows, _ := db.Query(ctx, `SELECT slug FROM projects p
+	   WHERE NOT EXISTS (SELECT 1 FROM project_api_keys k WHERE k.project_id = p.id) ORDER BY slug`)
+	keyless, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("look for projects without an API key: %w", err)
+	}
+	if len(keyless) > 0 {
+		return fmt.Errorf("cannot reverse 009_project_api_keys: %s no API key (%s). The schema before that migration "+
+			"keeps exactly one key on every project, and hadron will not invent one. Create a key for each of them "+
+			"(`hadron keys create --project <slug> --name <name>`, or in the web UI), or delete the projects, and run this again",
+			countProjects(len(keyless)), strings.Join(keyless, ", "))
+	}
+
+	rows, _ = db.Query(ctx, `SELECT p.slug, count(*),
+	          (array_agg(k.name ORDER BY k.created_at, k.id))[1]
+	     FROM projects p JOIN project_api_keys k ON k.project_id = p.id
+	    GROUP BY p.slug HAVING count(*) > 1 ORDER BY p.slug`)
+	type several struct {
+		Slug   string
+		Keys   int
+		Oldest string
+	}
+	many, err := pgx.CollectRows(rows, pgx.RowToStructByPos[several])
+	if err != nil {
+		return fmt.Errorf("look for projects with several API keys: %w", err)
+	}
+	if len(many) > 0 {
+		fmt.Fprintln(out, "Reversing 009_project_api_keys keeps one API key for each project, its oldest. The others stop working and are not restored by migrating up again:")
+		for _, p := range many {
+			fmt.Fprintf(out, "  %s: keeps %q, loses %d\n", p.Slug, p.Oldest, p.Keys-1)
+		}
+	}
+	return nil
+}
+
+func countProjects(n int) string {
+	if n == 1 {
+		return "1 project has"
+	}
+	return fmt.Sprintf("%d projects have", n)
+}
+
 // reverseOne runs one down file and removes its record in one transaction, so
 // a failure leaves the migration applied.
-func reverseOne(ctx context.Context, pool *pgxpool.Pool, version, sql string) error {
+func reverseOne(ctx context.Context, pool querier, version, sql string) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -272,8 +357,12 @@ func reverseOne(ctx context.Context, pool *pgxpool.Pool, version, sql string) er
 			return fmt.Errorf("execute %s.down.sql: %w", version, err)
 		}
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM schema_migrations WHERE version = $1`, version); err != nil {
+	tag, err := tx.Exec(ctx, `DELETE FROM schema_migrations WHERE version = $1`, version)
+	if err != nil {
 		return fmt.Errorf("record migration %s: %w", version, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("migration %s is no longer recorded as applied: something else reversed it", version)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit %s: %w", version, err)
@@ -283,7 +372,7 @@ func reverseOne(ctx context.Context, pool *pgxpool.Pool, version, sql string) er
 
 // printLoss lists the tables that reversing every migration drops, with the
 // number of rows in each.
-func printLoss(ctx context.Context, pool *pgxpool.Pool, out io.Writer) error {
+func printLoss(ctx context.Context, pool querier, out io.Writer) error {
 	rows, _ := pool.Query(ctx, `SELECT tablename FROM pg_tables
 	   WHERE schemaname = current_schema() AND tablename <> 'schema_migrations' ORDER BY tablename`)
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])

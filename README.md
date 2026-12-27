@@ -94,6 +94,40 @@ no prompt to answer. Each migration is reversed in its own transaction: if one f
 the older ones stay applied. Run the `hadron` version that applied the newest migration, since
 an older binary has no file to reverse it with.
 
+Reversing `009_project_api_keys` returns to a schema that keeps exactly one API key on every
+project, so two kinds of project do not survive it unchanged:
+
+- **A project with no key** (one created in the web UI and never given a key, or one whose
+  keys were all deleted) cannot be stored there, and Hadron does not invent a credential.
+  `down` refuses, names the projects, and changes nothing: not even the newer migrations in
+  the same command are reversed. Create a key for each
+  (`hadron keys create --project <slug> --name <name>`, or in the project's settings in the
+  web UI) or delete the projects, then run it again. The down file makes the same check
+  itself, so it also refuses when it is run any other way.
+- **A project with several keys** keeps its oldest. The others stop working and
+  `migrate up` does not bring them back. `down` and `down --dry-run` list each such project
+  with the key it keeps and how many it loses.
+
+`migrate up` and `migrate down` hold a PostgreSQL advisory lock while they work, so two of
+them (two migration Jobs, or a Job and a person) never change the schema at the same time.
+The second one waits for the first, prints that it is waiting, and then carries on from
+what the first one left: an `up` usually finds nothing left to apply. It waits for
+`MIGRATE_LOCK_TIMEOUT` (default `5m`; `0` refuses at once) and then stops with an error,
+having changed nothing. `migrate status` and `down --dry-run` only read, take no lock and are
+never held up. `serve` with `AUTO_MIGRATE` takes the same lock when it has migrations to
+apply.
+
+The lock is a session-level advisory lock with the fixed key `7521403295343996263` (in
+`pg_locks`: `classid` 1751213170, `objid` 1869507943). It belongs to one database session
+and is freed when that session ends, so a `migrate` that is killed leaves nothing to clean
+up. For the same reason **`migrate` must connect to PostgreSQL directly, or through a pooler
+in session mode**. Through a pooler in transaction mode (PgBouncer `pool_mode = transaction`,
+or a CloudNativePG `Pooler` of type `transaction`) each statement can land on a different
+server session: the lock excludes nothing, and it can stay held on a pooled session after
+the command has finished, which makes the next `migrate` wait and time out. The chart
+connects to the database service directly and creates no pooler. If you put one in front of
+an external database, give `migrate` a direct `DATABASE_URL`.
+
 An upgrade is a rolling update that is meant to drop no requests:
 
 - A new pod is started and must be ready before an old one is told to stop
@@ -580,6 +614,7 @@ Environment variables for the API server:
 | `ENV` | production | `development` enables debug logging |
 | `CORS_ORIGINS` | — | Comma-separated allowed origins |
 | `AUTO_MIGRATE` | true | Apply pending migrations when `serve` starts |
+| `MIGRATE_LOCK_TIMEOUT` | `5m` | How long `migrate up`, `migrate down` and a migrating `serve` wait for another migration that is running, as a duration. `0` means do not wait |
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
 | `LOG_LEVEL` | info | Log level |
 | `SHUTDOWN_DRAIN` | `0` | How long `serve` keeps serving after SIGTERM or an interrupt before it shuts down, as a duration (`5s`). During it `/ready` answers 503 and responses ask clients to close their connections. The chart sets it from `config.shutdownDrainSeconds` (default 5) |
