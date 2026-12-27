@@ -54,7 +54,7 @@ func (r *TicketRepo) ListBlockedReady(ctx context.Context, projectID uuid.UUID, 
 			array_agg(COALESCE(b.display_id, LEFT(b.id::text, 8)) ORDER BY b.created_at)
 		 FROM tickets t
 		 JOIN ticket_dependencies d ON d.blocked_id = t.id
-		 JOIN tickets b ON b.id = d.blocker_id AND b.status != 'done'
+		 JOIN tickets b ON b.id = d.blocker_id AND b.status NOT IN ('done', 'cancelled')
 		 WHERE t.project_id = $1 AND t.status = 'ready'
 		 GROUP BY t.id, t.display_id, t.title
 		 ORDER BY MIN(t.created_at)

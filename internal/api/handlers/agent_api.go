@@ -145,6 +145,9 @@ backlog -> ready -> assigned -> in_progress -> in_review -> done
 
 Agents pick up ` + "`" + `ready` + "`" + ` tickets only; humans promote backlog -> ready and review in_review -> done.
 
+Any open ticket can be cancelled: ` + "`" + `POST /tickets/{id}/transition` + "`" + ` with ` + "`" + `{"status":"cancelled","reason":"why","agent_id":"you"}` + "`" + `. The reason is required.
+` + "`" + `done` + "`" + ` and ` + "`" + `cancelled` + "`" + ` are closed and final; entering either sets ` + "`" + `closed_at` + "`" + ` and ` + "`" + `closed_by` + "`" + `. A cancelled blocker no longer blocks.
+
 ## Rules
 
 1. ` + "`" + `ignite` + "`" + ` first, every session — it replaces several list calls.

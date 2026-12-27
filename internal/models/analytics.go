@@ -12,6 +12,7 @@ type StatusCount struct {
 type AnalyticsOverview struct {
 	TicketsOpen      int              `json:"tickets_open"`
 	TicketsDone      int              `json:"tickets_done"`
+	TicketsCancelled int              `json:"tickets_cancelled"`
 	TicketsTotal     int              `json:"tickets_total"`
 	TicketsByStatus  []StatusCount    `json:"tickets_by_status"`
 	SpecsActive      int              `json:"specs_active"`

@@ -18,6 +18,7 @@ const statusOrder: Record<TicketStatus, number> = {
   blocked: 5,
   ready: 6,
   backlog: 7,
+  cancelled: 8,
 };
 
 // TicketStatusStrip renders one colored square per ticket. Hover shows the
@@ -32,6 +33,8 @@ export function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: 
     (a, b) => statusOrder[a.status] - statusOrder[b.status],
   );
   const done = tickets.filter((t) => t.status === "done").length;
+  // A cancelled ticket is not work still to do, so it is not counted in the total.
+  const planned = tickets.filter((t) => t.status !== "cancelled").length;
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -60,7 +63,7 @@ export function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: 
           ))}
         </div>
         <span className="whitespace-nowrap text-xs text-muted-foreground">
-          {done}/{tickets.length} done
+          {done}/{planned} done
         </span>
       </div>
     </TooltipProvider>

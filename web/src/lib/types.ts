@@ -69,7 +69,8 @@ export type TicketStatus =
   | "in_review"
   | "done"
   | "blocked"
-  | "changes_requested";
+  | "changes_requested"
+  | "cancelled";
 
 export type TicketType = "feature" | "enhancement" | "optimization" | "bug";
 export type PriorityLevel = "critical" | "high" | "medium" | "low";
@@ -124,6 +125,8 @@ export interface Ticket {
   agent_provider?: string;
   started_at?: string;
   completed_at?: string;
+  closed_at?: string;
+  closed_by?: string;
   agent_notes?: string;
   attempts: number;
   cost?: AgentCost;
@@ -213,6 +216,7 @@ export interface StatusCount {
 export interface AnalyticsOverview {
   tickets_open: number;
   tickets_done: number;
+  tickets_cancelled: number;
   tickets_total: number;
   tickets_by_status: StatusCount[] | null;
   specs_active: number;

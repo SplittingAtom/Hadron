@@ -7,6 +7,7 @@ import { SpecStatusBadge, TicketStatusBadge } from "./status-badge";
 import { TypeBadge } from "./type-badge";
 import { PriorityIndicator } from "./priority-indicator";
 import { TicketStatusStrip } from "./ticket-status-strip";
+import { CancelTicketDialog } from "./cancel-ticket-dialog";
 import { Markdown } from "./markdown";
 import type { Ticket } from "@/lib/types";
 
@@ -81,6 +82,75 @@ describe("badges and indicators", () => {
     const html = container.innerHTML;
     expect(html).toContain("bg-status-success");
     expect(html).toContain("bg-status-error");
+  });
+});
+
+describe("cancelled tickets", () => {
+  it("get a badge of their own, drained of colour and struck through", () => {
+    render(<TicketStatusBadge status="cancelled" />);
+    const badge = screen.getByText("cancelled");
+    expect(badge.className).toContain("text-muted-foreground");
+    expect(badge.className).toContain("line-through");
+  });
+
+  it("sort last in the status strip and are left out of its total", () => {
+    const tickets = [
+      { id: "1", title: "Dropped", status: "cancelled" },
+      { id: "2", title: "Waiting", status: "backlog" },
+      { id: "3", title: "Finished", status: "done" },
+    ] as Ticket[];
+    render(
+      <MemoryRouter>
+        <TicketStatusStrip tickets={tickets} slug="p" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("1/2 done")).toBeTruthy();
+    const squares = screen.getAllByRole("link");
+    expect(squares.map((s) => s.getAttribute("aria-label"))).toEqual([
+      "3: Finished (done)",
+      "2: Waiting (backlog)",
+      "1: Dropped (cancelled)",
+    ]);
+    expect(squares[2].className).toContain("bg-muted-foreground/20");
+  });
+});
+
+describe("CancelTicketDialog", () => {
+  it("does not confirm without a reason, and passes the reason on trimmed", () => {
+    const onConfirm = vi.fn();
+    render(
+      <CancelTicketDialog open onOpenChange={() => {}} ticketTitle="Old idea" onConfirm={onConfirm} />,
+    );
+    expect(screen.getByText(/"Old idea" will be closed as not done/)).toBeTruthy();
+
+    const confirm = screen.getByRole("button", { name: "Cancel ticket" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "   " } });
+    expect(confirm.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "  superseded  " } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledWith("superseded");
+  });
+
+  it("can be backed out of, waits while the cancel is sent, and shows a refusal", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <CancelTicketDialog
+        open
+        onOpenChange={onOpenChange}
+        ticketTitle="Old idea"
+        pending
+        error="reason is required"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(screen.getByText("reason is required")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Cancelling..." }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Keep ticket" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
 

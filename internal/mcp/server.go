@@ -405,9 +405,11 @@ func (s *Server) toolUpdateStatus(base string, args map[string]string) (string, 
 		return "", fmt.Errorf("ticket_id and status are required")
 	}
 
-	data, err := s.client.Post(base+"/tickets/"+id+"/transition", map[string]string{
-		"status": status,
-	})
+	body := map[string]string{"status": status}
+	if reason := args["reason"]; reason != "" {
+		body["reason"] = reason
+	}
+	data, err := s.client.Post(base+"/tickets/"+id+"/transition", body)
 	if err != nil {
 		return "", err
 	}

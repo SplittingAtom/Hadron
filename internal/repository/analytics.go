@@ -24,11 +24,12 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	// Ticket counts
 	err := r.pool.QueryRow(ctx,
 		`SELECT
-			COUNT(*) FILTER (WHERE status != 'done'),
+			COUNT(*) FILTER (WHERE status NOT IN ('done', 'cancelled')),
 			COUNT(*) FILTER (WHERE status = 'done'),
+			COUNT(*) FILTER (WHERE status = 'cancelled'),
 			COUNT(*)
 		 FROM tickets WHERE project_id = $1`, projectID,
-	).Scan(&o.TicketsOpen, &o.TicketsDone, &o.TicketsTotal)
+	).Scan(&o.TicketsOpen, &o.TicketsDone, &o.TicketsCancelled, &o.TicketsTotal)
 	if err != nil {
 		return nil, err
 	}
@@ -246,17 +247,19 @@ func (r *AnalyticsRepo) GetCostByAgent(ctx context.Context, projectID uuid.UUID)
 }
 
 func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) ([]models.AgentStats, error) {
+	// A cancelled ticket is work that was called off, not work the agent
+	// failed at, so it is left out of the total the success rate is taken from.
 	rows, err := r.pool.Query(ctx,
 		`SELECT
 			assigned_to,
-			COUNT(*),
+			COUNT(*) FILTER (WHERE status != 'cancelled'),
 			COUNT(*) FILTER (WHERE status = 'done'),
 			COALESCE(SUM((cost->>'dollars')::numeric), 0),
 			MIN(completed_at) FILTER (WHERE status = 'done'),
 			MAX(completed_at) FILTER (WHERE status = 'done')
 		 FROM tickets
 		 WHERE project_id = $1 AND assigned_to IS NOT NULL
-		 GROUP BY assigned_to ORDER BY COUNT(*) DESC`,
+		 GROUP BY assigned_to ORDER BY COUNT(*) FILTER (WHERE status != 'cancelled') DESC`,
 		projectID,
 	)
 	if err != nil {
@@ -282,9 +285,11 @@ func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) 
 }
 
 func (r *AnalyticsRepo) GetSpecProgress(ctx context.Context, projectID uuid.UUID) ([]models.SpecProgress, error) {
+	// Progress is done tickets out of those that are to be done: a cancelled
+	// ticket is not, so a spec can reach 100% with some of its tickets cancelled.
 	rows, err := r.pool.Query(ctx,
 		`SELECT s.id, s.title, s.status::text,
-			COUNT(t.id),
+			COUNT(t.id) FILTER (WHERE t.status != 'cancelled'),
 			COUNT(t.id) FILTER (WHERE t.status = 'done')
 		 FROM specs s
 		 LEFT JOIN tickets t ON t.spec_id = s.id
@@ -337,7 +342,8 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 			COALESCE((cost->>'tokens_in')::text, '0'), COALESCE((cost->>'tokens_out')::text, '0'),
 			COALESCE(branch, ''), COALESCE(pull_request_url, ''),
 			COALESCE(review_status::text, 'pending'),
-			created_at, updated_at, COALESCE(started_at::text, ''), COALESCE(completed_at::text, '')
+			created_at, updated_at, COALESCE(started_at::text, ''), COALESCE(completed_at::text, ''),
+			COALESCE(closed_at::text, ''), COALESCE(closed_by, '')
 		 FROM tickets WHERE project_id = $1 ORDER BY created_at`,
 		projectID,
 	)
@@ -349,7 +355,7 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 	result := [][]string{
 		{"id", "display_id", "title", "type", "priority", "effort", "status", "assigned_to", "agent_provider",
 			"attempts", "cost_dollars", "tokens_in", "tokens_out", "branch", "pull_request_url",
-			"review_status", "created_at", "updated_at", "started_at", "completed_at"},
+			"review_status", "created_at", "updated_at", "started_at", "completed_at", "closed_at", "closed_by"},
 	}
 
 	for rows.Next() {
@@ -359,12 +365,12 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 		var attempts int
 		var costDollars, tokensIn, tokensOut, branch, prURL, reviewStatus string
 		var createdAt, updatedAt time.Time
-		var startedAt, completedAt string
+		var startedAt, completedAt, closedAt, closedBy string
 
 		if err := rows.Scan(&id, &displayID, &title, &ticketType, &priority, &effort,
 			&status, &assignedTo, &agentProvider, &attempts,
 			&costDollars, &tokensIn, &tokensOut, &branch, &prURL, &reviewStatus,
-			&createdAt, &updatedAt, &startedAt, &completedAt); err != nil {
+			&createdAt, &updatedAt, &startedAt, &completedAt, &closedAt, &closedBy); err != nil {
 			return nil, err
 		}
 
@@ -372,7 +378,7 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 			id.String(), displayID, title, ticketType, priority, effort, status, assignedTo, agentProvider,
 			fmt.Sprintf("%d", attempts), costDollars, tokensIn, tokensOut, branch, prURL,
 			reviewStatus, createdAt.Format(time.RFC3339), updatedAt.Format(time.RFC3339),
-			startedAt, completedAt,
+			startedAt, completedAt, closedAt, closedBy,
 		}
 		result = append(result, row)
 	}

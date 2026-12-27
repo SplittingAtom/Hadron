@@ -192,10 +192,11 @@ export const tickets = {
     request<void>(`/projects/${slug}/tickets/${ticketId}`, {
       method: "DELETE",
     }),
-  transition: (slug: string, ticketId: string, status: string) =>
+  // reason is required by the server when the new status is cancelled.
+  transition: (slug: string, ticketId: string, status: string, reason?: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/transition`, {
       method: "POST",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(reason ? { status, reason } : { status }),
     }),
   next: (slug: string) =>
     request<Ticket>(`/projects/${slug}/tickets/next`),

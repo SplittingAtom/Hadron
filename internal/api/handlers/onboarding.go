@@ -257,6 +257,9 @@ backlog → ready → assigned → in_progress → in_review → done
                               changes_requested ↗
 ` + "```" + `
 
+Any open ticket can also move to ` + "`" + `cancelled` + "`" + ` (work that will not be done), with a required reason.
+` + "`" + `done` + "`" + ` and ` + "`" + `cancelled` + "`" + ` are closed and final; both record ` + "`" + `closed_at` + "`" + ` and ` + "`" + `closed_by` + "`" + `.
+
 ## Spec Status Flow
 
 ` + "```" + `

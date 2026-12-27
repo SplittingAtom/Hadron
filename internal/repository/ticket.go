@@ -26,7 +26,8 @@ const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, pare
 	git_issue_url, branch, pull_request_url, target_branch, repository,
 	status, assigned_to, agent_provider, started_at, completed_at, agent_notes, attempts, cost,
 	criteria_results, tests_passed, review_status, reviewer, review_notes,
-	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification`
+	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification,
+	closed_at, closed_by`
 
 func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	t := &models.Ticket{}
@@ -37,7 +38,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	var assignedTo, agentProvider, agentNotes *string
 	var reviewer, reviewNotes *string
 	var idempotencyKey *string
-	var completionSummary, commitSHA, verification *string
+	var completionSummary, commitSHA, verification, closedBy *string
 
 	err := row.Scan(
 		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -46,6 +47,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 		&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 		&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
 		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
+		&t.ClosedAt, &closedBy,
 	)
 	if err != nil {
 		return nil, err
@@ -111,6 +113,9 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	if verification != nil {
 		t.Verification = *verification
 	}
+	if closedBy != nil {
+		t.ClosedBy = *closedBy
+	}
 
 	return t, nil
 }
@@ -125,7 +130,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
 		var idempotencyKey *string
-		var completionSummary, commitSHA, verification *string
+		var completionSummary, commitSHA, verification, closedBy *string
 		t := models.Ticket{}
 		if err := rows.Scan(
 			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -134,6 +139,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
+			&t.ClosedAt, &closedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -194,6 +200,9 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		}
 		if verification != nil {
 			t.Verification = *verification
+		}
+		if closedBy != nil {
+			t.ClosedBy = *closedBy
 		}
 		tickets = append(tickets, t)
 	}
@@ -341,7 +350,7 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 
 	orderBy := "created_at"
 	if filter.Sort != "" {
-		allowed := map[string]bool{"priority": true, "created_at": true, "updated_at": true, "status": true, "ticket_type": true, "display_id": true, "title": true}
+		allowed := map[string]bool{"priority": true, "created_at": true, "updated_at": true, "status": true, "ticket_type": true, "display_id": true, "title": true, "closed_at": true}
 		if allowed[filter.Sort] {
 			orderBy = filter.Sort
 		}
@@ -349,6 +358,10 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 	order := "DESC"
 	if filter.Order == "asc" {
 		order = "ASC"
+	}
+	if orderBy == "closed_at" {
+		// Open tickets have no closed_at; they sort after the closed ones.
+		order += " NULLS LAST"
 	}
 
 	args = append(args, params.PerPage, params.Offset())
@@ -409,7 +422,7 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
 		var idempotencyKey *string
-		var completionSummary, commitSHA, verification *string
+		var completionSummary, commitSHA, verification, closedBy *string
 		res := models.TicketSearchResult{}
 		t := &res.Ticket
 		if err := rows.Scan(
@@ -419,6 +432,7 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
+			&t.ClosedAt, &closedBy,
 			&res.Score,
 		); err != nil {
 			return nil, err
@@ -480,6 +494,9 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 		}
 		if verification != nil {
 			t.Verification = *verification
+		}
+		if closedBy != nil {
+			t.ClosedBy = *closedBy
 		}
 		results = append(results, res)
 	}
@@ -551,12 +568,25 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 	return t, err
 }
 
-func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.UUID, status models.TicketStatus) error {
-	_, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET status=$1 WHERE id=$2 AND project_id=$3`,
-		string(status), ticketID, projectID,
-	)
-	return err
+// UpdateStatus moves a ticket from one status to another. The status it is
+// expected to be in is part of the UPDATE, so a ticket that changed since the
+// caller read it is left alone; the result says whether this call moved it.
+//
+// Entering a closed status (done or cancelled) stamps closed_at and closed_by.
+// No other statement writes those columns, so later edits cannot change them.
+func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.UUID, from, to models.TicketStatus, closedBy string) (bool, error) {
+	query := `UPDATE tickets SET status=$1 WHERE id=$2 AND project_id=$3 AND status=$4`
+	args := []any{string(to), ticketID, projectID, string(from)}
+	if to.IsClosed() {
+		query = `UPDATE tickets SET status=$1, closed_at=NOW(), closed_by=NULLIF($5, '')
+			 WHERE id=$2 AND project_id=$3 AND status=$4`
+		args = append(args, closedBy)
+	}
+	tag, err := r.pool.Exec(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // Claim moves a claimable ticket to in_progress for the given agent. The
@@ -629,11 +659,12 @@ func (r *TicketRepo) UpdateNotes(ctx context.Context, projectID, ticketID uuid.U
 	return err
 }
 
-// hasOpenBlockers excludes tickets that depend on unfinished work.
+// noOpenBlockersClause excludes tickets that depend on unfinished work. A
+// blocker that is closed, done or cancelled, no longer holds anything up.
 const noOpenBlockersClause = `NOT EXISTS (
 		SELECT 1 FROM ticket_dependencies d
 		JOIN tickets blocker ON blocker.id = d.blocker_id
-		WHERE d.blocked_id = tickets.id AND blocker.status != 'done'
+		WHERE d.blocked_id = tickets.id AND blocker.status NOT IN ('done', 'cancelled')
 	)`
 
 func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, ticketType *models.TicketType, priority *models.Priority) (*models.Ticket, error) {
@@ -714,13 +745,13 @@ type OpenBlocker struct {
 	Status    string
 }
 
-// GetOpenBlockers returns the blockers of a ticket that are not done yet.
+// GetOpenBlockers returns the blockers of a ticket that are still open.
 func (r *TicketRepo) GetOpenBlockers(ctx context.Context, ticketID uuid.UUID) ([]OpenBlocker, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT b.id, COALESCE(b.display_id, ''), b.status
 		 FROM ticket_dependencies d
 		 JOIN tickets b ON b.id = d.blocker_id
-		 WHERE d.blocked_id = $1 AND b.status != 'done'`,
+		 WHERE d.blocked_id = $1 AND b.status NOT IN ('done', 'cancelled')`,
 		ticketID,
 	)
 	if err != nil {
