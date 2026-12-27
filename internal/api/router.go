@@ -161,6 +161,13 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/search", cfg.TicketHandler.Search)
 				r.Get("/count", cfg.TicketHandler.Count)
 				r.Get("/summary", cfg.TicketHandler.Summary)
+
+				// Bulk operations: a list of tickets in, a result per ticket out.
+				r.Post("/bulk/transition", cfg.TicketHandler.BulkTransition)
+				r.Post("/bulk/label", cfg.TicketHandler.BulkLabel)
+				r.Post("/bulk/link", cfg.TicketHandler.BulkLink)
+				r.Post("/bulk/close", cfg.TicketHandler.BulkClose)
+
 				r.Get("/{ticketID}", cfg.TicketHandler.Get)
 				r.Patch("/{ticketID}", cfg.TicketHandler.Update)
 				r.Post("/{ticketID}/transition", cfg.TicketHandler.Transition)
