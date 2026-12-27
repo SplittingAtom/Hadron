@@ -71,13 +71,16 @@ describe("ProjectSettingsDialog default agent cap", () => {
     openDialog();
     const help = screen.getByText(/How many agents a new lane may run at once/);
     expect(help.textContent).toMatch(/Lanes that exist\s+keep their caps/);
-    expect(help.textContent).toMatch(/Only the project's owner changes it, with an\s+owner key/);
+    expect(help.textContent).toMatch(/Only the project's owner changes it, with an\s+owner key: here, or with/);
     expect(help.textContent).toContain("hadron settings set default-agent-cap N");
   });
 
-  it("offers no field for it and never sends it", async () => {
+  // Changing it is its own control, which asks for the owner key
+  // (pages/gate-approval.test.tsx); saving the workflow never sends it.
+  it("offers no field for it until the owner asks to change it, and saving the workflow never sends it", async () => {
     openDialog({ ...project, settings: { default_agent_cap: 5 } });
-    expect(screen.queryByLabelText(/agent cap/i)).toBeNull();
+    expect(screen.queryByRole("spinbutton", { name: /agent cap/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Change the agent cap of new lanes" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save Workflow" }));
     expect(await screen.findByText("Workflow saved")).toBeTruthy();
     expect(patched).toHaveLength(1);

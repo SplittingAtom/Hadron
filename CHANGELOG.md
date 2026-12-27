@@ -435,6 +435,35 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     there is none. The answers that carry one wave do not have them.
   - The in-app docs have a Lanes page that says what a lane, wave, run, gate and deploy record
     are, and a decision about a lane on the Decisions page links to the lane.
+- **The owner approves or rejects a gate in the web UI, with an owner key** (HDN-30). No
+  endpoint changed: the UI now sends `X-API-Key` on the owner-only requests, and the server
+  remains the control (an agent key and a request with no key still get 403
+  `OWNER_KEY_REQUIRED`).
+  - **Gate tab of a lane's page:** a submitted gate has Approve and Reject. Either asks for the
+    owner key first, then for confirmation in a dialog that restates the lane, the gate, the
+    round and the checklist (open and waived items by name). A rejection needs a comment; an
+    approval may carry one. A refusal from the server, such as an approval while a wave, run,
+    deploy or decision is still open, is shown in full. The result is shown without a reload.
+  - **How the browser holds the key:** in the tab's memory only, per project. It is never
+    written to `localStorage`, `sessionStorage`, a cookie or the address, never shown after
+    entry and never logged. It is forgotten on a reload, when the tab is closed or the page is
+    left, after 30 minutes without use, when the owner chooses **Forget the key** (the header
+    shows "Owner key held" with the key's name while one is held), and when the server answers
+    an owner-only request with 401 or `OWNER_KEY_REQUIRED`. It is sent in `X-API-Key` on the
+    owner-only requests below and on no other request; the UI's reads and ordinary writes still
+    carry no key.
+  - **The key is checked when it is entered,** with one read, `GET /keys`, sent with the key:
+    the server refuses a key it does not know, an expired one and another project's, and its
+    list says whether the key's role is `owner`. A key that is not an owner key is refused at
+    entry with the reason and is not kept. Text that does not have the shape of a key is not
+    sent at all.
+  - **Awaiting the owner:** the Lanes page starts with the gates that wait for a decision, the
+    longest wait first, and the Lanes tab shows their count.
+  - **The other owner-only actions** use the same key: a Reopen button on a done or cancelled
+    ticket (`POST /tickets/{id}/reopen`, with the required reason), the agent cap on a lane's
+    page (`PATCH /lanes/{id}`) and the default agent cap in Project Settings
+    (`PATCH /projects/{slug}`).
+  - The in-app Lanes docs say how to approve a gate and how the key is held.
 
 ### Changed
 

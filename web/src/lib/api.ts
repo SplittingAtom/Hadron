@@ -47,7 +47,20 @@ import type {
   RunListParams,
   AnalyticsSummary,
   ActivityFeed,
+  Gate,
+  GateDecideRequest,
+  LaneCapRequest,
+  TicketReopenRequest,
 } from "./types";
+import {
+  KEY_PREFIX,
+  LISTED_PREFIX_LENGTH,
+  forgetOwnerKey,
+  holdOwnerKey,
+  ownerKeySecret,
+  withoutSecret,
+  type HeldOwnerKey,
+} from "./owner-key";
 
 const BASE_URL = "/api/v1";
 
@@ -111,6 +124,107 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return resp.data;
 }
 
+// The owner's actions.
+//
+// A handful of requests take an owner API key: deciding a gate, reopening a
+// closed ticket, changing an agent cap. ownerRequest is the only function
+// that sends the key the browser holds (lib/owner-key.ts), and only the API
+// functions for those actions call it, so the key travels with an owner-only
+// request and with no other. Every path here is below BASE_URL, which is
+// relative: the key goes to the server the page came from and nowhere else.
+
+/** An owner-only action was asked for while no owner key is held. Nothing was sent. */
+class OwnerKeyNeededError extends Error {
+  constructor() {
+    super("This action takes the project's owner key. Enter the key first.");
+    this.name = "OwnerKeyNeededError";
+  }
+}
+
+/** The key that was entered is not an owner key of the project. It was not kept. */
+class OwnerKeyRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OwnerKeyRefusedError";
+  }
+}
+
+async function ownerRequest<T>(slug: string, path: string, options: RequestInit): Promise<T> {
+  const secret = ownerKeySecret(slug);
+  if (!secret) throw new OwnerKeyNeededError();
+  try {
+    return await request<T>(`/projects/${slug}${path}`, { ...options, headers: { "X-API-Key": secret } });
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    const said = withoutSecret(err.message, secret);
+    // A key the server no longer takes is not worth holding.
+    if (err.status === 401 || err.code === "OWNER_KEY_REQUIRED") {
+      forgetOwnerKey(slug);
+      throw new ApiError(
+        err.status,
+        err.code,
+        `The server no longer accepts the owner key (${said}). The key was forgotten: enter an owner key and try again.`,
+      );
+    }
+    throw new ApiError(err.status, err.code, said);
+  }
+}
+
+// What a key looks like: the prefix, then letters, digits, hyphens and
+// underscores. Text of any other shape is not sent to the server.
+const keyShape = new RegExp(`^${KEY_PREFIX}[A-Za-z0-9_-]+$`);
+
+export const ownerKey = {
+  // Checks a key the owner entered and holds it when it is an owner key of
+  // the project. The check is one read, GET /keys, sent with the key: the
+  // server refuses a key it does not know, one that expired and one of
+  // another project, and its list says whether the key is an owner's.
+  // Anything else is refused here with OwnerKeyRefusedError and not kept.
+  // That check is a courtesy to the person; the server checks again on
+  // every owner-only request.
+  enter: async (slug: string, entered: string): Promise<HeldOwnerKey> => {
+    const secret = entered.trim();
+    if (secret === "") throw new OwnerKeyRefusedError("Enter the owner key.");
+    if (!keyShape.test(secret)) {
+      throw new OwnerKeyRefusedError(
+        `That is not a Hadron API key: a key starts with ${KEY_PREFIX} and has no spaces. Nothing was sent.`,
+      );
+    }
+    let keys: ApiKey[];
+    try {
+      keys = await request<ApiKey[]>(`/projects/${slug}/keys`, { headers: { "X-API-Key": secret } });
+    } catch (err) {
+      const said = withoutSecret(err instanceof Error ? err.message : "the request failed", secret);
+      if (err instanceof ApiError && err.code === "KEY_EXPIRED") {
+        throw new OwnerKeyRefusedError(`This key has expired, and the server refuses it (${said}).`);
+      }
+      if (err instanceof ApiError && err.status === 401) {
+        throw new OwnerKeyRefusedError(
+          "The server does not know this key. Check that all of it was pasted, and that it was not rotated or revoked.",
+        );
+      }
+      if (err instanceof ApiError && err.status === 403) {
+        throw new OwnerKeyRefusedError("This key belongs to another project, not to this one.");
+      }
+      throw new OwnerKeyRefusedError(`The key could not be checked: ${said}`);
+    }
+    const listed = keys.find((k) => k.key_prefix === secret.slice(0, LISTED_PREFIX_LENGTH));
+    if (!listed) {
+      throw new OwnerKeyRefusedError(
+        "The server accepted the key but does not list it, so it could not be confirmed as an owner key. It was not kept.",
+      );
+    }
+    if (listed.role !== "owner") {
+      throw new OwnerKeyRefusedError(
+        `"${listed.name}" is an agent key. Deciding a gate and the other owner-only actions take an owner key, and the server refuses an agent key for them.`,
+      );
+    }
+    const info = { name: listed.name, prefix: listed.key_prefix };
+    holdOwnerKey(slug, secret, info);
+    return info;
+  },
+};
+
 // Unwrap { data: { items: T[] } } for list endpoints
 async function requestList<T>(path: string, options: RequestInit = {}): Promise<T[]> {
   const resp = await rawRequest<ApiResponse<PaginatedData<T>>>(path, options);
@@ -168,6 +282,12 @@ export const projects = {
     }),
   delete: (slug: string) =>
     request<void>(`/projects/${slug}`, { method: "DELETE" }),
+  // Owner key only: the agent cap a lane gets when it is created.
+  setDefaultAgentCap: (slug: string, cap: number) =>
+    ownerRequest<Project>(slug, "", {
+      method: "PATCH",
+      body: json<ProjectUpdateRequest>({ settings: { default_agent_cap: cap } }),
+    }),
   listKeys: (slug: string) => request<ApiKey[]>(`/projects/${slug}/keys`),
   createKey: (slug: string, data: ApiKeyCreateRequest) =>
     request<ApiKeyWithSecret>(`/projects/${slug}/keys`, {
@@ -275,6 +395,12 @@ export const tickets = {
       method: "POST",
       body: json<TicketTransitionRequest>(reason ? { status, reason } : { status }),
     }),
+  // Owner key only: a done or cancelled ticket returns to ready.
+  reopen: (slug: string, ticketId: string, reason: string) =>
+    ownerRequest<Ticket>(slug, `/tickets/${encodeURIComponent(ticketId)}/reopen`, {
+      method: "POST",
+      body: json<TicketReopenRequest>({ reason }),
+    }),
   // other is a display id or a UUID; the server answers with the ticket.
   addDependency: (slug: string, ticketId: string, direction: "blocked_by" | "blocks", other: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/dependencies`, {
@@ -339,8 +465,15 @@ export const decisions = {
     }),
 };
 
-// Lanes: read only. A lane is named by its display id (HDN-L2) or its UUID.
+// Lanes. A lane is named by its display id (HDN-L2) or its UUID. The pages
+// read them; the one change they make is the owner's, to the agent cap.
 export const lanes = {
+  // Owner key only: how many agents the lane may run at once.
+  setAgentCap: (slug: string, laneId: string, cap: number) =>
+    ownerRequest<Lane>(slug, `/lanes/${encodeURIComponent(laneId)}`, {
+      method: "PATCH",
+      body: json<LaneCapRequest>({ agent_cap: cap }),
+    }),
   // Every lane the filter selects, in the order they were created.
   listAll: (slug: string, params?: LaneListParams) =>
     requestAll<Lane>(`/projects/${slug}/lanes`, params),
@@ -352,6 +485,17 @@ export const lanes = {
     requestPaginated<LaneLogEntry>(
       `/projects/${slug}/lanes/${encodeURIComponent(laneId)}/log${queryString(params)}`,
     ),
+};
+
+// Gates. A gate is named by its display id (HDN-L2-G1) or its UUID.
+export const gates = {
+  // Owner key only: approve the gate, which closes its lane, or reject it
+  // with notes, which returns the lane to active.
+  decide: (slug: string, gateId: string, data: GateDecideRequest) =>
+    ownerRequest<Gate>(slug, `/gates/${encodeURIComponent(gateId)}/decide`, {
+      method: "POST",
+      body: json<GateDecideRequest>(data),
+    }),
 };
 
 // Agent runs: read only.
@@ -406,5 +550,5 @@ export const suggestions = {
     }),
 };
 
-export { ApiError };
+export { ApiError, OwnerKeyNeededError, OwnerKeyRefusedError };
 export type { PaginatedData };

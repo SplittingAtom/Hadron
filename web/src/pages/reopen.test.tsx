@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TicketDetailPage } from "./ticket-detail";
@@ -46,19 +46,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// The web UI sends no API key, so it cannot reopen a ticket: the page says
-// what can, and offers no button for it.
+// Reopening takes an owner key: the page says so, names the command that
+// does it, and offers a Reopen button that asks for the key before anything
+// is sent (gate-approval.test.tsx follows the button through). It is not one
+// of the ticket's moves.
 describe("a closed ticket's page", () => {
   for (const status of ["done", "cancelled"] as const) {
-    it(`says a ${status} ticket needs an owner key to reopen, and offers no reopen`, async () => {
+    it(`says a ${status} ticket needs an owner key to reopen, and asks for the key`, async () => {
       show({ status, closed_at: "2026-12-20T10:00:00Z" });
 
       const note = await screen.findByRole("note");
-      expect(note.textContent).toBe(
+      expect(note.querySelector("p")?.textContent).toBe(
         'This ticket is closed. Reopening it needs an owner API key: hadron reopen HDN-1 --reason="..."',
       );
-      expect(screen.queryByRole("button", { name: /reopen/i })).toBeNull();
       expect(screen.queryByRole("button", { name: "ready" })).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Reopen..." }));
+      expect(await screen.findByRole("dialog", { name: "Enter the owner key" })).toBeTruthy();
+      const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method && init.method !== "GET");
+      expect(sent).toEqual([]);
     });
   }
 

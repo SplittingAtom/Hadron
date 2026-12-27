@@ -121,6 +121,14 @@ export function currentGate(lane: LaneDetail): Gate | undefined {
   return gates.find((g) => g.status !== "approved") ?? gates[gates.length - 1];
 }
 
+// The submitted gates of the lanes given, each with its lane: the ones the
+// owner has to decide, the longest wait first.
+export function gatesAwaitingOwner(lanes: LaneDetail[]): { lane: LaneDetail; gate: Gate }[] {
+  return lanes
+    .flatMap((lane) => (lane.gates ?? []).filter((g) => g.status === "submitted").map((gate) => ({ lane, gate })))
+    .sort((a, b) => Date.parse(a.gate.submitted_at ?? "") - Date.parse(b.gate.submitted_at ?? ""));
+}
+
 // Whether a submitted gate was sent back before: its decision is older than
 // its submission, so it describes the round before this one.
 export function decisionIsFromEarlierRound(gate: Gate): boolean {

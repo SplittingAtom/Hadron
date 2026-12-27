@@ -158,6 +158,8 @@ describe("what each page asks the server for", () => {
       "GET /projects/p",
       // The count of open questions on the Decisions tab.
       `GET /projects/p/decisions?status=open&${everyPage}`,
+      // The count of gates awaiting the owner on the Lanes tab.
+      `GET /projects/p/lanes?status=at_gate&${everyPage}`,
     ]],
     [
       "dashboard",
