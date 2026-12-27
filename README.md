@@ -127,6 +127,12 @@ Hadron assumes a trusted network. These rules govern the API:
   401 and a message naming `X-API-Key`. It is never treated as keyless.
 - **An API key is scoped to its project.** Addressing another project's URL with
   it returns 403 rather than silently operating on the key's own project.
+- **A key has a role, and may have an agent label and an expiry.** `POST
+  /api/v1/projects/{slug}/keys` takes `name` and, optionally, `agent_id` (a label
+  naming the agent the key is for) and `expires_at` (RFC 3339, in the future); the
+  key list shows them. The role is `agent`; asking this endpoint for `owner` is
+  refused with 403. An expired key gets 401 with code `KEY_EXPIRED` and a message
+  saying when it expired. Rotating a key keeps its role, label and expiry.
 - **Reads need no key.** Without one, the project comes from the URL slug. Set
   `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
   sends no key, so its project pages stop working in that mode.

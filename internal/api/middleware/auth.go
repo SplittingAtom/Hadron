@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -79,7 +80,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 
 				project, err := projectSvc.AuthenticateKey(r.Context(), apiKey)
 				if err != nil {
-					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
+					writeKeyError(w, err)
 					return
 				}
 
@@ -119,6 +120,17 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// writeKeyError refuses a request whose API key did not authenticate. An
+// expired key is told so, and when it expired; any other failure gets the
+// same answer, so the response does not reveal which part was wrong.
+func writeKeyError(w http.ResponseWriter, err error) {
+	if errors.Is(err, service.ErrKeyExpired) {
+		writeError(w, http.StatusUnauthorized, "KEY_EXPIRED", err.Error())
+		return
+	}
+	writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
 }
 
 // unrecognisedAuthHeaders are headers a client might reasonably use to send a
@@ -220,7 +232,7 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, allowedOrigins [
 			}
 			if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
 				if _, err := projectSvc.AuthenticateKey(r.Context(), apiKey); err != nil {
-					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
+					writeKeyError(w, err)
 					return
 				}
 				next.ServeHTTP(w, r)

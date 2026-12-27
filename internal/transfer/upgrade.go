@@ -24,6 +24,7 @@ type dataUpgrade func(*Document) error
 // instance that is still on an older schema.
 var dataUpgrades = map[string]dataUpgrade{
 	"010_cancelled_and_close_fields": backfillClosedAt,
+	"011_api_key_role_label_expiry":  nil, // new columns; an older key takes the default role, agent
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the

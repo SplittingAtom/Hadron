@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { projects } from "@/lib/api";
-import type { Project, ProjectCreateRequest } from "@/lib/types";
+import type { ApiKeyCreateRequest, Project, ProjectCreateRequest } from "@/lib/types";
 
 export function useProjects() {
   return useQuery({
@@ -44,7 +44,7 @@ export function useProjectKeys(slug: string, enabled = true) {
 export function useCreateKey(slug: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => projects.createKey(slug, name),
+    mutationFn: (data: ApiKeyCreateRequest) => projects.createKey(slug, data),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["projects", slug, "keys"] }),
   });

@@ -23,11 +23,11 @@ func NewAPIKeyRepo(pool *pgxpool.Pool) *APIKeyRepo {
 	return &APIKeyRepo{pool: pool}
 }
 
-const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, last_used_at, created_at`
+const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, role, agent_id, expires_at, last_used_at, created_at`
 
 func scanAPIKey(row pgx.Row) (*models.APIKey, error) {
 	k := &models.APIKey{}
-	if err := row.Scan(&k.ID, &k.ProjectID, &k.Name, &k.KeyPrefix, &k.KeyHash, &k.LastUsedAt, &k.CreatedAt); err != nil {
+	if err := row.Scan(&k.ID, &k.ProjectID, &k.Name, &k.KeyPrefix, &k.KeyHash, &k.Role, &k.AgentID, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt); err != nil {
 		return nil, err
 	}
 	return k, nil
@@ -43,13 +43,17 @@ func isUniqueViolation(err error, constraint string) bool {
 	return false
 }
 
+// Create stores a new key. An empty role is stored as agent.
 func (r *APIKeyRepo) Create(ctx context.Context, projectID uuid.UUID, k *models.APIKey) error {
 	k.ProjectID = projectID
+	if k.Role == "" {
+		k.Role = models.KeyRoleAgent
+	}
 	err := r.pool.QueryRow(ctx,
-		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash)
-		 VALUES ($1, $2, $3, $4)
+		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, role, agent_id, expires_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 RETURNING id, created_at`,
-		projectID, k.Name, k.KeyPrefix, k.KeyHash,
+		projectID, k.Name, k.KeyPrefix, k.KeyHash, k.Role, k.AgentID, k.ExpiresAt,
 	).Scan(&k.ID, &k.CreatedAt)
 	if isUniqueViolation(err, "project_api_keys_project_id_name_key") {
 		return ErrDuplicateKeyName
@@ -94,7 +98,8 @@ func (r *APIKeyRepo) GetByPrefix(ctx context.Context, prefix string) (*models.AP
 	return scanAPIKey(row)
 }
 
-// UpdateSecret rotates a key's secret in place, keeping its id and name.
+// UpdateSecret rotates a key's secret in place, keeping its id, name, role,
+// agent label and expiry.
 func (r *APIKeyRepo) UpdateSecret(ctx context.Context, projectID, keyID uuid.UUID, prefix, hash string) (*models.APIKey, error) {
 	row := r.pool.QueryRow(ctx,
 		`UPDATE project_api_keys SET key_prefix = $1, key_hash = $2, last_used_at = NULL
