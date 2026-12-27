@@ -1,0 +1,7 @@
+{
+  "title": "Lanes have telemetry charts",
+  "summary": "A lane's new Telemetry tab charts its burn-up, stage durations, rework, cost and agents running against the cap, and lists overdue runs. The Lanes page shows the same for the whole project over a range of days.",
+  "area": "Lanes",
+  "link": "/docs/lanes",
+  "icon": "sparkles"
+}

@@ -1088,3 +1088,145 @@ export interface RunListParams {
   wave?: string;
   ticket?: string;
 }
+
+// Telemetry: what GET /lanes/{id}/telemetry answers for one lane over its
+// life and GET /telemetry?days= for the project. Both send every group; one
+// with nothing to count has zeros, empty lists and null quantiles.
+export interface Telemetry {
+  scope: "lane" | "project";
+  lane?: { id: string; display_id: string; name: string; status: LaneStatus };
+  window: TelemetryWindow;
+  progress: TelemetryProgress;
+  plan: TelemetryPlan;
+  stages: StageDuration[];
+  rework: TelemetryRework;
+  cost: TelemetryCost;
+  concurrency: TelemetryConcurrency;
+  health: TelemetryHealth;
+}
+
+export interface TelemetryWindow {
+  from: string;
+  to: string;
+  // Only for the project.
+  days?: number;
+  // The width of one step of the two series.
+  bucket_seconds: number;
+}
+
+export interface BurnUpPoint {
+  at: string;
+  scope: number;
+  merged: number;
+  done: number;
+}
+
+export interface TelemetryProgress {
+  tickets: number;
+  done: number;
+  cancelled: number;
+  merged: number;
+  // done over the tickets that are not cancelled, 0 to 100.
+  percent_done: number;
+  by_status: { status: TicketStatus; count: number }[];
+  burn_up: BurnUpPoint[];
+}
+
+export interface TelemetryPlan {
+  planned: number;
+  added: number;
+  removed: number;
+  plan_changes: number;
+  plan_changes_mid_lane: number;
+  // Display ids of the tickets added after the start, the first 50.
+  added_tickets: string[];
+}
+
+export type TelemetryStage =
+  | "build"
+  | "pr_to_ci_pass"
+  | "review"
+  | "merge_queue"
+  | "merged_to_deployed"
+  | "lead_time";
+
+export interface StageDuration {
+  stage: TelemetryStage;
+  // The tickets that gave the stage a sample.
+  count: number;
+  p50_seconds: number | null;
+  p90_seconds: number | null;
+}
+
+export interface TelemetryRework {
+  fix_rounds: { total: number; tickets: number; max_per_ticket: number };
+  ci: { runs: number; passed: number; failed: number; fail_rate: number | null };
+  queue_drops: { total: number; by_reason: { reason: string; count: number }[] };
+  flaky_tests: { total: number; distinct_tests: number; tests: { test: string; count: number }[] };
+  reviews: {
+    total: number;
+    approved: number;
+    changes_requested: number;
+    rejected: number;
+    fix_now: number;
+    follow_up: number;
+    dropped: number;
+  };
+}
+
+export interface TelemetryCost {
+  total: CostBreakdown;
+  by_lane: CostBreakdown[];
+  by_wave: CostBreakdown[];
+  by_role: CostBreakdown[];
+  by_model: CostBreakdown[];
+  per_done_ticket: { done_tickets: number; dollars: number | null; tokens: number | null };
+}
+
+export interface TelemetryConcurrency {
+  // The cap as it is now; its history is not kept.
+  cap: number;
+  running: number;
+  peak: number;
+  cap_exceeded: number;
+  // The most runs running at once during the bucket that starts at `at`.
+  series: { at: string; running: number }[];
+}
+
+export interface LaneHealth {
+  lane_id: string;
+  display_id: string;
+  name: string;
+  status: LaneStatus;
+  agent_cap: number;
+  stale: boolean;
+  last_heartbeat_at: string | null;
+  heartbeat_age_seconds: number | null;
+  running_runs: number;
+  overdue_runs: number;
+  tickets: number;
+  done: number;
+  cancelled: number;
+}
+
+export interface OverdueRun {
+  id: string;
+  role: string;
+  model?: string;
+  label?: string;
+  lane_display_id?: string;
+  ticket_display_id?: string;
+  started_at: string;
+  running_seconds: number;
+  overdue_after_seconds: number;
+}
+
+export interface TelemetryHealth {
+  stale_lanes: number;
+  running_runs: number;
+  overdue_runs: number;
+  gates_awaiting_owner: number;
+  open_decisions: number;
+  lanes: LaneHealth[];
+  overdue: OverdueRun[];
+}

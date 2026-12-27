@@ -13,6 +13,7 @@ import { LaneFacts, LaneNext } from "@/components/lanes/lane-facts";
 import { LaneLog } from "@/components/lanes/lane-log";
 import { LanePlan } from "@/components/lanes/lane-plan";
 import { LaneRuns } from "@/components/lanes/lane-runs";
+import { LaneTelemetry } from "@/components/telemetry/telemetry";
 import { AgentCapEditor } from "@/components/shared/agent-cap-editor";
 import { useLane, useLiveDecisions, useRuns, useSetLaneAgentCap } from "@/hooks/use-lanes";
 import { ApiError } from "@/lib/api";
@@ -77,6 +78,11 @@ const laneTabs: LaneTab[] = [
     render: ({ slug, decisions }) => (
       <LaneDecisions slug={slug} decisions={decisions.data} isLoading={decisions.isLoading} error={decisions.error} />
     ),
+  },
+  {
+    id: "telemetry",
+    label: () => "Telemetry",
+    render: ({ slug, lane }) => <LaneTelemetry slug={slug} laneId={lane.display_id} />,
   },
 ];
 
