@@ -57,6 +57,31 @@ config:
 service:
   port: 80
 
+# Prometheus metrics, at /api/v1/metrics on the Service's port named "http". They hold every
+# project's slug, the display ids of its open lanes, counts, and token and dollar totals by
+# role and model; no ticket ids, titles or agent names.
+metrics:
+  # Leave existingSecret empty and the endpoint is open to whoever can reach the API, as its
+  # other reads are. Name a Secret in the release namespace and a scrape must send the token
+  # under `key` as a bearer token; the ServiceMonitor below then does. The token is never a
+  # value. Pods read it when they start: restart the Deployment after changing the Secret.
+  token:
+    existingSecret: ""
+    key: token
+  # A ServiceMonitor for the Prometheus Operator. Off by default, so the chart installs on a
+  # cluster without the operator's CRDs. The Prometheus must run in the namespace
+  # networkPolicy.monitoring.namespace names, or the NetworkPolicy keeps it out.
+  serviceMonitor:
+    enabled: false
+    # One read of the database answers every scrape for 10 seconds, so a shorter interval
+    # gains nothing. A duration as Prometheus writes it: 30s, 1m.
+    interval: 30s
+    # The server gives up on a read after 5 seconds and answers 503.
+    scrapeTimeout: 10s
+    # Extra labels for the ServiceMonitor, for a Prometheus that selects monitors by label
+    # (kube-prometheus-stack selects `release: <its release name>` by default).
+    labels: {}
+
 ingress:
   enabled: true
   # The cluster's ingress class. With "traefik" the chart adds the annotation that serves the

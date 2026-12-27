@@ -83,6 +83,16 @@ spec:
               value: "{{ include "hadron.shutdownTimeoutSeconds" . }}s"
             - name: CORS_ORIGINS
               value: {{ include "hadron.corsOrigins" . | quote }}
+            {{- with .Values.metrics.token }}
+            {{- if .existingSecret }}
+            # With a token, /api/v1/metrics answers only a scrape that sends it.
+            - name: HADRON_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ .key }}
+            {{- end }}
+            {{- end }}
             {{- include "hadron.databaseEnv" . | nindent 12 }}
           # Liveness never touches the database: an outage there should take the pod out of
           # rotation (readiness), not restart it.

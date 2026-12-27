@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"net/url"
@@ -188,21 +190,61 @@ var unrecognisedAuthHeaders = []string{
 	"X-Access-Token",
 }
 
-// RejectUnrecognisedAuth refuses a request that carries a credential in a
-// header the server does not read. Without this the header is ignored and the
-// request is treated as keyless, so a client that sends its key the wrong way
-// gets no error and its writes are not attributed to the key.
-func RejectUnrecognisedAuth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, name := range unrecognisedAuthHeaders {
-			if r.Header.Get(name) != "" {
+// RejectUnrecognisedAuthExcept refuses a request that carries a credential
+// in a header the server does not read. Without this the header is ignored
+// and the request is treated as keyless, so a client that sends its key the
+// wrong way gets no error and its writes are not attributed to the key.
+//
+// The server reads the Authorization header on one path at most: the metrics
+// endpoint when it has a token, which MetricsToken checks. bearerPath is that
+// path, and empty when no path reads the header.
+func RejectUnrecognisedAuthExcept(bearerPath string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, name := range unrecognisedAuthHeaders {
+				if name == "Authorization" && bearerPath != "" && r.URL.Path == bearerPath {
+					continue
+				}
+				if r.Header.Get(name) != "" {
+					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
+						"the "+name+" header is not recognised; send the project API key in the X-API-Key header")
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// MetricsTokenEnv names the variable that holds the metrics endpoint's
+// bearer token. Unset or empty, the endpoint is open.
+const MetricsTokenEnv = "HADRON_METRICS_TOKEN"
+
+// MetricsToken guards the metrics endpoint. With an empty token it lets every
+// request through: the endpoint is open, as the other instance-wide reads
+// are. With a token, a request must carry it as "Authorization: Bearer
+// <token>", which is how a Prometheus scrape sends a credential; anything
+// else is 401. A project API key is not a metrics token and does not pass.
+func MetricsToken(token string) func(http.Handler) http.Handler {
+	want := sha256.Sum256([]byte(token))
+	return func(next http.Handler) http.Handler {
+		if token == "" {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			scheme, sent, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+			got := sha256.Sum256([]byte(strings.TrimSpace(sent)))
+			// Hashing first makes the comparison take the same time whatever
+			// the length of what was sent.
+			if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="hadron metrics"`)
 				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
-					"the "+name+" header is not recognised; send the project API key in the X-API-Key header")
+					"this endpoint requires the metrics token: send it as Authorization: Bearer <token>")
 				return
 			}
-		}
-		next.ServeHTTP(w, r)
-	})
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 const writeRefusedMessage = "writes require a project API key in the X-API-Key header, or a request from the web UI"

@@ -29,7 +29,7 @@ zero tool-schema overhead: fetch this document only when you need it.
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Telemetry (with stale lanes and overdue runs), Errors and strict inputs, Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Telemetry (with stale lanes and overdue runs, and Prometheus metrics), Errors and strict inputs, Status flow
 - Rules
 
 ## Setup
@@ -600,6 +600,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/agent-api | ?format= | This document. format=json returns it in the envelope as data.content |
 | GET /api/v1/onboarding | ?format= | The getting-started guide |
 | GET /api/v1/activity | ?limit= ?projects= | Recent events, tickets and active agents across projects |
+| GET /api/v1/metrics | — | Every project's figures for a Prometheus scrape, as text and not JSON: no data envelope. See "Prometheus metrics" under "Telemetry" |
 | GET /api/v1/projects | ?page= ?per_page= | List projects |
 | POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once. 409 if the slug or code is taken |
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
@@ -1043,6 +1044,36 @@ Both are computed each time a lane or a run is read, from the project's settings
 - **A lane is stale** when it is ` + "`" + `active` + "`" + ` and its last heartbeat is more than ` + "`" + `lane_stale_minutes` + "`" + ` ago (30 unless set), or it has none. Every lane answer carries ` + "`" + `stale` + "`" + ` and, when the lane has a heartbeat, ` + "`" + `heartbeat_age_seconds` + "`" + `. Only an active lane can be stale: a planned lane has not started, a lane at its gate waits for the owner, and a closed or abandoned lane is over. Any write to the lane is a heartbeat; ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + ` is for a wait in which nothing else is written.
 - **A run is overdue** when it is ` + "`" + `running` + "`" + ` and has been for more than its role's ` + "`" + `run_overdue_minutes` + "`" + ` (implementer 120, reviewer 45, chore 30, other 60 unless set). Every run answer carries ` + "`" + `overdue` + "`" + ` and, while the run is running, ` + "`" + `overdue_after_seconds` + "`" + `: its role's threshold, to compare with ` + "`" + `duration_seconds` + "`" + `. A run that has ended is never overdue.
 - ` + "`" + `health` + "`" + ` in the telemetry counts both: ` + "`" + `stale_lanes` + "`" + `, ` + "`" + `overdue_runs` + "`" + `, each lane's ` + "`" + `stale` + "`" + `, ` + "`" + `running_runs` + "`" + ` and ` + "`" + `overdue_runs` + "`" + ` against its ` + "`" + `agent_cap` + "`" + `, and ` + "`" + `overdue` + "`" + `, the overdue runs themselves, longest running first. It also counts ` + "`" + `gates_awaiting_owner` + "`" + ` (submitted gates) and ` + "`" + `open_decisions` + "`" + `.
+
+### Prometheus metrics
+
+` + "`" + `GET /api/v1/metrics` + "`" + ` is for a Prometheus scraper, not for an agent. It is the one endpoint whose success is not JSON: it answers in the Prometheus text exposition format (` + "`" + `text/plain; version=0.0.4` + "`" + `), without the data envelope. Its errors are the usual JSON error.
+
+` + "`" + `` + "`" + `` + "`" + `bash
+curl -sS "$HADRON_API_URL/api/v1/metrics"
+` + "`" + `` + "`" + `` + "`" + `
+
+| Metric | Type | Labels | What it is |
+|---|---|---|---|
+| hadron_lanes | gauge | project, status | Lanes by status; all five statuses, also at 0 |
+| hadron_lane_stale | gauge | project, lane | 1 when the lane is stale, else 0 |
+| hadron_lane_agent_cap | gauge | project, lane | The lane's agent cap |
+| hadron_agent_runs_running | gauge | project, lane, role | Runs running now. lane is empty for runs outside a lane |
+| hadron_agent_runs_overdue | gauge | project, lane, role | Runs that are overdue |
+| hadron_gates_awaiting_owner | gauge | project | Submitted gates |
+| hadron_decisions_open | gauge | project | Decisions without an answer |
+| hadron_agent_run_tokens_total | counter | project, role, model | Tokens of agent runs, in plus out, measured and estimated together |
+| hadron_agent_run_dollars_total | counter | project, role, model | Dollars of agent runs |
+| hadron_ticket_events_total | counter | project, type, result | Milestone events. result is a ci result, a review verdict or a merge_dropped reason, and empty for the other types |
+| hadron_stage_seconds | summary | project, stage, quantile | Stage durations over the last 7 days: quantile 0.5 and 0.9, and ` + "`" + `hadron_stage_seconds_count` + "`" + ` |
+
+- **What it exposes.** For every project of the instance: its slug, the display ids of its open lanes, counts, and token and dollar totals by role and model. It exposes no ticket id, title, description, agent name, key or log text. The one label whose value clients choose is ` + "`" + `model` + "`" + `: what was sent as a run's model.
+- **Who may read it.** Anyone who can reach the server, like the other reads, unless the server runs with ` + "`" + `HADRON_METRICS_TOKEN` + "`" + `. With that set, a request must send ` + "`" + `Authorization: Bearer <token>` + "`" + `, and anything else is 401. A project API key is not a metrics token. Without a token configured, an Authorization header is refused as on every other endpoint.
+- **Series are bounded by what is open.** A lane has series of its own (` + "`" + `hadron_lane_stale` + "`" + `, ` + "`" + `hadron_lane_agent_cap` + "`" + `, and the two run gauges for every role, also at 0) while it is planned, active or at its gate. A closed or abandoned lane has none and is counted in ` + "`" + `hadron_lanes` + "`" + `.
+- **The two cost counters are sums over the runs on record**, running runs included with their figures so far. Correcting a run's figures or its model can lower a sum, which ` + "`" + `rate()` + "`" + ` and ` + "`" + `increase()` + "`" + ` read as a counter reset. ` + "`" + `hadron_ticket_events_total` + "`" + ` only rises.
+- **hadron_stage_seconds** uses the stages and the definitions of "stages" above, over the intervals that ended in the last 7 days. ` + "`" + `_count` + "`" + ` is the number of tickets with a sample in that window, so it falls as well as rises, and there is no ` + "`" + `_sum` + "`" + `. A stage with no sample has no series.
+- **Cost of a scrape.** One read of the database answers every scrape for 10 seconds, and scrapes that arrive during a read share it. Scrape every 15 seconds or slower. When the figures cannot be read within 5 seconds the answer is 503 ` + "`" + `METRICS_UNAVAILABLE` + "`" + `.
+- **More than one replica.** Each replica answers for the whole instance, so a scraper that reads every pod gets the same figures once per pod: aggregate with ` + "`" + `max by (project, ...)` + "`" + `, not ` + "`" + `sum` + "`" + `.
 
 ## Errors and strict inputs
 

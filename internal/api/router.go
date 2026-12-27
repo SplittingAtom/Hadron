@@ -27,6 +27,7 @@ type RouterConfig struct {
 	TicketHandler     *handlers.TicketHandler
 	AnalyticsHandler  *handlers.AnalyticsHandler
 	TelemetryHandler  *handlers.TelemetryHandler
+	MetricsHandler    *handlers.MetricsHandler
 	IgniteHandler     *handlers.IgniteHandler
 	MemoryHandler     *handlers.MemoryHandler
 	DecisionHandler   *handlers.DecisionHandler
@@ -92,7 +93,14 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	r.Route("/api/v1", func(r chi.Router) {
 		// A credential sent in a header the server does not read is an error,
 		// not a keyless request.
-		r.Use(middleware.RejectUnrecognisedAuth)
+		// The one exception is the metrics endpoint when it has a token,
+		// which a scraper sends as a bearer token.
+		metricsToken := strings.TrimSpace(os.Getenv(middleware.MetricsTokenEnv))
+		bearerPath := ""
+		if metricsToken != "" {
+			bearerPath = handlers.MetricsPath
+		}
+		r.Use(middleware.RejectUnrecognisedAuthExcept(bearerPath))
 
 		// A query parameter the route does not take is an error, not noise;
 		// see handlers.QueryParams.
@@ -106,6 +114,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Get("/openapi.json", openAPI.Get)
 		r.Get("/activity", cfg.ActivityHandler.Get)
 		r.Get("/suggestions", cfg.SuggestionHandler.List)
+
+		// Prometheus metrics, in the text exposition format rather than the
+		// JSON envelope. Open unless HADRON_METRICS_TOKEN is set.
+		r.With(middleware.MetricsToken(metricsToken)).Get("/metrics", cfg.MetricsHandler.Get)
 
 		// Global writes: a valid key for any project, or the web UI.
 		r.Group(func(r chi.Router) {

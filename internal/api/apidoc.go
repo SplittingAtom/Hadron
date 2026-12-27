@@ -221,6 +221,18 @@ var routeDocs = map[string]routeDoc{
 		},
 		Data: typeOf[models.ActivityFeed](),
 	},
+	"GET " + apiPrefix + "/metrics": {
+		Summary: "Prometheus metrics for every project, as text",
+		Description: "The one success of this API that is not JSON: the answer is the Prometheus text exposition format (text/plain; version=0.0.4), with no {data, meta} envelope, for a Prometheus scrape. Its errors are the JSON error envelope. " +
+			"The metrics are hadron_lanes, hadron_lane_stale, hadron_agent_runs_running, hadron_agent_runs_overdue, hadron_lane_agent_cap, hadron_gates_awaiting_owner, hadron_decisions_open, " +
+			"hadron_agent_run_tokens_total, hadron_agent_run_dollars_total, hadron_ticket_events_total and hadron_stage_seconds (a summary over the last 7 days); each has a HELP line that defines it. " +
+			"Labels are project (the slug), lane (the display id), status, role, model, type, result, stage and quantile: no ticket id, title or agent name. " +
+			"It is open unless the server runs with HADRON_METRICS_TOKEN set; then it takes that token as Authorization: Bearer <token>, and anything else is 401. A project API key is not a metrics token. " +
+			"One read of the database answers every scrape for 10 seconds, so scrape no more often than that. 503 METRICS_UNAVAILABLE when the figures cannot be read within 5 seconds.",
+		Headers: []openapi.Param{{Name: "Authorization", Description: "Bearer <token>, only when the server runs with HADRON_METRICS_TOKEN. Without a token configured the header is refused, as it is everywhere else."}},
+		Media:   []openapi.Media{{ContentType: "text/plain", Schema: &openapi.Schema{Type: "string"}}},
+		Errors:  []int{http.StatusServiceUnavailable},
+	},
 
 	// Projects.
 	"GET " + apiPrefix + "/projects": {
@@ -971,6 +983,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
 	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
 	{Code: "DECISION_SUPERSEDED", Status: http.StatusConflict, Meaning: "The decision record has been replaced by a newer one and cannot be changed."},
+	{Code: "METRICS_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "GET /api/v1/metrics could not read its figures from the database in time. Scrape again."},
 	{Code: "INTERNAL_ERROR", Status: http.StatusInternalServerError, Meaning: "The server failed. The cause is in its log, not in the message."},
 }
 

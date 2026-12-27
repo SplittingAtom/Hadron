@@ -261,6 +261,54 @@ render plugin-off-not-installed $DIGEST $BASE $PLUGIN $CNPG_API
 render intree-not-installed $DIGEST $BASE $BACKUP $CNPG_API
 has intree-not-installed 'barmanObjectStore:'
 
+# --- Metrics: no ServiceMonitor and an open endpoint unless asked ------------------------------
+# A cluster without the Prometheus Operator's CRDs must be able to install the default render.
+lacks cnpg 'kind: ServiceMonitor'
+lacks cnpg 'monitoring.coreos.com'
+lacks cnpg 'HADRON_METRICS_TOKEN'
+lacks external 'kind: ServiceMonitor'
+# The ServiceMonitor scrapes the Service's named port, which the Service must therefore have.
+grep -A25 "^kind: Service\$" "$OUT/cnpg.yaml" | grep -q -- '- name: http$' || fail "cnpg: the Service has no port named http"
+
+SM="--set metrics.serviceMonitor.enabled=true"
+render monitor $DIGEST $BASE $SM
+count monitor '^kind: ServiceMonitor$' 1
+has monitor '^apiVersion: monitoring.coreos.com/v1$'
+has monitor '^    - port: http$'
+has monitor '^      path: /api/v1/metrics$'
+has monitor '^      interval: 30s$'
+has monitor '^      scrapeTimeout: 10s$'
+# It selects the API's Service, in the release's namespace.
+grep -A6 '^  selector:$' "$OUT/monitor.yaml" | grep -q 'app.kubernetes.io/component: api' || fail "monitor: the ServiceMonitor does not select the API"
+grep -A2 '^  namespaceSelector:$' "$OUT/monitor.yaml" | grep -q -- '- hadron$' || fail "monitor: the ServiceMonitor does not name the release namespace"
+# Without a token Secret the endpoint is open: no token on the pods, none sent by the scrape.
+lacks monitor 'HADRON_METRICS_TOKEN'
+lacks monitor 'authorization:'
+
+render monitor-custom $DIGEST $BASE $SM --set metrics.serviceMonitor.interval=1m \
+	--set metrics.serviceMonitor.scrapeTimeout=20s --set metrics.serviceMonitor.labels.release=prometheus
+has monitor-custom '^      interval: 1m$'
+has monitor-custom '^      scrapeTimeout: 20s$'
+has monitor-custom '^    release: prometheus$'
+
+# With a token Secret the pods require the token and the scrape sends it, both from the Secret.
+TOKEN="--set metrics.token.existingSecret=hadron-metrics"
+render monitor-token $DIGEST $BASE $SM $TOKEN --set metrics.token.key=bearer
+grep -A4 'name: HADRON_METRICS_TOKEN' "$OUT/monitor-token.yaml" | grep -q 'name: hadron-metrics' || fail "monitor-token: the pods do not read the token from the Secret"
+grep -A4 'name: HADRON_METRICS_TOKEN' "$OUT/monitor-token.yaml" | grep -q 'key: bearer' || fail "monitor-token: the pods do not read the Secret's key"
+grep -A4 '^      authorization:$' "$OUT/monitor-token.yaml" | grep -q 'type: Bearer' || fail "monitor-token: the scrape sends no bearer token"
+grep -A4 '^      authorization:$' "$OUT/monitor-token.yaml" | grep -q 'name: hadron-metrics' || fail "monitor-token: the scrape does not read the token from the Secret"
+grep -A4 '^      authorization:$' "$OUT/monitor-token.yaml" | grep -q 'key: bearer' || fail "monitor-token: the scrape does not read the Secret's key"
+lacks monitor-token 'bearerToken'              # a token is never written into the manifest
+# The token without a ServiceMonitor: for a Prometheus that is configured some other way.
+render token-only $DIGEST $BASE $TOKEN
+has token-only 'name: HADRON_METRICS_TOKEN'
+grep -A4 'name: HADRON_METRICS_TOKEN' "$OUT/token-only.yaml" | grep -q 'key: token' || fail "token-only: the default key is not token"
+lacks token-only 'kind: ServiceMonitor'
+# The token is a Secret's name, never a value.
+refuses token-as-value 'metrics' $DIGEST $BASE --set metrics.token.value=s3cret
+refuses monitor-bad-interval 'interval' $DIGEST $BASE $SM --set metrics.serviceMonitor.interval=soon
+
 for name in backup restore restore-backup plugin-backup plugin-restore plugin-restore-backup; do
 	if grep -n -i -E 'postgres(ql)?://|password:|hdn_proj_' "$OUT/$name.yaml"; then
 		fail "$name: the render contains what looks like a credential"
