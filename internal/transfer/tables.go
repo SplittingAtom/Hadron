@@ -43,6 +43,10 @@ var tables = []table{
 		CrossProject: `(t.source_id IN ` + projectTickets + `) <> (t.target_id IN ` + projectTickets + `)`,
 	},
 	{Name: "project_memories", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	// A decision points at a ticket, a spec or a lane, and supersedes_id points
+	// back into this table. A lane log entry names a decision, so lane_log
+	// comes after this.
+	{Name: "decisions", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	{Name: "project_api_keys", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	{Name: "suggestions", Where: `t.project_id = $1`, OrderBy: `t.id`},
 }

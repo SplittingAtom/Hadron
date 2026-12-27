@@ -28,6 +28,7 @@ type RouterConfig struct {
 	AnalyticsHandler  *handlers.AnalyticsHandler
 	IgniteHandler     *handlers.IgniteHandler
 	MemoryHandler     *handlers.MemoryHandler
+	DecisionHandler   *handlers.DecisionHandler
 	OnboardingHandler *handlers.OnboardingHandler
 	AgentAPIHandler   *handlers.AgentAPIHandler
 	SuggestionHandler *handlers.SuggestionHandler
@@ -155,6 +156,16 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/", cfg.MemoryHandler.Create)
 				r.Get("/", cfg.MemoryHandler.List)
 				r.Delete("/{memoryID}", cfg.MemoryHandler.Delete)
+			})
+
+			// Decision records: questions for the owner and their answers.
+			// Any key, and the web UI, may ask and answer. A decision is
+			// named by its UUID or its key.
+			r.Route("/decisions", func(r chi.Router) {
+				r.Post("/", cfg.DecisionHandler.Create)
+				r.Get("/", cfg.DecisionHandler.List)
+				r.Get("/{decisionID}", cfg.DecisionHandler.Get)
+				r.Post("/{decisionID}/answer", cfg.DecisionHandler.Answer)
 			})
 
 			// Analytics

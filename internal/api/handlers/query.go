@@ -89,6 +89,10 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/ignite":            params("agent"),
 	"GET " + projectRoute + "/memories":          {intParam("limit", 1, 200)},
 	"GET " + projectRoute + "/analytics":         {intParam("days", 1, 365)},
+	"GET " + projectRoute + "/decisions": join([]QueryParam{
+		param("q"), enumParam("status", models.DecisionStatus("")), param("key"),
+		param("ticket_id"), param("spec_id"), param("lane_id"),
+	}, pageParams),
 
 	"GET " + projectRoute + "/tickets": join(ticketFilterParams, pageParams),
 	// The count and the summary take the list's whole query string, sort

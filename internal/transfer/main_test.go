@@ -272,7 +272,7 @@ type seeded struct {
 
 // seed creates a project that uses every table a project owns: sub-project,
 // spec, tickets with a parent, dependencies, links, criteria, cost, evidence
-// and log entries, memories, a second API key and a suggestion. code may be
+// and log entries, memories, decisions, a second API key and a suggestion. code may be
 // empty for a project without display ids, as one created before a code was
 // required: the API no longer creates such a project, so the code it was
 // created with is removed in the database before it has any tickets.
@@ -336,6 +336,12 @@ func seed(t *testing.T, in *instance, slug, code string) seeded {
 
 	in.must("POST", base+"/memories", key, map[string]any{"body": "Remember this", "author": "seed"})
 	in.must("POST", base+"/keys", key, map[string]any{"name": "second-key"})
+
+	// Decisions: an open question on the spec, and one on a ticket that was
+	// answered and then superseded, so a row points back into its own table.
+	in.must("POST", base+"/decisions", key, map[string]any{"key": "SD-1", "question": "Open?", "options": []string{"yes", "no"}, "spec_id": spec["id"]})
+	in.must("POST", base+"/decisions", key, map[string]any{"key": "SD-2", "question": "Which — ✓?", "ticket_id": parent, "chosen": "this", "decided_by": "owner"})
+	in.must("POST", base+"/decisions/SD-2/answer", key, map[string]any{"chosen": "that", "decided_by": "owner", "note": "changed", "supersede": true})
 	in.must("POST", "/api/v1/suggestions", key, map[string]any{"project_slug": slug, "body": "A suggestion", "author": "seed"})
 
 	return seeded{Slug: slug, Key: key, Tickets: 4}

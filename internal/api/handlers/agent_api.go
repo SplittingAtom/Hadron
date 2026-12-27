@@ -150,6 +150,10 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*, author} | Max 4000 chars, one fact each |
 | GET /memories | — | List project memories |
+| POST /decisions | {key*, question*, options, ticket_id, spec_id, lane_id, supersedes, chosen, note, decided_by, decided_at, agent_id} | Ask the owner a question, or record a decision with its answer. Exactly one of ticket_id, spec_id, lane_id. See "Decisions" below |
+| GET /decisions | ?q= ?status= ?key= ?ticket_id= ?spec_id= ?lane_id= ?page= ?per_page= | Newest first. q searches key, question, options, chosen and note. status: open, decided, superseded |
+| GET /decisions/{id} | — | One decision by key or UUID, with history: the records it replaced |
+| POST /decisions/{id}/answer | {chosen*, decided_by*, note, decided_at, supersede, agent_id} | Record the answer. 409 DECISION_ANSWERED if it has one, unless supersede is true |
 
 ## Everything else
 
@@ -187,6 +191,36 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
 | POST /api/v1/suggestions | {project_slug*, body*, author} | File a suggestion against a project |
 | PATCH /api/v1/suggestions | ?id= {status*} | Set a suggestion's status |
+## Decisions
+
+A decision is a question for the owner and, once it is answered, the answer. It is a record, not a log line, so a brief or a review can find it. A decision with no answer is an open question.
+
+` + "```" + `bash
+# Ask. The decision is about one ticket, spec or lane.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions" -d '{"key": "CR-4", "question": "Keep the v1 export format?", "options": ["keep", "drop"], "ticket_id": "CAT-19"}'
+
+# Record the answer. decided_by is who decided; you are kept as recorded_by.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions/CR-4/answer" -d '{"chosen": "keep", "decided_by": "owner", "note": "Two customers still read it"}'
+
+# The owner changed their mind: the new answer supersedes the old record.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions/CR-4/answer" -d '{"chosen": "drop", "decided_by": "owner", "supersede": true}'
+
+# Search by key or text; read one with its history.
+curl -s -H "$AUTH" "$BASE/decisions?q=export"
+curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, history: [.history[].chosen]}'
+` + "```" + `
+
+- **Target.** Exactly one of ` + "`" + `ticket_id` + "`" + ` (display ID or UUID), ` + "`" + `spec_id` + "`" + ` (UUID) and ` + "`" + `lane_id` + "`" + ` (display ID or UUID). None or more than one: 400. A deleted ticket or spec: 409 ` + "`" + `DELETED` + "`" + `.
+- **Key.** Letters, digits, dots, hyphens and underscores, up to 64 characters. One current decision per key in a project, whatever its case: a taken key is 409 ` + "`" + `DUPLICATE_DECISION_KEY` + "`" + `. ` + "`" + `{id}` + "`" + ` in a path is the key or the UUID; a key names the current record.
+- **Who.** Any key may ask and answer, and so may the web UI. ` + "`" + `asked_by` + "`" + ` is who created the record and ` + "`" + `recorded_by` + "`" + ` who entered the answer: ` + "`" + `agent_id` + "`" + ` when sent, otherwise the key's agent label or name, and ` + "`" + `web_ui` + "`" + ` for the web UI. ` + "`" + `decided_by` + "`" + ` is who made the decision and is always required with an answer; it is never guessed.
+- **Asking with the answer.** ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `chosen` + "`" + ` and ` + "`" + `decided_by` + "`" + ` records a decision that is already made. ` + "`" + `note` + "`" + `, ` + "`" + `decided_by` + "`" + ` and ` + "`" + `decided_at` + "`" + ` without ` + "`" + `chosen` + "`" + ` are refused. ` + "`" + `decided_at` + "`" + ` is now when left out. ` + "`" + `chosen` + "`" + ` is free text and need not be one of ` + "`" + `options` + "`" + `.
+- **Status.** ` + "`" + `open` + "`" + `, ` + "`" + `decided` + "`" + ` or ` + "`" + `superseded` + "`" + `, read off the record. ` + "`" + `GET /decisions` + "`" + ` lists open and decided; ` + "`" + `?status=superseded` + "`" + ` lists history.
+- **Nothing is edited or deleted.** An open decision is answered once. Answering one that has an answer is 409 ` + "`" + `DECISION_ANSWERED` + "`" + `, with the answer in the message, so two agents cannot overwrite one another unnoticed; ` + "`" + `"supersede": true` + "`" + ` writes the new answer as a new record (201) and keeps the old one. To reword a question or move it to another target, ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `supersedes` + "`" + ` naming the old record. A superseded record cannot be answered or superseded again: 409 ` + "`" + `DECISION_SUPERSEDED` + "`" + `. There is no delete.
+- **On a ticket.** Asking, answering or superseding a decision about a ticket writes an entry of kind ` + "`" + `decision` + "`" + ` to that ticket's log, with ` + "`" + `decision_id` + "`" + ` in its metadata.
+
 ## Dependencies
 
 A dependency says one ticket must be finished before another can start. It is stored once and shows on both tickets: the blocker lists the other under ` + "`" + `blocks` + "`" + `, the blocked ticket lists the blocker under ` + "`" + `blocked_by` + "`" + `.

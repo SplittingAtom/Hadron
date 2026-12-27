@@ -16,8 +16,8 @@ type Enum interface {
 }
 
 // Efforts, LinkTypes, SpecStatuses and SuggestionStatuses list every value of
-// their enum. TicketStatuses, TicketTypes and Priorities are in ticket.go and
-// LogKinds in log_kind.go.
+// their enum. TicketStatuses, TicketTypes and Priorities are in ticket.go,
+// LogKinds in log_kind.go and DecisionStatuses in decision.go.
 var (
 	Efforts            = []Effort{EffortTrivial, EffortSmall, EffortMedium, EffortLarge, EffortEpic}
 	LinkTypes          = []TicketLinkType{LinkTypeDuplicates, LinkTypeSupersedes, LinkTypeRelated}

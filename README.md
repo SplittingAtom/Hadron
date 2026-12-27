@@ -238,7 +238,7 @@ DATABASE_URL=postgres://... hadron project import my-project.hadron-export.json
 ```
 
 - **What moves:** the project and its settings, sub-projects, specs, tickets, execution logs,
-  dependencies, links, memories, suggestions and API keys. Every id, display id, ticket counter
+  dependencies, links, memories, decisions, suggestions and API keys. Every id, display id, ticket counter
   and timestamp is kept. API keys are stored hashed and exported as stored, so existing keys
   keep working against the target and the file never holds a usable key.
 - **All or nothing:** the import refuses a project whose slug or code already exists, and any
