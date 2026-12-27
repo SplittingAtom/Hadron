@@ -321,6 +321,8 @@ is deferred until `kobe` is moved, and each gate note says so.
 | **P3 Deploys and gates** | 3.6 except key roles; `merged_means_done`; agent cap; the GitHub sync CronJob. | A Hadron wave through a deploy and a lane through a gate approved with an owner key; an agent key is refused. |
 | **P4 Views and telemetry** | 3.8; monitoring resources in the chart. | The Lanes page, telemetry and Grafana checked against a live Hadron lane. Spec moves to complete. |
 
+**Owner amendment, 2026-12-27.** The P3 gate was removed: phases P3 and P4 ran as one stretch, and the proof the P3 gate asked for (a real wave through a deploy record, and a lane gate approved by the owner with an owner key while an agent key is refused) is part of the final gate.
+
 P0 comes first so that every later phase deploys through the chart, and so the scheduled sync
 in P3 has somewhere to run. The owner approved this order on 2026-12-26.
 

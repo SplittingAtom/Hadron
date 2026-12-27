@@ -412,6 +412,7 @@ func TestAgentAPIExamplesReadFieldsTheAnswersHave(t *testing.T) {
 	vars := map[string]string{
 		"BASE": "/api/v1/projects/p", "HADRON_API_URL": "", "AUTH": "k",
 		"RUN": "r", "RUN2": "r", "REVIEW": "r", "DEPLOY": "d",
+		"ITEM": "i", "ITEM2": "i", "OWNER_AUTH": "o",
 	}
 	checked := 0
 	for _, block := range bashBlocks(reference) {

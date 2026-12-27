@@ -104,6 +104,8 @@ Server commands:
   migrate <up|down|status>  Run database migrations; down reverses one (see: hadron migrate)
   mcp-server                Start the MCP server
   keys create               Create an API key on the server, such as a project's first owner key
+  project export|import     Move a project between instances, on the database (see: hadron project)
+  version                   Print the build's version and commit
 
 Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   ignite                            Session briefing: your work, ready queue, recent activity
