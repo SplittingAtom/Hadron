@@ -31,14 +31,13 @@ func (h *TicketHandler) resolveTicketID(r *http.Request, projectID uuid.UUID) (u
 	return h.svc.ResolveDisplayID(r.Context(), projectID, strings.ToUpper(raw))
 }
 
-// deferredCreateFields are the fields that would place a new ticket in a wave,
-// which waits for lanes and waves. The v0.2 spec names wave placement for
-// POST /tickets, and tickets have no wave yet. They are refused rather than
-// ignored: a ticket created without the placement that was asked for reads as
-// a ticket that was placed.
-var deferredCreateFields = refuseFields(
-	"placing a ticket in a wave is not available yet; it arrives with lanes and waves. Leave the field out to create the ticket",
-	"wave", "wave_id", "wave_position", "lane", "lane_id")
+// misnamedCreateFields are other names a client might give the wave of a new
+// ticket. They are answered with the name the field has rather than as
+// unknown fields: a ticket created without the placement that was asked for
+// reads as a ticket that was placed.
+var misnamedCreateFields = refuseFields(
+	"a new ticket is placed in a wave with wave (the wave's display id, such as HDN-L3-W2, or its UUID) and, optionally, wave_position; a wave belongs to one lane, so the lane is not named",
+	"wave_id", "lane", "lane_id")
 
 // refusedUpdateFields are ticket fields PATCH does not change, with where to
 // change them instead.
@@ -62,7 +61,7 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.CreateTicketRequest
-	if _, ok := decodeBodyFields(w, r, &req, deferredCreateFields); !ok {
+	if _, ok := decodeBodyFields(w, r, &req, misnamedCreateFields); !ok {
 		return
 	}
 

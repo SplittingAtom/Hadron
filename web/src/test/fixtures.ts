@@ -55,5 +55,5 @@ export function summarise(all: Ticket[]): TicketSummary {
   const by_status = Object.fromEntries(
     allTicketStatuses.map((s) => [s, all.filter((t) => t.status === s).length]),
   ) as Record<TicketStatus, number>;
-  return { total: all.length, by_status, by_label: {} };
+  return { total: all.length, by_status, by_label: {}, by_lane: {}, by_wave: {} };
 }

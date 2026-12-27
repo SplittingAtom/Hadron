@@ -29,6 +29,8 @@ type RouterConfig struct {
 	IgniteHandler     *handlers.IgniteHandler
 	MemoryHandler     *handlers.MemoryHandler
 	DecisionHandler   *handlers.DecisionHandler
+	LaneHandler       *handlers.LaneHandler
+	WaveHandler       *handlers.WaveHandler
 	OnboardingHandler *handlers.OnboardingHandler
 	AgentAPIHandler   *handlers.AgentAPIHandler
 	SuggestionHandler *handlers.SuggestionHandler
@@ -56,7 +58,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	allowedOrigins := strings.Split(origins, ",")
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
-		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key", "X-Request-ID"},
 		ExposedHeaders:   []string{"X-Request-ID"},
 		AllowCredentials: true,
@@ -168,6 +170,27 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/", cfg.DecisionHandler.List)
 				r.Get("/{decisionID}", cfg.DecisionHandler.Get)
 				r.Post("/{decisionID}/answer", cfg.DecisionHandler.Answer)
+			})
+
+			// Lanes and their waves. A lane or a wave is named by its UUID or
+			// its display id (HDN-L3, HDN-L3-W2). Every write sets the
+			// lane's heartbeat.
+			r.Route("/lanes", func(r chi.Router) {
+				r.Post("/", cfg.LaneHandler.Create)
+				r.Get("/", cfg.LaneHandler.List)
+				r.Get("/{laneID}", cfg.LaneHandler.Get)
+				r.Patch("/{laneID}", cfg.LaneHandler.Update)
+				r.Post("/{laneID}/transition", cfg.LaneHandler.Transition)
+				r.Post("/{laneID}/next", cfg.LaneHandler.SetNext)
+				r.Post("/{laneID}/heartbeat", cfg.LaneHandler.Heartbeat)
+				r.Get("/{laneID}/log", cfg.LaneHandler.GetLog)
+				r.Post("/{laneID}/log", cfg.LaneHandler.AppendLog)
+				r.Post("/{laneID}/waves", cfg.WaveHandler.Create)
+			})
+			r.Route("/waves", func(r chi.Router) {
+				r.Patch("/{waveID}", cfg.WaveHandler.Update)
+				r.Post("/{waveID}/transition", cfg.WaveHandler.Transition)
+				r.Put("/{waveID}/tickets", cfg.WaveHandler.SetTickets)
 			})
 
 			// Analytics

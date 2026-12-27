@@ -141,11 +141,12 @@ func TestTicketSummary(t *testing.T) {
 		t.Errorf("by_label = %v, want %v", got.ByLabel, want)
 	}
 
-	// Lanes and waves do not exist yet, so the summary does not report them.
+	// A project without lanes has both maps, empty, so a client never has to
+	// test for a missing one.
 	raw := string(f.ts.do(http.MethodGet, f.base+"/summary", f.project.APIKey, nil).Body)
-	for _, key := range []string{"by_lane", "by_wave"} {
-		if strings.Contains(raw, key) {
-			t.Errorf("summary carries %q before lanes and waves exist: %s", key, raw)
+	for _, want := range []string{`"by_lane":{}`, `"by_wave":{}`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("summary of a project without lanes lacks %s: %s", want, raw)
 		}
 	}
 }
@@ -177,6 +178,7 @@ func TestTicketCountAndSummaryRouting(t *testing.T) {
 			{"closed_after=today", "closed_after"},
 			{"label=backend&lane=auth", "lane"},
 			{"wave=2", "wave"},
+			{"wave=HDN-L1", "wave"},
 			{"stage=merged", "stage"},
 			{"sort=nothing", "sort"},
 		} {

@@ -49,7 +49,8 @@ func refusal(t *testing.T, what string, resp *apiResponse) string {
 // POST and PATCH route must refuse a body it cannot accept; a new route that
 // takes none is added here.
 var bodylessWrites = map[string]bool{
-	"POST /api/v1/projects/{slug}/keys/{keyID}/rotate": true,
+	"POST /api/v1/projects/{slug}/keys/{keyID}/rotate":      true,
+	"POST /api/v1/projects/{slug}/lanes/{laneID}/heartbeat": true,
 }
 
 // routeQuery is the query string a route needs before it looks at its body.
@@ -220,7 +221,19 @@ func TestBodyValidationMessages(t *testing.T) {
 			map[string]any{"settings": map[string]any{"colour": "red"}},
 			"settings.colour: unknown field; accepted fields are labels, default_branch, agent_defaults"},
 		{"a wave placement", http.MethodPost, base + "/tickets",
-			ticket(map[string]any{"wave": 1}), "wave: placing a ticket in a wave is not available yet"},
+			ticket(map[string]any{"wave": 1}), "wave: expected a string, got a number"},
+		{"a wave named in another field", http.MethodPost, base + "/tickets",
+			ticket(map[string]any{"wave_id": "HDN-L1-W1"}), "wave_id: a new ticket is placed in a wave with wave"},
+		{"a lane status that is not one", http.MethodPost, base + "/lanes/HDN-L1/transition",
+			map[string]any{"status": "done"}, `status: "done" is not a valid lane status; valid values are planned, active, at_gate, closed, abandoned`},
+		{"a wave status that is not one", http.MethodPost, base + "/waves/HDN-L1-W1/transition",
+			map[string]any{"status": "done"}, `status: "done" is not a valid wave status; valid values are planned, active, merged, deployed, closed, cancelled`},
+		{"an agent cap that is not a number", http.MethodPost, base + "/lanes",
+			map[string]any{"name": "L", "agent_cap": "two"}, "agent_cap: expected an integer, got a string"},
+		{"wave tickets that are not a list", http.MethodPut, base + "/waves/HDN-L1-W1/tickets",
+			map[string]any{"tickets": "HDN-1", "reason": "r"}, "tickets: expected a list, each item a string, got a string"},
+		{"a lane's status in a PATCH", http.MethodPatch, base + "/lanes/HDN-L1",
+			map[string]any{"status": "active"}, "status: status cannot be changed via PATCH"},
 		{"a status in a PATCH", http.MethodPatch, one,
 			map[string]any{"status": "done"}, "status: status cannot be changed via PATCH"},
 	}

@@ -1,0 +1,169 @@
+package models
+
+import (
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// The requests and answers of the lane and wave endpoints. A lane or a wave
+// is named, wherever one is, by its UUID or by its display id (HDN-L3,
+// HDN-L3-W2); a ticket by its UUID or its display id (HDN-12).
+
+// CreateLaneRequest is the body of POST /lanes. A lane starts planned.
+type CreateLaneRequest struct {
+	Name string `json:"name" openapi:"required"`
+	Goal string `json:"goal,omitempty"`
+	// SpecID is the spec the lane delivers.
+	SpecID *uuid.UUID `json:"spec_id,omitempty"`
+	// AgentCap is how many agents the lane may run at once.
+	AgentCap    *int   `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 or more. 2 when left out."`
+	Coordinator string `json:"coordinator,omitempty" doc:"Who coordinates the lane: an agent id."`
+}
+
+// UpdateLaneRequest is the body of PATCH /lanes/{id}. Only the fields sent
+// change. The status is changed by a transition and next by POST /next.
+type UpdateLaneRequest struct {
+	Name *string `json:"name,omitempty"`
+	Goal *string `json:"goal,omitempty"`
+	// SpecID moves the lane to another spec of the project.
+	SpecID *uuid.UUID `json:"spec_id,omitempty" openapi:"nullable" expect:"the UUID of a spec, or null to take the lane out of its spec" doc:"A spec of this project, or null to take the lane out of its spec."`
+	// DetachSpec takes the lane out of its spec. The handler sets it when the
+	// body carries "spec_id": null.
+	DetachSpec  bool    `json:"-"`
+	AgentCap    *int    `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 or more."`
+	Coordinator *string `json:"coordinator,omitempty"`
+}
+
+// TransitionLaneRequest is the body of POST /lanes/{id}/transition.
+type TransitionLaneRequest struct {
+	Status LaneStatus `json:"status" openapi:"required"`
+	// Reason is kept on the lane log entry that records the move.
+	Reason string `json:"reason,omitempty"`
+	// AgentID names who made the change, for the lane log. Left out, it is
+	// the key's agent label or name.
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+// SetLaneNextRequest is the body of POST /lanes/{id}/next.
+type SetLaneNextRequest struct {
+	Next string `json:"next" openapi:"required" doc:"What the coordinator will do next. It replaces the lane's next; the earlier values stay in the lane log as entries of kind next."`
+	// AgentID names who made the change, for the lane log. Left out, it is
+	// the key's agent label or name.
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+// AppendLaneLogRequest is the body of POST /lanes/{id}/log.
+type AppendLaneLogRequest struct {
+	// Kind is note, plan_change or decision. The server writes the other
+	// kinds itself, so the service refuses them and the decoder's check of
+	// the whole enum is switched off.
+	Kind    LaneLogKind `json:"kind,omitempty" enum:"-" doc:"note (when left out), plan_change or decision. The server writes next, status and cap_exceeded entries itself."`
+	Message string      `json:"message" openapi:"required"`
+	Reason  string      `json:"reason,omitempty" doc:"Why the plan changed. A plan_change entry needs one."`
+	Wave    string      `json:"wave,omitempty" doc:"The wave of this lane the entry is about: its display id or its UUID."`
+	// DecisionID names the decision record a decision entry is about.
+	DecisionID string `json:"decision_id,omitempty" doc:"The decision record a decision entry is about: its UUID or its key. A decision entry needs one."`
+	Metadata   any    `json:"metadata,omitempty"`
+	// AgentID names who made the change, for the lane log. Left out, it is
+	// the key's agent label or name.
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+// CreateWaveRequest is the body of POST /lanes/{id}/waves. The wave is added
+// at the end of the lane, planned and empty.
+type CreateWaveRequest struct {
+	Name string `json:"name,omitempty"`
+}
+
+// UpdateWaveRequest is the body of PATCH /waves/{id}.
+type UpdateWaveRequest struct {
+	Name *string `json:"name,omitempty"`
+}
+
+// TransitionWaveRequest is the body of POST /waves/{id}/transition.
+type TransitionWaveRequest struct {
+	Status WaveStatus `json:"status" openapi:"required"`
+	// Reason is kept on the lane log entry that records the move.
+	Reason string `json:"reason,omitempty"`
+	// AgentID names who made the change, for the lane log. Left out, it is
+	// the key's agent label or name.
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+// SetWaveTicketsRequest is the body of PUT /waves/{id}/tickets: the wave's
+// tickets, all of them, in rank order.
+type SetWaveTicketsRequest struct {
+	Tickets []string `json:"tickets" openapi:"required" doc:"Every ticket of the wave in rank order, each by display id or UUID. A ticket left out leaves the wave; an empty list empties it."`
+	Reason  string   `json:"reason" openapi:"required" doc:"Why the plan changed. It is kept on the plan_change entry in the lane log."`
+	// AgentID names who made the change, for the lane log. Left out, it is
+	// the key's agent label or name.
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+// MaxWaveTickets is the most tickets one wave holds.
+const MaxWaveTickets = 500
+
+// WaveTicketRef is a ticket as a wave lists it.
+type WaveTicketRef struct {
+	TicketID  uuid.UUID    `json:"ticket_id"`
+	DisplayID string       `json:"display_id,omitempty"`
+	Title     string       `json:"title"`
+	Status    TicketStatus `json:"status"`
+	Priority  Priority     `json:"priority"`
+	// Position is the ticket's rank in the wave, from 1.
+	Position int       `json:"position"`
+	AddedAt  time.Time `json:"added_at"`
+}
+
+// WaveDetail is a wave with its tickets in rank order.
+type WaveDetail struct {
+	Wave
+	Tickets []WaveTicketRef `json:"tickets"`
+}
+
+// LaneDetail is a lane with its waves in order, each with its tickets.
+type LaneDetail struct {
+	Lane
+	Waves []WaveDetail `json:"waves"`
+}
+
+// LaneRef names a lane in a ticket filter: by ID, or by the project code and
+// number of its display id.
+type LaneRef struct {
+	ID     *uuid.UUID
+	Code   string
+	Number int
+}
+
+// WaveRef names a wave in a ticket filter or a request: by ID, or by the
+// project code, lane number and seq of its display id.
+type WaveRef struct {
+	ID         *uuid.UUID
+	Code       string
+	LaneNumber int
+	Seq        int
+}
+
+// ParseLaneRef reads a lane's UUID or display id. Display ids are matched
+// without regard to case.
+func ParseLaneRef(raw string) (LaneRef, bool) {
+	raw = strings.TrimSpace(raw)
+	if id, err := uuid.Parse(raw); err == nil {
+		return LaneRef{ID: &id}, true
+	}
+	code, number, ok := ParseLaneDisplayID(strings.ToUpper(raw))
+	return LaneRef{Code: code, Number: number}, ok
+}
+
+// ParseWaveRef reads a wave's UUID or display id. Display ids are matched
+// without regard to case.
+func ParseWaveRef(raw string) (WaveRef, bool) {
+	raw = strings.TrimSpace(raw)
+	if id, err := uuid.Parse(raw); err == nil {
+		return WaveRef{ID: &id}, true
+	}
+	code, laneNumber, seq, ok := ParseWaveDisplayID(strings.ToUpper(raw))
+	return WaveRef{Code: code, LaneNumber: laneNumber, Seq: seq}, ok
+}

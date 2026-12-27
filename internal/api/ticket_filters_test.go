@@ -318,12 +318,13 @@ func TestTicketListRejectsBadFilters(t *testing.T) {
 		{"updated_after=2026-01-01T10:00", "updated_after", "RFC 3339"},
 		{"sort=deleted_at", "sort", "closed_at"},
 		{"order=up", "order", "asc or desc"},
-		// Named by the spec, but their data arrives in a later phase.
+		// Named by the spec, but its data arrives in a later phase.
 		{"stage=in_ci", "stage", "not available yet"},
-		{"wave=1", "wave", "not available yet"},
-		{"lane=auth", "lane", "not available yet"},
-		{"lane=", "lane", "not available yet"},
 		{"label=backend&stage=merged", "stage", "not available yet"},
+		// A lane or a wave is a display id or a UUID.
+		{"wave=1", "wave", "HDN-L3-W2"},
+		{"lane=auth", "lane", "HDN-L3"},
+		{"lane=HDN-L1-W1", "lane", "HDN-L3"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.query, func(t *testing.T) {
@@ -339,7 +340,7 @@ func TestTicketListRejectsBadFilters(t *testing.T) {
 	}
 
 	// An empty value is the same as leaving the filter out.
-	if got, _ := f.list(t, "status=&label=&created_after=&q=&sort=&order="); sorted(got) != "archive,export,keys,paging" {
+	if got, _ := f.list(t, "status=&label=&created_after=&q=&sort=&order=&lane=&wave="); sorted(got) != "archive,export,keys,paging" {
 		t.Errorf("empty filters = %q, want every ticket", sorted(got))
 	}
 }
