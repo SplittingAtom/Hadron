@@ -11,10 +11,28 @@ export interface Project {
   updated_at: string;
 }
 
+// ProjectSettings. The server returns every setting below agent_defaults with
+// its value in effect, the default when the project never set it. In an
+// update, a setting that is left out is kept.
 export interface ProjectSettings {
   labels?: string[];
   default_branch?: string;
   agent_defaults?: AgentDefaults;
+  /** Events move tickets: pr_opened to in review, merged to done. */
+  merged_means_done?: boolean;
+  /** Minutes after a lane's last heartbeat at which the lane is stale. */
+  lane_stale_minutes?: number;
+  /** Minutes an agent run may be running before it is overdue, by role. */
+  run_overdue_minutes?: RunOverdueMinutes;
+  /** The agent cap a new lane gets. Only an owner key sets it. */
+  default_agent_cap?: number;
+}
+
+export interface RunOverdueMinutes {
+  implementer?: number;
+  reviewer?: number;
+  chore?: number;
+  other?: number;
 }
 
 export interface AgentDefaults {

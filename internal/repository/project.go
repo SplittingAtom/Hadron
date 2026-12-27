@@ -88,9 +88,8 @@ func scanProject(row pgx.Row) (*models.Project, error) {
 		p.Code = *code
 	}
 	if len(settingsJSON) > 0 {
-		p.Settings = &models.ProjectSettings{}
-		if err := json.Unmarshal(settingsJSON, p.Settings); err != nil {
-			return nil, fmt.Errorf("unmarshal settings: %w", err)
+		if p.Settings, err = models.ParseStoredProjectSettings(settingsJSON); err != nil {
+			return nil, err
 		}
 	}
 
@@ -142,8 +141,8 @@ func (r *ProjectRepo) List(ctx context.Context, params models.PaginationParams) 
 			p.Code = *code
 		}
 		if len(settingsJSON) > 0 {
-			p.Settings = &models.ProjectSettings{}
-			_ = json.Unmarshal(settingsJSON, p.Settings)
+			// A project whose settings cannot be read is still listed.
+			p.Settings, _ = models.ParseStoredProjectSettings(settingsJSON)
 		}
 		projects = append(projects, p)
 	}
@@ -151,9 +150,24 @@ func (r *ProjectRepo) List(ctx context.Context, params models.PaginationParams) 
 	return projects, total, nil
 }
 
+// Update changes the fields the request names. Settings are merged into the
+// stored ones (models.MergeStoredProjectSettings): a setting the request
+// leaves out is kept. The row is locked while it is read and written, so two
+// updates at once do not undo each other.
 func (r *ProjectRepo) Update(ctx context.Context, slug string, req models.UpdateProjectRequest) (*models.Project, error) {
-	p, err := r.GetBySlug(ctx, slug)
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	p, err := scanProject(tx.QueryRow(ctx,
+		fmt.Sprintf(`SELECT %s FROM projects WHERE slug = $1 FOR UPDATE`, projectAllColumns), slug))
+	if err != nil {
+		return nil, err
+	}
+	var stored []byte
+	if err := tx.QueryRow(ctx, `SELECT settings FROM projects WHERE id = $1`, p.ID).Scan(&stored); err != nil {
 		return nil, err
 	}
 
@@ -172,24 +186,31 @@ func (r *ProjectRepo) Update(ctx context.Context, slug string, req models.Update
 	if req.DefaultBranch != nil {
 		p.DefaultBranch = *req.DefaultBranch
 	}
+	settingsJSON := stored
 	if req.Settings != nil {
-		p.Settings = req.Settings
+		if settingsJSON, err = models.MergeStoredProjectSettings(stored, req.Settings); err != nil {
+			return nil, fmt.Errorf("merge settings: %w", err)
+		}
+		if p.Settings, err = models.ParseStoredProjectSettings(settingsJSON); err != nil {
+			return nil, err
+		}
 	}
-
-	settingsJSON, _ := json.Marshal(p.Settings)
 
 	var code *string
 	if p.Code != "" {
 		code = &p.Code
 	}
 
-	err = r.pool.QueryRow(ctx,
+	err = tx.QueryRow(ctx,
 		`UPDATE projects SET name=$1, code=$2, description=$3, repository=$4, default_branch=$5, settings=$6
-		 WHERE slug=$7 RETURNING updated_at`,
-		p.Name, code, p.Description, p.Repository, p.DefaultBranch, settingsJSON, slug,
+		 WHERE id=$7 RETURNING updated_at`,
+		p.Name, code, p.Description, p.Repository, p.DefaultBranch, settingsJSON, p.ID,
 	).Scan(&p.UpdatedAt)
 	if err != nil {
 		return nil, duplicateProject(err, slug, p.Code)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
 	return p, nil
 }

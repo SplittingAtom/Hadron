@@ -377,13 +377,13 @@ func TestIgniteCoordinator(t *testing.T) {
 	check("coord-1", "Coordinator: coord-1 (you), last heartbeat 0 min ago. This lane is yours to carry on.")
 	check("fresh-1", "Coordinator: coord-1, last heartbeat 0 min ago; you asked as fresh-1. "+liveElsewhere)
 	check("", "Coordinator: coord-1, last heartbeat 0 min ago; you gave no ?agent=. "+liveElsewhere)
-	r.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '14 minutes' WHERE id = $1`, r.lane.ID)
-	check("fresh-1", "Coordinator: coord-1, last heartbeat 14 min ago; you asked as fresh-1. "+liveElsewhere)
+	r.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '29 minutes' WHERE id = $1`, r.lane.ID)
+	check("fresh-1", "Coordinator: coord-1, last heartbeat 29 min ago; you asked as fresh-1. "+liveElsewhere)
 
 	// An old one: nobody is live, and the lane can be taken over.
-	r.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '16 minutes' WHERE id = $1`, r.lane.ID)
-	check("fresh-1", "Coordinator: coord-1, last heartbeat 16 min ago; you asked as fresh-1. No coordinator appears to be live (no heartbeat for over 15 min). "+takeOver)
-	check("coord-1", "Coordinator: coord-1 (you), last heartbeat 16 min ago. This lane is yours to carry on.")
+	r.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '31 minutes' WHERE id = $1`, r.lane.ID)
+	check("fresh-1", "Coordinator: coord-1, last heartbeat 31 min ago; you asked as fresh-1. No coordinator appears to be live (no heartbeat for over 30 min). "+takeOver)
+	check("coord-1", "Coordinator: coord-1 (you), last heartbeat 31 min ago. This lane is yours to carry on.")
 
 	// None at all.
 	r.exec(t, `UPDATE lanes SET last_heartbeat_at = NULL WHERE id = $1`, r.lane.ID)

@@ -21,18 +21,6 @@ type Project struct {
 	UpdatedAt     time.Time        `json:"updated_at"`
 }
 
-type ProjectSettings struct {
-	Labels        []string       `json:"labels,omitempty"`
-	DefaultBranch string         `json:"default_branch,omitempty"`
-	AgentDefaults *AgentDefaults `json:"agent_defaults,omitempty"`
-}
-
-type AgentDefaults struct {
-	Provider       string `json:"provider,omitempty"`
-	MaxAttempts    int    `json:"max_attempts,omitempty"`
-	TimeoutMinutes int    `json:"timeout_minutes,omitempty"`
-}
-
 type SubProject struct {
 	ID          uuid.UUID `json:"id"`
 	ProjectID   uuid.UUID `json:"project_id"`

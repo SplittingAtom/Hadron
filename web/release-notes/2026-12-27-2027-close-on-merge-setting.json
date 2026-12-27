@@ -1,0 +1,6 @@
+{
+  "title": "Tickets can close themselves when their pull request merges",
+  "summary": "Project Settings has a Workflow section: switch on closing on merge, and set after how many minutes a lane counts as stale and an agent run as overdue. A wrong close is reopened with an owner key.",
+  "area": "Projects",
+  "icon": "wrench"
+}

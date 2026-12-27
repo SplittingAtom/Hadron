@@ -29,7 +29,7 @@ zero tool-schema overhead: fetch this document only when you need it.
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Milestone events and Stage, Decisions, Lane gates, Errors and strict inputs, Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Errors and strict inputs, Status flow
 - Rules
 
 ## Setup
@@ -480,7 +480,7 @@ curl -s -H "$AUTH" "$BASE/lanes/CAT-L1/log?kind=plan_change,decision" | jq -r '.
 curl -s -H "$AUTH" "$BASE/decisions?status=open" | jq -r '.data.items[] | "\(.key): \(.question)"'
 ` + "```" + `
 
-That briefing was asked for as ` + "`" + `?agent=coord-1` + "`" + `, the lane's coordinator. Asked for under any other id, or none, the ` + "`" + `Coordinator:` + "`" + ` line says whether another coordinator appears to be live (a heartbeat in the last 15 minutes): then confirm with the owner before writing to the lane. Start from ` + "`" + `Next:` + "`" + `: it is what the last session meant to do. A run still listed as running whose sub-agent is gone is ended as ` + "`" + `abandoned` + "`" + `, and the run that replaces it names it in ` + "`" + `resumed_from` + "`" + `. A lane that is planned, at its gate or closed is not in the briefing: list those with ` + "`" + `GET /lanes` + "`" + `.
+That briefing was asked for as ` + "`" + `?agent=coord-1` + "`" + `, the lane's coordinator. Asked for under any other id, or none, the ` + "`" + `Coordinator:` + "`" + ` line says whether another coordinator appears to be live (a heartbeat within the project's ` + "`" + `lane_stale_minutes` + "`" + `, 30 unless set): then confirm with the owner before writing to the lane. Start from ` + "`" + `Next:` + "`" + `: it is what the last session meant to do. A run still listed as running whose sub-agent is gone is ended as ` + "`" + `abandoned` + "`" + `, and the run that replaces it names it in ` + "`" + `resumed_from` + "`" + `. A lane that is planned, at its gate or closed is not in the briefing: list those with ` + "`" + `GET /lanes` + "`" + `.
 
 ### What Hadron checks, and what it leaves to you
 
@@ -578,8 +578,8 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/activity | ?limit= ?projects= | Recent events, tickets and active agents across projects |
 | GET /api/v1/projects | ?page= ?per_page= | List projects |
 | POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once. 409 if the slug or code is taken |
-| GET /api/v1/projects/{slug} | — | One project |
-| PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409) |
+| GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
+| PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409). Within settings only the settings sent change; see Project settings |
 | DELETE /api/v1/projects/{slug} | — | Deletes the project and everything in it |
 | GET /keys | — | Keys by prefix; secrets are never returned |
 | POST /keys | {name*, role, agent_id, expires_at} | role: agent (default) or owner, which takes an owner key. The secret is in api_key, once |
@@ -610,7 +610,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 **Lanes** is there when the project has an active lane, and a coordinator can resume a lane from it. For each active lane, in number order:
 
 - its display id, name and status;
-- ` + "`" + `Coordinator:` + "`" + ` who coordinates it, the minutes since its last heartbeat, and what that means for the session asking (` + "`" + `?agent=` + "`" + `). Asked by the coordinator: the lane is yours to carry on. Asked by anyone else, or with no ` + "`" + `?agent=` + "`" + `, within 15 minutes of the last heartbeat: another coordinator appears to be live, so confirm with the owner before writing to the lane. After 15 minutes, or with no heartbeat: nobody appears to be live, and the line gives the call that names you coordinator. Any write to a lane is a heartbeat, a sub-agent's event included; reading is not;
+- ` + "`" + `Coordinator:` + "`" + ` who coordinates it, the minutes since its last heartbeat, and what that means for the session asking (` + "`" + `?agent=` + "`" + `). Asked by the coordinator: the lane is yours to carry on. Asked by anyone else, or with no ` + "`" + `?agent=` + "`" + `, within the project's ` + "`" + `lane_stale_minutes` + "`" + ` of the last heartbeat (30 unless set): another coordinator appears to be live, so confirm with the owner before writing to the lane. After that, or with no heartbeat: nobody appears to be live, and the line gives the call that names you coordinator. Any write to a lane is a heartbeat, a sub-agent's event included; reading is not;
 - ` + "`" + `Goal:` + "`" + ` what the lane is for, whole. A goal over 2000 characters is cut at the end of a sentence and a line says so;
 - ` + "`" + `Waves:` + "`" + ` every wave with its status, and for a wave that is not closed or cancelled how many of its tickets are finished (done or cancelled) and whether its merged work is deployed (below). The current ones are marked: every active wave, and the earliest open wave that holds an unfinished ticket whatever its status, since a ticket can be in review in a wave nobody started. With neither it is the first wave that is merged or deployed and still to be closed, and failing that the first planned;
 - ` + "`" + `Last deploys:` + "`" + ` the deploy each open wave started last, with its version, environment, status and minutes since (` + "`" + `CAT-L1-W1 v1.4.0 to production succeeded 12 min ago` + "`" + `). One that failed or was rolled back is in capitals with the wave's status and the start of its notes (` + "`" + `FAILED 3 min ago (wave still merged): ...` + "`" + `). No line when no open wave has a deploy;
@@ -783,9 +783,42 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 
 A ticket without that evidence, or in any other status, is refused on its own and left as it was. Evidence already on the ticket does not count: send the merged pull request's. Hadron cannot read the pull request, so it does not check that it is merged or that it is the ticket's: close only what you have seen merged (` + "`" + `hadron close` + "`" + ` checks both with ` + "`" + `gh` + "`" + `). The close is recorded as a single one is: ` + "`" + `closed_by` + "`" + ` is ` + "`" + `agent_id` + "`" + `, or else the key's name, and the ticket's log gains the completion and the close.
 
+## Project settings
+
+A project's settings are read with the project (` + "`" + `GET /api/v1/projects/{slug}` + "`" + `, under ` + "`" + `settings` + "`" + `) and changed with ` + "`" + `PATCH /api/v1/projects/{slug}` + "`" + `. The read carries every setting with the value in effect, the default when the project never set it.
+
+` + "```bash" + `
+curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
+  "$HADRON_API_URL/api/v1/projects/$HADRON_PROJECT" \
+  -d '{"settings":{"merged_means_done":true,"lane_stale_minutes":30,"run_overdue_minutes":{"implementer":120,"reviewer":45,"chore":30,"other":60}}}'
+` + "```" + `
+
+| Setting | Default | What it does |
+|---|---|---|
+| merged_means_done | false | When true, milestone events move tickets; see below |
+| lane_stale_minutes | 30 | Minutes after a lane's last heartbeat at which its coordinator no longer counts as live and the lane is stale. Ignite's ` + "`" + `Coordinator:` + "`" + ` line uses it |
+| run_overdue_minutes | implementer 120, reviewer 45, chore 30, other 60 | Minutes an agent run may be running before it is overdue, by the run's role. A role with no threshold of its own has that of other |
+| default_agent_cap | not set | The agent cap a lane gets when it is created. Only an owner key may set it: 403 OWNER_KEY_REQUIRED otherwise |
+
+- Only the settings sent change. A setting left out is kept, and ` + "`" + `run_overdue_minutes` + "`" + ` is merged role by role, so ` + "`" + `{"settings":{"run_overdue_minutes":{"reviewer":90}}}` + "`" + ` changes one threshold.
+- A threshold is a whole number of minutes from 1 to 10080 (a week). Anything else is 400 and names the setting: ` + "`" + `settings.lane_stale_minutes: expected a whole number of minutes from 1 to 10080, got 0` + "`" + `.
+- An agent key and the web UI may set ` + "`" + `merged_means_done` + "`" + ` and the thresholds. No setting is changed by a request that is refused.
+
+With ` + "`" + `merged_means_done` + "`" + ` on:
+
+- A ` + "`" + `pr_opened` + "`" + ` event moves a ticket that is in_progress to in_review and records the pull request's URL and branch on it. In any other status the ticket stays where it is.
+- A ` + "`" + `merged` + "`" + ` event moves a ticket in any open status to done: a merge is a fact, so it closes a ticket that was never claimed, was sent back with changes requested, or is blocked by an unfinished ticket (the log entry names the blockers). Acceptance criteria without a recorded result do not stop it, as they do not stop ` + "`" + `complete` + "`" + `. A ticket that is already done or cancelled stays as it is.
+- The close fills the completion evidence: ` + "`" + `commit_sha` + "`" + ` is the merge commit, ` + "`" + `pull_request_url` + "`" + ` and ` + "`" + `branch` + "`" + ` are those of the ticket's ` + "`" + `pr_opened` + "`" + ` event for the same pull request (what the ticket had is kept when there is none), and ` + "`" + `completion_summary` + "`" + ` is "Merged in pull request #63 (ec639f9a1b2c)" unless the ticket already has a summary, which is kept. ` + "`" + `closed_at` + "`" + ` is set, and ` + "`" + `closed_by` + "`" + ` is the key that reported the event (its agent label, or its name), or ` + "`" + `github_sync` + "`" + ` for an event with that source.
+- The event, the move and their log entries are one transaction. The move is logged as a manual completion is, with a ` + "`" + `completed` + "`" + ` entry such as "Closed by a merged event from coord-1: pull request #63 merged as ec639f9 (https://github.com/example/repo/pull/63)", whose metadata has ` + "`" + `event_id` + "`" + `, ` + "`" + `from_status` + "`" + ` and ` + "`" + `to_status` + "`" + `. The answer to the POST carries ` + "`" + `transition` + "`" + `: ` + "`" + `{"from":"in_review","to":"done"}` + "`" + `.
+- A repeat of an event the ticket already has is not stored (200) and moves nothing, also after a reopen.
+- A wrong close is undone with ` + "`" + `POST /tickets/{id}/reopen` + "`" + `, which takes an owner key.
+- ` + "`" + `hadron close` + "`" + ` on a ticket the event already closed prints ` + "`" + `CAT-7 already done, closed by coord-1 (ec639f9a1b2c): nothing to do` + "`" + ` and succeeds.
+
+With it off, no event of any type changes a ticket's status.
+
 ## Milestone events
 
-A milestone event records a pipeline stage a ticket passed through. It never changes the ticket's status.
+A milestone event records a pipeline stage a ticket passed through. It changes the ticket's status only in a project that has the ` + "`" + `merged_means_done` + "`" + ` setting on, which is off by default; see Project settings below.
 
 ` + "```bash" + `
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
@@ -829,7 +862,7 @@ A ticket's ` + "`" + `stage` + "`" + ` says where it stands in the pipeline. Nob
 - Latest is by occurred_at, and by when it was reported for two events at the same time, so an event reported late with an earlier occurred_at does not move the stage back.
 - flaky_test never changes the stage: the stage is that of the latest event of any other type.
 - A ticket with no such event and no open decision has no stage, unless it is in_progress. The field is then left out, and no value of the filter matches it.
-- The stage is separate from the status: events never change the status, and a done ticket whose pull request was merged has stage merged until a deployed event arrives.
+- The stage is separate from the status: events do not change the status unless the project has ` + "`" + `merged_means_done` + "`" + ` on, and a done ticket whose pull request was merged has stage merged until a deployed event arrives.
 
 ## Decisions
 
