@@ -96,6 +96,7 @@ const answers: Record<string, Answer> = {
   "GET /projects/{slug}/specs/{specID}/tickets": tickets,
   "GET /projects/{slug}/analytics": analytics,
   "GET /projects/{slug}/tickets": listTickets(tickets),
+  "GET /projects/{slug}/tickets/count": { count: 0 },
   "GET /projects/{slug}/tickets/summary": { total: 3, by_status: { ready: 3 }, by_label: {} },
   "POST /projects/{slug}/tickets": ({ body }) => ticket({ ...(body as object), id: "new", display_id: "HDN-9" }),
   "GET /projects/{slug}/tickets/{ticketID}": ticket({ status: "ready" }),
@@ -145,6 +146,8 @@ afterEach(() => {
 });
 
 const everyPage = "per_page=200&page=1";
+// The day the board's Done column starts at.
+const doneSince = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 describe("what each page asks the server for", () => {
   const pages: Array<[name: string, path: string, pattern: string, page: ReactElement, asks: string[]]> = [
@@ -175,7 +178,11 @@ describe("what each page asks the server for", () => {
       [
         `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
-        `GET /projects/p/tickets?status=backlog%2Cready%2Cassigned%2Cin_progress%2Cin_review%2Cdone&${everyPage}`,
+        // Every open ticket that has a column.
+        `GET /projects/p/tickets?status=backlog%2Cready%2Cassigned%2Cin_progress%2Cblocked%2Cin_review%2Cchanges_requested&${everyPage}`,
+        // Done tickets closed in the last 14 days, and a count of the older ones.
+        `GET /projects/p/tickets?status=done&closed_after=${doneSince}&sort=closed_at&order=desc&${everyPage}`,
+        `GET /projects/p/tickets/count?status=done&closed_before=${doneSince}`,
         "GET /projects/p/tickets/summary",
       ],
     ],
@@ -286,6 +293,20 @@ describe("what the forms send is accepted", () => {
     );
     await requests(server);
     expect(server.refusals).toEqual([]);
+  });
+
+  it("dashboard: opened on one status by a link, as the board's Done column links to it", async () => {
+    const server = open("/projects/p?status=done", "/projects/:slug", <DashboardPage />);
+    expect(await requests(server)).toContain(
+      "GET /projects/p/tickets?page=1&per_page=25&sort=updated_at&order=desc&status=done",
+    );
+    cleanup();
+    vi.unstubAllGlobals();
+
+    // A status the server does not have is not sent: the table opens as usual.
+    const other = open("/projects/p?status=nonsense", "/projects/:slug", <DashboardPage />);
+    expect((await requests(other)).some((r) => r.includes("status=backlog%2Cready"))).toBe(true);
+    expect(other.refusals).toEqual([]);
   });
 
   it("sub-projects: a new one and a change", async () => {

@@ -221,7 +221,18 @@ Every open status can also move to **cancelled**. That needs a reason, which is 
 
 ### Kanban Board
 
-The **Board** view shows tickets as cards organized by status columns. Drag and drop tickets between columns to change their status. Cancelled tickets have no column; the board says how many there are. Each card shows the display ID, title, type, priority, and assigned agent.
+The **Board** view shows tickets as cards in eight status columns, in the order of the status flow: Backlog, Ready, Assigned, In Progress, **Blocked**, Review, **Changes requested** and Done. The columns keep a readable width, so on most screens the board scrolls sideways. Each card shows the display ID, title, type, stage, priority, assigned agent and cost.
+
+Drag a card to another column to change its status. The server decides whether the move is allowed; a refused move is shown above the board with the server's reason, which names the statuses the ticket can move to.
+
+| Column | Cards can be dropped in from | Cards can be dragged out to |
+|--------|------------------------------|-----------------------------|
+| Blocked | In Progress | In Progress, Ready |
+| Changes requested | Review | In Progress, Ready |
+
+The **Blocked** column holds tickets whose *status* is \`blocked\`: work that was started and cannot go on. That is not the same as a ticket that waits on another ticket (a dependency, **Blocked By** below). Such a ticket stays in its own column, and dragging it to In Progress is refused with \`BLOCKED\` and the names of the unfinished blockers.
+
+The **Done** column shows the tickets closed in the last 14 days, newest first. It says how many older done tickets there are and links to the dashboard's ticket table, filtered to done, where all of them can be paged through. Cancelled tickets have no column; the board says how many there are.
 
 ### Ticket Detail Page
 

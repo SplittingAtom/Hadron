@@ -239,6 +239,11 @@ export const tickets = {
     requestAll<Ticket>(`/projects/${slug}/tickets`, params),
   // How many tickets the filters select, by status and by label, without
   // reading the tickets.
+  // How many tickets the filters select, as one number.
+  count: (slug: string, params?: TicketFilterParams) =>
+    request<{ count: number }>(`/projects/${slug}/tickets/count${queryString(params)}`).then(
+      (answer) => answer.count,
+    ),
   summary: (slug: string, params?: TicketFilterParams) =>
     request<TicketSummary>(`/projects/${slug}/tickets/summary${queryString(params)}`),
   get: (slug: string, ticketId: string) =>
