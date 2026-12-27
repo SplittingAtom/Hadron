@@ -218,6 +218,13 @@ export function BoardPage() {
         </p>
       )}
 
+      {/* A move the server refused, such as starting a blocked ticket. */}
+      {transitionMutation.error && (
+        <p role="alert" className="text-sm text-status-error">
+          {transitionMutation.error.message}
+        </p>
+      )}
+
       {ticketList.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center">

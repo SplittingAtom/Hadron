@@ -235,7 +235,7 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 | **Ticket** | An atomic unit of work. The unit of execution. |
 | **Execution Log** | Timestamped agent action log per ticket. |
 | **Project Memory** | Durable insight/convention shown at the top of every ignite briefing. |
-| **Dependency** | Blocking relationship — enforced by next/claim. |
+| **Dependency** | Blocking relationship — a blocked ticket cannot be started by next, claim, transition or the board. |
 | **Link** | Informational relationship: duplicates, supersedes, related. |
 | **Completion Evidence** | Required summary + optional commit SHA and verification on completion. |
 
@@ -295,6 +295,8 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | DELETE | /projects/{slug}/tickets/{id} | Delete ticket: hidden from lists, still readable by id, number not reused |
 | POST | /projects/{slug}/tickets/{id}/transition | Change ticket status |
 | POST | /projects/{slug}/tickets/{id}/claim | Agent claims ticket (fails if blocked) |
+| POST | /projects/{slug}/tickets/{id}/dependencies | Add dependencies: {blocked_by, blocks}, display ids or UUIDs |
+| DELETE | /projects/{slug}/tickets/{id}/dependencies | Remove dependencies: same body, or ?blocked_by= ?blocks= |
 | POST | /projects/{slug}/tickets/{id}/complete | Complete with evidence (summary required) |
 | POST | /projects/{slug}/tickets/{id}/cost | Report agent cost |
 | POST | /projects/{slug}/tickets/{id}/notes | Post agent notes |
@@ -332,6 +334,8 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | ` + "`" + `hadron done <id> --summary="msg" [--commit=SHA] [--verified="how"]` + "`" + ` | Complete with evidence (summary required) |
 | ` + "`" + `hadron link <id> <duplicates\|supersedes\|related> <target>` + "`" + ` | Link two tickets |
 | ` + "`" + `hadron unlink <id> <type> <target>` + "`" + ` | Remove a link |
+| ` + "`" + `hadron block <blocker> <blocked>` + "`" + ` | The second ticket cannot start until the first is finished |
+| ` + "`" + `hadron unblock <blocker> <blocked>` + "`" + ` | Remove that dependency |
 | ` + "`" + `hadron remember "insight"` + "`" + ` | Store a durable project memory |
 | ` + "`" + `hadron memories` + "`" + ` | List project memories |
 | ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory |

@@ -123,9 +123,11 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
-| GET /tickets/{id} | — | Full detail incl. criteria, links, evidence, and references (see "Ticket references" below) |
-| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
-| POST /tickets/{id}/transition | {status*} | See status flow below |
+| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
+| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
+| POST /tickets/{id}/transition | {status*} | See status flow below. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
+| POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
+| DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, kind, message*, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
 | GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
@@ -142,6 +144,33 @@ Bodies shown are complete; fields marked * are required.
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*} | Max 4000 chars, one fact each |
 | GET /memories | — | List project memories |
+
+## Dependencies
+
+A dependency says one ticket must be finished before another can start. It is stored once and shows on both tickets: the blocker lists the other under ` + "`" + `blocks` + "`" + `, the blocked ticket lists the blocker under ` + "`" + `blocked_by` + "`" + `.
+
+` + "```" + `bash
+# CAT-9 cannot start until CAT-7 is finished. Either call makes the same dependency.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-9/dependencies" -d '{"blocked_by": ["CAT-7"]}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/dependencies" -d '{"blocks": ["CAT-9"]}'
+
+# What a ticket waits on, and what waits on it.
+curl -s -H "$AUTH" "$BASE/tickets/CAT-9" \
+  | jq '.data.dependencies[] | {direction, display_id, status, blocking}'
+
+# Remove it. The body form of the POST works too.
+curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
+` + "```" + `
+
+- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display IDs or UUIDs; send either or both. A request is one transaction: every dependency in it is added (or removed), or none is. Both calls answer with the ticket.
+- **On the ticket.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of UUIDs, as before. ` + "`" + `dependencies` + "`" + ` describes the same tickets: ` + "`" + `{direction: "blocked_by" | "blocks", ticket_id, display_id, title, status, blocking, deleted}` + "`" + `. ` + "`" + `blocking` + "`" + ` is true while that dependency holds the blocked ticket up. A list (` + "`" + `GET /tickets` + "`" + `) does not carry dependencies; read the ticket.
+- **What blocks.** A blocker holds a ticket up until it is ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + `. A deleted blocker does not block. The dependency stays on both tickets afterwards, with ` + "`" + `blocking: false` + "`" + `.
+- **What a blocked ticket cannot do.** It cannot be started: ` + "`" + `next` + "`" + ` skips it, and ` + "`" + `claim` + "`" + ` and a transition to ` + "`" + `in_progress` + "`" + ` answer 400 ` + "`" + `BLOCKED` + "`" + ` with a message naming the unfinished blockers and their statuses. It can still move between ` + "`" + `backlog` + "`" + `, ` + "`" + `ready` + "`" + ` and ` + "`" + `assigned` + "`" + `, and be cancelled. A ticket already in progress when it gains a blocker carries on.
+- **Refused.** A ticket depending on itself, and a dependency that would close a cycle (A waits on B, B waits on A, directly or through other tickets): 400. A ticket named in the request that is unknown or in another project: 400 as well. Each of these messages starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. A deleted ticket at either end: 409 ` + "`" + `DELETED` + "`" + `. The ticket in the path that does not exist: 404. The same rules apply to ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `.
+- **Repeats are safe.** Adding a dependency that exists, or removing one that does not, answers 200 and changes nothing.
+- **Removing.** The other end may be deleted, so a stale dependency can always be taken off. Each change is written to the log of both tickets.
 
 ## Creating a ticket
 
@@ -183,7 +212,7 @@ One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criter
 | links[].link_type | duplicates, supersedes, related. The link goes from the new ticket to the one named |
 | idempotency_key | Or the ` + "`" + `Idempotency-Key` + "`" + ` header, which wins. Sending the same key again returns the ticket it created, with 200, and writes nothing |
 
-The create is all or nothing. A ticket named in ` + "`" + `parent_ticket_id` + "`" + `, ` + "`" + `blocked_by` + "`" + `, ` + "`" + `blocks` + "`" + ` or ` + "`" + `links` + "`" + ` that does not exist in this project is 400, and a deleted one is 409 ` + "`" + `DELETED` + "`" + `; the message starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. So is a ticket listed in both ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + `. After any error no ticket, link or dependency exists and no display id was used, so fix the body and send it again, with the same idempotency key if it had one.
+The create is all or nothing. A ticket named in ` + "`" + `parent_ticket_id` + "`" + `, ` + "`" + `blocked_by` + "`" + `, ` + "`" + `blocks` + "`" + ` or ` + "`" + `links` + "`" + ` that does not exist in this project is 400, and a deleted one is 409 ` + "`" + `DELETED` + "`" + `; the message starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. So is a ticket listed in both ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + `. So is a new ticket that would close a cycle: one that blocks a ticket which already blocks, directly or through others, a ticket it is blocked by. After any error no ticket, link or dependency exists and no display id was used, so fix the body and send it again, with the same idempotency key if it had one.
 
 Placing a ticket in a wave (` + "`" + `wave` + "`" + `, ` + "`" + `wave_id` + "`" + `, ` + "`" + `wave_position` + "`" + `, ` + "`" + `lane` + "`" + `, ` + "`" + `lane_id` + "`" + `) is not available yet and is refused with 400 rather than ignored.
 

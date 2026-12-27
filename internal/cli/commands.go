@@ -57,6 +57,10 @@ func Run(args []string) error {
 		return cmdLink(client, base, args[1:])
 	case "unlink":
 		return cmdUnlink(client, base, args[1:])
+	case "block":
+		return cmdBlock(client, base, args[1:])
+	case "unblock":
+		return cmdUnblock(client, base, args[1:])
 	case "remember":
 		return cmdRemember(client, base, args[1:])
 	case "memories":
@@ -91,6 +95,8 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   search "query" [--limit=N]        Search tickets by similarity (dup check before creating)
   link <tid> <duplicates|supersedes|related> <target-tid>    Link two tickets
   unlink <tid> <type> <target-tid>  Remove a ticket link
+  block <blocker-tid> <blocked-tid>   The second ticket cannot start until the first is finished
+  unblock <blocker-tid> <blocked-tid> Remove that dependency
   remember "insight"                Store a durable project memory (shown by ignite)
   memories                          List project memories with IDs
   forget <memory-id>                Delete a project memory

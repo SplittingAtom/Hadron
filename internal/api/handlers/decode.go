@@ -40,6 +40,8 @@ import (
 type fieldError struct {
 	Field   string
 	Message string
+	// EmptyBody is true when the request had no body at all.
+	EmptyBody bool
 }
 
 func (e *fieldError) Error() string {
@@ -78,7 +80,7 @@ func parseBody(r *http.Request, dst any, refused map[string]string) (map[string]
 	}
 	target := reflect.TypeOf(dst).Elem()
 	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, &fieldError{Message: "the request body is empty: expected a JSON object " + describeType(target)}
+		return nil, &fieldError{EmptyBody: true, Message: "the request body is empty: expected a JSON object " + describeType(target)}
 	}
 
 	// Numbers are kept as written, so an integer field can refuse 1.5.

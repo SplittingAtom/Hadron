@@ -376,7 +376,7 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 
 	actor := requestActor(r, req.AgentID)
 	if err := h.svc.Transition(r.Context(), project.ID, ticketID, req, actor); err != nil {
-		if writeDeleted(w, r, err) {
+		if writeDeleted(w, r, err) || writeBlocked(w, r, err) {
 			return
 		}
 		writeRefusal(w, r, err)
@@ -491,6 +491,9 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 		var conflict *service.ClaimConflictError
 		if errors.As(err, &conflict) {
 			writeError(w, r, http.StatusConflict, "CONFLICT", err.Error())
+			return
+		}
+		if writeBlocked(w, r, err) {
 			return
 		}
 		writeRefusal(w, r, err)

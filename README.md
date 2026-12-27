@@ -345,8 +345,10 @@ is mandatory on `POST /tickets/{id}/complete`, and `commit_sha` and
 included so reviewers can audit what the agent did.
 
 Blocking dependencies are enforced: `GET /tickets/next` skips tickets with
-unfinished blockers, and claiming a blocked ticket returns an error naming
-the blockers. Tickets can also carry informational links — `duplicates`,
+unfinished blockers, and claiming a blocked ticket or moving it to
+`in_progress` returns an error naming the blockers. Add and remove them after
+creation with `POST` and `DELETE /tickets/{id}/dependencies`, or `hadron block`
+and `hadron unblock`. Tickets can also carry informational links — `duplicates`,
 `supersedes`, `related` — via `POST /tickets/{id}/links`; use them when a
 search turns up overlapping work.
 
@@ -370,6 +372,7 @@ hadron done HDN-1 --summary="Added login endpoint with tests" \
 hadron close HDN-1 --pr 12     # Merged pull request -> evidence, done, logged (reads it with gh)
 hadron close HDN-1 HDN-2 --pr 12   # One pull request that closes several tickets; it must name each
 hadron link HDN-2 duplicates HDN-1   # Mark HDN-2 as a duplicate of HDN-1
+hadron block HDN-1 HDN-2       # HDN-2 cannot start until HDN-1 is finished
 hadron remember "Deploys go through docker compose; no Go on the host"
 hadron log HDN-1 "Implemented login endpoint"
 ```

@@ -99,9 +99,11 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/tickets/next": {
 		enumParam("type", models.TicketType("")), enumParam("priority", models.Priority("")),
 	},
-	"GET " + projectRoute + "/tickets/search":         {param("q"), intParam("limit", 1, maxSearchLimit)},
-	"DELETE " + projectRoute + "/tickets/{ticketID}":  actorParam,
-	"GET " + projectRoute + "/tickets/{ticketID}/log": join(params("kind"), pageParams),
+	"GET " + projectRoute + "/tickets/search":        {param("q"), intParam("limit", 1, maxSearchLimit)},
+	"DELETE " + projectRoute + "/tickets/{ticketID}": actorParam,
+	// A DELETE may name the dependencies to remove here, not in a body.
+	"DELETE " + projectRoute + "/tickets/{ticketID}/dependencies": params("blocked_by", "blocks"),
+	"GET " + projectRoute + "/tickets/{ticketID}/log":             join(params("kind"), pageParams),
 }
 
 // maxSearchLimit is the most results GET /tickets/search returns.

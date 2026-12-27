@@ -111,9 +111,12 @@ type Ticket struct {
 	CommitSHA         string `json:"commit_sha,omitempty"`
 	Verification      string `json:"verification,omitempty"`
 
-	Blocks    []uuid.UUID  `json:"blocks,omitempty"`
-	BlockedBy []uuid.UUID  `json:"blocked_by,omitempty"`
-	Links     []TicketLink `json:"links,omitempty"`
+	Blocks    []uuid.UUID `json:"blocks,omitempty"`
+	BlockedBy []uuid.UUID `json:"blocked_by,omitempty"`
+	// Dependencies describes the tickets in Blocks and BlockedBy: both
+	// directions, with display id, title and status.
+	Dependencies []TicketDependency `json:"dependencies,omitempty"`
+	Links        []TicketLink       `json:"links,omitempty"`
 	// References are the tickets named by display id in the ticket's text.
 	// Only GET /tickets/{id} fills them in.
 	References []TicketReference `json:"references,omitempty"`
@@ -335,6 +338,38 @@ type TicketLink struct {
 	Status    TicketStatus   `json:"status"`
 	// Deleted is true when the ticket at the other end has been deleted.
 	Deleted bool `json:"deleted,omitempty"`
+}
+
+// Dependency directions, from the perspective of the ticket they are shown on.
+const (
+	DependencyBlocks    = "blocks"
+	DependencyBlockedBy = "blocked_by"
+)
+
+// TicketDependency describes one dependency from the perspective of the ticket
+// it is attached to. Direction "blocked_by" means the other ticket must be
+// finished before this one can start; "blocks" means this ticket must be
+// finished before the other can start.
+type TicketDependency struct {
+	Direction string       `json:"direction"`
+	TicketID  uuid.UUID    `json:"ticket_id"`
+	DisplayID string       `json:"display_id,omitempty"`
+	Title     string       `json:"title"`
+	Status    TicketStatus `json:"status"`
+	// Blocking is true while the dependency holds the blocked ticket up: its
+	// blocker is neither done, cancelled nor deleted.
+	Blocking bool `json:"blocking"`
+	// Deleted is true when the ticket at the other end has been deleted.
+	Deleted bool `json:"deleted,omitempty"`
+}
+
+// DependencyRequest names dependencies to add to or remove from a ticket. Each
+// entry is a UUID or a display id (HDN-12) of a ticket in the same project.
+// BlockedBy lists tickets that must be finished before this one can start;
+// Blocks lists tickets that cannot start until this one is finished.
+type DependencyRequest struct {
+	BlockedBy []string `json:"blocked_by,omitempty"`
+	Blocks    []string `json:"blocks,omitempty"`
 }
 
 // LinkTicketRequest creates a typed link. TicketID accepts a UUID or display ID.
