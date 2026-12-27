@@ -71,7 +71,7 @@ func (h *LaneHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeLaneError(w, r, err, "lane not found")
 		return
 	}
-	writeJSON(w, r, http.StatusCreated, lane)
+	writeJSON(w, r, http.StatusCreated, laneHealth(project, lane))
 }
 
 // List returns the project's lanes in number order, without their waves.
@@ -93,6 +93,9 @@ func (h *LaneHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, err, "failed to list lanes")
 		return
 	}
+	for i := range lanes {
+		laneHealth(project, &lanes[i])
+	}
 	writePaginated(w, r, lanes, total, params)
 }
 
@@ -113,6 +116,7 @@ func (h *LaneHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, err, "failed to get the lane's waves")
 		return
 	}
+	laneHealth(project, &detail.Lane)
 	writeJSON(w, r, http.StatusOK, detail)
 }
 
@@ -151,7 +155,7 @@ func (h *LaneHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeLaneError(w, r, err, "lane not found")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, updated)
+	writeJSON(w, r, http.StatusOK, laneHealth(project, updated))
 }
 
 // Transition moves a lane to another status.
@@ -180,7 +184,7 @@ func (h *LaneHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		writeLaneError(w, r, err, "lane not found")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, moved)
+	writeJSON(w, r, http.StatusOK, laneHealth(project, moved))
 }
 
 // SetNext replaces what the lane's coordinator will do next.
@@ -205,7 +209,7 @@ func (h *LaneHandler) SetNext(w http.ResponseWriter, r *http.Request) {
 		writeLaneError(w, r, err, "lane not found")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, updated)
+	writeJSON(w, r, http.StatusOK, laneHealth(project, updated))
 }
 
 // Heartbeat says the lane's coordinator is alive. It takes no body.
@@ -225,7 +229,7 @@ func (h *LaneHandler) Heartbeat(w http.ResponseWriter, r *http.Request) {
 		writeLaneError(w, r, err, "lane not found")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, touched)
+	writeJSON(w, r, http.StatusOK, laneHealth(project, touched))
 }
 
 // AppendLog writes a note, a plan change or a decision to the lane's log.

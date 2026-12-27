@@ -65,7 +65,7 @@ func (h *RunHandler) Start(w http.ResponseWriter, r *http.Request) {
 		writeRunError(w, r, err, "failed to start the run")
 		return
 	}
-	writeJSON(w, r, http.StatusCreated, run)
+	writeJSON(w, r, http.StatusCreated, runHealth(project, run))
 }
 
 // Update changes a run's label, model, worktree, branch or figures.
@@ -89,7 +89,7 @@ func (h *RunHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeRunError(w, r, err, "failed to update the run")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, run)
+	writeJSON(w, r, http.StatusOK, runHealth(project, run))
 }
 
 // End ends a running run.
@@ -113,7 +113,7 @@ func (h *RunHandler) End(w http.ResponseWriter, r *http.Request) {
 		writeRunError(w, r, err, "failed to end the run")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, run)
+	writeJSON(w, r, http.StatusOK, runHealth(project, run))
 }
 
 // List returns the project's runs, newest first.
@@ -135,6 +135,9 @@ func (h *RunHandler) List(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeRunError(w, r, err, "failed to list runs")
 		return
+	}
+	for i := range runs {
+		runHealth(project, &runs[i])
 	}
 	writePaginated(w, r, runs, total, params)
 }

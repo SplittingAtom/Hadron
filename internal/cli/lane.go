@@ -12,6 +12,7 @@ const laneUsage = `usage: hadron lane <command>
   new "name" [--goal="..."] [--spec=<spec-uuid>] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>]
   ls [--status=planned,active,at_gate,closed,abandoned] [--page=N]
   show <lane>
+  telemetry <lane>
   edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>|none]
   start <lane> [--reason="..."]
   next <lane> "what the coordinator does next"
@@ -56,6 +57,8 @@ func cmdLane(c *Client, base string, args []string, out io.Writer) error {
 		return laneList(c, base, rest, out)
 	case "show":
 		return laneShow(c, base, rest, out)
+	case "telemetry":
+		return laneTelemetry(c, base, rest, out)
 	case "edit":
 		return laneEdit(c, base, rest, out)
 	case "start":

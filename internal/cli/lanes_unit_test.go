@@ -400,6 +400,8 @@ func TestUsageErrors(t *testing.T) {
 		{"lane ls --nope", "unknown flag --nope"},
 		{"lane show", "usage: hadron lane show"},
 		{"lane show a b", "usage: hadron lane show"},
+		{"lane telemetry", "usage: hadron lane telemetry"},
+		{"lane telemetry a b", "usage: hadron lane telemetry"},
 		{"lane edit", "usage: hadron lane edit"},
 		{"lane edit HDN-L1", "nothing to change"},
 		{"lane edit HDN-L1 --cap=x", "--cap: expected a whole number"},

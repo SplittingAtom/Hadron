@@ -79,6 +79,15 @@ var (
 	actorQuery    = openapi.Param{Name: "agent_id", Description: "Who is deleting it, kept on the record as deleted_by. The key's agent label or name when left out."}
 )
 
+// telemetryDefinitions says what the figures of a telemetry answer mean. The
+// reference (GET /api/v1/agent-api, "Telemetry") says it at length.
+const telemetryDefinitions = "A ticket is in a lane when a wave of the lane that is not cancelled holds it. " +
+	"stages: each is the time from an instant to the first event of a kind at or after it, one sample per ticket at most, with count, p50_seconds and p90_seconds: " +
+	"build (the claim or the first implementer run's start, whichever is earlier, to pr_opened), pr_to_ci_pass (first pr_opened to a ci pass), review (that ci pass to an approved review), " +
+	"merge_queue (first merge_queued to merged), merged_to_deployed (first merged to deployed), lead_time (the build's start to merged). A ticket that lacks either end of an interval gives it no sample. " +
+	"cost is the cost of agent runs, running ones included, with count the number of runs; cost reported on a ticket without a run is not in it. " +
+	"The two series, progress.burn_up and concurrency.series, have a point every window.bucket_seconds, 60 buckets at most."
+
 const bulkAnswer = "The answer is 200 with one result per ticket, also when some or all were refused: a refusal on one ticket does not stop or undo the others, so read failed and the results. A request that is wrong as a whole is 400 and changes nothing."
 
 // The query parameters a route accepts are handlers.QueryParams, the table
@@ -589,6 +598,21 @@ var routeDocs = map[string]routeDoc{
 		Body:   typeOf[models.FinishDeployRequest](),
 		Data:   typeOf[models.DeployDetail](),
 		Errors: []int{http.StatusConflict},
+	},
+
+	// Telemetry.
+	"GET " + lanePath + "/telemetry": {
+		Summary: "A lane's telemetry: progress and burn-up, planned against added, stage durations, rework, cost, concurrency and health",
+		Description: "Computed when it is read, over the lane's whole life: window.from is when the lane started (when it was created, for a lane that has not), window.to when it closed (now, for one that has not). " +
+			"Every group is always present; one with nothing to count has zeros, empty lists and null quantiles. " + telemetryDefinitions,
+		Data: typeOf[models.Telemetry](),
+	},
+	"GET " + projectPath + "/telemetry": {
+		Summary: "The project's telemetry over the last days: the same groups as a lane's, across lanes",
+		Description: "progress and plan cover the tickets of the project's lanes; stages, rework, cost and concurrency cover every ticket and run of the project, in a lane or not, and count what happened within the window: " +
+			"an interval that ended in it, an event that occurred in it, a run that started in it. health.lanes has every lane that is planned, active or at its gate and every lane closed within the window, each with its tickets, done, running_runs, agent_cap and stale: what a list of lanes shows. " + telemetryDefinitions,
+		Query: []openapi.Param{{Name: "days", Description: "The window, in days back from now. 30 when left out; 365 at most."}},
+		Data:  typeOf[models.Telemetry](),
 	},
 
 	// Analytics.

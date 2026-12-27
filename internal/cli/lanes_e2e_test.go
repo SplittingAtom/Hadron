@@ -141,6 +141,12 @@ func TestLaneCommands(t *testing.T) {
 		"lane "+lane+" active (cap 3, coordinator claude-b): Phase 2\n",
 		"goal: Lanes and waves\n", "next: merge wave 1, then plan wave 2\n", "heartbeat: ", "no waves\n")
 
+	// The telemetry on one line: no tickets, no runs, a cap of 3, and a
+	// heartbeat a moment ago.
+	want(t, in.ok(cmdLane, "telemetry", lane),
+		"lane "+lane+" active: 0/0 done (0%), lead time p50 -, cost $0.00 over 0 runs, running 0/3, not stale\n")
+	contains(t, in.refused(cmdLane, "telemetry", "NOPE-L99"), "NOT_FOUND", "lane not found")
+
 	// ac-3: the API's own message comes back as the error.
 	contains(t, in.refused(cmdLane, "show", "NOPE-L99"), "NOT_FOUND", "lane not found")
 	contains(t, in.refused(cmdLane, "start", lane), "BAD_REQUEST", "active")

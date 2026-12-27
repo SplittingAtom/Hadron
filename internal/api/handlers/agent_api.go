@@ -29,7 +29,7 @@ zero tool-schema overhead: fetch this document only when you need it.
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Errors and strict inputs, Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Telemetry (with stale lanes and overdue runs), Errors and strict inputs, Status flow
 - Rules
 
 ## Setup
@@ -538,7 +538,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /decisions/{id} | — | One decision by key or UUID, with history: the records it replaced |
 | POST /decisions/{id}/answer | {chosen*, decided_by*, note, decided_at, supersede, agent_id} | Record the answer. 409 DECISION_ANSWERED if it has one, unless supersede is true |
 | POST /lanes | {name*, goal, spec_id, agent_cap, coordinator, requires_gate_id} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is 2 when left out. requires_gate_id: a gate of another lane (CAT-L1-G1 or its UUID) that must be approved before this lane starts |
-| GET /lanes | ?status= ?page= ?per_page= | Lanes in number order, without their waves. status: planned, active, at_gate, closed, abandoned (comma-separated) |
+| GET /lanes | ?status= ?page= ?per_page= | Lanes in number order, without their waves. status: planned, active, at_gate, closed, abandoned (comma-separated). Every lane answer, here and from the other lane calls, carries stale and heartbeat_age_seconds (see "Telemetry") |
 | GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, its current next, its gates with their checklists, requires_gate: the gate it waits on, and deploys: every deploy of its waves, newest first |
 | PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator, requires_gate_id} | Only the fields sent change. spec_id null takes the lane out of its spec. requires_gate_id changes only while the lane is planned; null lifts the requirement |
 | POST /lanes/{id}/transition | {status*, reason, agent_id} | planned -> active -> at_gate -> closed, or abandoned. 400 naming the allowed statuses otherwise. Closing or abandoning needs every wave closed or cancelled. Starting a lane that requires a gate is 400 naming the gate until it is approved. While the lane's own gate is submitted, any move by hand is 400 naming the gate |
@@ -546,6 +546,8 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /lanes/{id}/heartbeat | — | No body. Says the coordinator is alive; every other write on the lane or its waves does too |
 | POST /lanes/{id}/log | {kind, message*, reason, wave, decision_id, metadata, agent_id} | kind: note (default), plan_change (needs reason) or decision (needs decision_id, a decision's key or UUID) |
 | GET /lanes/{id}/log | ?kind= ?page= ?per_page= | Newest first. kind: note, plan_change, next, status, decision, cap_exceeded (comma-separated) |
+| GET /lanes/{id}/telemetry | — | The lane's telemetry over its whole life: progress and burn-up, planned against added, stage durations, rework, cost, concurrency and health. See "Telemetry" below |
+| GET /telemetry | ?days= | The same groups for the whole project over the last days (30 when left out, 365 at most) |
 | POST /lanes/{id}/waves | {name} | Adds a planned, empty wave at the end of the lane; display id CODE-Ln-Wm. Send {} for no name |
 | PATCH /waves/{id} | {name} | Rename a wave |
 | POST /waves/{id}/transition | {status*, reason, agent_id} | planned -> active -> merged -> deployed -> closed, or cancelled from planned or active. 400 naming the allowed statuses otherwise |
@@ -566,7 +568,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane, and a ticket without a wave puts it in the ticket's open wave and that wave's lane. They must agree: a wave that is not the lane's, a ticket that is not one of the wave's tickets (a closed wave may be named), or a lane that is not the lane of the ticket's open wave is 400 naming the field. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
 | PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
 | POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
-| GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one. Every run answer, here and from the three calls above, also names its lane, wave and ticket by display id: lane_display_id, wave_display_id, ticket_display_id, beside the UUIDs |
+| GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one. Every run answer, here and from the three calls above, also names its lane, wave and ticket by display id: lane_display_id, wave_display_id, ticket_display_id, beside the UUIDs, and carries overdue and, while it runs, overdue_after_seconds (see "Telemetry") |
 
 ## Everything else
 
@@ -937,6 +939,88 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 - **Deciding is the owner's.** ` + "`" + `POST /gates/{id}/decide` + "`" + ` takes an owner key; an agent key and a request with no key get 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `. A coordinator never holds an owner key and never decides its own gate. ` + "`" + `approve` + "`" + ` sets the gate to ` + "`" + `approved` + "`" + ` and the lane to ` + "`" + `closed` + "`" + `; both are final. ` + "`" + `reject` + "`" + ` needs notes, sets the gate to ` + "`" + `rejected` + "`" + ` and returns the lane to ` + "`" + `active` + "`" + `: read ` + "`" + `decision_notes` + "`" + ` on the gate (the briefing shows them), reopen or add items, do the work and submit the same gate again. ` + "`" + `round` + "`" + ` counts the submissions.
 - **A lane that waits on a gate.** ` + "`" + `requires_gate_id` + "`" + ` on a lane (in ` + "`" + `POST /lanes` + "`" + ` or ` + "`" + `PATCH /lanes/{id}` + "`" + `, by display id or UUID; ` + "`" + `null` + "`" + ` lifts it) names a gate of another lane. Starting the lane is 400 naming the gate until the owner has approved it. The gate must be another lane's, in the same project, and two lanes cannot wait on each other.
 - **The lane log** has a ` + "`" + `note` + "`" + ` entry for a gate opened and an item added, waived or reopened, and a ` + "`" + `status` + "`" + ` entry for each submission, withdrawal and decision, with the owner's notes as its reason. Every gate write is a heartbeat of the lane.
+
+## Telemetry
+
+` + "`" + `GET /lanes/{id}/telemetry` + "`" + ` answers for one lane, over its whole life. ` + "`" + `GET /telemetry?days=` + "`" + ` answers for the project over the last ` + "`" + `days` + "`" + ` (30 when left out, 365 at most). Both return the same object, and every group is always in it: one with nothing to count has zeros, empty lists and null quantiles. Everything is computed when it is read; nothing is stored.
+
+` + "`" + `` + "`" + `` + "`" + `
+curl -s -H "X-API-Key: $HADRON_API_KEY" $BASE/lanes/CAT-L1/telemetry
+` + "`" + `` + "`" + `` + "`" + `
+
+` + "`" + `` + "`" + `` + "`" + `json
+{"scope": "lane",
+ "lane": {"id": "…", "display_id": "CAT-L1", "name": "Auth hardening", "status": "active"},
+ "window": {"from": "2026-12-27T11:00:00Z", "to": "2026-12-27T21:00:00Z", "bucket_seconds": 900},
+ "progress": {"tickets": 5, "done": 2, "cancelled": 1, "merged": 3, "percent_done": 50,
+   "by_status": [{"status": "done", "count": 2}, …],
+   "burn_up": [{"at": "2026-12-27T11:00:00Z", "scope": 4, "merged": 0, "done": 0}, …]},
+ "plan": {"planned": 4, "added": 1, "removed": 1, "plan_changes": 3, "plan_changes_mid_lane": 2, "added_tickets": ["CAT-9"]},
+ "stages": [{"stage": "build", "count": 4, "p50_seconds": 5400, "p90_seconds": 9720}, … one for each of the six stages],
+ "rework": {"fix_rounds": {"total": 3, "tickets": 2, "max_per_ticket": 2},
+   "ci": {"runs": 5, "passed": 3, "failed": 2, "fail_rate": 0.4},
+   "queue_drops": {"total": 1, "by_reason": [{"reason": "conflict", "count": 0}, {"reason": "flaky", "count": 1}, {"reason": "failure", "count": 0}]},
+   "flaky_tests": {"total": 1, "distinct_tests": 1, "tests": [{"test": "TestLogin", "count": 1}]},
+   "reviews": {"total": 3, "approved": 2, "changes_requested": 1, "rejected": 0, "fix_now": 3, "follow_up": 3, "dropped": 1}},
+ "cost": {"total": {"label": "total", "dollars": 10.5, "measured_dollars": 3.5, "estimated_dollars": 7, "count": 5, "tokens": 5500, "measured_tokens": 1900, "estimated_tokens": 3600},
+   "by_lane": […], "by_wave": […], "by_role": […], "by_model": […],
+   "per_done_ticket": {"done_tickets": 2, "dollars": 5.25, "tokens": 2750}},
+ "concurrency": {"cap": 2, "running": 1, "peak": 3, "cap_exceeded": 2, "series": [{"at": "2026-12-27T11:00:00Z", "running": 2}, …]},
+ "health": {"stale_lanes": 0, "running_runs": 1, "overdue_runs": 1, "gates_awaiting_owner": 0, "open_decisions": 0,
+   "lanes": [{"lane_id": "…", "display_id": "CAT-L1", "name": "Auth hardening", "status": "active", "agent_cap": 2, "stale": false,
+              "last_heartbeat_at": "2026-12-27T20:59:40Z", "heartbeat_age_seconds": 20, "running_runs": 1, "overdue_runs": 1, "tickets": 5, "done": 2, "cancelled": 1}],
+   "overdue": [{"id": "…", "role": "implementer", "model": "…", "lane_display_id": "CAT-L1", "ticket_display_id": "CAT-9",
+                "started_at": "2026-12-27T13:00:00Z", "running_seconds": 28800, "overdue_after_seconds": 7200}]}}
+` + "`" + `` + "`" + `` + "`" + `
+
+**What is counted.** A ticket is in a lane when a wave of the lane that is not cancelled holds it; a deleted ticket is in none.
+
+| Group | For a lane | For the project |
+|---|---|---|
+| progress, plan | The lane's tickets | The tickets of every lane (plan: of the lanes not closed before the window) |
+| stages | The lane's tickets, whenever the interval ended | Every ticket of the project, in a lane or not: the intervals that ended within the window |
+| rework | Every milestone event of the lane's tickets | The events of every ticket that occurred within the window |
+| cost | The runs in the lane | The project's runs that started within the window |
+| concurrency | The runs in the lane, against the lane's cap | Every run of the project, against the sum of the caps of its active lanes |
+| health | The lane | Every lane that is planned, active or at its gate, and every lane closed within the window |
+
+**The window and the series.** For a lane, ` + "`" + `window.from` + "`" + ` is when it started (when it was created, for a lane that has not started) and ` + "`" + `window.to` + "`" + ` when it closed (now, for one that has not). For the project they are ` + "`" + `days` + "`" + ` ago and now. ` + "`" + `progress.burn_up` + "`" + ` and ` + "`" + `concurrency.series` + "`" + ` have a point every ` + "`" + `window.bucket_seconds` + "`" + `. The bucket is the narrowest of 1, 5 and 15 minutes, 1, 3, 6 and 12 hours, 1 day and 7 days that keeps a series to 60 buckets, so a lane half an hour old is drawn minute by minute and one a few hours old in five-minute steps. The burn-up has one more point, at ` + "`" + `window.to` + "`" + `.
+
+**progress.** ` + "`" + `tickets` + "`" + `, ` + "`" + `done` + "`" + ` and ` + "`" + `cancelled` + "`" + ` are counted by status. ` + "`" + `merged` + "`" + ` counts the tickets with a ` + "`" + `merged` + "`" + ` event, whatever their status: with ` + "`" + `merged_means_done` + "`" + ` off a merged ticket is not yet done. ` + "`" + `percent_done` + "`" + ` is done over the tickets that are not cancelled. Each burn-up point is the state at its instant: ` + "`" + `scope` + "`" + ` is the tickets that were in the lane by then (by when they were put in a wave) and not cancelled by then, ` + "`" + `merged` + "`" + ` those whose first ` + "`" + `merged` + "`" + ` event had occurred, ` + "`" + `done` + "`" + ` those closed as done. The line is drawn from the lane as it is now: a ticket taken out of the lane is not in its past.
+
+**plan.** ` + "`" + `planned` + "`" + ` is the tickets that were in the lane when it started, or all of them while it has not; ` + "`" + `added` + "`" + ` those that joined afterwards, named in ` + "`" + `added_tickets` + "`" + ` (the first 50, in the order they joined). A ticket joined when it was put in its wave, or when the lane log first names it as added or moved in a ` + "`" + `plan_change` + "`" + ` entry if that is earlier, so moving a ticket between two waves of a lane is not an addition. ` + "`" + `removed` + "`" + ` is the tickets a ` + "`" + `plan_change` + "`" + ` took out after the start that are not in the lane now. ` + "`" + `plan_changes` + "`" + ` counts the lane's ` + "`" + `plan_change` + "`" + ` entries and ` + "`" + `plan_changes_mid_lane` + "`" + ` those after the start.
+
+**stages.** Six entries, always, in this order. Each is the time from an instant to the first event of a kind at or after it, by ` + "`" + `occurred_at` + "`" + `. A ticket gives a stage one sample at most, and a sample is never negative. ` + "`" + `count` + "`" + ` is the tickets that gave one; ` + "`" + `p50_seconds` + "`" + ` and ` + "`" + `p90_seconds` + "`" + ` are the median and the 90th percentile, interpolated between the two nearest samples, and null when there is none.
+
+| stage | From | To |
+|---|---|---|
+| build | The ticket's claim, or the start of its first implementer run if that is earlier | The first pr_opened at or after it |
+| pr_to_ci_pass | The ticket's first pr_opened | The first ci with result pass at or after it |
+| review | That CI pass | The first review with verdict approved at or after it |
+| merge_queue | The ticket's first merge_queued | The first merged at or after it |
+| merged_to_deployed | The ticket's first merged | The first deployed at or after it |
+| lead_time | Where build starts | The first merged at or after it |
+
+- **Missing.** A ticket without the start or the end of an interval gives that stage no sample, and still counts in the others. A lane that never reports ` + "`" + `review` + "`" + ` or ` + "`" + `merge_queued` + "`" + ` events has a count of 0 for review and merge_queue.
+- **Repeated.** Only the first event counts: the first CI pass, the first approval, the first merge.
+- **Two pull requests.** The intervals run from the first. The second pull request, its CI runs and its reviews add nothing to stages; they show in rework.
+- **Out of order.** A CI pass reported before the pull request, a merge before the queueing, or a claim recorded after the pull request (the ticket was claimed again) leave no end at or after the start, so no sample.
+- A pull request dropped from the merge queue and queued again stays in merge_queue from the first queueing to the merge.
+- The claim is the ticket's latest: claiming a ticket again moves it. The first implementer run does not move, which is why it is preferred when it is earlier.
+
+**rework.** Counted from milestone events, and from nothing else. ` + "`" + `fix_rounds` + "`" + `: ` + "`" + `fix_round` + "`" + ` events, the tickets that have one, and the most on one ticket. ` + "`" + `ci` + "`" + `: one ` + "`" + `ci` + "`" + ` event per CI run reported; ` + "`" + `fail_rate` + "`" + ` is failed over runs, null with no runs. ` + "`" + `queue_drops` + "`" + `: ` + "`" + `merge_dropped` + "`" + ` events, with every reason listed. ` + "`" + `flaky_tests` + "`" + `: ` + "`" + `flaky_test` + "`" + ` events, the number of different tests, and the ten reported most. ` + "`" + `reviews` + "`" + `: ` + "`" + `review` + "`" + ` events by verdict, and the sums of their ` + "`" + `fix_now` + "`" + `, ` + "`" + `follow_up` + "`" + ` and ` + "`" + `dropped` + "`" + ` counts; ` + "`" + `follow_up` + "`" + ` is the review follow-ups. A figure is 0 until the events behind it are reported.
+
+**cost.** The cost of agent runs, running ones included with their figures so far. Each entry has dollars and tokens (in plus out) with their measured and estimated shares, and ` + "`" + `count` + "`" + `, the number of runs. ` + "`" + `by_lane` + "`" + `, ` + "`" + `by_wave` + "`" + `, ` + "`" + `by_role` + "`" + ` and ` + "`" + `by_model` + "`" + ` split the total, most dollars first; an entry with an empty label is the runs with no lane, no wave or no model. ` + "`" + `per_done_ticket` + "`" + ` divides the total by the lane's done tickets, or for the project by the tickets done within the window; its figures are null when none is done. Cost reported on a ticket with ` + "`" + `POST /tickets/{id}/cost` + "`" + ` belongs to no run, so it has no role, model, wave or time and is not here: ` + "`" + `GET /analytics` + "`" + ` has it.
+
+**concurrency.** ` + "`" + `series` + "`" + ` gives, for each bucket, the most runs that were running at once during it, so a run shorter than a bucket still shows. ` + "`" + `peak` + "`" + ` is the most within the window and ` + "`" + `running` + "`" + ` how many run now. ` + "`" + `cap` + "`" + ` is the cap as it is now (its history is not kept). ` + "`" + `cap_exceeded` + "`" + ` counts the runs started with their lane already at its cap: the lane log's ` + "`" + `cap_exceeded` + "`" + ` entries.
+
+### Stale lanes and overdue runs
+
+Both are computed each time a lane or a run is read, from the project's settings (see "Project settings"). Nothing is stored, and nothing runs in the background.
+
+- **A lane is stale** when it is ` + "`" + `active` + "`" + ` and its last heartbeat is more than ` + "`" + `lane_stale_minutes` + "`" + ` ago (30 unless set), or it has none. Every lane answer carries ` + "`" + `stale` + "`" + ` and, when the lane has a heartbeat, ` + "`" + `heartbeat_age_seconds` + "`" + `. Only an active lane can be stale: a planned lane has not started, a lane at its gate waits for the owner, and a closed or abandoned lane is over. Any write to the lane is a heartbeat; ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + ` is for a wait in which nothing else is written.
+- **A run is overdue** when it is ` + "`" + `running` + "`" + ` and has been for more than its role's ` + "`" + `run_overdue_minutes` + "`" + ` (implementer 120, reviewer 45, chore 30, other 60 unless set). Every run answer carries ` + "`" + `overdue` + "`" + ` and, while the run is running, ` + "`" + `overdue_after_seconds` + "`" + `: its role's threshold, to compare with ` + "`" + `duration_seconds` + "`" + `. A run that has ended is never overdue.
+- ` + "`" + `health` + "`" + ` in the telemetry counts both: ` + "`" + `stale_lanes` + "`" + `, ` + "`" + `overdue_runs` + "`" + `, each lane's ` + "`" + `stale` + "`" + `, ` + "`" + `running_runs` + "`" + ` and ` + "`" + `overdue_runs` + "`" + ` against its ` + "`" + `agent_cap` + "`" + `, and ` + "`" + `overdue` + "`" + `, the overdue runs themselves, longest running first. It also counts ` + "`" + `gates_awaiting_owner` + "`" + ` (submitted gates) and ` + "`" + `open_decisions` + "`" + `.
 
 ## Errors and strict inputs
 

@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/service"
 )
 
 // A route accepts the query parameters QueryParams lists for it and no
@@ -89,6 +90,7 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/ignite":            params("agent"),
 	"GET " + projectRoute + "/memories":          {intParam("limit", 1, 200)},
 	"GET " + projectRoute + "/analytics":         {intParam("days", 1, 365)},
+	"GET " + projectRoute + "/telemetry":         {intParam("days", 1, service.MaxTelemetryDays)},
 	"GET " + projectRoute + "/decisions": join([]QueryParam{
 		param("q"), enumParam("status", models.DecisionStatus("")), param("key"),
 		param("ticket_id"), param("spec_id"), param("lane_id"),
