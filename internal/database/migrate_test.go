@@ -542,3 +542,181 @@ func TestRunMigrate(t *testing.T) {
 		t.Fatalf("down --all: %v\n%s", err, out)
 	}
 }
+
+// keySchema says whether projects has the inline key columns of the schema
+// before 009, and whether the keys table of the schema since exists.
+func keySchema(t *testing.T, pool *pgxpool.Pool) (inlineKey, keysTable bool) {
+	t.Helper()
+	err := pool.QueryRow(context.Background(), `SELECT
+	    EXISTS (SELECT 1 FROM information_schema.columns
+	             WHERE table_schema = current_schema() AND table_name = 'projects' AND column_name IN ('key_prefix', 'key_hash')),
+	    to_regclass('project_api_keys') IS NOT NULL`).Scan(&inlineKey, &keysTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return inlineKey, keysTable
+}
+
+// The bug (HDN-96): 009's down file failed on a NOT NULL it set itself when a
+// project had no key. It now refuses by name, and so does Down before it
+// reverses anything.
+func TestDown009RefusesAProjectWithoutAKey(t *testing.T) {
+	ctx := context.Background()
+	pool, all := migratedDatabase(t)
+	const v009, v008 = "009_project_api_keys", "008_project_memories"
+	if _, err := pool.Exec(ctx, `INSERT INTO projects (name, slug, code) VALUES
+	     ('Made in the UI', 'web-made', 'WEB'), ('Also keyless', 'another', 'ANO')`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Down past 009 is refused before the newer migrations are reversed.
+	for _, opts := range []DownOptions{{To: v008}, {To: v008, DryRun: true}, {All: true}} {
+		var out bytes.Buffer
+		err := Down(ctx, pool, opts, &out)
+		if err == nil {
+			t.Fatalf("%+v was not refused:\n%s", opts, out.String())
+		}
+		for _, want := range []string{"cannot reverse " + v009, "2 projects have no API key (another, web-made)",
+			"hadron keys create", "delete the projects", "Nothing was changed"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%+v: err = %v, want it to mention %q", opts, err, want)
+			}
+		}
+		if strings.Contains(out.String(), "Reversing migration") {
+			t.Errorf("%+v reversed something:\n%s", opts, out.String())
+		}
+		if got := appliedNow(t, pool); !slices.Equal(got, all) {
+			t.Fatalf("%+v: applied = %v", opts, got)
+		}
+	}
+	// A down that stops short of 009 is not held up by it.
+	if err := Down(ctx, pool, DownOptions{To: v009}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	at009 := appliedNow(t, pool)
+	if at009[len(at009)-1] != v009 {
+		t.Fatalf("applied = %v", at009)
+	}
+
+	// The down file refuses on its own, inside its transaction, with the
+	// projects named, and leaves the schema as it was.
+	file, err := os.ReadFile("migrations/" + v009 + ".down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = reverseOne(ctx, pool, v009, string(file))
+	if err == nil {
+		t.Fatal("the down file reversed 009 with keyless projects")
+	}
+	for _, want := range []string{v009 + ".down.sql", "2 project(s) have no API key (another, web-made)",
+		"create a key for each of them or delete them", "P0001"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to mention %q", err, want)
+		}
+	}
+	if err := Down(ctx, pool, DownOptions{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "2 projects have no API key") {
+		t.Fatalf("down one step: %v", err)
+	}
+	if got := appliedNow(t, pool); !slices.Equal(got, at009) {
+		t.Fatalf("applied = %v", got)
+	}
+	if inline, table := keySchema(t, pool); inline || !table {
+		t.Fatalf("schema changed by a refused down: inline key %v, keys table %v", inline, table)
+	}
+	if projectCount(t, pool) != 3 {
+		t.Fatalf("%d projects", projectCount(t, pool))
+	}
+
+	// What the message says to do: delete one, give the other a key.
+	if _, err := pool.Exec(ctx, `DELETE FROM projects WHERE slug = 'another'`); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Down(ctx, pool, DownOptions{DryRun: true}, &out); err == nil || !strings.Contains(err.Error(), "1 project has no API key (web-made)") {
+		t.Fatalf("with one keyless project left: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash)
+	     SELECT id, 'first', 'hdn_web', 'web-hash' FROM projects WHERE slug = 'web-made'`); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := Down(ctx, pool, DownOptions{}, &out); err != nil {
+		t.Fatalf("down with every project keyed: %v\n%s", err, out.String())
+	}
+	if strings.Contains(out.String(), "keeps one API key") {
+		t.Errorf("warned about several keys when no project has several:\n%s", out.String())
+	}
+	if inline, table := keySchema(t, pool); !inline || table {
+		t.Fatalf("after the down: inline key %v, keys table %v", inline, table)
+	}
+	var prefix string
+	if err := pool.QueryRow(ctx, `SELECT key_prefix FROM projects WHERE slug = 'web-made'`).Scan(&prefix); err != nil || prefix != "hdn_web" {
+		t.Fatalf("key_prefix = %q, %v", prefix, err)
+	}
+
+	// And up again.
+	migrateUp(t, pool)
+	if got := appliedNow(t, pool); !slices.Equal(got, all) {
+		t.Fatalf("applied = %v", got)
+	}
+	var keys int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM project_api_keys WHERE name = 'default'`).Scan(&keys); err != nil || keys != 2 {
+		t.Fatalf("%d default keys after migrating up again, %v", keys, err)
+	}
+}
+
+// A project with several keys keeps its oldest; Down says which, and how many
+// are lost, before it reverses anything.
+func TestDown009KeepsTheOldestKey(t *testing.T) {
+	ctx := context.Background()
+	pool, all := migratedDatabase(t)
+	if _, err := pool.Exec(ctx, `INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, created_at)
+	     SELECT id, v.name, v.prefix, v.name || '-hash', NOW() + v.age
+	       FROM projects, (VALUES ('newer', 'hdn_newer', INTERVAL '1 hour'), ('oldest', 'hdn_oldest', INTERVAL '-1 hour')) AS v(name, prefix, age)
+	      WHERE slug = 'kept'`); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := Down(ctx, pool, DownOptions{To: "008_project_memories", DryRun: true}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"keeps one API key for each project, its oldest", `  kept: keeps "oldest", loses 2`, "Dry run: nothing was changed."} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("dry run output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if got := appliedNow(t, pool); !slices.Equal(got, all) {
+		t.Fatalf("applied = %v", got)
+	}
+
+	out.Reset()
+	if err := Down(ctx, pool, DownOptions{To: "008_project_memories"}, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), `  kept: keeps "oldest", loses 2`) {
+		t.Errorf("output:\n%s", out.String())
+	}
+	var prefix, hash string
+	if err := pool.QueryRow(ctx, `SELECT key_prefix, key_hash FROM projects WHERE slug = 'kept'`).Scan(&prefix, &hash); err != nil ||
+		prefix != "hdn_oldest" || hash != "oldest-hash" {
+		t.Fatalf("kept key = %q, %q, %v", prefix, hash, err)
+	}
+
+	migrateUp(t, pool)
+	var names []string
+	rows, _ := pool.Query(ctx, `SELECT name FROM project_api_keys ORDER BY name`)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if !slices.Equal(names, []string{"default"}) {
+		t.Fatalf("keys after migrating up again = %v", names)
+	}
+	if err := pool.QueryRow(ctx, `SELECT key_prefix FROM project_api_keys`).Scan(&prefix); err != nil || prefix != "hdn_oldest" {
+		t.Fatalf("key after migrating up again = %q, %v", prefix, err)
+	}
+}

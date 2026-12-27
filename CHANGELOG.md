@@ -283,6 +283,18 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `weekly_tokens` and `weekly_tokens_split` in `overview`; `tokens`, `measured_tokens` and
   `estimated_tokens` on each cost breakdown row; `total_tokens` and `total_tokens_split` on each
   agent; `tokens` on each day of `weekly_cost_by_day`. No field is removed or renamed.
+- **Reversing migration 009 with a project that has no API key** (HDN-96) failed on a
+  constraint, with a message that named nothing. The schema before 009 keeps exactly one key on
+  every project, so such a project cannot be stored there and Hadron does not invent a
+  credential: `hadron migrate down` now refuses before it reverses anything, names the
+  projects, and says to create a key for each or delete them. A project with several keys
+  keeps its oldest, and `down` (and `down --dry-run`) lists which keys are lost.
+- **Two `hadron migrate` commands can no longer run at once** (HDN-96). `migrate up` and
+  `migrate down` hold a PostgreSQL advisory lock; a second command waits for the first
+  (`MIGRATE_LOCK_TIMEOUT`, default `5m`; `0` refuses at once) and then carries on from what it
+  left. `migrate status` and `--dry-run` take no lock. Each migration is now applied and
+  recorded in one transaction. **`migrate` must reach PostgreSQL directly or through a pooler
+  in session mode**: the lock is a session lock and does not work through transaction pooling.
 
 ### Removed
 
