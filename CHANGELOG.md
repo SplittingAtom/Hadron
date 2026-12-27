@@ -222,6 +222,11 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 
 ### Fixed
 
+- **The agent API reference's search example read `data.items`** (HDN-17); `GET /tickets/search`
+  answers `data.results`. The reference also gains "Coordinating a lane": one lane from
+  planning to closed, call by call, which CI now runs against the server. The onboarding
+  guide, the README and the in-app docs describe lanes, waves, runs, events, stage and
+  decisions, and say that `next` ranks an active wave first, then priority, then age.
 - **The web UI no longer stops at the first 50 of a list** (HDN-91). The board shows every
   ticket in a status it has a column for, the project activity page shows the 50 tickets
   changed most recently out of all of them (it chose among the 50 created last), and the spec and
