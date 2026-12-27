@@ -25,6 +25,7 @@ curl -X POST http://localhost:18881/api/v1/projects \
   -d '{
     "name": "My Project",
     "slug": "my-project",
+    "code": "MYP",
     "description": "Description of your project",
     "repository": "https://github.com/org/repo",
     "default_branch": "main"

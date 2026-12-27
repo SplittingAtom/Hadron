@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -168,6 +169,22 @@ func (r *apiResponse) errorCode(t *testing.T) string {
 	return envelope.Error.Code
 }
 
+// uniqueCode returns a valid project code that no other project holds. Codes
+// are unique across the instance and at most ten characters, so it is random
+// rather than built from the process ID.
+func uniqueCode() string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	raw := make([]byte, 9)
+	if _, err := rand.Read(raw); err != nil {
+		panic(err)
+	}
+	code := []byte("T")
+	for _, b := range raw {
+		code = append(code, alphabet[int(b)%len(alphabet)])
+	}
+	return string(code)
+}
+
 type testProject struct {
 	ID     string
 	Slug   string
@@ -186,6 +203,7 @@ func (ts *testServer) newProject() testProject {
 	resp := ts.doWithHeaders(http.MethodPost, "/api/v1/projects", "", map[string]any{
 		"name": "Test " + slug,
 		"slug": slug,
+		"code": uniqueCode(),
 	}, ts.browserHeaders()).expectStatus(ts.t, http.StatusCreated)
 
 	var out struct {

@@ -3,24 +3,23 @@ package transfer
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"time"
-)
 
-var codePattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
+	"github.com/splittingatom/hadron/internal/models"
+)
 
 // assignCode gives a project that has no code one, and numbers its tickets
 // CODE-1, CODE-2, ... in the order they were created. The project's ticket
 // counter is set to the number of tickets, so the next ticket created after
 // the import continues the sequence.
 //
-// A project created without a code has tickets with no display ids, and lane
-// and wave ids are built from the code, so such a project needs one before it
-// can use them.
+// A project created before a code was required has tickets with no display
+// ids, and lane and wave ids are built from the code, so such a project needs
+// one before it can use them.
 func assignCode(doc *Document, code string) error {
-	if !codePattern.MatchString(code) {
-		return fmt.Errorf("code %q is not valid: use 2 to 10 capital letters and digits, starting with a letter", code)
+	if !models.ValidProjectCode(code) {
+		return fmt.Errorf("code %q is not valid: %s", code, models.ProjectCodeRule)
 	}
 	project := doc.Table("projects").Rows[0]
 	if existing := string(project["code"]); existing != "null" && existing != "" {

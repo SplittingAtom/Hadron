@@ -11,6 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { isValidProjectCode, PROJECT_CODE_RULE } from "@/lib/project-code";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Atom, Plus, FolderOpen, BookOpen, Lightbulb, Radio } from "lucide-react";
 
@@ -20,16 +21,19 @@ export function ProjectListPage() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+  const [code, setCode] = useState("");
   const [createdKey, setCreatedKey] = useState("");
+  const codeValid = isValidProjectCode(code);
 
   function handleCreate() {
     createMutation.mutate(
-      { name, slug: slug || name.toLowerCase().replace(/\s+/g, "-") },
+      { name, slug: slug || name.toLowerCase().replace(/\s+/g, "-"), code },
       {
         onSuccess: (res) => {
           setCreatedKey(res.api_key);
           setName("");
           setSlug("");
+          setCode("");
         },
       },
     );
@@ -103,9 +107,36 @@ export function ProjectListPage() {
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
                   />
+                  <div className="space-y-1">
+                    <Input
+                      aria-label="Code"
+                      aria-invalid={code !== "" && !codeValid}
+                      placeholder="Code, for example APP"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      maxLength={10}
+                      required
+                      className="font-mono"
+                    />
+                    <p
+                      className={
+                        code !== "" && !codeValid
+                          ? "text-xs text-destructive"
+                          : "text-xs text-muted-foreground"
+                      }
+                    >
+                      Required. Tickets are numbered from it: {codeValid ? code : "APP"}-1,{" "}
+                      {codeValid ? code : "APP"}-2. {PROJECT_CODE_RULE}
+                    </p>
+                  </div>
+                  {createMutation.isError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {createMutation.error.message}
+                    </p>
+                  )}
                   <Button
                     onClick={handleCreate}
-                    disabled={!name || createMutation.isPending}
+                    disabled={!name || !codeValid || createMutation.isPending}
                     className="w-full"
                   >
                     Create
