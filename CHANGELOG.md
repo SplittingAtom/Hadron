@@ -525,6 +525,33 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     the job the chart's `ServiceMonitor` gives the scrape, so enable that as well.
   - The README's "Dashboard and alerts" says what the cluster's Prometheus and Grafana must
     select and which namespace the NetworkPolicy must admit.
+- **The activity feed has a timeline** (HDN-32). `GET /api/v1/activity` keeps `events`,
+  `active_tickets` and `agents` as they were and adds two fields:
+  - `timeline`: log entries, milestone events, agent runs starting and ending (with role, model
+    and label), and the lane-log entries worth a person's attention (a gate submitted, approved,
+    rejected or withdrawn; a deploy succeeded, failed or rolled back; the coordinator changed;
+    the agent cap exceeded). Each row has a `kind`, an `event`, a one-line `summary`, and the
+    ticket or the lane it links to. A log entry that mirrors a milestone event is not repeated.
+  - Entries about one ticket (or one run with no ticket) that follow each other by no more than
+    two minutes are one row, the newest, with the rest in its `earlier`. Lane rows are never
+    folded. `limit` counts rows.
+  - `attention`: the stale lanes and the overdue runs as they stand, by each project's
+    thresholds, and `attention: true` on a row that somebody should look at.
+- **A change of a lane's coordinator is written to the lane log** (HDN-32), as a `status` entry
+  with `metadata.event` `coordinator_changed`, `from` and `to`. `PATCH /lanes/{id}` with the
+  coordinator it already has writes nothing.
+- **Ignite flags stale lanes and overdue runs, and shows a lane at its gate** (HDN-32).
+  - A stale lane says `STALE` in the section's heading, in its own heading and on its
+    `Coordinator:` line, with what to do: confirm with the owner, then take it over. A lane
+    that is not stale has no such wording.
+  - An overdue run says by how much on its line, before its last sign
+    (`running 2h, OVERDUE by 1h (a run of role reviewer is due within 45 min), last sign ...`),
+    and `Running:` and the section's heading count them.
+  - A lane that is `at_gate` is in the Lanes section in six lines: goal, `Next:`, what its gate
+    waits for (who submitted, since when, round, open items) and that nothing is to be done but
+    wait or withdraw, with the calls. It was not in the briefing before.
+  - The write calls gain two lines: a ticket log entry, and planning (add a wave to a lane, set
+    a wave's tickets). `{lane}` is a new placeholder.
 
 ### Changed
 
@@ -687,6 +714,25 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   makes 3". `hadron run start` prints it at the end of its one line,
   `...: lane HDN-L3 3/2 agents; warning: over agent cap 3/2 in lane HDN-L3`, and no longer on a
   second line.
+- **Wording of ignite's Lanes section** (HDN-32). A client that matches these lines by text
+  needs the new ones:
+  - The heading is `## Lanes (1 active)`, `## Lanes (1 active, 1 at the gate)` or, with something
+    to look at, `## Lanes (2 active; 1 STALE, 2 runs OVERDUE)`.
+  - A wave's deployed count reads `N of M merged tickets carry a deployed event` on every wave
+    line; it read `N of M merged tickets deployed` for a wave with a deploy record. When the
+    last deploy on record is not the one the events came from, the line says which the count
+    reflects: `(by an earlier deploy, last deployed v2 to production, 2h ago; the last deploy
+    FAILED and is not what this counts: see Last deploys)`.
+  - A rejected gate is at the head of its lane, after `Coordinator:`, as `GATE REJECTED: <gate>,
+    by <who> <age> ago (round N). The owner asks: <notes>`, and the lane's heading says
+    `(active, gate REJECTED)`.
+  - A closed wave says how many of its tickets are done (`closed, 3/3 done`).
+  - A ticket in review or merged whose latest milestone does not name its pull request ends
+    `; PR #61`.
+  - A run on a ticket nobody claimed reads `running, ticket not claimed (a run does not claim):
+    implementer (impl-b), 12 min`.
+  - In progress gives a ticket with a running run that run's clock (`running: implementer
+    (impl-c), 44 min`) in place of `claimed 43 min ago`, so one ticket has one age.
 
 ### Fixed
 

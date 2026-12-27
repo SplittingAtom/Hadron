@@ -143,14 +143,14 @@ func TestIgniteResumeDeployState(t *testing.T) {
 	ticket := r.inReview.DisplayID
 	r.event(t, ticket, "merged", map[string]any{"pr_number": 56, "commit_sha": "def5678"})
 	wantLines(t, r.briefing(t), "- "+ticket+" [status in_review, stage merged] Work in review: merged #56, 0 min ago; not deployed")
-	if got := r.briefing(t); !strings.Contains(got, r.second.DisplayID+" planned, 0/4 done, 0 of 1 merged ticket deployed, 3 not merged yet; ") {
+	if got := r.briefing(t); !strings.Contains(got, r.second.DisplayID+" planned, 0/4 done, 0 of 1 merged ticket carries a deployed event, 3 not merged yet; ") {
 		t.Errorf("a wave with merged work and no deploy does not say so:\n%s", section(got, "Lanes"))
 	}
 	r.event(t, ticket, "deployed", map[string]any{"deploy_id": "rev-11"})
-	wantLines(t, r.briefing(t), "- "+ticket+" [status in_review, stage deployed] Work in review: deployed rev-11, 0 min ago")
+	wantLines(t, r.briefing(t), "- "+ticket+" [status in_review, stage deployed] Work in review: deployed rev-11, 0 min ago; PR #56")
 	r.exec(t, `UPDATE ticket_events SET occurred_at = occurred_at - INTERVAL '20 minutes' WHERE ticket_id = $1`, r.inReview.ID)
 	r.event(t, ticket, "fix_round", map[string]any{"round": 1, "reason": "review"})
-	wantLines(t, r.briefing(t), "- "+ticket+" [status in_review, stage building] Work in review: fix_round 1, 0 min ago; deployed rev-11, 20 min ago")
+	wantLines(t, r.briefing(t), "- "+ticket+" [status in_review, stage building] Work in review: fix_round 1, 0 min ago; deployed rev-11, 20 min ago; PR #56")
 }
 
 // TestIgniteResumeCurrentWave is fault 1 past the failing case: which waves
@@ -183,7 +183,8 @@ func TestIgniteResumeCurrentWave(t *testing.T) {
 	r.exec(t, `UPDATE tickets SET status = 'ready' WHERE id = $1`, r.merged.ID)
 	lanes = section(r.briefing(t), "Lanes")
 	wantLines(t, lanes,
-		"Waves: "+w1+" closed; "+w2+" planned, 0/4 done; "+w3+" cancelled",
+		// A closed wave says how many done tickets it holds.
+		"Waves: "+w1+" closed, 1/2 done; "+w2+" planned, 0/4 done; "+w3+" cancelled",
 		"Unfinished in other waves:",
 		"- "+w1+" (closed): "+r.merged.DisplayID+" [ready]")
 	// Once an open wave takes it, it is listed there and nowhere else.
@@ -255,7 +256,7 @@ func TestIgniteAddressesWork(t *testing.T) {
 
 	briefing := r.briefing(t)
 	for _, pointer := range []string{"more: GET " + r.base + "/lanes/", "more: GET " + r.base + "/runs?", "more: GET " + r.base + "/decisions?",
-		"more: GET " + r.base + "/tickets?", "more: GET " + r.base + "/decisions?status=decided)", "is cut at a sentence", "To take it over",
+		"more: GET " + r.base + "/tickets?", "more: GET " + r.base + "/decisions?status=decided)", "is cut at a sentence", "then take it over",
 		// The read addresses of round 2, and how a run is ended.
 		"GET " + r.base + "/tickets/{id} ", "GET " + r.base + "/tickets/{id}/log;", "GET " + r.base + "/tickets/{id}/events ",
 		"GET " + r.base + "/decisions?ticket_id={id} ", "GET " + r.base + "/runs?lane=" + r.lane.DisplayID + "&status=running ",
@@ -412,8 +413,8 @@ func TestIgniteCoordinator(t *testing.T) {
 
 	// An old one: nobody is live, and the lane can be taken over.
 	age(2)
-	check("fresh-1", "Coordinator: coord-1, last write to the lane 31 min ago (it set Next); you asked as fresh-1. No coordinator appears to be live (no write for over 30 min). To take it over: "+r.takeOver(lane))
-	check("coord-1", "Coordinator: coord-1 (you), last write to the lane 31 min ago (it set Next). This lane is yours to carry on.")
+	check("fresh-1", "Coordinator: coord-1, last write to the lane 31 min ago (it set Next); you asked as fresh-1. "+r.staleElsewhere(lane))
+	check("coord-1", "Coordinator: coord-1 (you), last write to the lane 31 min ago (it set Next). STALE: no write for over 30 min, so the lane shows as stale to everyone else until its next write, which any write to it is. This lane is yours to carry on.")
 
 	// A heartbeat call after next was set is told apart from it. So is a
 	// run or an event of the lane, which the lane log does not hold either,
@@ -452,8 +453,8 @@ func TestIgniteCoordinator(t *testing.T) {
 
 	// None at all.
 	r.exec(t, `UPDATE lanes SET last_heartbeat_at = NULL WHERE id = $1`, r.lane.ID)
-	check("fresh-1", "Coordinator: fresh-1 (you), no write to the lane yet. This lane is yours to carry on.")
-	check("fresh-2", "Coordinator: fresh-1, no write to the lane yet; you asked as fresh-2. Nobody appears to be working on it. To take it over: "+r.takeOver(lane))
+	check("fresh-1", "Coordinator: fresh-1 (you), no write to the lane yet. STALE until its first write, which any write to the lane is. This lane is yours to carry on.")
+	check("fresh-2", "Coordinator: fresh-1, no write to the lane yet; you asked as fresh-2. "+r.neverWritten(lane))
 
 	// Reading the briefing is not a heartbeat.
 	var lanes laneView
@@ -729,7 +730,7 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 		// No wave is "current"; each count is of tickets done; a deploy is
 		// of the merged tickets only, and one read off ticket events with no
 		// deploy record says so.
-		"Waves: " + w0.DisplayID + " closed; " +
+		"Waves: " + w0.DisplayID + " closed, 1/1 done; " +
 			w1.DisplayID + " merged, 0/1 done, 1 of 1 merged ticket carries a deployed event " + byHand + "; " +
 			w2.DisplayID + " active, 2/3 done, 2 of 2 merged tickets carry a deployed event " + byHand + ", 1 not merged yet; " +
 			w3.DisplayID + " active, 0/4 done; " + w4.DisplayID + " planned, 0/7 done",
@@ -737,14 +738,14 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 		"Last deploys (open waves, and waves closed in the last 24h): " + w0.DisplayID + " (closed 0 min ago) rev-11 to production succeeded 0 min ago",
 		"Wave " + w1.DisplayID + ` "Ignite briefing", merged, awaiting close (1 ticket not done yet). 1 ticket, in order:`,
 		// Status and stage are labelled: in_review is a word of both.
-		"- " + briefing.DisplayID + " [status in_review, stage deployed] The briefing's lane section: deployed rev-10, 0 min ago",
+		"- " + briefing.DisplayID + " [status in_review, stage deployed] The briefing's lane section: deployed rev-10, 0 min ago; PR #61",
 		"Wave " + w2.DisplayID + ` "Schema", active. 3 tickets, in order:`,
 		"- " + schema.DisplayID + " [status done, stage deployed] Schema for deploys: deployed rev-10, 0 min ago",
 		"- " + buttons.DisplayID + " [status done, stage deployed] Status buttons: deployed rev-10, 0 min ago",
 		"- " + backups.DisplayID + " [status in_progress, stage building] Backups through the plugin: no milestone yet; running: implementer (impl-c), 44 min",
 		"Wave " + w3.DisplayID + ` "Deploys and gates", active. 4 tickets, in order:`,
 		"- " + deploys.DisplayID + " [status in_progress, stage building] Deploy records: no milestone yet; running: implementer (impl-a), 0 min",
-		"- " + gates.DisplayID + " [status ready, stage in_ci] Lane gates: pr_opened #63, 0 min ago; PR #63 https://example.com/pr/63; running: implementer (impl-b), 0 min; blocked by " + deploys.DisplayID,
+		"- " + gates.DisplayID + " [status ready, stage in_ci] Lane gates: pr_opened #63, 0 min ago; PR #63 https://example.com/pr/63; running, ticket not claimed (a run does not claim): implementer (impl-b), 0 min; blocked by " + deploys.DisplayID,
 		"- " + settings.DisplayID + " [status ready] Settings and thresholds: no milestone yet",
 		"- " + rules.DisplayID + " [status ready] " + rules.Title + ": no milestone yet",
 		// Every blocked ticket of the lane is here with what blocks it.
@@ -766,8 +767,12 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 	// The section's length is held. Round 2's build printed 31 lines for
 	// this lane; round 3 adds the seven of the write calls and the last
 	// deploys of the wave just closed, and drops the line that ended a run.
-	if n := len(strings.Split(lanes, "\n")); n != 38 {
-		t.Errorf("the Lanes section of the live shape has %d lines, want 38", n)
+	// HDN-32 adds two write calls (a ticket log entry, and planning a wave);
+	// nothing of stale, overdue or a gate is printed for a lane that has
+	// none of them.
+	t.Logf("the Lanes section of the live shape: %d lines, %d characters", len(strings.Split(lanes, "\n")), len(lanes))
+	if n := len(strings.Split(lanes, "\n")); n != 40 {
+		t.Errorf("the Lanes section of the live shape has %d lines, want 40", n)
 	}
 	if len(rules.Title) <= 70 {
 		t.Fatal("the long title of the test is no longer than the old limit")
@@ -787,15 +792,16 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 	if ready := section(got, "Ready now"); ready != wantReady {
 		t.Errorf("Ready now:\n%s\n\nwant:\n%s", ready, wantReady)
 	}
-	// The claim's time, called that: the run on the ticket started a minute
-	// earlier, and each line says which of the two it gives.
+	// One clock for a ticket that has a run: the run's, as on its line in
+	// the Lanes section. The claim came a minute later and is not shown; a
+	// ticket without a run says when it was claimed.
 	wantLines(t, section(got, "In progress"),
-		"- "+backups.DisplayID+" [in_progress] Backups through the plugin — impl-c, claimed 43 min ago, attempt 1"+mark(w2))
+		"- "+backups.DisplayID+" [in_progress] Backups through the plugin — impl-c, running: implementer (impl-c), 44 min, attempt 1"+mark(w2))
 	// Nine tickets are blocked: every one is listed, the lane's eight first
 	// and in the order of the plan.
 	wantBlocked := []string{
 		"## Blocked (finish the blockers first)",
-		"- " + gates.DisplayID + " Lane gates — blocked by " + deploys.DisplayID + mark(w3) + "; running: implementer (impl-b), 0 min",
+		"- " + gates.DisplayID + " Lane gates — blocked by " + deploys.DisplayID + mark(w3) + "; running, ticket not claimed (a run does not claim): implementer (impl-b), 0 min",
 	}
 	for _, ticket := range f.telemetry {
 		wantBlocked = append(wantBlocked, "- "+ticket.DisplayID+" "+ticket.Title+" — blocked by "+rules.DisplayID+mark(w4))
@@ -832,12 +838,12 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 	f.exec(t, `UPDATE tickets SET started_at = NOW() - INTERVAL '150 minutes' WHERE id = $1`, backups.ID)
 	got = f.briefingFor(t, "fresh-2")
 	wantLines(t, got,
-		"- "+settings.DisplayID+" [status ready] Settings and thresholds: no milestone yet; running: reviewer, 2h, and 1 more run",
+		"- "+settings.DisplayID+" [status ready] Settings and thresholds: no milestone yet; running, ticket not claimed (a run does not claim): reviewer, 2h, OVERDUE by 1h, and 1 more run",
 		// The ticket's log has an entry younger than the run, whoever wrote
 		// it: here the server, when the ticket was named as a blocker.
-		"- reviewer, model not recorded, "+settings.DisplayID+", running 2h, last sign 0 min ago: ticket log entry (progress), run "+over.ID,
+		"- reviewer, model not recorded, "+settings.DisplayID+", running 2h, OVERDUE by 1h (a run of role reviewer is due within 45 min), last sign 0 min ago: ticket log entry (progress), run "+over.ID,
 		lane.DisplayID+" is at its agent cap (5 running, cap 3): start none of its ready tickets until a run ends. The cap is the owner's to change, with an owner key.",
-		"- "+backups.DisplayID+" [in_progress] Backups through the plugin — impl-c, claimed 2h ago, attempt 1"+mark(w2))
+		"- "+backups.DisplayID+" [in_progress] Backups through the plugin — impl-c, running: implementer (impl-c), 44 min, attempt 1"+mark(w2))
 	if ready := section(got, "Ready now"); strings.Contains(ready, settings.DisplayID+" ") || !strings.Contains(ready, rules.DisplayID+" ") || strings.Contains(ready, "more: GET") {
 		t.Errorf("Ready now with a run on a ready ticket:\n%s", ready)
 	}
@@ -860,8 +866,8 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 		"Last deploys (open waves, and waves closed in the last 24h): "+w0.DisplayID+" (closed 0 min ago) rev-11 to production succeeded 0 min ago; "+
 			w1.DisplayID+" rev-11 to production succeeded 0 min ago",
 		"Wave "+w1.DisplayID+` "Ignite briefing", deployed, awaiting close (1 ticket not done yet). 1 ticket, in order:`,
-		"- "+briefing.DisplayID+" [status in_review, stage deployed] The briefing's lane section: deployed rev-11 to production, 0 min ago")
-	if !strings.Contains(lanes, "; "+w1.DisplayID+" deployed, 0/1 done, 1 of 1 merged ticket deployed; "+w2.DisplayID+" active, 2/3 done, 2 of 2 merged tickets carry a deployed event "+byHand+", 1 not merged yet; ") {
+		"- "+briefing.DisplayID+" [status in_review, stage deployed] The briefing's lane section: deployed rev-11 to production, 0 min ago; PR #61")
+	if !strings.Contains(lanes, "; "+w1.DisplayID+" deployed, 0/1 done, 1 of 1 merged ticket carries a deployed event; "+w2.DisplayID+" active, 2/3 done, 2 of 2 merged tickets carry a deployed event "+byHand+", 1 not merged yet; ") {
 		t.Errorf("a wave with a deploy record says which deploy twice, or one without does not say where its count comes from:\n%s", lanes)
 	}
 	// A wave that closed more than a day ago leaves the line, and a

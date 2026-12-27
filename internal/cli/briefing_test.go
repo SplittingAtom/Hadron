@@ -10,7 +10,7 @@ import (
 
 var (
 	// A command of the Lanes section ends at a ")" or a ";", or with its line.
-	briefingLaneCommand = regexp.MustCompile(`(?m)hadron ((?:lane|wave|hb|run|ticket|event|decision|deploy|close) [^);\n]*)(?:[);]|$)`)
+	briefingLaneCommand = regexp.MustCompile(`(?m)hadron ((?:lane|wave|hb|run|ticket|event|log|decision|deploy|close) [^);\n]*)(?:[);]|$)`)
 	reminderCommand     = regexp.MustCompile(`\| hadron ([a-z]+)`)
 	reminderLaneWords   = regexp.MustCompile(`\(hadron ([a-z, ]+)\)`)
 )
@@ -37,7 +37,10 @@ func TestBriefingCommandsRun(t *testing.T) {
 	// planned, to be cancelled; and the fourth is made and merged when the
 	// command that closes {wave} is reached, so the lane's line is not about
 	// that one.
-	first, second, third, fourth := lane+"-W1", lane+"-W2", lane+"-W3", lane+"-W4"
+	// The printed `wave plan` adds the fourth, which the printed `wave set`
+	// puts a ticket in; the wave closed by the {wave} command is the fifth.
+	first, second, third, planned, fourth := lane+"-W1", lane+"-W2", lane+"-W3", lane+"-W4", lane+"-W5"
+	toPlan := in.newTicket("ready").DisplayID
 	for _, name := range []string{"First", "Second", "Third"} {
 		in.ok(cmdWave, "plan", lane, name)
 	}
@@ -72,13 +75,15 @@ func TestBriefingCommandsRun(t *testing.T) {
 	for _, m := range briefingLaneCommand.FindAllStringSubmatch(lanes, -1) {
 		words := strings.Fields(m[1])
 		name := words[0]
-		if name != "hb" && name != "ticket" && name != "event" && name != "close" {
+		if name != "hb" && name != "ticket" && name != "event" && name != "close" && name != "log" {
 			name = strings.Join(words[:2], " ")
 		}
 		ran = append(ran, name)
 		// The placeholders a reader fills in; "..." is sent as it is.
-		fill := map[string]string{"<your id>": "fresh-1", "{id}": ticket, "{ticket}": ticket, "{run}": run, "{deploy}": deploy}
+		fill := map[string]string{"<your id>": "fresh-1", "{id}": ticket, "{ticket}": ticket, "{run}": run, "{deploy}": deploy, "{lane}": lane}
 		switch name {
+		case "wave set":
+			fill["{wave}"], fill["{ticket}"] = planned, toPlan
 		case "wave start", "wave merged", "deploy start":
 			fill["{wave}"] = second
 		case "wave close":
@@ -123,7 +128,7 @@ func TestBriefingCommandsRun(t *testing.T) {
 		}
 	}
 	if got, want := strings.Join(ran, "; "), "lane edit; wave close; lane show; lane log; run ls; lane next; hb; "+
-		"event; run start; run end; wave start; wave merged; wave close; wave cancel; deploy start; deploy finish; close; "+
+		"event; log; wave plan; wave set; run start; run end; wave start; wave merged; wave close; wave cancel; deploy start; deploy finish; close; "+
 		"ticket; event; decision ls"; got != want {
 		t.Errorf("commands of the Lanes section: %s\nwant: %s\n%s", got, want, lanes)
 	}
@@ -142,7 +147,7 @@ func TestBriefingCommandsRun(t *testing.T) {
 	for _, w := range plan.Waves {
 		statuses = append(statuses, w.Status)
 	}
-	if got := strings.Join(statuses, " "); got != "closed deployed cancelled closed" {
+	if got := strings.Join(statuses, " "); got != "closed deployed cancelled planned closed" {
 		t.Errorf("the waves after the printed commands: %s", got)
 	}
 	var runs struct {
@@ -176,4 +181,38 @@ func TestBriefingCommandsRun(t *testing.T) {
 			t.Errorf("the reminders name `hadron %s`, which the CLI does not have", word)
 		}
 	}
+}
+
+// TestBriefingGateCommandsRun is HDN-32 for the CLI: the commands the
+// briefing prints for a lane at its gate run as printed, and the one that
+// takes the submission back returns the lane to active.
+func TestBriefingGateCommandsRun(t *testing.T) {
+	in := newInstance(t)
+	lane := in.newLane("At the gate", "--coordinator=coord-1")
+	in.ok(cmdLane, "start", lane)
+	gate := lane + "-G1"
+	in.ok(cmdGate, "new", lane, "Ready")
+	in.ok(cmdGate, "submit", gate, "--evidence=all merged")
+
+	var doc struct {
+		Content string `json:"content"`
+	}
+	in.get("/ignite?agent=fresh-1", &doc)
+	_, lanes, found := strings.Cut(doc.Content, "\n## Lanes (0 active, 1 at the gate)")
+	lanes, _, _ = strings.Cut(lanes, "\n## ")
+	if !found {
+		t.Fatalf("the briefing has no lane at its gate:\n%s", doc.Content)
+	}
+	var ran []string
+	for _, m := range regexp.MustCompile(`\(hadron ((?:gate|lane) [^)]*)\)`).FindAllStringSubmatch(lanes, -1) {
+		args := strings.Fields(m[1])
+		cmd := map[string]command{"gate": cmdGate, "lane": cmdLane}[args[0]]
+		in.ok(cmd, args[1:]...)
+		ran = append(ran, strings.Join(args[:2], " "))
+	}
+	if got := strings.Join(ran, "; "); got != "gate withdraw; gate show; lane show" {
+		t.Errorf("the lane at its gate printed the commands: %s", got)
+	}
+	contains(t, in.ok(cmdLane, "show", lane), "lane "+lane, "active")
+	contains(t, in.ok(cmdGate, "show", gate), "gate "+gate+" open")
 }

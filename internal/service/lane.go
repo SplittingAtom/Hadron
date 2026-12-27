@@ -300,6 +300,9 @@ func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req mod
 			return nil, err
 		}
 		update.Coordinator = &coordinator
+		if coordinator != lane.Coordinator {
+			update.CoordinatorEntry = coordinatorEntry(lane, coordinator, caller.Actor)
+		}
 	}
 	if err := s.checkSpec(ctx, lane.ProjectID, req.SpecID); err != nil {
 		return nil, err
@@ -324,6 +327,26 @@ func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req mod
 		return updated, err
 	}
 	return s.setRequiredGate(ctx, lane, required)
+}
+
+// coordinatorEntry is the lane log entry of a change of coordinator: a lane
+// taken over, handed on, or left with nobody named. It is a status entry
+// with metadata.event coordinator_changed, which the activity feed shows.
+func coordinatorEntry(lane *models.Lane, to, actor string) *models.LaneLogEntry {
+	name := func(who string) string {
+		if who == "" {
+			return "nobody"
+		}
+		return who
+	}
+	return &models.LaneLogEntry{
+		LaneID:  lane.ID,
+		Kind:    models.LaneLogKindStatus,
+		Message: fmt.Sprintf("Coordinator of lane %s changed from %s to %s", lane.DisplayID, name(lane.Coordinator), name(to)),
+		Metadata: withActor(actor, map[string]any{
+			"event": models.LaneEventCoordinatorChanged, "from": lane.Coordinator, "to": to,
+		}),
+	}
 }
 
 // withActor returns the metadata of a server-written log entry: the fields

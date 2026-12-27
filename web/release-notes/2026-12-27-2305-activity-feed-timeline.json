@@ -1,0 +1,6 @@
+{
+  "title": "Agent Activity shows runs, milestones and lane events",
+  "summary": "The feed now lists agent runs with role and model, milestones, gates, deploys and coordinator changes, folds a burst on one ticket into one row, and flags stale lanes and overdue runs at the top.",
+  "area": "Analytics",
+  "icon": "bell"
+}
