@@ -83,7 +83,7 @@ Usage: hadron <command> [args]
 
 Server commands:
   serve                     Start the API server
-  migrate <up|down>         Run database migrations
+  migrate <up|down|status>  Run database migrations; down reverses one (see: hadron migrate)
   mcp-server                Start the MCP server
   keys create               Create an API key on the server, such as a project's first owner key
 
