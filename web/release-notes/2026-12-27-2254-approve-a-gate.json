@@ -1,0 +1,7 @@
+{
+  "title": "Approve or reject a gate from the lane's page",
+  "summary": "A gate waiting for the owner has Approve and Reject on its lane's Gate tab, and is listed first on the Lanes page. Deciding asks for the owner key, which is kept only in the tab's memory and is forgotten on reload.",
+  "area": "Lanes",
+  "link": "/docs/lanes",
+  "icon": "question"
+}

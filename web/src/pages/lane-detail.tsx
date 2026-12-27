@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { Loading } from "@/components/shared/loading";
 import { GateStatusBadge, LaneStatusBadge, StaleFlag } from "@/components/lanes/badges";
+import { GateDecision } from "@/components/lanes/gate-decision";
 import { GatePanel } from "@/components/lanes/gate-panel";
 import { LaneDecisions } from "@/components/lanes/lane-decisions";
 import { LaneFacts, LaneNext } from "@/components/lanes/lane-facts";
@@ -13,9 +14,10 @@ import { LaneLog } from "@/components/lanes/lane-log";
 import { LanePlan } from "@/components/lanes/lane-plan";
 import { LaneRuns } from "@/components/lanes/lane-runs";
 import { LaneTelemetry } from "@/components/telemetry/telemetry";
-import { useLane, useLiveDecisions, useRuns } from "@/hooks/use-lanes";
+import { AgentCapEditor } from "@/components/shared/agent-cap-editor";
+import { useLane, useLiveDecisions, useRuns, useSetLaneAgentCap } from "@/hooks/use-lanes";
 import { ApiError } from "@/lib/api";
-import { currentGate, gateStatusLabel, laneDecisions } from "@/lib/lanes";
+import { currentGate, gateStatusLabel, isOpenLane, laneDecisions } from "@/lib/lanes";
 import type { AgentRun, Decision, LaneDetail } from "@/lib/types";
 
 // What every tab of the lane page is given: the lane as read, and the runs
@@ -84,8 +86,8 @@ const laneTabs: LaneTab[] = [
   },
 ];
 
-// The lane's gates, read only. GatePanel takes the controls of a page that
-// lets the owner decide as its `actions`; this page passes none.
+// The lane's gates, the latest first, each with the owner's controls: Approve
+// and Reject for a submitted gate, which ask for the owner key.
 function LaneGates({ slug, lane }: { slug: string; lane: LaneDetail }) {
   const gates = lane.gates ?? [];
   if (gates.length === 0) {
@@ -101,7 +103,12 @@ function LaneGates({ slug, lane }: { slug: string; lane: LaneDetail }) {
   return (
     <div className="space-y-4">
       {[...gates].reverse().map((gate) => (
-        <GatePanel key={gate.id} slug={slug} gate={gate} />
+        <GatePanel
+          key={gate.id}
+          slug={slug}
+          gate={gate}
+          actions={<GateDecision slug={slug} lane={lane} gate={gate} />}
+        />
       ))}
     </div>
   );
@@ -109,7 +116,9 @@ function LaneGates({ slug, lane }: { slug: string; lane: LaneDetail }) {
 
 // LaneDetailPage is one lane: what it is for and where it stands, then its
 // plan, its runs, its log, its gate and its decisions, each in a tab. It
-// only reads. Lanes are coordinated through the API and the command line.
+// reads, except for what is the owner's: deciding a submitted gate and
+// changing the agent cap, each with the owner key. Everything else about a
+// lane is coordinated through the API and the command line.
 export function LaneDetailPage() {
   const { slug, laneId } = useParams<{ slug: string; laneId: string }>();
   const [search, setSearch] = useSearchParams();
@@ -117,6 +126,7 @@ export function LaneDetailPage() {
   // A lane that could not be read has no runs to ask for.
   const runs = useRuns(slug!, { lane: laneId! }, !lane.error);
   const decisions = useLiveDecisions(slug!);
+  const capMutation = useSetLaneAgentCap(slug!);
   const back = (
     <Link
       to={`/projects/${slug}/lanes`}
@@ -200,6 +210,18 @@ export function LaneDetailPage() {
             openDecisions={about?.filter((d) => d.status === "open").length}
           />
           <LaneNext lane={detail} />
+          {isOpenLane(detail.status) && (
+            <div className="text-sm">
+              <span className="font-medium">Agent cap: </span>
+              <span className="mr-2 tabular-nums">{detail.agent_cap}</span>
+              <AgentCapEditor
+                slug={slug!}
+                what={`lane ${detail.display_id}`}
+                current={detail.agent_cap}
+                save={(cap) => capMutation.mutateAsync({ laneId: detail.id, cap })}
+              />
+            </div>
+          )}
         </CardContent>
       </Card>
 

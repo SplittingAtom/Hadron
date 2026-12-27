@@ -145,11 +145,13 @@ describe("the ticket page's status buttons", () => {
   it.each(closedTicketStatuses)(
     "offers a %s ticket no move, and says how it is reopened",
     async (status) => {
-      show({ [GET]: ticket({ status }) });
+      const server = show({ [GET]: ticket({ status }) });
       expect(await moves()).toEqual([]);
-      // Reopening is not a move: it takes an owner key, which the page has not.
-      expect(screen.getByRole("note").textContent).toContain("hadron reopen HDN-1");
-      expect(screen.queryByRole("button", { name: /reopen/i })).toBeNull();
+      // Reopening is not a move: it takes an owner key, which the notice asks for.
+      const note = screen.getByRole("note");
+      expect(note.textContent).toContain("hadron reopen HDN-1");
+      expect(within(note).getByRole("button", { name: "Reopen..." })).toBeTruthy();
+      expect(server.calls.filter((c) => c.method !== "GET")).toEqual([]);
     },
   );
 

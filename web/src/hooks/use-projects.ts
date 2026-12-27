@@ -67,3 +67,13 @@ export function useDeleteKey(slug: string) {
       qc.invalidateQueries({ queryKey: ["projects", slug, "keys"] }),
   });
 }
+
+// The owner's change to the agent cap of new lanes, sent with the owner key
+// the tab holds.
+export function useSetDefaultAgentCap(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (cap: number) => projects.setDefaultAgentCap(slug, cap),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
+  });
+}
