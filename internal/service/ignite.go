@@ -93,7 +93,13 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 				you = " (you)"
 			}
 			line := fmt.Sprintf("%s [%s] %s — %s%s", ticketRef(&t), t.Status, t.Title, t.AssignedTo, you)
-			if t.StartedAt != nil {
+			switch {
+			case t.StartedAt == nil:
+			case lanes.active():
+				// The Lanes section counts in "min": so does this, so that a
+				// claim and its run read alike.
+				line += fmt.Sprintf(", started %s ago, attempt %d", waited(now, *t.StartedAt), t.Attempts)
+			default:
 				line += fmt.Sprintf(", started %s, attempt %d", ago(now, *t.StartedAt), t.Attempts)
 			}
 			line += lanes.mark(t.ID)
@@ -102,7 +108,7 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	}
 
 	if lanes.active() {
-		if err := s.writeReadyWithLanes(ctx, &b, project, lanes); err != nil {
+		if err := s.writeReadyWithLanes(ctx, &b, project, lanes, now); err != nil {
 			return "", err
 		}
 	} else if err := s.writeReady(ctx, &b, project); err != nil {
@@ -121,7 +127,12 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 			if ref == "" {
 				ref = t.ID.String()[:8]
 			}
-			fmt.Fprintf(&b, "- %s %s — blocked by %s%s\n", ref, t.Title, strings.Join(t.BlockerRefs, ", "), lanes.mark(t.ID))
+			line := fmt.Sprintf("%s %s — blocked by %s%s", ref, t.Title, strings.Join(t.BlockerRefs, ", "), lanes.mark(t.ID))
+			// Blocked, and worked on all the same: the run says by whom.
+			if run := lanes.runMark(t.ID, now); run != "" {
+				line += "; " + run
+			}
+			fmt.Fprintf(&b, "- %s\n", line)
 		}
 	}
 
@@ -163,10 +174,23 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	if err != nil {
 		return "", fmt.Errorf("list in-review: %w", err)
 	}
-	if len(inReview) > 0 {
+	switch {
+	case len(inReview) == 0:
+	case lanes.active():
+		// A lane's ticket in review is its coordinator's to close, not a
+		// human's to look at.
+		fmt.Fprintf(&b, "\n## In review (%d)\n", reviewTotal)
+		for _, t := range inReview {
+			if mark := lanes.marks[t.ID]; mark != "" {
+				fmt.Fprintf(&b, "- %s %s — in review (%s): the lane's coordinator closes it\n", ticketRef(&t), t.Title, mark)
+			} else {
+				fmt.Fprintf(&b, "- %s %s — awaiting human\n", ticketRef(&t), t.Title)
+			}
+		}
+	default:
 		fmt.Fprintf(&b, "\n## In review, awaiting human (%d)\n", reviewTotal)
 		for _, t := range inReview {
-			fmt.Fprintf(&b, "- %s %s%s\n", ticketRef(&t), t.Title, lanes.mark(t.ID))
+			fmt.Fprintf(&b, "- %s %s\n", ticketRef(&t), t.Title)
 		}
 	}
 
@@ -233,16 +257,21 @@ func (s *IgniteService) writeReady(ctx context.Context, b *strings.Builder, proj
 
 // writeReadyWithLanes writes the ready queue of a project with an active
 // lane. What to do next is the lane's Next line, so the queue says so, and
-// it keeps apart the lanes' tickets, the tickets outside any lane, and the
-// gates, which are the owner's to approve and not work to pick up.
-func (s *IgniteService) writeReadyWithLanes(ctx context.Context, b *strings.Builder, project *models.Project, lanes *laneBriefing) error {
+// it keeps apart the lanes' tickets, the tickets in no wave of a lane, and
+// the gates, which are the owner's to approve and not work to pick up. A
+// ticket that has a running run is being worked on, claimed or not, so it is
+// not offered; and a lane at its agent cap says its tickets wait.
+func (s *IgniteService) writeReadyWithLanes(ctx context.Context, b *strings.Builder, project *models.Project, lanes *laneBriefing, now time.Time) error {
 	ready, readyTotal, err := s.ticketRepo.ListReadyUnblocked(ctx, project.ID, igniteReadyScan)
 	if err != nil {
 		return fmt.Errorf("list ready: %w", err)
 	}
 	var inLane, outside, gates []models.Ticket
+	running := 0
 	for _, t := range ready {
 		switch {
+		case lanes.runMark(t.ID, now) != "":
+			running++
 		case hasLabel(&t, gateLabel):
 			gates = append(gates, t)
 		case lanes.inOpenWave[t.ID] > 0:
@@ -256,7 +285,14 @@ func (s *IgniteService) writeReadyWithLanes(ctx context.Context, b *strings.Buil
 	sort.SliceStable(inLane, func(i, j int) bool { return lanes.inOpenWave[inLane[i].ID] < lanes.inOpenWave[inLane[j].ID] })
 	b.WriteString("\n## Ready now (unblocked)\n" +
 		"A lane is active: what to do next is its `Next:` line above, not the top of this list.\n")
-	shown := 0
+	for i := range lanes.lanes {
+		if l := &lanes.lanes[i]; lanes.atCap(l) {
+			fmt.Fprintf(b, "%s is at its agent cap (%d running, cap %d): start none of its ready tickets until a run ends.\n",
+				l.DisplayID, len(lanes.runs[l.ID]), l.AgentCap)
+		}
+	}
+	// A ticket with a running run is in its wave's list above, not here.
+	shown := running
 	group := func(heading, none string, tickets []models.Ticket, line func(*models.Ticket) string) {
 		if len(tickets) == 0 {
 			if none != "" {
@@ -277,7 +313,7 @@ func (s *IgniteService) writeReadyWithLanes(ctx context.Context, b *strings.Buil
 		return fmt.Sprintf("%s [%s/%s] %s%s", ticketRef(t), t.Priority, t.TicketType, t.Title, lanes.mark(t.ID))
 	}
 	group("In a lane's waves, in wave order:", "In a lane's waves: nothing is ready.", inLane, work)
-	group("Outside any lane (not the lane's next step):", "", outside, work)
+	group("In no wave of an active lane:", "", outside, work)
 	group("Gates (label `gate`): the owner's to approve, not work to claim:", "", gates, func(t *models.Ticket) string {
 		return fmt.Sprintf("%s %s%s", ticketRef(t), t.Title, lanes.mark(t.ID))
 	})

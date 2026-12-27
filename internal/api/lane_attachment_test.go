@@ -412,7 +412,7 @@ func TestIgniteCountsOfOneAreSingular(t *testing.T) {
 
 	briefing := f.briefing(t)
 	wantLines(t, section(briefing, "Lanes"),
-		"Current wave "+wave.DisplayID+` "only", active, 1 ticket in order:`,
+		"Wave "+wave.DisplayID+` "only", active. 1 ticket, in order:`,
 		"Running: 1 run (agent cap 2)",
 	)
 	wantLines(t, section(briefing, "Active specs"), `- "A spec of one ticket" (approved) — 0/1 ticket done`)
@@ -423,7 +423,7 @@ func TestIgniteCountsOfOneAreSingular(t *testing.T) {
 	f.startRun(t, map[string]any{"ticket": more.DisplayID})
 	briefing = f.briefing(t)
 	wantLines(t, section(briefing, "Lanes"),
-		"Current wave "+wave.DisplayID+` "only", active, 2 tickets in order:`,
+		"Wave "+wave.DisplayID+` "only", active. 2 tickets, in order:`,
 		"Running: 2 runs (agent cap 2)",
 	)
 	wantLines(t, section(briefing, "Active specs"), `- "A spec of one ticket" (approved) — 0/2 tickets done`)

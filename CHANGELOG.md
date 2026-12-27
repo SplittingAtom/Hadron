@@ -54,6 +54,33 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - **Workflow reminders** give each call as REST, CLI and MCP tool, and say lanes have none.
   A client that parses the Lanes section must follow the new lines; "The briefing" in
   `GET /api/v1/agent-api` describes each.
+
+  A second resume test, on a lane with three waves open at once, changed these lines again:
+  - **`Next:` is printed whole** up to 2000 characters, cut at a sentence beyond that as the
+    goal is. It used to stop at 300, which hid the step that mattered.
+  - **No wave is "current".** Each wave shown ticket by ticket is headed by its status and
+    what it waits for: `Wave HDN-L2-W1 "Ignite briefing", merged, awaiting close (1 ticket not
+    done yet). 1 ticket, in order:`. `Waves:` counts tickets done (`0/1 done`, cancelled ones
+    apart) where it said `finished`, and says of deploys `2 of 2 merged tickets deployed (last
+    deployed rev-10, 11 min ago), 1 not merged yet` where a deploy of part of a wave read as a
+    deploy of all of it.
+  - **A running run shows on its ticket**: `running: implementer (impl-2), 21 min` in the
+    wave's list and under Blocked, since a run does not claim and a ticket can be `ready`, or
+    blocked, with one. Such a ticket is not offered in Ready now. A ticket not yet merged
+    shows its pull request, from its `pr_opened` event.
+  - **Each running run carries its id** and its ticket's pull request number, and a line
+    gives the call and the command that end a run.
+  - **`Decided since Next: was said`** lists the decisions about the lane or a ticket of its
+    waves whose answer was recorded after `next` was last set, newest first, at most 5.
+  - **Read addresses**: the lane's running runs, and a ticket, its log, its events and the
+    decisions about it, with the project filled in and `{id}` for the ticket, each with its
+    CLI command where there is one.
+  - **Ready now** says when a lane is at or over its agent cap, and heads the other tickets
+    `In no wave of an active lane:`. **In review** is headed `In review (n)` with a lane
+    active, and says `in review (lane HDN-L2, wave HDN-L2-W1): the lane's coordinator closes
+    it` or `awaiting human`.
+  - Titles are whole up to 160 characters (70 before), and a claim and a run count time the
+    same way (`21 min`, `3h`).
 - **Status `cancelled`, and `closed_at` / `closed_by` on every ticket** (HDN-56). `transition`
   to `cancelled` needs a `reason`. Entering `done` or `cancelled` sets `closed_at` and
   `closed_by`; tickets already done get `closed_at` from their last update. A cancelled
