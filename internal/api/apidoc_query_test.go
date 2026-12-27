@@ -26,7 +26,7 @@ func TestOpenAPIQueryParametersAreTheOnesTheServerAccepts(t *testing.T) {
 	for _, rt := range Routes(router) {
 		var want []string
 		for _, allowed := range handlers.QueryParams[rt.Key()] {
-			if !handlers.DeferredTicketFilter(allowed.Name) {
+			if !deferredParam(rt.Key(), allowed.Name) {
 				want = append(want, allowed.Name)
 			}
 		}

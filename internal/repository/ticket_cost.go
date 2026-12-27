@@ -26,11 +26,9 @@ func (r *TicketRepo) AddCost(ctx context.Context, projectID, ticketID uuid.UUID,
 		return nil, err
 	}
 
-	cost := &models.AgentCost{}
-	if len(current) > 0 {
-		if err := json.Unmarshal(current, cost); err != nil {
-			return nil, err
-		}
+	cost, err := decodeCost(current)
+	if err != nil {
+		return nil, err
 	}
 	cost.Add(report)
 

@@ -257,6 +257,9 @@ func TestAuthMatrix(t *testing.T) {
 		{"tickets", http.MethodPost, base + "/tickets/bulk/close", func() map[string]any {
 			return map[string]any{"tickets": []string{ticketID}, "summary": "s", "commit_sha": "c", "pr_url": "https://example.com/pull/1"}
 		}},
+		{"runs", http.MethodPost, base + "/runs", func() map[string]any {
+			return map[string]any{"role": "chore", "label": "started by the auth matrix", "ticket": ticketID}
+		}},
 	}
 
 	covered := map[string]bool{}

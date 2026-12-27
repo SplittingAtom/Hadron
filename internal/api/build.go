@@ -29,6 +29,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	memoryRepo := repository.NewMemoryRepo(pool)
 	suggestionRepo := repository.NewSuggestionRepo(pool)
 	activityRepo := repository.NewActivityRepo(pool)
+	runRepo := repository.NewAgentRunRepo(pool)
 	decisionRepo := repository.NewDecisionRepo(pool)
 	laneRepo := repository.NewLaneRepo(pool)
 	waveRepo := repository.NewWaveRepo(pool)
@@ -40,6 +41,8 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	ticketSvc := service.NewTicketService(ticketRepo, projectRepo, execLogRepo)
 	analyticsSvc := service.NewAnalyticsService(analyticsRepo)
 	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo, memoryRepo)
+	runSvc := service.NewAgentRunService(runRepo, repository.NewLaneRepo(pool), repository.NewWaveRepo(pool),
+		repository.NewLaneLogRepo(pool), ticketRepo)
 	decisionSvc := service.NewDecisionService(decisionRepo, ticketSvc, specRepo, execLogRepo)
 	laneSvc := service.NewLaneService(laneRepo, waveRepo, laneLogRepo, ticketRepo, decisionRepo)
 	ticketSvc.PlaceInWaves(laneSvc)
@@ -68,6 +71,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		VersionHandler:    handlers.NewVersionHandler(),
 		ReadyHandler:      handlers.NewReadyHandler(pool),
 		EventHandler:      handlers.NewTicketEventHandler(ticketEventSvc, ticketSvc),
+		RunHandler:        handlers.NewRunHandler(runSvc),
 		StaticFS:          staticFS,
 	})
 }

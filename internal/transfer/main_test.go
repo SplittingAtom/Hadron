@@ -412,6 +412,10 @@ func seedLanes(t *testing.T, pool *pgxpool.Pool, projectID, specID, parent, chil
 	must(runs.Create(ctx, project, run))
 	must(runs.Create(ctx, project, &models.AgentRun{Role: models.RunRoleReviewer, ParentRunID: &run.ID,
 		ResumedFrom: &run.ID, Status: models.RunStatusSucceeded, Outcome: "approved"}))
+	// Ending a run of a ticket that also has a cost report leaves the ticket
+	// with both parts of a cost, reported and runs, to carry across.
+	_, err = runs.End(ctx, project, run.ID, models.RunStatusSucceeded, "merged", repository.AgentRunChange{})
+	must(err)
 
 	events := repository.NewTicketEventRepo(pool)
 	_, err = events.Create(ctx, &models.TicketEvent{TicketID: parentID, LaneID: &lane.ID, WaveID: &open.ID, RunID: &run.ID,
