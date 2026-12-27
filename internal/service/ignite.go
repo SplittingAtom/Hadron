@@ -11,11 +11,20 @@ import (
 )
 
 // IgniteService produces a compact session-orientation briefing for agents:
-// current work, the ready queue, blocked work, and recent completions.
+// the active lanes, the open decisions, current work, the ready queue,
+// blocked work, and recent completions.
 type IgniteService struct {
 	ticketRepo    *repository.TicketRepo
 	analyticsRepo *repository.AnalyticsRepo
 	memoryRepo    *repository.MemoryRepo
+
+	// Set by WithLanes and WithDecisions. Without them the briefing has no
+	// Lanes and no Open decisions section.
+	laneRepo     *repository.LaneRepo
+	waveRepo     *repository.WaveRepo
+	runRepo      *repository.AgentRunRepo
+	eventRepo    *repository.TicketEventRepo
+	decisionRepo *repository.DecisionRepo
 }
 
 func NewIgniteService(ticketRepo *repository.TicketRepo, analyticsRepo *repository.AnalyticsRepo, memoryRepo *repository.MemoryRepo) *IgniteService {
@@ -49,6 +58,19 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 			fmt.Fprintf(&b, "- %s\n", strings.ReplaceAll(m.Body, "\n", " "))
 		}
 	}
+
+	// Open questions are read once: the Lanes section names each lane's, and
+	// the Open decisions section lists them all.
+	var openDecisions []models.Decision
+	if s.decisionRepo != nil {
+		if openDecisions, err = s.decisionRepo.ListOpen(ctx, project.ID); err != nil {
+			return "", fmt.Errorf("list open decisions: %w", err)
+		}
+	}
+	if err := s.writeLanes(ctx, &b, project, openDecisions, now); err != nil {
+		return "", err
+	}
+	writeOpenDecisions(&b, openDecisions, now)
 
 	// In-progress work, the agent's own first.
 	inProgress, _, err := s.ticketRepo.List(ctx, project.ID,

@@ -123,6 +123,10 @@ type Ticket struct {
 	// References are the tickets named by display id in the ticket's text.
 	// Only GET /tickets/{id} fills them in.
 	References []TicketReference `json:"references,omitempty"`
+	// Decisions are the current decisions, open and decided, that bear on the
+	// ticket: those about the ticket, about its spec, and about a lane it is
+	// in. Only GET /tickets/{id} fills them in.
+	Decisions []TicketDecision `json:"decisions,omitempty"`
 
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 

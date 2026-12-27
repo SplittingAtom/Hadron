@@ -337,10 +337,12 @@ var routeDocs = map[string]routeDoc{
 
 	// Briefing and memories.
 	"GET " + projectPath + "/ignite": {
-		Summary:     "The session briefing, as Markdown in data.content",
-		Description: "Project memories, the caller's work in progress, the ready queue, blocked work and recent completions.",
-		Query:       []openapi.Param{{Name: "agent", Description: "The agent asking, so the briefing can show its own work in progress."}},
-		Data:        typeOf[models.Briefing](),
+		Summary: "The session briefing, as Markdown in data.content",
+		Description: "Project memories, the active lanes, the open decisions, the caller's work in progress, the ready queue, blocked work and recent completions. " +
+			"The Lanes section has, for each active lane, its goal, its waves, the current wave's tickets with the latest milestone of each, the running runs, next and the minutes since the last heartbeat; a project with no active lane has no such section. " +
+			"The Open decisions section lists the questions nobody has answered, with what each is about, its options and how long it has waited; it is left out when there are none.",
+		Query: []openapi.Param{{Name: "agent", Description: "The agent asking, so the briefing can show its own work in progress."}},
+		Data:  typeOf[models.Briefing](),
 	},
 	"POST " + projectPath + "/memories": {
 		Summary: "Store a memory: one durable fact, shown in every later briefing",
@@ -563,9 +565,11 @@ var routeDocs = map[string]routeDoc{
 		Data: typeOf[models.TicketSearchResponse](),
 	},
 	"GET " + ticketPath: {
-		Summary:     "Get a ticket",
-		Description: "The only ticket read that carries references: the tickets its text names by display id.",
-		Data:        ticketType,
+		Summary: "Get a ticket",
+		Description: "The only ticket read that carries references, the tickets its text names by display id, and decisions: " +
+			"every current decision, open and decided, about the ticket, about its spec, or about a lane that has the ticket in a wave that was not cancelled, oldest first. " +
+			"Each says in about which of the three it is about. This is what an agent reads before it starts a ticket, so it holds every decision that bears on the work.",
+		Data: ticketType,
 	},
 	"PATCH " + ticketPath: {
 		Summary:     "Change a ticket's fields",

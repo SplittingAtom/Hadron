@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
 )
@@ -470,6 +471,35 @@ func (s *DecisionService) CountOpen(ctx context.Context, projectID uuid.UUID) (i
 // ticket's brief shows them.
 func (s *DecisionService) ListForTicket(ctx context.Context, projectID, ticketID uuid.UUID) ([]models.Decision, error) {
 	return s.repo.ListForTicket(ctx, projectID, ticketID)
+}
+
+// AttachToTicket sets t.Decisions to the decisions ListForTicket returns for
+// the ticket, each marked with what it is about, so that reading a ticket
+// is enough to know every decision that bears on it.
+//
+// A schema migrated down past the decisions has none to attach, and the
+// ticket stays readable there.
+func (s *DecisionService) AttachToTicket(ctx context.Context, projectID uuid.UUID, t *models.Ticket) error {
+	decisions, err := s.repo.ListForTicket(ctx, projectID, t.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "42P01" { // undefined_table
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	t.Decisions = make([]models.TicketDecision, len(decisions))
+	for i, d := range decisions {
+		about := models.DecisionAboutLane
+		switch {
+		case d.TicketID != nil:
+			about = models.DecisionAboutTicket
+		case d.SpecID != nil:
+			about = models.DecisionAboutSpec
+		}
+		t.Decisions[i] = models.TicketDecision{Decision: d, About: about}
+	}
+	return nil
 }
 
 // ListForLane returns a lane's current decisions of one status, or of both

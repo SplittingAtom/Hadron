@@ -1,0 +1,346 @@
+package api_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// briefing reads the project's ignite briefing.
+func (f *laneFixture) briefing(t *testing.T) string {
+	t.Helper()
+	var doc struct {
+		Content string `json:"content"`
+	}
+	f.do(http.MethodGet, "/ignite?agent=tester", nil).expectStatus(t, http.StatusOK).decodeData(t, &doc)
+	return doc.Content
+}
+
+// section returns one "## " section of a briefing, heading included, or ""
+// when the briefing has no section whose heading starts with title.
+func section(briefing, title string) string {
+	start := strings.Index(briefing, "\n## "+title)
+	if start < 0 {
+		return ""
+	}
+	rest := briefing[start+1:]
+	if end := strings.Index(rest, "\n## "); end >= 0 {
+		rest = rest[:end]
+	}
+	return strings.TrimRight(rest, "\n")
+}
+
+func (f *laneFixture) event(t *testing.T, ticket, eventType string, data map[string]any) {
+	t.Helper()
+	f.do(http.MethodPost, "/tickets/"+ticket+"/events", map[string]any{"type": eventType, "data": data}).
+		expectStatus(t, http.StatusCreated)
+}
+
+func (f *laneFixture) run(t *testing.T, body map[string]any) {
+	t.Helper()
+	f.do(http.MethodPost, "/runs", body).expectStatus(t, http.StatusCreated)
+}
+
+func (f *laneFixture) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := testPool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func wantLines(t *testing.T, text string, wants ...string) {
+	t.Helper()
+	lines := map[string]bool{}
+	for _, line := range strings.Split(text, "\n") {
+		lines[line] = true
+	}
+	for _, want := range wants {
+		if !lines[want] {
+			t.Errorf("no line %q in:\n%s", want, text)
+		}
+	}
+}
+
+// TestIgniteLanesSection is HDN-15 ac-1: ignite lists each active lane with
+// its current wave, that wave's tickets with their latest milestone, the
+// running runs and next, and leaves out lanes that are not active.
+func TestIgniteLanesSection(t *testing.T) {
+	f := newLaneFixture(t)
+
+	var lane laneView
+	f.do(http.MethodPost, "/lanes", map[string]any{
+		"name": "Lanes in the briefing", "goal": "A coordinator resumes\nfrom ignite alone.", "coordinator": "coord-1", "agent_cap": 3,
+	}).expectStatus(t, http.StatusCreated).decodeData(t, &lane)
+	done := f.wave(t, lane.DisplayID, "Schema")
+	current := f.wave(t, lane.DisplayID, "REST")
+	later := f.wave(t, lane.DisplayID, "CLI")
+
+	merged := f.ticket(t, "Merged ticket", map[string]any{"status": "ready"})
+	inCI := f.ticket(t, "Ticket in CI", map[string]any{"status": "ready"})
+	untouched := f.ticket(t, "Ticket not started", nil)
+	elsewhere := f.ticket(t, "Ticket of a later wave", nil)
+	f.setTickets(t, current.DisplayID, "plan", merged.DisplayID, inCI.DisplayID, untouched.DisplayID)
+	f.setTickets(t, later.DisplayID, "plan", elsewhere.DisplayID)
+
+	f.moveLane(t, lane.DisplayID, "active")
+	for _, status := range []string{"active", "merged", "closed"} {
+		f.moveWave(t, done.DisplayID, status)
+	}
+	f.moveWave(t, current.DisplayID, "active")
+
+	f.event(t, merged.DisplayID, "pr_opened", map[string]any{"pr_number": 41, "pr_url": "https://example.com/pr/41"})
+	f.event(t, merged.DisplayID, "merged", map[string]any{"pr_number": 41, "commit_sha": "abc1234"})
+	f.event(t, inCI.DisplayID, "pr_opened", map[string]any{"pr_number": 42, "pr_url": "https://example.com/pr/42"})
+	f.event(t, inCI.DisplayID, "ci", map[string]any{"result": "fail", "minutes": 4, "attempt": 1})
+	f.exec(t, `UPDATE ticket_events SET occurred_at = occurred_at - (CASE type WHEN 'ci' THEN 7 ELSE 9 END) * INTERVAL '1 minute'
+	            WHERE ticket_id = $1`, inCI.ID)
+
+	f.run(t, map[string]any{"role": "implementer", "model": "model-a", "label": "first try", "lane": lane.DisplayID, "ticket": inCI.DisplayID})
+	f.run(t, map[string]any{"role": "reviewer", "wave": current.DisplayID})
+	f.exec(t, `UPDATE agent_runs SET started_at = NOW() - INTERVAL '42 minutes' WHERE ticket_id = $1`, inCI.ID)
+	// An ended run is not running.
+	var ended struct {
+		ID string `json:"id"`
+	}
+	f.do(http.MethodPost, "/runs", map[string]any{"role": "chore", "lane": lane.DisplayID}).expectStatus(t, http.StatusCreated).decodeData(t, &ended)
+	f.do(http.MethodPost, "/runs/"+ended.ID+"/end", map[string]any{"status": "succeeded"}).expectStatus(t, http.StatusOK)
+
+	f.do(http.MethodPost, "/lanes/"+lane.DisplayID+"/next", map[string]any{"next": "Fix CI on " + inCI.DisplayID + ",\nthen start the CLI wave."}).
+		expectStatus(t, http.StatusOK)
+	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '13 minutes', next_updated_at = NOW() - INTERVAL '13 minutes' WHERE id = $1`, lane.ID)
+	f.ts.ask(f.project, map[string]any{"key": "LQ-1", "question": "Ship the CLI wave this week?", "lane_id": lane.DisplayID})
+
+	// Lanes that are not active are not listed.
+	planned := f.lane(t, "A planned lane")
+	closed := f.lane(t, "A closed lane")
+	f.moveLane(t, closed.DisplayID, "active")
+	f.moveLane(t, closed.DisplayID, "closed")
+
+	got := section(f.briefing(t), "Lanes")
+	want := strings.Join([]string{
+		"## Lanes (1 active)",
+		"### " + lane.DisplayID + " Lanes in the briefing (active, coordinator coord-1, last heartbeat 13 min ago)",
+		"Goal: A coordinator resumes from ignite alone.",
+		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active (current); " + later.DisplayID + " planned",
+		"Current wave " + current.DisplayID + ` "REST", active, 3 tickets in order:`,
+		"- " + merged.DisplayID + " [ready] Merged ticket: merged #41, 0 min ago",
+		"- " + inCI.DisplayID + " [ready] Ticket in CI: ci fail, 7 min ago",
+		"- " + untouched.DisplayID + " [backlog] Ticket not started: no milestone yet",
+		"Running: 2 runs (agent cap 3)",
+		"- implementer, model-a, " + inCI.DisplayID + ", running 42 min (first try)",
+		"- reviewer, model not recorded, no ticket, running 0 min",
+		"Next: Fix CI on " + inCI.DisplayID + ", then start the CLI wave. (said 13 min ago)",
+		"Waiting on open decisions: LQ-1 (below)",
+		"(Whole plan: GET /lanes/{id}. History: GET /lanes/{id}/log. Say what comes next: POST /lanes/{id}/next. While waiting: POST /lanes/{id}/heartbeat.)",
+	}, "\n")
+	if got != want {
+		t.Errorf("Lanes section:\n%s\n\nwant:\n%s", got, want)
+	}
+	for _, absent := range []string{planned.DisplayID + " ", closed.DisplayID + " ", elsewhere.DisplayID} {
+		if strings.Contains(got, absent) {
+			t.Errorf("the Lanes section names %q:\n%s", absent, got)
+		}
+	}
+}
+
+// TestIgniteLanesCurrentWave covers which wave a lane is shown at, and a
+// lane with nothing recorded yet.
+func TestIgniteLanesCurrentWave(t *testing.T) {
+	f := newLaneFixture(t)
+	lane := f.lane(t, "Bare lane")
+	f.moveLane(t, lane.DisplayID, "active")
+	// Two active lanes are both listed, in number order.
+	second := f.lane(t, "Second lane")
+	f.moveLane(t, second.DisplayID, "active")
+
+	lanes := section(f.briefing(t), "Lanes")
+	wantLines(t, lanes,
+		"## Lanes (2 active)",
+		"### "+lane.DisplayID+" Bare lane (active, last heartbeat 0 min ago)",
+		"Waves: none planned yet.",
+		"Running: no runs (agent cap 2)",
+		"Next: not set",
+		"### "+second.DisplayID+" Second lane (active, last heartbeat 0 min ago)",
+	)
+	if strings.Contains(lanes, "Goal:") || strings.Contains(lanes, "open decisions") {
+		t.Errorf("a lane without a goal or decisions has lines for them:\n%s", lanes)
+	}
+	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NULL WHERE id = $1`, second.ID)
+	wantLines(t, f.briefing(t), "### "+second.DisplayID+" Second lane (active, no heartbeat yet)")
+
+	// With no active wave, the first planned wave is where the lane is.
+	w1 := f.wave(t, lane.DisplayID, "")
+	w2 := f.wave(t, lane.DisplayID, "")
+	wantLines(t, f.briefing(t),
+		"Waves: "+w1.DisplayID+" planned (current); "+w2.DisplayID+" planned",
+		"Current wave "+w1.DisplayID+", planned, 0 tickets in order:")
+
+	// A merged wave is still to be deployed or closed, and comes before a
+	// planned one; an active one comes before both.
+	f.moveWave(t, w1.DisplayID, "active")
+	f.moveWave(t, w1.DisplayID, "merged")
+	wantLines(t, f.briefing(t), "Waves: "+w1.DisplayID+" merged (current); "+w2.DisplayID+" planned")
+	f.moveWave(t, w2.DisplayID, "active")
+	wantLines(t, f.briefing(t), "Waves: "+w1.DisplayID+" merged; "+w2.DisplayID+" active (current)")
+
+	// Every wave finished.
+	f.moveWave(t, w1.DisplayID, "closed")
+	f.moveWave(t, w2.DisplayID, "cancelled")
+	wantLines(t, f.briefing(t),
+		"Waves: "+w1.DisplayID+" closed; "+w2.DisplayID+" cancelled",
+		"Every wave is closed or cancelled: plan another wave or close the lane.")
+}
+
+// TestIgniteLanesMilestones covers how each event type reads as a ticket's
+// latest milestone.
+func TestIgniteLanesMilestones(t *testing.T) {
+	f := newLaneFixture(t)
+	lane := f.lane(t, "Milestones")
+	wave := f.wave(t, lane.DisplayID, "")
+	f.moveLane(t, lane.DisplayID, "active")
+	f.moveWave(t, wave.DisplayID, "active")
+
+	cases := []struct {
+		eventType string
+		data      map[string]any
+		want      string
+	}{
+		{"pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}, "pr_opened #7"},
+		{"ci", map[string]any{"result": "pass", "minutes": 3, "attempt": 1}, "ci pass"},
+		{"fix_round", map[string]any{"round": 2, "reason": "review"}, "fix_round 2"},
+		{"merge_queued", map[string]any{"pr_number": 7}, "merge_queued #7"},
+		{"merge_dropped", map[string]any{"reason": "flaky"}, "merge_dropped flaky"},
+		{"merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}, "merged #7"},
+		{"flaky_test", map[string]any{"test": "TestSometimes"}, "flaky_test TestSometimes"},
+		{"deployed", map[string]any{"deploy_id": "d-1"}, "deployed"},
+	}
+	var ids []string
+	for _, c := range cases {
+		ticket := f.ticket(t, "Ticket "+c.eventType, nil)
+		ids = append(ids, ticket.DisplayID)
+		f.setTickets(t, wave.DisplayID, "plan", ids...)
+		f.event(t, ticket.DisplayID, c.eventType, c.data)
+	}
+	lanes := section(f.briefing(t), "Lanes")
+	for i, c := range cases {
+		wantLines(t, lanes, fmt.Sprintf("- %s [backlog] Ticket %s: %s, 0 min ago", ids[i], c.eventType, c.want))
+	}
+}
+
+// TestIgniteWithoutActiveLanesIsUnchanged is HDN-15 ac-2: a project with no
+// active lane gets the briefing of a project that has never had a lane, byte
+// for byte.
+func TestIgniteWithoutActiveLanesIsUnchanged(t *testing.T) {
+	f := newLaneFixture(t)
+	f.ticket(t, "Ready work", map[string]any{"status": "ready"})
+	inWave := f.ticket(t, "More ready work", map[string]any{"status": "ready", "priority": "high"})
+	f.do(http.MethodPost, "/memories", map[string]any{"body": "A note"}).expectStatus(t, http.StatusCreated)
+
+	before := f.briefing(t)
+	if strings.Contains(before, "Lanes") || strings.Contains(before, "decisions") {
+		t.Fatalf("the briefing of a project without lanes or decisions mentions them:\n%s", before)
+	}
+
+	// Lanes in every status but active, with waves, tickets and a run.
+	planned := f.lane(t, "Planned")
+	wave := f.wave(t, planned.DisplayID, "W")
+	f.setTickets(t, wave.DisplayID, "plan", inWave.DisplayID)
+	f.run(t, map[string]any{"lane": planned.DisplayID, "ticket": inWave.DisplayID})
+	atGate := f.lane(t, "At its gate")
+	f.moveLane(t, atGate.DisplayID, "active")
+	f.moveLane(t, atGate.DisplayID, "at_gate")
+	closed := f.lane(t, "Closed")
+	f.moveLane(t, closed.DisplayID, "active")
+	f.moveLane(t, closed.DisplayID, "closed")
+	abandoned := f.lane(t, "Abandoned")
+	f.moveLane(t, abandoned.DisplayID, "abandoned")
+
+	if after := f.briefing(t); after != before {
+		t.Errorf("the briefing changed though no lane is active:\n%s\n\nbefore:\n%s", after, before)
+	}
+
+	// The section appears when a lane becomes active and goes when it closes.
+	f.moveLane(t, planned.DisplayID, "active")
+	if section(f.briefing(t), "Lanes") == "" {
+		t.Error("an active lane is not in the briefing")
+	}
+	f.moveWave(t, wave.DisplayID, "cancelled")
+	f.moveLane(t, planned.DisplayID, "abandoned")
+	if after := f.briefing(t); after != before {
+		t.Errorf("the briefing did not return to what it was:\n%s\n\nbefore:\n%s", after, before)
+	}
+}
+
+// TestIgniteLanesSectionIsCompact is HDN-15 ac-3: a lane with three waves
+// and six running runs takes fewer than 40 lines, and a wave or a lane with
+// more than the section shows is cut with a pointer to the rest.
+func TestIgniteLanesSectionIsCompact(t *testing.T) {
+	f := newLaneFixture(t)
+	var lane laneView
+	f.do(http.MethodPost, "/lanes", map[string]any{"name": "Busy lane", "goal": "Stay readable."}).
+		expectStatus(t, http.StatusCreated).decodeData(t, &lane)
+	waves := []waveView{f.wave(t, lane.DisplayID, "One"), f.wave(t, lane.DisplayID, "Two"), f.wave(t, lane.DisplayID, "Three")}
+	var current []string
+	for i, w := range waves {
+		var ids []string
+		for n := 0; n < 6; n++ {
+			ids = append(ids, f.ticket(t, fmt.Sprintf("Ticket %d of wave %d", n+1, i+1), nil).DisplayID)
+		}
+		f.setTickets(t, w.DisplayID, "plan", ids...)
+		if i == 1 {
+			current = ids
+		}
+	}
+	f.moveLane(t, lane.DisplayID, "active")
+	for _, status := range []string{"active", "merged", "closed"} {
+		f.moveWave(t, waves[0].DisplayID, status)
+	}
+	f.moveWave(t, waves[1].DisplayID, "active")
+	for _, ticket := range current {
+		f.event(t, ticket, "pr_opened", map[string]any{"pr_number": 9, "pr_url": "https://example.com/pr/9"})
+		f.run(t, map[string]any{"model": "model-a", "wave": waves[1].DisplayID, "ticket": ticket})
+	}
+	f.do(http.MethodPost, "/lanes/"+lane.DisplayID+"/next", map[string]any{"next": "Review wave two."}).expectStatus(t, http.StatusOK)
+	f.ts.ask(f.project, map[string]any{"key": "BL-1", "question": "Deploy on Friday?", "lane_id": lane.DisplayID})
+
+	lanes := section(f.briefing(t), "Lanes")
+	lines := strings.Split(lanes, "\n")
+	// Heading, lane, goal, waves, current wave and 6 tickets, running and 6
+	// runs, next, decisions, pointer.
+	if len(lines) != 21 {
+		t.Errorf("the Lanes section has %d lines, want 21:\n%s", len(lines), lanes)
+	}
+	if len(lines) >= 40 {
+		t.Errorf("the Lanes section has %d lines, want fewer than 40", len(lines))
+	}
+	for _, line := range lines {
+		if len(line) > 200 {
+			t.Errorf("a line of %d characters: %s", len(line), line)
+		}
+	}
+
+	// Past the limits the section stops growing.
+	var ids []string
+	for n := 0; n < 15; n++ {
+		ids = append(ids, f.ticket(t, strings.Repeat("A long title ", 12), nil).DisplayID)
+	}
+	f.setTickets(t, waves[1].DisplayID, "more", ids...)
+	for n := 0; n < 6; n++ {
+		f.run(t, map[string]any{"lane": lane.DisplayID})
+	}
+	lanes = section(f.briefing(t), "Lanes")
+	wantLines(t, lanes,
+		"Current wave "+waves[1].DisplayID+` "Two", active, 15 tickets in order:`,
+		"(3 more: GET /lanes/"+lane.DisplayID+")",
+		"Running: 12 runs (agent cap 2)",
+		"(2 more: GET /runs?status=running&lane="+lane.DisplayID+")",
+	)
+	if n := len(strings.Split(lanes, "\n")); n >= 40 {
+		t.Errorf("the Lanes section of an oversized lane has %d lines, want fewer than 40:\n%s", n, lanes)
+	}
+	if !strings.Contains(lanes, " [backlog] "+strings.Repeat("A long title ", 5)+"A lon...: no milestone yet\n") {
+		t.Errorf("a long title is not cut:\n%s", lanes)
+	}
+}

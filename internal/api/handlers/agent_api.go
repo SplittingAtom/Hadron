@@ -119,7 +119,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 
 | Endpoint | Body / params | Notes |
 |---|---|---|
-| GET /ignite?agent= | — | Briefing markdown in data.content |
+| GET /ignite?agent= | — | Briefing markdown in data.content. With an active lane it has a Lanes section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
@@ -128,7 +128,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
-| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
+| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, references (see "Ticket references" below) and decisions: every decision that bears on the ticket (see "Decisions") |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
 | POST /tickets/{id}/transition | {status*, reason, agent_id} | See status flow below. reason is required to cancel; agent_id names who made the change. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
 | POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
@@ -240,6 +240,27 @@ curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, hi
 - **Status.** ` + "`" + `open` + "`" + `, ` + "`" + `decided` + "`" + ` or ` + "`" + `superseded` + "`" + `, read off the record. ` + "`" + `GET /decisions` + "`" + ` lists open and decided; ` + "`" + `?status=superseded` + "`" + ` lists history.
 - **Nothing is edited or deleted.** An open decision is answered once. Answering one that has an answer is 409 ` + "`" + `DECISION_ANSWERED` + "`" + `, with the answer in the message, so two agents cannot overwrite one another unnoticed; ` + "`" + `"supersede": true` + "`" + ` writes the new answer as a new record (201) and keeps the old one. To reword a question or move it to another target, ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `supersedes` + "`" + ` naming the old record. A superseded record cannot be answered or superseded again: 409 ` + "`" + `DECISION_SUPERSEDED` + "`" + `. There is no delete.
 - **On a ticket.** Asking, answering or superseding a decision about a ticket writes an entry of kind ` + "`" + `decision` + "`" + ` to that ticket's log, with ` + "`" + `decision_id` + "`" + ` in its metadata.
+
+- **In a ticket's brief.** ` + "`" + `GET /tickets/{id}` + "`" + ` carries ` + "`" + `decisions` + "`" + `: every current decision, open and decided, about the ticket, about its spec, or about a lane that has the ticket in a wave that was not cancelled, oldest first. Each is the whole record plus ` + "`" + `about` + "`" + `: ` + "`" + `ticket` + "`" + `, ` + "`" + `spec` + "`" + ` or ` + "`" + `lane` + "`" + `. Read the ticket before starting it and you have every decision that bears on it; nobody has to paste them. The lists of tickets do not carry them.
+- **In the briefing.** ` + "`" + `ignite` + "`" + ` lists the open decisions of the project.
+
+## The briefing
+
+` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. Sections with nothing in them are left out. In order: project notes; Lanes; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
+
+**Lanes** is there when the project has an active lane, and a coordinator can resume a lane from it. For each active lane, in number order:
+
+- its display id, name, status, coordinator, and the minutes since its last heartbeat;
+- ` + "`" + `Goal:` + "`" + ` what the lane is for;
+- ` + "`" + `Waves:` + "`" + ` every wave with its status, the current one marked. The current wave is the active one (each, if several are); failing that the first that is merged or deployed and still to be closed; failing that the first planned;
+- ` + "`" + `Current wave` + "`" + `: its tickets in rank order, each with its status and its latest milestone event and how many minutes ago it was (` + "`" + `merged #41, 12 min ago` + "`" + `), or ` + "`" + `no milestone yet` + "`" + `. At most 12 are shown;
+- ` + "`" + `Running:` + "`" + ` the lane's runs that have not ended, with the agent cap, and for each its role, model, ticket and minutes running. At most 10 are shown;
+- ` + "`" + `Next:` + "`" + ` the lane's ` + "`" + `next` + "`" + ` and when it was said;
+- ` + "`" + `Waiting on open decisions:` + "`" + ` the keys of the unanswered decisions about the lane.
+
+A lane that is planned, at its gate, closed or abandoned is not listed, and a project with no active lane gets the briefing it would get without lanes.
+
+**Open decisions** lists up to 10 unanswered decisions, oldest first: the key, what it is about (a ticket, a lane or a spec), the question, the options, who asked and how long it has waited. An open question is not decided: do not act on a guess.
 
 ## Dependencies
 

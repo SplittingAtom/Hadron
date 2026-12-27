@@ -50,6 +50,16 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `decided_by` are kept apart. Records are never edited or deleted: a second answer is 409
   `DECISION_ANSWERED` unless it says `"supersede": true`, which writes a new record and keeps
   the old one. Project export and import carry decisions.
+- **Decisions in a ticket's brief and in `ignite`** (HDN-77, R7). `GET /tickets/{id}` carries
+  `decisions`: every current decision, open and decided, about the ticket, its spec, or a lane
+  that has the ticket in a wave, each with `about` (`ticket`, `spec` or `lane`). `ignite` gains
+  an "Open decisions" section listing the unanswered ones with their target, options and how
+  long they have waited; it is left out when there are none. A decision about a spec carries
+  `spec_title`.
+- **A Lanes section in `ignite`** (HDN-15, D4). For each active lane: its goal, its waves, the
+  current wave's tickets with the latest milestone of each, the running runs (role, model,
+  ticket, minutes running), `next`, and the minutes since the last heartbeat. A project with
+  no active lane gets the same briefing as before.
 - **Lanes and waves** (HDN-12, requirements D1, D4, D7, R4). A lane is a planned stretch of
   work made of waves; a wave is a batch of tickets in rank order. `POST`, `GET /lanes`;
   `GET`, `PATCH /lanes/{id}`; `POST /lanes/{id}/transition`, `/next`, `/heartbeat`, `/log`,

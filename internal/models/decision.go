@@ -63,6 +63,7 @@ type Decision struct {
 	TicketID        *uuid.UUID `json:"ticket_id,omitempty"`
 	TicketDisplayID string     `json:"ticket_display_id,omitempty"`
 	SpecID          *uuid.UUID `json:"spec_id,omitempty"`
+	SpecTitle       string     `json:"spec_title,omitempty"`
 	LaneID          *uuid.UUID `json:"lane_id,omitempty"`
 	LaneDisplayID   string     `json:"lane_display_id,omitempty"`
 
@@ -74,6 +75,30 @@ type Decision struct {
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DecisionAbout says which of a ticket's own records a decision in its brief
+// is about.
+type DecisionAbout string
+
+const (
+	DecisionAboutTicket DecisionAbout = "ticket"
+	DecisionAboutSpec   DecisionAbout = "spec"
+	DecisionAboutLane   DecisionAbout = "lane"
+)
+
+// DecisionAbouts lists what a decision in a ticket's brief can be about.
+var DecisionAbouts = []DecisionAbout{DecisionAboutTicket, DecisionAboutSpec, DecisionAboutLane}
+
+func (DecisionAbout) EnumName() string     { return "decision target" }
+func (DecisionAbout) EnumValues() []string { return enumStrings(DecisionAbouts) }
+
+// TicketDecision is a decision as a ticket's brief carries it: the record,
+// and whether it is about the ticket itself, the ticket's spec, or a lane the
+// ticket is in.
+type TicketDecision struct {
+	Decision
+	About DecisionAbout `json:"about"`
 }
 
 // DecisionDetail is one decision with the records it replaced, newest first.

@@ -40,14 +40,17 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	specSvc := service.NewSpecService(specRepo)
 	ticketSvc := service.NewTicketService(ticketRepo, projectRepo, execLogRepo)
 	analyticsSvc := service.NewAnalyticsService(analyticsRepo)
-	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo, memoryRepo)
 	runSvc := service.NewAgentRunService(runRepo, repository.NewLaneRepo(pool), repository.NewWaveRepo(pool),
 		repository.NewLaneLogRepo(pool), ticketRepo)
 	decisionSvc := service.NewDecisionService(decisionRepo, ticketSvc, specRepo, execLogRepo)
 	laneSvc := service.NewLaneService(laneRepo, waveRepo, laneLogRepo, ticketRepo, decisionRepo)
 	ticketSvc.PlaceInWaves(laneSvc)
-	ticketEventSvc := service.NewTicketEventService(ticketSvc, repository.NewTicketEventRepo(pool),
+	eventRepo := repository.NewTicketEventRepo(pool)
+	ticketEventSvc := service.NewTicketEventService(ticketSvc, eventRepo,
 		repository.NewAgentRunRepo(pool), laneRepo)
+	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo, memoryRepo).
+		WithLanes(laneRepo, waveRepo, runRepo, eventRepo).
+		WithDecisions(decisionRepo)
 
 	// Handlers
 	return NewRouter(RouterConfig{
@@ -57,7 +60,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		ProjectHandler:    handlers.NewProjectHandler(projectSvc),
 		SubProjectHandler: handlers.NewSubProjectHandler(subProjectRepo),
 		SpecHandler:       handlers.NewSpecHandler(specSvc, ticketSvc),
-		TicketHandler:     handlers.NewTicketHandler(ticketSvc),
+		TicketHandler:     handlers.NewTicketHandler(ticketSvc).WithDecisions(decisionSvc),
 		AnalyticsHandler:  handlers.NewAnalyticsHandler(analyticsSvc),
 		IgniteHandler:     handlers.NewIgniteHandler(igniteSvc),
 		MemoryHandler:     handlers.NewMemoryHandler(memoryRepo),
