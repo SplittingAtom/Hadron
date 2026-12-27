@@ -89,13 +89,20 @@ capabilities:
 {{- join "," $origins }}
 {{- end }}
 
-{{/* A barmanObjectStore block from an objectStore values map. Args: store, serverName. */}}
+{{/*
+An object store's configuration from an objectStore values map: the body of a Cluster's
+barmanObjectStore, and of a Barman Cloud plugin ObjectStore's spec.configuration, which have
+the same shape. Args: store, and serverName for the in-tree method only: the plugin's
+ObjectStore refuses the field and takes the folder as a plugin parameter on the Cluster.
+*/}}
 {{- define "hadron.barmanObjectStore" -}}
 destinationPath: {{ .store.destinationPath | quote }}
 {{- with .store.endpointURL }}
 endpointURL: {{ . | quote }}
 {{- end }}
-serverName: {{ .serverName | quote }}
+{{- with .serverName }}
+serverName: {{ . | quote }}
+{{- end }}
 s3Credentials:
   accessKeyId:
     name: {{ .store.existingSecret }}
@@ -112,6 +119,20 @@ endpointCA:
 {{- end }}
 wal:
   compression: gzip
+{{- end }}
+
+{{/* The name CloudNativePG knows the Barman Cloud plugin by. */}}
+{{- define "hadron.barmanPluginName" -}}
+barman-cloud.cloudnative-pg.io
+{{- end }}
+
+{{/* The plugin's ObjectStore resources: where this release backs up to, and restores from. */}}
+{{- define "hadron.backupObjectStoreName" -}}
+{{- include "hadron.cnpgClusterName" . }}
+{{- end }}
+
+{{- define "hadron.recoveryObjectStoreName" -}}
+{{- printf "%s-recovery" (include "hadron.cnpgClusterName" .) }}
 {{- end }}
 
 {{/* The folder this release's database writes its backups to. */}}

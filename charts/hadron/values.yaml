@@ -100,10 +100,16 @@ postgres:
     # Namespace of the CloudNativePG operator, admitted by the database NetworkPolicy.
     operatorNamespace: cnpg-system
     # Continuous backup to S3-compatible storage: WAL archiving plus scheduled base backups, so
-    # the database can be restored to any moment inside the retention window. Uses
-    # CloudNativePG's built-in Barman object store support.
+    # the database can be restored to any moment inside the retention window.
     backup:
       enabled: false
+      # How CloudNativePG reaches the object store, for backups and for recovery below.
+      # barmanObjectStore: the support built into CloudNativePG. Deprecated there, and removed
+      #   in CloudNativePG 1.32.
+      # plugin: the Barman Cloud plugin, which must already be installed beside the operator
+      #   (it needs CloudNativePG 1.30 or later and cert-manager). Reads and writes the same
+      #   archive; to move a running release over, see docs/backup-restore.md.
+      method: barmanObjectStore
       # When base backups are taken. CloudNativePG's six-field cron (seconds first):
       # the default is 02:00 every day.
       schedule: "0 0 2 * * *"

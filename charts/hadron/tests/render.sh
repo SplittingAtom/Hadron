@@ -165,7 +165,103 @@ refuses backup-no-secret 'existingSecret is required' $DIGEST $BASE --set postgr
 refuses restore-no-server 'serverName is required' $DIGEST $BASE --set postgres.cnpg.recovery.enabled=true \
 	--set postgres.cnpg.recovery.objectStore.destinationPath=s3://backups/hadron
 
-for name in backup restore restore-backup; do
+# --- Backups and restore through the Barman Cloud plugin ---------------------------------------
+PLUGIN="--set postgres.cnpg.backup.method=plugin"
+STORES=barmancloud.cnpg.io/v1/ObjectStore
+
+# The default method is the in-tree one, and it renders nothing of the plugin's: upgrading a
+# release that does not set the value changes nothing.
+has backup 'barmanObjectStore:'
+lacks backup 'kind: ObjectStore'
+lacks backup 'plugins:'
+lacks backup 'method: plugin'
+render backup-explicit $DIGEST $BASE $BACKUP --set postgres.cnpg.backup.method=barmanObjectStore
+cmp -s "$OUT/backup.yaml" "$OUT/backup-explicit.yaml" || fail "backup: the default method is not barmanObjectStore"
+
+# count <name> <pattern> <n>: the render has exactly n lines matching.
+count() {
+	n=$(grep -c -- "$2" "$OUT/$1.yaml" || true)
+	[ "$n" -eq "$3" ] || fail "$1: expected $3 lines matching: $2 (found $n)"
+}
+
+render plugin-backup $DIGEST $BASE $BACKUP $PLUGIN --set postgres.cnpg.backup.retentionPolicy=14d
+lacks plugin-backup 'barmanObjectStore'           # nothing of the in-tree method is left
+lacks plugin-backup '^  backup:'
+count plugin-backup '^kind: ObjectStore$' 1
+has plugin-backup 'apiVersion: barmancloud.cnpg.io/v1'
+has plugin-backup '^  retentionPolicy: "14d"$'    # retention moves to the ObjectStore, same meaning
+has plugin-backup 'destinationPath: "s3://backups/hadron"'
+has plugin-backup 'endpointURL: "https://s3.example.com"'
+has plugin-backup 'name: hadron-backup'           # the same Secret, by reference only
+has plugin-backup 'key: access-key-id'
+has plugin-backup 'key: secret-access-key'
+has plugin-backup 'compression: gzip'
+has plugin-backup 'plugins:'
+has plugin-backup 'name: barman-cloud.cloudnative-pg.io'
+has plugin-backup 'isWALArchiver: true'           # WAL archiving goes through the plugin
+has plugin-backup 'barmanObjectName: hadron-pg$'
+# The folder is a parameter of the Cluster's plugin entry: the ObjectStore refuses the field.
+count plugin-backup 'serverName:' 1
+has plugin-backup '^        serverName: "hadron-pg"$'
+has plugin-backup 'kind: ScheduledBackup'
+has plugin-backup 'schedule: "0 0 2 \* \* \*"'
+has plugin-backup '^  method: plugin$'
+has plugin-backup 'pluginConfiguration:'
+has plugin-backup 'initdb:'
+
+render plugin-ca $DIGEST $BASE $BACKUP $PLUGIN --set postgres.cnpg.backup.objectStore.endpointCA.secretName=s3-ca \
+	--set postgres.cnpg.backup.objectStore.serverName=elsewhere
+has plugin-ca 'endpointCA:'
+has plugin-ca 'name: s3-ca'
+has plugin-ca '^        serverName: "elsewhere"$'
+
+# With backups off the method renders nothing, whichever it is.
+render plugin-off $DIGEST $BASE $PLUGIN
+cmp -s "$OUT/defaults.yaml" "$OUT/plugin-off.yaml" || fail "plugin-off: method plugin with backups disabled changed the render"
+lacks plugin-off 'kind: ObjectStore'
+lacks plugin-off 'plugins:'
+
+# Restore through the plugin: a read-only ObjectStore and an external cluster that names it.
+render plugin-restore $DIGEST $BASE $PLUGIN $RESTORE --set postgres.cnpg.recovery.targetTime=2026-01-31T12:00:00Z
+has plugin-restore 'recovery:'
+has plugin-restore 'source: restore-source'
+has plugin-restore 'targetTime: "2026-01-31T12:00:00Z"'
+lacks plugin-restore 'initdb:'
+lacks plugin-restore 'barmanObjectStore'
+count plugin-restore '^kind: ObjectStore$' 1
+has plugin-restore 'name: hadron-pg-recovery$'
+has plugin-restore 'barmanObjectName: hadron-pg-recovery$'
+has plugin-restore '^          serverName: "hadron-pg"$'
+lacks plugin-restore 'retentionPolicy'            # nothing is deleted from the source's folder
+lacks plugin-restore 'isWALArchiver'              # backups are off: no archiving
+lacks plugin-restore 'kind: ScheduledBackup'
+
+render plugin-restore-backup $DIGEST $BASE $PLUGIN $BACKUP $RESTORE --set postgres.cnpg.backup.objectStore.serverName=hadron-pg-2
+count plugin-restore-backup '^kind: ObjectStore$' 2
+has plugin-restore-backup '^        serverName: "hadron-pg-2"$'     # writes here
+has plugin-restore-backup '^          serverName: "hadron-pg"$'     # reads from here
+count plugin-restore-backup 'retentionPolicy:' 1
+refuses plugin-restore-over-source 'write its backups over the backup it is restored from' $DIGEST $BASE $PLUGIN $BACKUP $RESTORE
+refuses plugin-backup-no-path 'destinationPath is required' $DIGEST $BASE $PLUGIN --set postgres.cnpg.backup.enabled=true
+refuses plugin-backup-no-secret 'existingSecret is required' $DIGEST $BASE $PLUGIN --set postgres.cnpg.backup.enabled=true \
+	--set postgres.cnpg.backup.objectStore.destinationPath=s3://backups/hadron
+refuses plugin-restore-no-server 'serverName is required' $DIGEST $BASE $PLUGIN --set postgres.cnpg.recovery.enabled=true \
+	--set postgres.cnpg.recovery.objectStore.destinationPath=s3://backups/hadron
+refuses bad-method 'method' $DIGEST $BASE $BACKUP --set postgres.cnpg.backup.method=pgbackrest
+
+# On a cluster that has CloudNativePG but not the plugin, the plugin method is refused with
+# what to do about it, for a backup and for a restore. With the plugin's API it renders; and
+# the in-tree method never asks. (`helm template` knows no cluster, so the renders above pass.)
+CNPG_API="--api-versions postgresql.cnpg.io/v1"
+refuses plugin-not-installed 'install the Barman Cloud plugin' $DIGEST $BASE $BACKUP $PLUGIN $CNPG_API
+refuses plugin-not-installed-restore 'install the Barman Cloud plugin' $DIGEST $BASE $PLUGIN $RESTORE $CNPG_API
+render plugin-installed $DIGEST $BASE $BACKUP $PLUGIN $CNPG_API --api-versions "$STORES"
+has plugin-installed 'kind: ObjectStore'
+render plugin-off-not-installed $DIGEST $BASE $PLUGIN $CNPG_API
+render intree-not-installed $DIGEST $BASE $BACKUP $CNPG_API
+has intree-not-installed 'barmanObjectStore:'
+
+for name in backup restore restore-backup plugin-backup plugin-restore plugin-restore-backup; do
 	if grep -n -i -E 'postgres(ql)?://|password:|hdn_proj_' "$OUT/$name.yaml"; then
 		fail "$name: the render contains what looks like a credential"
 	fi

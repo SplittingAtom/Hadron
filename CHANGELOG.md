@@ -225,6 +225,22 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     the value named nothing. `hadron project import` does the same for an export from an older
     schema, and now moves a project whose lanes and gates refer to each other.
   - `migrate down` drops the three tables with their rows, and clears `lanes.requires_gate_id`.
+- **The chart can back up and restore through the Barman Cloud plugin** (HDN-83).
+  `postgres.cnpg.backup.method` is `barmanObjectStore` (the default: CloudNativePG's built-in
+  support, as before) or `plugin`. With `plugin` the chart creates the plugin's `ObjectStore`
+  with the bucket, the same Secret reference and the retention policy, names the plugin in
+  the Cluster for WAL archiving, sets the `ScheduledBackup` to the plugin method, and a
+  restore (`postgres.cnpg.recovery`) reads through the plugin too. For an operator:
+  - Nothing changes for a release that does not set the value. CloudNativePG removes the
+    built-in method in 1.32, so a release that backs up must be moved to `plugin` before the
+    operator is upgraded past 1.31.
+  - The plugin is installed once per cluster, beside the operator, and needs CloudNativePG
+    1.30 or later and cert-manager. With `method: plugin` the chart refuses to install on a
+    cluster that has CloudNativePG but not the plugin.
+  - Both methods use the same archive, so moving a release is one value and one
+    `helm upgrade`, with one restart of the database. An on-demand `Backup` then needs
+    `method: plugin`. [docs/backup-restore.md](docs/backup-restore.md) has the steps, how to
+    verify and how to go back.
 - **Deploy records for waves** (HDN-21). `POST /waves/{id}/deploys` records that a deploy of a
   wave has begun (environment, version, commit, notes), and `POST /deploys/{id}/finish` ends it
   as `succeeded`, `failed` or `rolled_back` with the browser checks that passed and failed.

@@ -60,7 +60,8 @@ helm install hadron charts/hadron --namespace hadron --create-namespace \
   `postgres.external.existingSecret`.
 - **Migrations** run in a Job on install and on every upgrade. Pods take traffic only once
   the schema is current.
-- **Backups** of the bundled database go to S3-compatible storage; see
+- **Backups** of the bundled database go to S3-compatible storage, through CloudNativePG's
+  built-in Barman Cloud support or the Barman Cloud plugin; see
   [docs/backup-restore.md](docs/backup-restore.md).
 - **Credentials** are never values: the chart reads them from Kubernetes Secrets.
 
