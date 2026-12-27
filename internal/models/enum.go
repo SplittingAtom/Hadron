@@ -19,7 +19,7 @@ type Enum interface {
 // their enum. TicketStatuses, TicketTypes and Priorities are in ticket.go and
 // LogKinds in log_kind.go. LaneStatuses, WaveStatuses and LaneLogKinds are in
 // lane.go, RunRoles and RunStatuses in agent_run.go, and EventTypes and
-// EventSources in ticket_event.go.
+// EventSources in ticket_event.go. DecisionStatuses are in decision.go.
 var (
 	Efforts            = []Effort{EffortTrivial, EffortSmall, EffortMedium, EffortLarge, EffortEpic}
 	LinkTypes          = []TicketLinkType{LinkTypeDuplicates, LinkTypeSupersedes, LinkTypeRelated}

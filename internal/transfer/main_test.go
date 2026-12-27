@@ -275,7 +275,7 @@ type seeded struct {
 
 // seed creates a project that uses every table a project owns: sub-project,
 // spec, tickets with a parent, dependencies, links, criteria, cost, evidence
-// and log entries, memories, a second API key and a suggestion, and (when it
+// and log entries, memories, decisions, a second API key and a suggestion, and (when it
 // has a code) lanes, waves, lane log entries, agent runs and events. code may be
 // empty for a project without display ids, as one created before a code was
 // required: the API no longer creates such a project, so the code it was
@@ -340,12 +340,26 @@ func seed(t *testing.T, in *instance, slug, code string) seeded {
 
 	in.must("POST", base+"/memories", key, map[string]any{"body": "Remember this", "author": "seed"})
 	in.must("POST", base+"/keys", key, map[string]any{"name": "second-key"})
+
+	// Decisions: an open question on the spec, and one on a ticket that was
+	// answered and then superseded, so a row points back into its own table.
+	in.must("POST", base+"/decisions", key, map[string]any{"key": "SD-1", "question": "Open?", "options": []string{"yes", "no"}, "spec_id": spec["id"]})
+	in.must("POST", base+"/decisions", key, map[string]any{"key": "SD-2", "question": "Which — ✓?", "ticket_id": parent, "chosen": "this", "decided_by": "owner"})
+	in.must("POST", base+"/decisions/SD-2/answer", key, map[string]any{"chosen": "that", "decided_by": "owner", "note": "changed", "supersede": true})
 	in.must("POST", "/api/v1/suggestions", key, map[string]any{"project_slug": slug, "body": "A suggestion", "author": "seed"})
 
 	// Lane ids are built from the project's code, so a project without one
 	// has no lanes.
 	if code != "" {
 		seedLanes(t, in.pool, project["id"].(string), spec["id"].(string), parent, child)
+		// A decision about the first lane, named by an entry in its log.
+		decision := in.must("POST", base+"/decisions", key, map[string]any{
+			"key": "SD-3", "question": "Gate the lane?", "lane_id": code + "-L1", "chosen": "yes", "decided_by": "owner"})
+		if _, err := in.pool.Exec(context.Background(),
+			`INSERT INTO lane_log (lane_id, kind, message, decision_id) VALUES ($1, 'decision', 'Decided SD-3', $2)`,
+			decision["lane_id"], decision["id"]); err != nil {
+			t.Fatalf("seed a lane log entry that names a decision: %v", err)
+		}
 	}
 
 	return seeded{Slug: slug, Key: key, Tickets: 4}

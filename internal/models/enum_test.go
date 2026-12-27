@@ -15,6 +15,7 @@ func TestEnumValues(t *testing.T) {
 		"spec status":   {SpecStatus("").EnumValues(), 5, "complete"},
 		"link type":     {TicketLinkType("").EnumValues(), 3, "supersedes"},
 		"log kind":      {LogKind("").EnumValues(), len(LogKinds), "queue_drop"},
+		"decision":      {DecisionStatus("").EnumValues(), 3, "superseded"},
 	} {
 		found := false
 		for _, v := range tc.got {

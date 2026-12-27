@@ -81,7 +81,7 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	}
 	// Guard against the walk silently finding nothing.
-	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "tickets", "analytics", "ignite"} {
+	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "decisions", "tickets", "analytics", "ignite"} {
 		if !groups[want] {
 			t.Fatalf("route walk found no %q routes; groups: %v", want, groups)
 		}
@@ -204,6 +204,9 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"memories", http.MethodPost, base + "/memories", func() map[string]any {
 			return map[string]any{"body": "a memory", "author": "matrix"}
+		}},
+		{"decisions", http.MethodPost, base + "/decisions", func() map[string]any {
+			return map[string]any{"key": unique("M"), "question": "Asked by the auth matrix?", "ticket_id": ticketID}
 		}},
 		{"tickets", http.MethodPost, base + "/tickets", func() map[string]any {
 			return map[string]any{"title": "Matrix ticket", "description": "d"}
