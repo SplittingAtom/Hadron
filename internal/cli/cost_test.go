@@ -22,6 +22,9 @@ func TestCostBody(t *testing.T) {
 	if b := costBody([]string{"--estimated=false"}); b["estimated"] != false {
 		t.Errorf("--estimated=false: body = %v", b)
 	}
+	if b := costBody([]string{"--dollars=1", "--measured"}); b["estimated"] != false {
+		t.Errorf("--measured: body = %v", b)
+	}
 }
 
 // hadron cost adds to the ticket's total each time it is run, on the measured
@@ -31,9 +34,10 @@ func TestCostCommandAdds(t *testing.T) {
 	ticket := in.newTicket("in_progress")
 
 	for _, args := range [][]string{
-		{ticket.DisplayID, "--tokens-in=100", "--tokens-out=10", "--dollars=1.25"},
-		{ticket.DisplayID, "--tokens-in=100", "--tokens-out=10", "--dollars=0.75"},
-		{ticket.DisplayID, "--tokens-in=5", "--tokens-out=5", "--dollars=0.5", "--estimated"},
+		{ticket.DisplayID, "--tokens-in=100", "--tokens-out=10", "--dollars=1.25", "--measured"},
+		{ticket.DisplayID, "--tokens-in=100", "--tokens-out=10", "--dollars=0.75", "--measured"},
+		// Without --measured a report is an estimate.
+		{ticket.DisplayID, "--tokens-in=5", "--tokens-out=5", "--dollars=0.5"},
 	} {
 		if err := cmdCost(in.client, in.base, args); err != nil {
 			t.Fatal(err)
@@ -59,7 +63,7 @@ func TestCostCommandAdds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := cmdCost(in.client, in.base, nil); err == nil || !strings.Contains(err.Error(), "--estimated") {
+	if err := cmdCost(in.client, in.base, nil); err == nil || !strings.Contains(err.Error(), "--measured") {
 		t.Errorf("usage = %v", err)
 	}
 	if err := cmdCost(in.client, in.base, []string{ticket.DisplayID, "--dollars=-1"}); err == nil ||

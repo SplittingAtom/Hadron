@@ -206,9 +206,16 @@ type ReportCostRequest struct {
 	TokensOut int64   `json:"tokens_out"`
 	Dollars   float64 `json:"dollars"`
 	Model     string  `json:"model,omitempty"`
-	// Estimated marks figures that were not measured. A report that does not
-	// send it counts as measured.
-	Estimated bool `json:"estimated,omitempty"`
+	// Estimated says whether the figures are an estimate. A report counts as
+	// measured only when it says so with "estimated": false; one that does
+	// not send the field counts as estimated, because measured is the
+	// stronger claim.
+	Estimated *bool `json:"estimated,omitempty"`
+}
+
+// IsEstimated reports which side of the total the report adds to.
+func (r ReportCostRequest) IsEstimated() bool {
+	return r.Estimated == nil || *r.Estimated
 }
 
 type ReportCriterionRequest struct {

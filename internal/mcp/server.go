@@ -451,10 +451,12 @@ func (s *Server) toolReportCost(base string, args map[string]string) (string, er
 	if v, ok := args["model"]; ok && v != "" {
 		body["model"] = v
 	}
-	source := "measured"
-	if args["estimated"] == "true" {
-		body["estimated"] = true
-		source = "estimated"
+	// Only an explicit "false" claims measured figures; the server counts
+	// anything else as an estimate.
+	source := "estimated"
+	if args["estimated"] == "false" {
+		body["estimated"] = false
+		source = "measured"
 	}
 
 	_, err := s.client.Post(base+"/tickets/"+id+"/cost", body)
