@@ -39,6 +39,7 @@ import { TextWithReferences } from "@/components/shared/ticket-references";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { TicketDependencies } from "@/components/shared/ticket-dependencies";
+import { TargetDecisions } from "@/components/shared/decisions";
 import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
 import {
   CheckCircle2,
@@ -649,6 +650,7 @@ export function TicketDetailPage() {
       )}
 
       <TicketDependencies slug={slug!} ticket={ticket} readOnly={deleted} />
+      <TargetDecisions slug={slug!} ticketId={ticket.display_id ?? ticket.id} specId={ticket.spec_id} readOnly={deleted} />
 
       {/* Linked Tickets */}
       {ticket.links && ticket.links.length > 0 && (

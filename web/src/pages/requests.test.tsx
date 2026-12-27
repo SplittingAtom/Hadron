@@ -11,6 +11,7 @@ import { AgentActivityPage } from "./agent-activity";
 import { AnalyticsPage } from "./analytics";
 import { BoardPage } from "./board";
 import { DashboardPage } from "./dashboard";
+import { DecisionsPage } from "./decisions";
 import { OnboardingPage } from "./onboarding";
 import { ProjectLayout } from "./project-layout";
 import { ProjectListPage } from "./project-list";
@@ -148,7 +149,11 @@ const everyPage = "per_page=200&page=1";
 describe("what each page asks the server for", () => {
   const pages: Array<[name: string, path: string, pattern: string, page: ReactElement, asks: string[]]> = [
     ["project list", "/projects", "/projects", <ProjectListPage />, [`GET /projects?${everyPage}`]],
-    ["project layout", "/projects/p", "/projects/:slug", <ProjectLayout />, ["GET /projects/p"]],
+    ["project layout", "/projects/p", "/projects/:slug", <ProjectLayout />, [
+      "GET /projects/p",
+      // The count of open questions on the Decisions tab.
+      `GET /projects/p/decisions?status=open&${everyPage}`,
+    ]],
     [
       "dashboard",
       "/projects/p",
@@ -193,7 +198,23 @@ describe("what each page asks the server for", () => {
       "/projects/p/specs/s1",
       "/projects/:slug/specs/:specId",
       <SpecDetailPage />,
-      ["GET /projects/p/specs/s1", "GET /projects/p/specs/s1/tickets"],
+      [
+        `GET /projects/p/decisions?spec_id=s1&${everyPage}`,
+        "GET /projects/p/specs/s1",
+        "GET /projects/p/specs/s1/tickets",
+      ],
+    ],
+    [
+      "decisions",
+      "/projects/p/decisions",
+      "/projects/:slug/decisions",
+      <DecisionsPage />,
+      [
+        `GET /projects/p/decisions?status=decided&${everyPage}`,
+        `GET /projects/p/decisions?status=open&${everyPage}`,
+        // The titles of the specs that decisions are about.
+        `GET /projects/p/specs?${everyPage}`,
+      ],
     ],
     [
       "ticket detail",
@@ -201,6 +222,7 @@ describe("what each page asks the server for", () => {
       "/projects/:slug/tickets/:ticketId",
       <TicketDetailPage />,
       [
+        `GET /projects/p/decisions?ticket_id=HDN-1&${everyPage}`,
         `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
         "GET /projects/p/tickets/HDN-1",
@@ -321,6 +343,66 @@ describe("what the forms send is accepted", () => {
       }),
     );
     expect(server.refusals).toEqual([]);
+  });
+
+  it("decisions: an answer, a search, and a question from a ticket's page", async () => {
+    const question = {
+      id: "d1",
+      project_id: "p",
+      key: "CR-4",
+      question: "Keep the v1 export format?",
+      options: ["keep", "drop"],
+      status: "open",
+      asked_by: "claude-a",
+      ticket_id: "t1",
+      ticket_display_id: "HDN-1",
+      created_at: "2026-12-02T10:00:00Z",
+      updated_at: "2026-12-02T10:00:00Z",
+    };
+    answers["GET /projects/{slug}/decisions"] = ({ query }) =>
+      paginate(query.get("status") === "decided" ? [] : [question], query);
+    try {
+      let server = open("/projects/p/decisions", "/projects/:slug/decisions", <DecisionsPage />);
+      await requests(server);
+
+      fireEvent.click(screen.getByRole("radio", { name: "keep" }));
+      fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Two customers read it" } });
+      fireEvent.change(screen.getByLabelText("Decided by"), { target: { value: "chris" } });
+      fireEvent.click(screen.getByRole("button", { name: "Record answer" }));
+      await waitFor(() =>
+        expect(server.calls.find((c) => c.method === "POST")).toMatchObject({
+          path: "/projects/p/decisions/d1/answer",
+          body: { chosen: "keep", decided_by: "chris", note: "Two customers read it" },
+        }),
+      );
+      fireEvent.change(screen.getByLabelText("Search decisions"), { target: { value: "export" } });
+      fireEvent.click(screen.getByRole("button", { name: "Search" }));
+      await waitFor(() => expect(server.calls.some((c) => c.query.get("q") === "export")).toBe(true));
+      await requests(server);
+      expect(server.refusals).toEqual([]);
+
+      cleanup();
+      vi.unstubAllGlobals();
+      server = open("/projects/p/tickets/HDN-1", "/projects/:slug/tickets/:ticketId", <TicketDetailPage />);
+      await requests(server);
+      fireEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+      fireEvent.change(screen.getByLabelText("Key"), { target: { value: "CR-5" } });
+      fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Ship on Friday?" } });
+      fireEvent.change(screen.getByLabelText("Options"), { target: { value: "yes\nno" } });
+      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      await waitFor(() =>
+        expect(server.calls.find((c) => c.method === "POST")?.body).toEqual({
+          key: "CR-5",
+          question: "Ship on Friday?",
+          options: ["yes", "no"],
+          ticket_id: "HDN-1",
+        }),
+      );
+      await requests(server);
+      expect(server.refusals).toEqual([]);
+    } finally {
+      delete answers["GET /projects/{slug}/decisions"];
+    }
   });
 
   it("suggestions: accepting one", async () => {

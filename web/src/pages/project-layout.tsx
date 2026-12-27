@@ -1,5 +1,8 @@
 import { Outlet, NavLink, useParams, Link } from "react-router-dom";
 import { useProject } from "@/hooks/use-projects";
+import { useDecisions } from "@/hooks/use-decisions";
+import { Badge } from "@/components/ui/badge";
+import { pill } from "@/lib/tones";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
 import {
@@ -13,6 +16,7 @@ import {
   BookOpen,
   Lightbulb,
   Radio,
+  MessageCircleQuestion,
 } from "lucide-react";
 
 const navItems = [
@@ -20,6 +24,7 @@ const navItems = [
   { to: "specs", icon: FileText, label: "Specs" },
   { to: "board", icon: Columns3, label: "Board" },
   { to: "sub-projects", icon: FolderTree, label: "Sub-Projects" },
+  { to: "decisions", icon: MessageCircleQuestion, label: "Decisions" },
   { to: "activity", icon: Activity, label: "Activity" },
   { to: "analytics", icon: BarChart3, label: "Analytics" },
 ];
@@ -27,6 +32,9 @@ const navItems = [
 export function ProjectLayout() {
   const { slug } = useParams<{ slug: string }>();
   const { data: project } = useProject(slug!);
+  // The questions waiting for the owner, counted on the Decisions tab.
+  const { data: openQuestions } = useDecisions(slug!, { status: "open" });
+  const waiting = openQuestions?.length ?? 0;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -85,6 +93,15 @@ export function ProjectLayout() {
               >
                 <item.icon className="h-4 w-4" />
                 {item.label}
+                {item.to === "decisions" && waiting > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className={pill.attention}
+                    aria-label={`${waiting} open ${waiting === 1 ? "question" : "questions"}`}
+                  >
+                    {waiting}
+                  </Badge>
+                )}
               </NavLink>
             ))}
           </div>

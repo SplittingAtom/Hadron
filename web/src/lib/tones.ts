@@ -1,4 +1,4 @@
-import type { LogKind, PriorityLevel, SpecStatus, TicketStatus, TicketType } from "@/lib/types";
+import type { DecisionStatus, LogKind, PriorityLevel, SpecStatus, TicketStatus, TicketType } from "@/lib/types";
 
 // Every status, type and priority colour in the UI comes from here, and every
 // entry is built from theme tokens, so each theme shows them in its own palette.
@@ -73,4 +73,10 @@ export const logKindTone: Record<LogKind, Tone> = {
   decision: "violet",
   queue_drop: "danger",
   flake: "attention",
+};
+
+export const decisionStatusTone: Record<DecisionStatus, Tone> = {
+  open: "attention",
+  decided: "success",
+  superseded: "closed",
 };
