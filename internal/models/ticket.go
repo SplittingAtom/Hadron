@@ -27,8 +27,10 @@ func (s TicketStatus) IsClosed() bool {
 }
 
 // ValidTicketTransitions lists where a ticket may go from each status. A
-// closed status has no entry: done and cancelled are final. Every open status
-// may be cancelled, which needs a reason (see TicketService.Transition).
+// closed status has no entry: done and cancelled are final, except for a
+// reopen (TicketService.Reopen), which is not a transition and takes an owner
+// key. Every open status may be cancelled, which needs a reason (see
+// TicketService.Transition).
 var ValidTicketTransitions = map[TicketStatus][]TicketStatus{
 	TicketStatusBacklog:          {TicketStatusReady, TicketStatusCancelled},
 	TicketStatusReady:            {TicketStatusAssigned, TicketStatusCancelled},
@@ -186,6 +188,15 @@ type TransitionTicketRequest struct {
 	Reason string `json:"reason,omitempty"`
 	// AgentID names who is making the change, as in a claim. When the move
 	// closes the ticket it is recorded as closed_by.
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+// ReopenTicketRequest returns a done or cancelled ticket to ready. Only an
+// owner key may send it.
+type ReopenTicketRequest struct {
+	// Reason says why the ticket is open again. It is required and logged.
+	Reason string `json:"reason"`
+	// AgentID names who is reopening it; otherwise the owner key is named.
 	AgentID string `json:"agent_id,omitempty"`
 }
 

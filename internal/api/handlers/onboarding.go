@@ -300,6 +300,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | DELETE | /projects/{slug}/tickets/{id}/dependencies | Remove dependencies: same body, or ?blocked_by= ?blocks= |
 | POST | /projects/{slug}/tickets/{id}/complete | Complete with evidence (summary required) |
 | POST | /projects/{slug}/tickets/{id}/cost | Report agent cost |
+| POST | /projects/{slug}/tickets/{id}/reopen | Owner key only: return a done or cancelled ticket to ready, with a reason |
 | POST | /projects/{slug}/tickets/{id}/notes | Post agent notes |
 | POST | /projects/{slug}/tickets/{id}/criteria/{cid} | Report criterion result |
 | GET | /projects/{slug}/tickets/{id}/log | Get execution log |
@@ -333,6 +334,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | ` + "`" + `hadron criterion <id> <cid> pass/fail "notes"` + "`" + ` | Report criterion |
 | ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N [--measured]` + "`" + ` | Add a cost report to the ticket's total; --measured says the figures are measured usage, otherwise the report counts as an estimate |
 | ` + "`" + `hadron done <id> --summary="msg" [--commit=SHA] [--verified="how"]` + "`" + ` | Complete with evidence (summary required) |
+| ` + "`" + `hadron reopen <id> --reason="why"` + "`" + ` | Return a done or cancelled ticket to ready (owner key only) |
 | ` + "`" + `hadron link <id> <duplicates\|supersedes\|related> <target>` + "`" + ` | Link two tickets |
 | ` + "`" + `hadron unlink <id> <type> <target>` + "`" + ` | Remove a link |
 | ` + "`" + `hadron block <blocker> <blocked>` + "`" + ` | The second ticket cannot start until the first is finished |
