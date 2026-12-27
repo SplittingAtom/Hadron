@@ -20,6 +20,8 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 chmod 755 "$OUT"
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# Helm versions differ in the blank lines they leave at the end of a document.
+trim_end() { sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'; }
 
 # promtool <args>: paths are given relative to the repo root or to $OUT, as /work and /out.
 if command -v promtool > /dev/null 2>&1; then
@@ -117,14 +119,14 @@ BASE="-f $CHART/examples/external.yaml"
 helm template hadron "$CHART" --namespace hadron $BASE --set metrics.dashboard.enabled=true \
 	--show-only templates/dashboard.yaml > "$OUT/dashboard.yaml"
 # The ConfigMap's one data key is a block scalar indented by four spaces.
-sed -n '/^  hadron-lanes.json: |-$/,$p' "$OUT/dashboard.yaml" | sed '1d; s/^    //' > "$OUT/rendered.json"
+sed -n '/^  hadron-lanes.json: |-$/,$p' "$OUT/dashboard.yaml" | sed '1d; s/^    //' | trim_end > "$OUT/rendered.json"
 cmp -s "$OUT/rendered.json" "$CHART/dashboards/hadron-lanes.json" \
 	|| fail "the ConfigMap does not hold the dashboard as it is in dashboards/hadron-lanes.json"
 
 helm template mine "$CHART" --namespace tickets $BASE --set metrics.prometheusRule.enabled=true \
 	--show-only templates/prometheusrule.yaml > "$OUT/rule.yaml"
 # Under `spec:` is the rule file, indented by two spaces.
-sed -n '/^spec:$/,$p' "$OUT/rule.yaml" | sed '1d; s/^  //' > "$OUT/rendered.rules.yaml"
+sed -n '/^spec:$/,$p' "$OUT/rule.yaml" | sed '1d; s/^  //' | trim_end > "$OUT/rendered.rules.yaml"
 promtool_run check rules "$O/rendered.rules.yaml" > "$OUT/rendered.log" 2>&1 \
 	|| { cat "$OUT/rendered.log" >&2; fail "the rendered PrometheusRule's spec is not a valid rule file"; }
 # All that differs from the file is the scrape job: the release's Service and namespace.
