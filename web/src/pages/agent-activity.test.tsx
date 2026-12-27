@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { AgentActivityPage } from "./agent-activity";
-import { formatSpan } from "@/components/activity/timeline";
+import { formatSpan } from "@/lib/activity";
 import { strictServer, type Answer } from "@/test/strict-server";
 import type { ActivityFeed, ActivityItem } from "@/lib/types";
 

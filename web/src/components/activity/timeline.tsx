@@ -24,27 +24,12 @@ import type {
   ActivityOverdueRun,
   ActivityStaleLane,
 } from "@/lib/types";
+import { formatSpan, lanePath, ticketPath } from "@/lib/activity";
 
 // The cross-project feed: what happened, newest first, and what stands out
 // now. The server merges log entries, milestone events, run starts and ends
 // and lane entries into `timeline`, and folds a burst about one ticket into
 // one row whose `earlier` holds the rest; this file only draws it.
-
-export function ticketPath(projectSlug: string, ticket: string) {
-  return `/projects/${projectSlug}/tickets/${ticket}`;
-}
-
-export function lanePath(projectSlug: string, laneDisplayId: string) {
-  return `/projects/${projectSlug}/lanes/${laneDisplayId}`;
-}
-
-// A length of time in the largest unit that fits: 45 s, 12 min, 3 h, 2 d.
-export function formatSpan(seconds: number) {
-  if (seconds < 60) return `${Math.max(0, Math.floor(seconds))} s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
-  if (seconds < 48 * 3600) return `${Math.floor(seconds / 3600)} h`;
-  return `${Math.floor(seconds / 86400)} d`;
-}
 
 const KIND_LABEL: Record<ActivityItem["kind"], string> = {
   log: "Log",
