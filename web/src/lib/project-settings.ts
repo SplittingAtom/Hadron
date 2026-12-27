@@ -26,6 +26,17 @@ export const DEFAULT_RUN_OVERDUE_MINUTES: Record<RunRole, number> = {
   other: 60,
 };
 
+/** The agent cap of a new lane in a project whose owner set none. */
+export const DEFAULT_AGENT_CAP = 3;
+
+/**
+ * The agent cap a new lane of the project gets. The dialog shows it and does
+ * not send it: only an owner key changes it, and the web UI holds none.
+ */
+export function defaultAgentCap(settings: ProjectSettings | undefined): number {
+  return settings?.default_agent_cap ?? DEFAULT_AGENT_CAP;
+}
+
 export function workflowForm(settings: ProjectSettings | undefined): WorkflowForm {
   const overdue = {} as Record<RunRole, string>;
   for (const role of RUN_ROLES) {

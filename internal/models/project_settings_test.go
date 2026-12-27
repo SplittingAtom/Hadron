@@ -89,8 +89,15 @@ func TestProjectSettingsThresholds(t *testing.T) {
 		encoded, _ := json.Marshal(full)
 		t.Errorf("WithDefaults = %s", encoded)
 	}
-	if set.RunOverdueMinutes.Implementer != nil || full.DefaultAgentCap != nil {
-		t.Error("WithDefaults changed its receiver or invented an agent cap")
+	if set.RunOverdueMinutes.Implementer != nil || set.DefaultAgentCap != nil {
+		t.Error("WithDefaults changed its receiver")
+	}
+	// The agent cap of a new lane is 3 until the owner sets one.
+	five := 5
+	owned := &ProjectSettings{DefaultAgentCap: &five}
+	if *full.DefaultAgentCap != 3 || set.NewLaneAgentCap() != 3 || unset.NewLaneAgentCap() != 3 ||
+		owned.NewLaneAgentCap() != 5 || *owned.WithDefaults().DefaultAgentCap != 5 {
+		t.Error("the default agent cap is not 3, or the owner's is not kept")
 	}
 	if d := unset.WithDefaults(); *d.MergedMeansDone || *d.LaneStaleMinutes != 30 || *d.RunOverdueMinutes.Chore != 30 {
 		t.Error("WithDefaults of nil settings is not the defaults")

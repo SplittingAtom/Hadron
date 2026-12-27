@@ -756,11 +756,11 @@ func TestRunStartAtTheAgentCap(t *testing.T) {
 	}
 
 	third := f.start(t, map[string]any{"lane": lane.DisplayID, "label": "one too many"})
-	if third.Status != models.RunStatusRunning || !strings.Contains(third.Warning, "agent cap of 2") || !strings.Contains(third.Warning, lane.DisplayID) {
+	if third.Status != models.RunStatusRunning || third.Warning != "over agent cap 3/2 in lane "+lane.DisplayID {
 		t.Errorf("third run: status %s, warning %q", third.Status, third.Warning)
 	}
 	entries := capEntries(t)
-	if len(entries) != 1 || !strings.Contains(entries[0].Message, "agent cap of 2") {
+	if len(entries) != 1 || entries[0].Message != "Run started over agent cap 3/2 in lane "+lane.DisplayID+": the lane already had 2 running" {
 		t.Fatalf("cap_exceeded entries = %+v", entries)
 	}
 

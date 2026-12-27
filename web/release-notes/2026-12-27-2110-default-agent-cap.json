@@ -1,0 +1,6 @@
+{
+  "title": "Project Settings shows the default agent cap",
+  "summary": "The Workflow section shows how many agents a new lane may run at once. Only the project's owner changes it, with an owner key; agents and this page cannot.",
+  "area": "Projects",
+  "icon": "wrench"
+}

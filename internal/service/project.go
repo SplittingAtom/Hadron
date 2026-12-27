@@ -71,16 +71,18 @@ func (e *ProjectCodeInUseError) Error() string {
 		e.Current, e.Requested, e.Current)
 }
 
-// ErrOwnerKeyForAgentCap is returned when default_agent_cap is set by anyone
-// but an owner key of the project. Handlers answer it with 403.
-var ErrOwnerKeyForAgentCap = errors.New("settings.default_agent_cap: an owner API key for this project is required to set the default agent cap; " +
-	"an agent key and the web UI cannot set it")
+// ErrOwnerKeyForAgentCap is returned when default_agent_cap is changed by
+// anyone but an owner key of the project. Handlers answer it with 403.
+var ErrOwnerKeyForAgentCap = errors.New("settings.default_agent_cap: an owner API key for this project is required to change the default agent cap; " +
+	"an agent key and the web UI cannot change it. The owner changes it with `hadron settings set default-agent-cap N`")
 
 // checkProjectSettings checks the settings a create or update request sent:
-// each value against its range (models.ProjectSettings.Validate), and that
-// default_agent_cap comes with an owner key. A refused value is a
-// ProjectValidationError naming the setting.
-func checkProjectSettings(settings *models.ProjectSettings, owner bool) error {
+// each value against its range (models.ProjectSettings.Validate), and that a
+// new default_agent_cap comes with an owner key. current is the cap new lanes
+// get now: a request that names it changes nothing, so it is taken from
+// anyone, and a client may send back the settings it read. A refused value is
+// a ProjectValidationError naming the setting.
+func checkProjectSettings(settings *models.ProjectSettings, owner bool, current int) error {
 	if settings == nil {
 		return nil
 	}
@@ -92,7 +94,12 @@ func checkProjectSettings(settings *models.ProjectSettings, owner bool) error {
 		return err
 	}
 	if settings.DefaultAgentCap != nil && !owner {
-		return ErrOwnerKeyForAgentCap
+		if *settings.DefaultAgentCap != current {
+			return ErrOwnerKeyForAgentCap
+		}
+		// Nothing changes, and nothing is stored: the project keeps
+		// following the default until its owner sets a cap.
+		settings.DefaultAgentCap = nil
 	}
 	return nil
 }
@@ -121,7 +128,7 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	}
 	// A project has no owner key until one is created on the server, so
 	// nobody creating it can set what only an owner key may.
-	if err := checkProjectSettings(req.Settings, false); err != nil {
+	if err := checkProjectSettings(req.Settings, false, models.DefaultAgentCap); err != nil {
 		return nil, err
 	}
 
@@ -181,15 +188,19 @@ func (s *ProjectService) Update(ctx context.Context, slug string, req models.Upd
 	if req.Settings != nil {
 		// Whether the key is an owner key of this project is asked only when
 		// the answer matters.
-		owner := false
-		if req.Settings.DefaultAgentCap != nil && actor != nil {
+		owner, current := false, models.DefaultAgentCap
+		if req.Settings.DefaultAgentCap != nil {
 			p, err := s.repo.GetBySlug(ctx, slug)
 			if err != nil {
 				return nil, err
 			}
-			owner = IsOwnerKey(actor, p.ID)
+			owner, current = IsOwnerKey(actor, p.ID), p.Settings.NewLaneAgentCap()
 		}
-		if err := checkProjectSettings(req.Settings, owner); err != nil {
+		// The request's settings are checked on a copy: the check drops a
+		// cap that changes nothing.
+		settings := *req.Settings
+		req.Settings = &settings
+		if err := checkProjectSettings(req.Settings, owner, current); err != nil {
 			return nil, err
 		}
 	}

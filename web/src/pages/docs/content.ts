@@ -392,7 +392,12 @@ its plan and the pipeline in Hadron. All of it is optional: a project that
 uses none of it works as before.
 
 - A **lane** is a planned stretch of work with a goal, an agent cap and a
-  \`next\` line saying what its coordinator will do next (\`HDN-L1\`).
+  \`next\` line saying what its coordinator will do next (\`HDN-L1\`). The
+  cap is the owner's: a new lane gets the project's default agent cap (3
+  unless the owner changed it; Project Settings shows it), and only an owner
+  API key changes the default (\`hadron settings set default-agent-cap 4\`)
+  or a lane's own cap (\`hadron lane edit HDN-L1 --cap=4\`). An agent key and
+  the web UI are refused.
 - A **wave** is a batch of a lane's tickets, in rank order, built and merged
   together (\`HDN-L1-W1\`). While a wave is active, \`next\` hands out its
   tickets first, in the wave's order.
@@ -567,12 +572,13 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N [--measured]\` | Add a cost report to the ticket's total; \`--measured\` says the figures are measured usage, otherwise the report counts as an estimate |
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
 | \`hadron reopen HDN-1 --reason="..."\` | Return a done or cancelled ticket to ready (owner key only) |
+| \`hadron settings set default-agent-cap 4\` | The agent cap of lanes created from now on (owner key only); also \`merged-means-done on\`, \`lane-stale-minutes 30\`, \`run-overdue-minutes reviewer 45\` |
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron block HDN-1 HDN-2\` | HDN-2 cannot start until HDN-1 is finished (\`hadron unblock\` removes it) |
 | \`hadron remember "..."\` | Store project memory |
 | \`hadron log HDN-1 [--kind=warning] "..."\` | Log an event; kind is \`info\` (default), \`warning\`, \`decision\`, \`queue_drop\` or \`flake\` |
-| \`hadron lane new "name" --goal="..." --cap=2\` | Plan a lane; also \`ls\`, \`show\`, \`edit\`, \`start\`, \`next\`, \`log\`, \`close\` |
+| \`hadron lane new "name" --goal="..."\` | Plan a lane, with the project's default agent cap; also \`ls\`, \`show\`, \`edit\`, \`start\`, \`next\`, \`log\`, \`close\` |
 | \`hadron wave plan HDN-L1 "name" --tickets=HDN-1,HDN-2 --reason="..."\` | Add a wave to a lane; also \`set\`, \`rename\`, \`start\`, \`merged\`, \`close\`, \`cancel\` |
 | \`hadron run start HDN-1 --wave=HDN-L1-W1 --role=implementer\` | Record a sub-agent's launch; \`run update\`, \`run end\` and \`run ls\` follow it |
 | \`hadron event HDN-1 merged pr_number=41 commit_sha=abc1234\` | Record a milestone event; the ticket's stage follows |

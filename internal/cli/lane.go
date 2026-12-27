@@ -9,7 +9,7 @@ import (
 )
 
 const laneUsage = `usage: hadron lane <command>
-  new "name" [--goal="..."] [--spec=<spec-uuid>] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>]
+  new "name" [--goal="..."] [--spec=<spec-uuid>] [--coordinator=<agent-id>] [--requires=<gate>] [--cap=N]
   ls [--status=planned,active,at_gate,closed,abandoned] [--page=N]
   show <lane>
   edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>|none]
@@ -17,7 +17,9 @@ const laneUsage = `usage: hadron lane <command>
   next <lane> "what the coordinator does next"
   log <lane> [--kind=note|plan_change|decision] [--reason="..."] [--wave=<wave>] [--decision=<key>] "message"
   log <lane> [--kind=K] [--page=N]        (no message: read the log, newest first)
-  close <lane> [--reason="..."] [--abandon]`
+  close <lane> [--reason="..."] [--abandon]
+--cap needs an owner key in HADRON_API_KEY: the owner sets agent caps. A new
+lane gets the project's default agent cap.`
 
 // laneView is the part of a lane the CLI prints. Waves are present only in
 // the answer to GET /lanes/{id}.
@@ -77,7 +79,8 @@ func laneNew(c *Client, base string, args []string, out io.Writer) error {
 		return err
 	}
 	if len(a.pos) == 0 {
-		return errors.New(`usage: hadron lane new "name" [--goal="..."] [--spec=<spec-uuid>] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>]`)
+		return errors.New(`usage: hadron lane new "name" [--goal="..."] [--spec=<spec-uuid>] [--coordinator=<agent-id>] [--requires=<gate>] [--cap=N]
+  --cap needs an owner key; without it the lane gets the project's default agent cap`)
 	}
 	body := map[string]any{"name": strings.Join(a.pos, " ")}
 	a.setString(body, "goal", "goal")
@@ -183,7 +186,8 @@ func printLane(out io.Writer, lane *laneView) {
 }
 
 func laneEdit(c *Client, base string, args []string, out io.Writer) error {
-	const usage = `usage: hadron lane edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>|none]`
+	const usage = `usage: hadron lane edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--coordinator=<agent-id>] [--requires=<gate>|none] [--cap=N]
+  --cap needs an owner key`
 	a, err := parseArgs(args, []string{"name", "goal", "spec", "cap", "coordinator", "requires"}, nil)
 	if err != nil {
 		return err

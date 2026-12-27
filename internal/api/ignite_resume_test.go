@@ -111,7 +111,7 @@ func TestIgniteResumeLanesSection(t *testing.T) {
 		"- " + r.blocked.DisplayID + " [ready] Work that waits: no milestone yet",
 		"Unfinished in other waves:",
 		"- " + w3 + " (planned): " + r.later.DisplayID + " [backlog]",
-		"Running: no runs (agent cap 2)",
+		"Running: no runs (agent cap 3)",
 		"Next: Merge " + r.inReview.DisplayID + ", deploy, then close wave 1. (said 0 min ago)",
 	}, r.laneHints(lane)...), r.lanesClose()...), "\n")
 	if got != want {
@@ -616,7 +616,7 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 	wantReady := strings.Join([]string{
 		"## Ready now (unblocked)",
 		"A lane is active: what to do next is its `Next:` line above, not the top of this list.",
-		lane.DisplayID + " is at its agent cap (3 running, cap 3): start none of its ready tickets until a run ends.",
+		lane.DisplayID + " is at its agent cap (3 running, cap 3): start none of its ready tickets until a run ends. The cap is the owner's to change, with an owner key.",
 		"In a lane's waves, in wave order:",
 		"- " + settings.DisplayID + " [medium/feature] Settings and thresholds" + mark(w3),
 		"- " + rules.DisplayID + " [medium/feature] " + rules.Title + mark(w3),
@@ -653,7 +653,7 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 	wantLines(t, got,
 		"- "+settings.DisplayID+" [ready] Settings and thresholds: no milestone yet; running: reviewer, 2h, and 1 more run",
 		"- reviewer, model not recorded, "+settings.DisplayID+", running 2h, run "+over.ID,
-		lane.DisplayID+" is at its agent cap (5 running, cap 3): start none of its ready tickets until a run ends.",
+		lane.DisplayID+" is at its agent cap (5 running, cap 3): start none of its ready tickets until a run ends. The cap is the owner's to change, with an owner key.",
 		"- "+backups.DisplayID+" [in_progress] Backups through the plugin — impl-c, started 2h ago, attempt 1"+mark(w2))
 	if ready := section(got, "Ready now"); strings.Contains(ready, settings.DisplayID+" ") || !strings.Contains(ready, rules.DisplayID+" ") || strings.Contains(ready, "more: GET") {
 		t.Errorf("Ready now with a run on a ready ticket:\n%s", ready)
