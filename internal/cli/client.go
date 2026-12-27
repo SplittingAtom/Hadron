@@ -51,18 +51,26 @@ func projectSlug() string {
 }
 
 func (c *Client) do(method, path string, body any) (json.RawMessage, error) {
+	data, _, err := c.send(method, path, body)
+	return data, err
+}
+
+// send issues a request and returns the data of the answer with its HTTP
+// status. Some endpoints say with the status whether anything was written:
+// 201 for a new record and 200 for one already known.
+func (c *Client) send(method, path string, body any) (json.RawMessage, int, error) {
 	var reqBody io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return nil, fmt.Errorf("marshal request: %w", err)
+			return nil, 0, fmt.Errorf("marshal request: %w", err)
 		}
 		reqBody = bytes.NewReader(b)
 	}
 
 	req, err := http.NewRequest(method, c.baseURL+path, reqBody)
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
+		return nil, 0, fmt.Errorf("create request: %w", err)
 	}
 
 	req.Header.Set("X-API-Key", c.apiKey)
@@ -70,13 +78,13 @@ func (c *Client) do(method, path string, body any) (json.RawMessage, error) {
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, 0, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return nil, resp.StatusCode, fmt.Errorf("read response: %w", err)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -87,24 +95,24 @@ func (c *Client) do(method, path string, body any) (json.RawMessage, error) {
 			} `json:"error"`
 		}
 		if json.Unmarshal(respBody, &apiResp) == nil && apiResp.Error != nil {
-			return nil, fmt.Errorf("%s: %s", apiResp.Error.Code, apiResp.Error.Message)
+			return nil, resp.StatusCode, fmt.Errorf("%s: %s", apiResp.Error.Code, apiResp.Error.Message)
 		}
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(respBody))
+		return nil, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(respBody))
 	}
 
 	// 204 No Content and similar empty responses have no envelope.
 	if len(respBody) == 0 {
-		return nil, nil
+		return nil, resp.StatusCode, nil
 	}
 
 	var apiResp struct {
 		Data json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(respBody, &apiResp); err != nil {
-		return nil, fmt.Errorf("parse response: %w", err)
+		return nil, resp.StatusCode, fmt.Errorf("parse response: %w", err)
 	}
 
-	return apiResp.Data, nil
+	return apiResp.Data, resp.StatusCode, nil
 }
 
 func (c *Client) Get(path string) (json.RawMessage, error) {
@@ -113,6 +121,14 @@ func (c *Client) Get(path string) (json.RawMessage, error) {
 
 func (c *Client) Post(path string, body any) (json.RawMessage, error) {
 	return c.do("POST", path, body)
+}
+
+func (c *Client) Patch(path string, body any) (json.RawMessage, error) {
+	return c.do("PATCH", path, body)
+}
+
+func (c *Client) Put(path string, body any) (json.RawMessage, error) {
+	return c.do("PUT", path, body)
 }
 
 func (c *Client) Delete(path string) error {

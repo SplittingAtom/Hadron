@@ -136,6 +136,22 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - Starting, changing or ending a run in a lane is a heartbeat of the lane. A run started in
     a lane already at its agent cap still starts: the answer has a `warning` and the lane's log
     gets a `cap_exceeded` entry.
+- **CLI commands for lanes, waves, runs, events and decisions** (HDN-16, requirement D8).
+  `hadron lane new|ls|show|edit|start|next|log|close`, `hadron wave
+  plan|set|rename|start|merged|close|cancel`, `hadron run start|end|update|ls`, `hadron event
+  <ticket> <type> key=value ...`, `hadron hb <lane>` and `hadron decision ask|answer|ls`, with
+  the same `HADRON_*` variables as the other client commands. Each prints one line, such as
+  `run 7f3a... started (HDN-12, implementer, fable): lane HDN-L3 3/3 agents`; the agent-cap
+  warning is printed on a second line; an API error prints its message and exits non-zero.
+  - `hadron event` types each value by the event type's fields: `commit_sha=1234567` is a
+    string and `pr_number=41` a number. `hadron event <ticket>` and `hadron lane log <lane>`
+    with nothing to write list what is there.
+  - `wave merged` is the transition to `merged`. `wave close` and `wave cancel` are there
+    because `lane close` is refused while a wave is open. `wave set` sends the whole wave and
+    needs `--reason`; `--empty` empties it.
+- **Run answers name their lane, wave and ticket by display id** (HDN-16):
+  `lane_display_id`, `wave_display_id` and `ticket_display_id`, beside the UUIDs, on every
+  answer of `POST /runs`, `PATCH /runs/{id}`, `POST /runs/{id}/end` and `GET /runs`.
 
 ### Changed
 

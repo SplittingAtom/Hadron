@@ -71,6 +71,18 @@ func Run(args []string) error {
 		return cmdForget(client, base, args[1:])
 	case "ticket":
 		return cmdTicket(client, base, args[1:])
+	case "lane":
+		return cmdLane(client, base, args[1:], os.Stdout)
+	case "wave":
+		return cmdWave(client, base, args[1:], os.Stdout)
+	case "run":
+		return cmdRun(client, base, args[1:], os.Stdout)
+	case "event":
+		return cmdEvent(client, base, args[1:], os.Stdout)
+	case "hb":
+		return cmdHeartbeat(client, base, args[1:], os.Stdout)
+	case "decision":
+		return cmdDecision(client, base, args[1:], os.Stdout)
 	default:
 		return fmt.Errorf("unknown command: %s", args[0])
 	}
@@ -110,7 +122,41 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   reopen <ticket-id> --reason="..." Return a done or cancelled ticket to ready (needs an owner key)
   log <ticket-id> [--kind=K] "message"
                                     Append execution log entry; kind is info (default),
-                                    warning, decision, queue_drop or flake`)
+                                    warning, decision, queue_drop or flake
+
+Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its UUID):
+  lane new "name" [--goal=G] [--spec=UUID] [--cap=N] [--coordinator=ID]
+  lane ls [--status=S]              List lanes
+  lane show <lane>                  A lane with its waves and their tickets in rank order
+  lane edit <lane> [--name=N] [--goal=G] [--spec=UUID|none] [--cap=N] [--coordinator=ID]
+                                    Change a lane; --cap needs an owner key
+  lane start <lane>                 planned -> active
+  lane next <lane> "text"           Say what the coordinator does next
+  lane log <lane> [--kind=note|plan_change|decision] [--reason=R] [--wave=W] [--decision=KEY] "message"
+                                    Append to the lane log; with no message, read it
+  lane close <lane> [--reason=R] [--abandon]
+                                    -> closed (or abandoned); every wave must be closed or cancelled
+  wave plan <lane> ["name"] [--tickets=T1,T2 [--reason=R]]
+                                    Add a planned wave at the end of the lane
+  wave set <wave> <ticket>... --reason="..."
+                                    Replace the wave's tickets, in rank order (--empty for none)
+  wave rename <wave> "name"
+  wave start|merged|close|cancel <wave> [--reason=R]
+                                    planned -> active -> merged -> closed; cancel from planned or active
+  run start [<ticket>] [--lane=L] [--wave=W] [--role=R] [--model=M] [--label=L] [--branch=B]
+            [--worktree=P] [--resumed-from=RUN] [--parent=RUN] [--measured]
+                                    Record the launch of a sub-agent; prints the run's id
+  run end <run> <succeeded|failed|abandoned> [--outcome=O] [--tokens-in=N] [--tokens-out=N]
+            [--dollars=N] [--model=M] [--measured]
+  run update <run> [--tokens-in=N] [--tokens-out=N] [--dollars=N] [--model=M] [--label=L] ...
+                                    Replace a run's figures so far, or correct an ended run
+  run ls [--status=S] [--lane=L] [--wave=W] [--ticket=T]
+  event <ticket> <type> key=value ...  [--at=TIME] [--source=S] [--run=RUN]
+                                    Record a milestone event (see: hadron event); with no type, list them
+  hb <lane>                         Heartbeat: the lane's coordinator is alive
+  decision ask <key> "question" (--ticket=T | --lane=L | --spec=UUID) [--option=A --option=B]
+  decision answer <key> "chosen" --by=WHO [--note=N] [--supersede]
+  decision ls [--status=open|decided|superseded] [--q=TEXT] [--ticket=T] [--lane=L]`)
 }
 
 func cmdIgnite(c *Client, base string) error {

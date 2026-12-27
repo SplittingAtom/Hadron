@@ -69,6 +69,63 @@ func runView(run *models.AgentRun, now time.Time) *models.AgentRunView {
 	return &models.AgentRunView{AgentRun: *run, DurationSeconds: seconds}
 }
 
+// runNames fills in the display ids of the lanes, waves and tickets that runs
+// name. It reads each record once, so a page of runs in one lane costs one
+// read of that lane.
+type runNames struct {
+	svc       *AgentRunService
+	projectID uuid.UUID
+	lanes     map[uuid.UUID]string
+	waves     map[uuid.UUID]string
+	tickets   map[uuid.UUID]string
+}
+
+func (s *AgentRunService) names(projectID uuid.UUID) *runNames {
+	return &runNames{svc: s, projectID: projectID,
+		lanes: map[uuid.UUID]string{}, waves: map[uuid.UUID]string{}, tickets: map[uuid.UUID]string{}}
+}
+
+// name returns the display id of the record with the given id, reading it
+// with read the first time. A record that cannot be read has no name: the
+// run is still answered, with the UUID alone.
+func runName(known map[uuid.UUID]string, id *uuid.UUID, read func(uuid.UUID) (string, error)) string {
+	if id == nil {
+		return ""
+	}
+	name, ok := known[*id]
+	if !ok {
+		name, _ = read(*id)
+		known[*id] = name
+	}
+	return name
+}
+
+// fill sets the display ids on a run's view.
+func (n *runNames) fill(ctx context.Context, view *models.AgentRunView) *models.AgentRunView {
+	view.LaneDisplayID = runName(n.lanes, view.LaneID, func(id uuid.UUID) (string, error) {
+		lane, err := n.svc.lanes.GetByID(ctx, n.projectID, id)
+		if err != nil {
+			return "", err
+		}
+		return lane.DisplayID, nil
+	})
+	view.WaveDisplayID = runName(n.waves, view.WaveID, func(id uuid.UUID) (string, error) {
+		wave, err := n.svc.waves.GetByID(ctx, n.projectID, id)
+		if err != nil {
+			return "", err
+		}
+		return wave.DisplayID, nil
+	})
+	view.TicketDisplayID = runName(n.tickets, view.TicketID, func(id uuid.UUID) (string, error) {
+		ticket, err := n.svc.tickets.GetByID(ctx, n.projectID, id)
+		if err != nil {
+			return "", err
+		}
+		return ticket.DisplayID, nil
+	})
+	return view
+}
+
 // missingRef turns "no such record" into a refusal of the field that named it;
 // any other error is passed on.
 func missingRef(err error, field, kind, ref string) error {
@@ -201,7 +258,7 @@ func (s *AgentRunService) Start(ctx context.Context, project *models.Project, re
 	if err := s.runs.Create(ctx, project.ID, run); err != nil {
 		return nil, err
 	}
-	out := runView(run, time.Now())
+	out := s.names(project.ID).fill(ctx, runView(run, time.Now()))
 	if lane == nil {
 		return out, nil
 	}
@@ -250,7 +307,7 @@ func (s *AgentRunService) Update(ctx context.Context, projectID, id uuid.UUID, r
 		return nil, err
 	}
 	s.touch(ctx, run)
-	return runView(run, time.Now()), nil
+	return s.names(projectID).fill(ctx, runView(run, time.Now())), nil
 }
 
 // End ends a running run with a status, an outcome and its final figures;
@@ -281,7 +338,7 @@ func (s *AgentRunService) End(ctx context.Context, projectID, id uuid.UUID, req 
 		return nil, err
 	}
 	s.touch(ctx, run)
-	return runView(run, time.Now()), nil
+	return s.names(projectID).fill(ctx, runView(run, time.Now())), nil
 }
 
 // List returns the project's runs that match the filter, newest first, and
@@ -315,9 +372,10 @@ func (s *AgentRunService) List(ctx context.Context, project *models.Project, fil
 		return nil, 0, err
 	}
 	now := time.Now()
+	names := s.names(project.ID)
 	out := make([]models.AgentRunView, len(runs))
 	for i := range runs {
-		out[i] = *runView(&runs[i], now)
+		out[i] = *names.fill(ctx, runView(&runs[i], now))
 	}
 	return out, total, nil
 }

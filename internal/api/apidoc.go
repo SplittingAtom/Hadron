@@ -722,7 +722,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"GET " + projectPath + "/runs": {
 		Summary:     "The project's agent runs, newest first",
-		Description: "Every run carries duration_seconds: how long it has been running, or how long it ran.",
+		Description: "Every run carries duration_seconds: how long it has been running, or how long it ran. It names its lane, wave and ticket by display id as well as by UUID: lane_display_id, wave_display_id and ticket_display_id, each left out when the run has no such record.",
 		Query: withPagination(
 			openapi.Param{Name: "status", Description: "Only runs in this status."},
 			openapi.Param{Name: "lane", Description: "Only runs in this lane: its display id, such as HDN-L3, or its UUID."},
