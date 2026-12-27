@@ -23,18 +23,18 @@ func NewTicketRepo(pool *pgxpool.Pool) *TicketRepo {
 
 const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, parent_ticket_id,
 	title, description, acceptance_criteria, ticket_type, priority, effort, labels,
-	git_issue_url, branch, pull_request_url, target_branch, repository,
+	branch, pull_request_url, target_branch, repository,
 	status, assigned_to, agent_provider, started_at, completed_at, agent_notes, attempts, cost,
-	criteria_results, tests_passed, review_status, reviewer, review_notes,
+	criteria_results, reviewer, review_notes,
 	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification,
 	closed_at, closed_by, deleted_at, deleted_by`
 
 func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	t := &models.Ticket{}
 	var acJSON, labelsJSON, costJSON, criteriaJSON []byte
-	var effort, reviewStatus *string
+	var effort *string
 	var displayID *string
-	var gitIssueURL, branch, prURL, targetBranch, repository *string
+	var branch, prURL, targetBranch, repository *string
 	var assignedTo, agentProvider, agentNotes *string
 	var reviewer, reviewNotes *string
 	var idempotencyKey *string
@@ -43,9 +43,9 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	err := row.Scan(
 		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
 		&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
-		&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
+		&branch, &prURL, &targetBranch, &repository,
 		&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
-		&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
+		&criteriaJSON, &reviewer, &reviewNotes,
 		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
 		&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
 	)
@@ -63,14 +63,8 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	if effort != nil {
 		t.Effort = models.Effort(*effort)
 	}
-	if reviewStatus != nil {
-		t.ReviewStatus = models.ReviewStatus(*reviewStatus)
-	}
 
 	// Assign nullable strings
-	if gitIssueURL != nil {
-		t.GitIssueURL = *gitIssueURL
-	}
 	if branch != nil {
 		t.Branch = *branch
 	}
@@ -127,9 +121,9 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 	var tickets []models.Ticket
 	for rows.Next() {
 		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
-		var effort, reviewStatus *string
+		var effort *string
 		var displayID *string
-		var gitIssueURL, branch, prURL, targetBranch, repository *string
+		var branch, prURL, targetBranch, repository *string
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
 		var idempotencyKey *string
@@ -138,9 +132,9 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		if err := rows.Scan(
 			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
 			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
-			&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
+			&branch, &prURL, &targetBranch, &repository,
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
-			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
+			&criteriaJSON, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
 			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
 		); err != nil {
@@ -155,12 +149,6 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		}
 		if effort != nil {
 			t.Effort = models.Effort(*effort)
-		}
-		if reviewStatus != nil {
-			t.ReviewStatus = models.ReviewStatus(*reviewStatus)
-		}
-		if gitIssueURL != nil {
-			t.GitIssueURL = *gitIssueURL
 		}
 		if branch != nil {
 			t.Branch = *branch
@@ -278,11 +266,11 @@ func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.
 				title, description, acceptance_criteria, ticket_type, priority, effort, labels,
 				target_branch, repository, display_id, idempotency_key, status)
 			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-			 RETURNING id, COALESCE(display_id, ''), status, attempts, review_status, created_at, updated_at`,
+			 RETURNING id, COALESCE(display_id, ''), status, attempts, created_at, updated_at`,
 			projectID, t.SubProjectID, t.SpecID, t.ParentID,
 			t.Title, t.Description, acJSON, string(t.TicketType), string(t.Priority), effortPtr, labelsJSON,
 			t.TargetBranch, t.Repository, displayID, idempotencyKey, string(status),
-		).Scan(&t.ID, &t.DisplayID, &t.Status, &t.Attempts, &t.ReviewStatus, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		).Scan(&t.ID, &t.DisplayID, &t.Status, &t.Attempts, &t.CreatedAt, &t.UpdatedAt); err != nil {
 			return err
 		}
 
@@ -573,9 +561,9 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 	var results []models.TicketSearchResult
 	for rows.Next() {
 		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
-		var effort, reviewStatus *string
+		var effort *string
 		var displayID *string
-		var gitIssueURL, branch, prURL, targetBranch, repository *string
+		var branch, prURL, targetBranch, repository *string
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
 		var idempotencyKey *string
@@ -585,9 +573,9 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 		if err := rows.Scan(
 			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
 			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
-			&gitIssueURL, &branch, &prURL, &targetBranch, &repository,
+			&branch, &prURL, &targetBranch, &repository,
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
-			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
+			&criteriaJSON, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
 			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
 			&res.Score,
@@ -603,12 +591,6 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 		}
 		if effort != nil {
 			t.Effort = models.Effort(*effort)
-		}
-		if reviewStatus != nil {
-			t.ReviewStatus = models.ReviewStatus(*reviewStatus)
-		}
-		if gitIssueURL != nil {
-			t.GitIssueURL = *gitIssueURL
 		}
 		if branch != nil {
 			t.Branch = *branch

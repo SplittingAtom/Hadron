@@ -57,7 +57,6 @@ export function BoardPage() {
   const [newPriority, setNewPriority] = useState<PriorityLevel>("medium");
   const [newSpecId, setNewSpecId] = useState<string>("");
   const [newSubProjectId, setNewSubProjectId] = useState<string>("");
-  const [newGitIssueUrl, setNewGitIssueUrl] = useState("");
 
   if (isLoading) return <Loading message="Loading board..." />;
   if (error) return <ErrorMessage message={error.message} onRetry={() => refetch()} />;
@@ -87,7 +86,6 @@ export function BoardPage() {
           priority: newPriority,
           ...(newSpecId && newSpecId !== "none" ? { spec_id: newSpecId } : {}),
           ...(newSubProjectId && newSubProjectId !== "none" ? { sub_project_id: newSubProjectId } : {}),
-          ...(newGitIssueUrl ? { git_issue_url: newGitIssueUrl } : {}),
         },
       },
       {
@@ -99,7 +97,6 @@ export function BoardPage() {
           setNewPriority("medium");
           setNewSpecId("");
           setNewSubProjectId("");
-          setNewGitIssueUrl("");
         },
       },
     );
@@ -203,14 +200,6 @@ export function BoardPage() {
                   </Select>
                 </div>
               )}
-              <div>
-                <label className="mb-1 block text-sm font-medium">Git Issue URL (optional)</label>
-                <Input
-                  value={newGitIssueUrl}
-                  onChange={(e) => setNewGitIssueUrl(e.target.value)}
-                  placeholder="https://github.com/org/repo/issues/123"
-                />
-              </div>
               <Button
                 onClick={handleCreate}
                 disabled={!newTitle || createMutation.isPending}

@@ -87,4 +87,7 @@ type ExecutionLogEntry struct {
 	Kind      LogKind   `json:"kind"`
 	Message   string    `json:"message"`
 	Metadata  any       `json:"metadata,omitempty"`
+	// References are the tickets the message names by display id. Only
+	// GET /tickets/{id}/log fills them in.
+	References []TicketReference `json:"references,omitempty"`
 }

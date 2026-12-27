@@ -122,18 +122,18 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
-| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
+| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
 | POST /tickets/{id}/transition | {status*} | See status flow below. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
 | POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
 | DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, kind, message*, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
-| GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds |
+| GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
 | POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
-| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model, estimated} | Numbers, not strings, zero or more. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: true marks figures that were not measured (default false). Returns the new total in cost, split into measured and estimated |
+| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model, estimated} | Numbers, not strings, zero or more. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
 | GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
@@ -233,6 +233,16 @@ A value a filter cannot use is 400, with a message naming the parameter and what
 
 ` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. Counts by lane and by wave are not available yet. Both leave deleted tickets out.
 
+## Ticket references
+
+Write another ticket's display id, such as ` + "`" + `CAT-12` + "`" + `, in a description, notes, a completion summary, a verification or a log message, and Hadron resolves it when the text is read. ` + "`" + `GET /tickets/{id}` + "`" + ` returns a ` + "`" + `references` + "`" + ` list for the ticket's text, and ` + "`" + `GET /tickets/{id}/log` + "`" + ` one on each entry for its message:
+
+` + "`" + `{"display_id": "CAT-12", "ticket_id": "<uuid>", "title": "...", "status": "done"}` + "`" + `
+
+A deleted ticket is listed with ` + "`" + `"deleted": true` + "`" + `. The web UI shows each reference as a link to that ticket. The text itself is returned as it was written, and nothing is stored: a reference is not a typed link (` + "`" + `POST /tickets/{id}/links` + "`" + `).
+
+A reference is the display id in capitals as a whole word: ` + "`" + `CAT-7` + "`" + ` is not found inside ` + "`" + `CAT-72` + "`" + `, ` + "`" + `XCAT-7` + "`" + ` or ` + "`" + `cat-7` + "`" + `, nor inside a URL. Only tickets of this project resolve. A name with no ticket behind it is left out of the list and stays plain text. At most 50 different references are resolved per text. Lists and the other endpoints that return a ticket do not carry ` + "`" + `references` + "`" + `.
+
 ## Status flow
 
 ` + "```" + `
@@ -254,7 +264,7 @@ Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{
 2. Search before creating; link or update near-duplicates instead of filing new ones.
 3. Always send Idempotency-Key when creating tickets.
 4. Completion is an auditable claim: summary required, include commit SHA and how you verified.
-5. Report cost after completing. Reports add up: send each amount once, and mark a guess with "estimated": true.
+5. Report cost after completing. Reports add up: send each amount once, and send "estimated": false only for measured usage; anything else counts as an estimate.
 6. ` + "`" + `remember` + "`" + ` durable conventions and gotchas — future sessions start with them.
 `
 

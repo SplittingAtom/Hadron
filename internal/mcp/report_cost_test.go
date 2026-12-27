@@ -32,20 +32,30 @@ func TestReportCostToolCarriesEstimated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["estimated"] != true || got["dollars"] != 0.5 || got["model"] != "m" || !strings.Contains(out, "estimated") {
+	// "true" and a call that does not say are both estimates: the field is
+	// left out and the server counts the report as one.
+	if _, has := got["estimated"]; has || got["dollars"] != 0.5 || got["model"] != "m" || !strings.Contains(out, "estimated") {
 		t.Errorf("body = %v, result = %s", got, out)
 	}
+	out, err = s.toolReportCost("/api/v1/projects/p", map[string]string{
+		"ticket_id": "HDN-1", "tokens_in": "100", "tokens_out": "10", "dollars": "0.5",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, has := got["estimated"]; has || !strings.Contains(out, "estimated") {
+		t.Errorf("no estimated argument: body = %v, result = %s", got, out)
+	}
 
-	for _, estimated := range []string{"", "false"} {
-		out, err = s.toolReportCost("/api/v1/projects/p", map[string]string{
-			"ticket_id": "HDN-1", "tokens_in": "100", "tokens_out": "10", "dollars": "0.5", "estimated": estimated,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, has := got["estimated"]; has || !strings.Contains(out, "measured") {
-			t.Errorf("estimated=%q: body = %v, result = %s", estimated, got, out)
-		}
+	// Only an explicit "false" claims measured figures.
+	out, err = s.toolReportCost("/api/v1/projects/p", map[string]string{
+		"ticket_id": "HDN-1", "tokens_in": "100", "tokens_out": "10", "dollars": "0.5", "estimated": "false",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["estimated"] != false || !strings.Contains(out, "measured") {
+		t.Errorf("estimated=false: body = %v, result = %s", got, out)
 	}
 
 	if _, err := s.toolReportCost("/api/v1/projects/p", map[string]string{"dollars": "1"}); err == nil {

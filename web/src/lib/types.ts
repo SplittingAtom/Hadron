@@ -78,7 +78,6 @@ export type TicketStatus =
 export type TicketType = "feature" | "enhancement" | "optimization" | "bug";
 export type PriorityLevel = "critical" | "high" | "medium" | "low";
 export type EffortLevel = "trivial" | "small" | "medium" | "large" | "epic";
-export type ReviewStatus = "pending" | "approved" | "rejected";
 
 // One side of a cost: the measured figures or the estimated ones.
 export interface CostPart {
@@ -138,6 +137,17 @@ export interface TicketDependency {
   deleted?: boolean;
 }
 
+// A ticket that a text names by its display id, such as HDN-12. The server
+// works these out when the text is read.
+export interface TicketReference {
+  display_id: string;
+  ticket_id: string;
+  title: string;
+  status: TicketStatus;
+  // True when the ticket referred to has been deleted.
+  deleted?: boolean;
+}
+
 // What PATCH /tickets/{id} takes: the fields to change. A spec_id moves the
 // ticket to that spec, and null takes it out of its spec.
 export type TicketUpdate = Omit<Partial<Ticket>, "spec_id"> & { spec_id?: string | null };
@@ -156,7 +166,6 @@ export interface Ticket {
   priority: PriorityLevel;
   effort?: EffortLevel;
   labels?: string[];
-  git_issue_url?: string;
   branch?: string;
   pull_request_url?: string;
   target_branch?: string;
@@ -172,14 +181,14 @@ export interface Ticket {
   attempts: number;
   cost?: AgentCost;
   criteria_results?: CriterionResult[];
-  tests_passed?: boolean;
-  review_status: ReviewStatus;
   reviewer?: string;
   review_notes?: string;
   blocks?: string[];
   blocked_by?: string[];
   dependencies?: TicketDependency[];
   links?: TicketLink[];
+  // Tickets named in the description, notes and evidence. Read by id only.
+  references?: TicketReference[];
   // Set when the ticket has been deleted: it is still readable by its link.
   deleted_at?: string;
   deleted_by?: string;
@@ -204,6 +213,7 @@ export interface ExecutionLogEntry {
   kind: LogKind;
   message: string;
   metadata?: Record<string, unknown>;
+  references?: TicketReference[];
 }
 
 // Cross-project agent activity feed

@@ -366,6 +366,8 @@ overlapping work, link it instead of leaving the connection implicit.
 ### Display IDs
 
 Every ticket gets a display ID based on the project code: \`HDN-1\`, \`HDN-2\`, etc. These work everywhere a UUID works — in the API, CLI, MCP tools, and the web UI. They're easier to communicate and remember than UUIDs.
+
+A display ID written in a ticket's description, notes, completion evidence or a log message becomes a link to that ticket on the ticket page, and \`GET /tickets/{id}\` lists it under \`references\`. Only tickets of the same project are linked; an ID with no ticket behind it stays plain text.
 `;
 
 export const analytics = `
@@ -397,7 +399,7 @@ The velocity chart shows the number of tickets completed per day over the select
 
 ## Cost Breakdown
 
-Cost reports add up: each report is added to the ticket's total, so an agent reports what it spent since its last report. A report marked \`estimated\` counts as an estimate; any other counts as measured. Every total is shown split into the two, and figures recorded before Hadron told them apart count as estimated.
+Cost reports add up: each report is added to the ticket's total, so an agent reports what it spent since its last report. A report counts as measured only when it says so (\`"estimated": false\`, or \`--measured\` in the CLI); any other counts as an estimate. Every total is shown split into the two, and figures recorded before Hadron told them apart count as estimated.
 
 Two cost views are available:
 
