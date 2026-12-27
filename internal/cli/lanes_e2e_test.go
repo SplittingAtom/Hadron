@@ -241,7 +241,7 @@ func TestRunCommands(t *testing.T) {
 		t.Fatalf("run start printed %q", out)
 	}
 	first := m[1]
-	want(t, out, "run "+first+" started ("+ticket.DisplayID+", implementer, fable): lane "+lane+" 1/1 agents\n")
+	want(t, out, "run "+first+" started ("+ticket.DisplayID+", implementer, fable): lane "+lane+" 1/1 agent\n")
 
 	// The second goes over it: started all the same, with the server's warning.
 	out = in.ok(cmdRun, "start", "--ticket="+ticket.DisplayID, "--lane="+lane, "--role=reviewer")
@@ -250,7 +250,7 @@ func TestRunCommands(t *testing.T) {
 		t.Fatalf("run start over the cap printed %q", out)
 	}
 	second := runStarted.FindStringSubmatch(lines[0])[1]
-	want(t, lines[0], "run "+second+" started ("+ticket.DisplayID+", reviewer): lane "+lane+" 2/1 agents")
+	want(t, lines[0], "run "+second+" started ("+ticket.DisplayID+", reviewer): lane "+lane+" 2/1 agent")
 	contains(t, lines[1], "warning: lane "+lane+" already had 1 running of its agent cap of 1")
 	contains(t, in.ok(cmdLane, "log", lane, "--kind=cap_exceeded"), "cap_exceeded", "Run started over the agent cap")
 
@@ -272,7 +272,8 @@ func TestRunCommands(t *testing.T) {
 		case strings.HasPrefix(line, first):
 			contains(t, line, "running", "implementer", "fable", ticket.DisplayID, wave, "$0.42", "the CLI")
 		case strings.HasPrefix(line, second):
-			contains(t, line, "running", "reviewer", ticket.DisplayID, " "+lane+" ")
+			// Started with the ticket and the lane: the ticket's open wave places it.
+			contains(t, line, "running", "reviewer", ticket.DisplayID, wave)
 		case strings.HasPrefix(line, loose):
 			contains(t, line, "chore", "tidy up")
 		}
@@ -281,15 +282,17 @@ func TestRunCommands(t *testing.T) {
 		t.Errorf("run ls shows the ticket's UUID: %q", list)
 	}
 	filtered := in.ok(cmdRun, "ls", "--wave="+wave, "--status=running", "--ticket="+ticket.DisplayID, "--lane="+lane)
-	if strings.Count(filtered, "\n") != 1 || !strings.HasPrefix(filtered, first) {
+	if strings.Count(filtered, "\n") != 2 || !strings.Contains(filtered, first) || !strings.Contains(filtered, second) {
 		t.Errorf("run ls with every filter printed %q", filtered)
 	}
 
 	// Ending: with figures, and with the status as a flag.
 	out = in.ok(cmdRun, "end", first, "succeeded", "--outcome=pull request 50", "--tokens-in=5000", "--tokens-out=900", "--dollars=1.5", "--model=fable-5", "--measured")
-	want(t, out, "run "+first+" succeeded ("+ticket.DisplayID+", implementer, fable-5) after 0s: 5000 tokens in, 900 out, $1.50 measured\n")
+	// The runs took a moment: how many seconds depends on the machine.
+	took := regexp.MustCompile(`after \d+s:`)
+	want(t, took.ReplaceAllString(out, "after Ns:"), "run "+first+" succeeded ("+ticket.DisplayID+", implementer, fable-5) after Ns: 5000 tokens in, 900 out, $1.50 measured\n")
 	out = in.ok(cmdRun, "end", second, "--status=abandoned")
-	want(t, out, "run "+second+" abandoned ("+ticket.DisplayID+", reviewer) after 0s: 0 tokens in, 0 out, $0.00 estimated\n")
+	want(t, took.ReplaceAllString(out, "after Ns:"), "run "+second+" abandoned ("+ticket.DisplayID+", reviewer) after Ns: 0 tokens in, 0 out, $0.00 estimated\n")
 	want(t, in.ok(cmdRun, "ls", "--status=failed"), "No runs.\n")
 
 	// The ticket's cost followed the ended run.

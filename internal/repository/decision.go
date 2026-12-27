@@ -99,7 +99,12 @@ func (r *DecisionRepo) query(ctx context.Context, sql string, args ...any) ([]mo
 // d.SupersedesID it also marks that record superseded, in the same
 // transaction; ErrDecisionSuperseded says another record got there first.
 // ErrDecisionKeyTaken says another current record has the key.
-func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision) (*models.Decision, error) {
+//
+// laneEntry, when not nil, is written to the lane log in the same
+// transaction, naming the new record, and sets that lane's heartbeat: a
+// decision about a lane and the lane's record of it are stored together or
+// not at all.
+func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision, laneEntry *models.LaneLogEntry) (*models.Decision, error) {
 	options, _ := json.Marshal(d.Options)
 	if d.Options == nil {
 		options = []byte("[]")
@@ -143,6 +148,9 @@ func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision) (*models.
 		}
 		return nil, err
 	}
+	if err := logDecisionTx(ctx, tx, id, laneEntry); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -156,19 +164,43 @@ func nullable(s string) *string {
 	return &s
 }
 
+// logDecisionTx writes a lane log entry about the decision with the given id
+// and sets the lane's heartbeat. A nil entry writes nothing.
+func logDecisionTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, entry *models.LaneLogEntry) error {
+	if entry == nil {
+		return nil
+	}
+	entry.DecisionID = &id
+	if err := appendLaneLogTx(ctx, tx, entry); err != nil {
+		return err
+	}
+	return touchLaneTx(ctx, tx, entry.LaneID)
+}
+
 // Answer fills in the answer of an open, current decision. It reports false,
 // and changes nothing, when the record is answered or superseded already, so
-// two answers sent at once cannot both land.
-func (r *DecisionRepo) Answer(ctx context.Context, projectID, id uuid.UUID, chosen, note, decidedBy string, decidedAt time.Time, recordedBy string) (bool, error) {
-	tag, err := r.pool.Exec(ctx,
-		`UPDATE decisions
-		 SET chosen = $3, note = $4, decided_by = $5, decided_at = $6, recorded_by = $7
-		 WHERE id = $1 AND project_id = $2 AND chosen IS NULL AND superseded_at IS NULL`,
-		id, projectID, chosen, nullable(note), decidedBy, decidedAt, recordedBy)
+// two answers sent at once cannot both land. laneEntry is as for Create, and
+// is written only when the answer is.
+func (r *DecisionRepo) Answer(ctx context.Context, projectID, id uuid.UUID, chosen, note, decidedBy string, decidedAt time.Time, recordedBy string, laneEntry *models.LaneLogEntry) (bool, error) {
+	answered := false
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`UPDATE decisions
+			 SET chosen = $3, note = $4, decided_by = $5, decided_at = $6, recorded_by = $7
+			 WHERE id = $1 AND project_id = $2 AND chosen IS NULL AND superseded_at IS NULL`,
+			id, projectID, chosen, nullable(note), decidedBy, decidedAt, recordedBy)
+		if err != nil {
+			return err
+		}
+		if answered = tag.RowsAffected() == 1; !answered {
+			return nil
+		}
+		return logDecisionTx(ctx, tx, id, laneEntry)
+	})
 	if err != nil {
 		return false, err
 	}
-	return tag.RowsAffected() == 1, nil
+	return answered, nil
 }
 
 // GetByID returns one decision of the project, superseded or not, or

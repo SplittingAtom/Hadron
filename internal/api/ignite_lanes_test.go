@@ -111,8 +111,9 @@ func TestIgniteLanesSection(t *testing.T) {
 
 	f.do(http.MethodPost, "/lanes/"+lane.DisplayID+"/next", map[string]any{"next": "Fix CI on " + inCI.DisplayID + ",\nthen start the CLI wave."}).
 		expectStatus(t, http.StatusOK)
-	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '13 minutes', next_updated_at = NOW() - INTERVAL '13 minutes' WHERE id = $1`, lane.ID)
+	// Asking about the lane is a heartbeat of it, so the clock is set back after.
 	f.ts.ask(f.project, map[string]any{"key": "LQ-1", "question": "Ship the CLI wave this week?", "lane_id": lane.DisplayID})
+	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '13 minutes', next_updated_at = NOW() - INTERVAL '13 minutes' WHERE id = $1`, lane.ID)
 
 	// Lanes that are not active are not listed.
 	planned := f.lane(t, "A planned lane")

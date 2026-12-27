@@ -184,7 +184,12 @@ func laneLoad(c *Client, base string, run *runView) string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf(": lane %s %d/%d agents", lane.DisplayID, running.Pagination.Total, lane.AgentCap)
+	// The noun follows the cap: "1/1 agent", "2/3 agents".
+	agents := "agents"
+	if lane.AgentCap == 1 {
+		agents = "agent"
+	}
+	return fmt.Sprintf(": lane %s %d/%d %s", lane.DisplayID, running.Pagination.Total, lane.AgentCap, agents)
 }
 
 func runEnd(c *Client, base string, args []string, out io.Writer) error {

@@ -188,9 +188,10 @@ func (s *AgentRunService) resolveTicket(ctx context.Context, project *models.Pro
 }
 
 // Start records the launch of a sub-agent. The lane, wave, ticket and the
-// runs it names must be the project's. A run started in a lane that already
-// has as many running runs as its agent cap is still started: the answer
-// carries a warning and the lane's log gets a cap_exceeded entry.
+// runs it names must be the project's, and must agree with one another
+// (placeRun). A run started in a lane that already has as many running runs
+// as its agent cap is still started: the answer carries a warning and the
+// lane's log gets a cap_exceeded entry.
 func (s *AgentRunService) Start(ctx context.Context, project *models.Project, req models.StartRunRequest) (*models.AgentRunView, error) {
 	run := &models.AgentRun{
 		Role: req.Role, Model: req.Model, Label: req.Label, Worktree: req.Worktree, Branch: req.Branch,
@@ -200,41 +201,9 @@ func (s *AgentRunService) Start(ctx context.Context, project *models.Project, re
 		Estimated: req.Estimated == nil || *req.Estimated,
 	}
 
-	var lane *models.Lane
-	if req.Lane != "" {
-		found, err := s.resolveLane(ctx, project, "lane", req.Lane)
-		if err != nil {
-			return nil, err
-		}
-		lane = found
-	}
-	if req.Wave != "" {
-		wave, err := s.resolveWave(ctx, project, "wave", req.Wave)
-		if err != nil {
-			return nil, err
-		}
-		if lane != nil && wave.LaneID != lane.ID {
-			return nil, &InvalidFieldError{Field: "wave", Message: fmt.Sprintf("%s is not a wave of lane %s", wave.DisplayID, lane.DisplayID)}
-		}
-		if lane == nil {
-			if lane, err = s.lanes.GetByID(ctx, project.ID, wave.LaneID); err != nil {
-				return nil, err
-			}
-		}
-		run.WaveID = &wave.ID
-	}
-	if lane != nil {
-		run.LaneID = &lane.ID
-	}
-	if req.Ticket != "" {
-		ticket, err := s.resolveTicket(ctx, project, "ticket", req.Ticket)
-		if err != nil {
-			return nil, err
-		}
-		if ticket.DeletedAt != nil {
-			return nil, deletedTicket(ticket)
-		}
-		run.TicketID = &ticket.ID
+	lane, err := s.placeRun(ctx, project, req, run)
+	if err != nil {
+		return nil, err
 	}
 	for _, other := range []struct {
 		field string
@@ -250,7 +219,6 @@ func (s *AgentRunService) Start(ctx context.Context, project *models.Project, re
 
 	running := 0
 	if lane != nil {
-		var err error
 		if running, err = s.runs.CountRunning(ctx, project.ID, lane.ID); err != nil {
 			return nil, err
 		}
@@ -278,6 +246,92 @@ func (s *AgentRunService) Start(ctx context.Context, project *models.Project, re
 		})
 	}
 	return out, nil
+}
+
+// placeRun sets the lane, wave and ticket of a run that is starting and
+// returns its lane, or nil for a run outside any lane.
+//
+//   - A wave puts the run in the wave's lane; a lane named with it must be
+//     that lane.
+//   - A ticket without a wave puts the run in the ticket's open wave, as an
+//     event on the ticket would be. A lane named with it must be that wave's
+//     lane. A ticket in no open wave leaves the run where the request put
+//     it: in the lane named, or in none.
+//   - A ticket with a wave must be one of that wave's tickets. The wave may
+//     be closed: a review after the merge is still a run of the wave, and so
+//     it has to be named.
+func (s *AgentRunService) placeRun(ctx context.Context, project *models.Project, req models.StartRunRequest, run *models.AgentRun) (*models.Lane, error) {
+	var lane *models.Lane
+	var wave *models.Wave
+	var ticket *models.Ticket
+	var err error
+	if req.Lane != "" {
+		if lane, err = s.resolveLane(ctx, project, "lane", req.Lane); err != nil {
+			return nil, err
+		}
+	}
+	if req.Wave != "" {
+		if wave, err = s.resolveWave(ctx, project, "wave", req.Wave); err != nil {
+			return nil, err
+		}
+		if lane != nil && wave.LaneID != lane.ID {
+			return nil, &InvalidFieldError{Field: "wave", Message: fmt.Sprintf("%s is not a wave of lane %s", wave.DisplayID, lane.DisplayID)}
+		}
+	}
+	if req.Ticket != "" {
+		if ticket, err = s.resolveTicket(ctx, project, "ticket", req.Ticket); err != nil {
+			return nil, err
+		}
+		if ticket.DeletedAt != nil {
+			return nil, deletedTicket(ticket)
+		}
+		run.TicketID = &ticket.ID
+
+		var open *models.Wave
+		openID, err := s.waves.OpenWaveOf(ctx, ticket.ID)
+		if err != nil {
+			return nil, err
+		}
+		if openID != nil {
+			if open, err = s.waves.GetByID(ctx, project.ID, *openID); err != nil {
+				return nil, err
+			}
+		}
+		switch {
+		case wave != nil:
+			in, err := s.waves.HasTicket(ctx, wave.ID, ticket.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !in {
+				where := "it is in no open wave: leave wave out for a run outside a wave, or put the ticket in the wave first with PUT /waves/{id}/tickets"
+				if open != nil {
+					where = fmt.Sprintf("it is in %s: name that wave, or leave wave out and the run goes there", open.DisplayID)
+				}
+				return nil, &InvalidFieldError{Field: "wave", Message: fmt.Sprintf(
+					"%s is not a ticket of wave %s; %s", ticketName(ticket), wave.DisplayID, where)}
+			}
+		case open != nil:
+			if lane != nil && open.LaneID != lane.ID {
+				return nil, &InvalidFieldError{Field: "lane", Message: fmt.Sprintf(
+					"%s is in wave %s, which is not a wave of lane %s: leave lane out and the run goes to the ticket's wave, or name the wave the run is for",
+					ticketName(ticket), open.DisplayID, lane.DisplayID)}
+			}
+			wave = open
+		}
+	}
+	if wave != nil {
+		run.WaveID = &wave.ID
+		if lane == nil {
+			if lane, err = s.lanes.GetByID(ctx, project.ID, wave.LaneID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if lane != nil {
+		run.LaneID = &lane.ID
+	}
+	return lane, nil
 }
 
 // touch records a heartbeat on the run's lane, when it has one. A heartbeat

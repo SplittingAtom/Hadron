@@ -189,7 +189,7 @@ func writeLane(b *strings.Builder, l *models.Lane, waves, current []models.Wave,
 		if w.Name != "" {
 			name = fmt.Sprintf(" %q", oneLine(w.Name, igniteTitleLength))
 		}
-		fmt.Fprintf(b, "Current wave %s%s, %s, %d tickets in order:\n", w.DisplayID, name, w.Status, len(refs))
+		fmt.Fprintf(b, "Current wave %s%s, %s, %s in order:\n", w.DisplayID, name, w.Status, counted(len(refs), "ticket"))
 		for i, t := range refs {
 			if i == igniteWaveTickets {
 				fmt.Fprintf(b, "(%d more: GET /lanes/%s)\n", len(refs)-i, l.DisplayID)
@@ -216,7 +216,7 @@ func writeLane(b *strings.Builder, l *models.Lane, waves, current []models.Wave,
 	if len(runs) == 0 {
 		fmt.Fprintf(b, "Running: no runs (agent cap %d)\n", l.AgentCap)
 	} else {
-		fmt.Fprintf(b, "Running: %d runs (agent cap %d)\n", len(runs), l.AgentCap)
+		fmt.Fprintf(b, "Running: %s (agent cap %d)\n", counted(len(runs), "run"), l.AgentCap)
 	}
 	for i, r := range runs {
 		if i == igniteLaneRuns {
@@ -333,6 +333,14 @@ func describeEvent(e models.TicketEvent) string {
 		return string(e.Type)
 	}
 	return string(e.Type) + " " + oneLine(detail, igniteTitleLength)
+}
+
+// counted is a count with what it counts: "1 run", "3 runs", "0 tickets".
+func counted(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // minutesSince is the whole minutes from then to now, never negative.

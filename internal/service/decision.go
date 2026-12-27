@@ -203,7 +203,7 @@ func (s *DecisionService) Create(ctx context.Context, projectID uuid.UUID, req m
 		d.SupersedesID = &old.ID
 	}
 
-	created, err := s.store(ctx, d, old)
+	created, err := s.store(ctx, d, old, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -212,9 +212,10 @@ func (s *DecisionService) Create(ctx context.Context, projectID uuid.UUID, req m
 }
 
 // store writes d and turns the repository's refusals into conflicts. old is
-// the record d supersedes, when there is one.
-func (s *DecisionService) store(ctx context.Context, d *models.Decision, old *models.Decision) (*models.Decision, error) {
-	created, err := s.repo.Create(ctx, d)
+// the record d supersedes, when there is one, and actor who is entering d. A
+// decision about a lane is written to that lane's log with it.
+func (s *DecisionService) store(ctx context.Context, d *models.Decision, old *models.Decision, actor string) (*models.Decision, error) {
+	created, err := s.repo.Create(ctx, d, laneLogEntry(d, old, actor))
 	switch {
 	case errors.Is(err, repository.ErrDecisionKeyTaken):
 		hint := "answer that one, or name it in supersedes to replace it"
@@ -349,7 +350,11 @@ func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref s
 	}
 
 	if d.Status == models.DecisionStatusOpen {
-		answered, err := s.repo.Answer(ctx, projectID, d.ID, answer.Chosen, answer.Note, answer.DecidedBy, answer.DecidedAt, actor)
+		// The record as it will be, for the lane's log entry.
+		decided := *d
+		decided.Chosen, decided.DecidedBy, decided.DecidedAt, decided.RecordedBy = answer.Chosen, answer.DecidedBy, &answer.DecidedAt, actor
+		answered, err := s.repo.Answer(ctx, projectID, d.ID, answer.Chosen, answer.Note, answer.DecidedBy, answer.DecidedAt, actor,
+			laneLogEntry(&decided, nil, actor))
 		if err != nil {
 			return nil, false, err
 		}
@@ -382,12 +387,28 @@ func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref s
 		Chosen:       answer.Chosen, Note: answer.Note, DecidedBy: answer.DecidedBy, DecidedAt: &answer.DecidedAt,
 		RecordedBy: actor,
 	}
-	created, err := s.store(ctx, replacement, d)
+	created, err := s.store(ctx, replacement, d, actor)
 	if err != nil {
 		return nil, false, err
 	}
 	s.logOnTicket(ctx, created, d)
 	return created, true, nil
+}
+
+// decisionLogLine is what a log says of a decision that was asked, answered
+// or recorded in place of an earlier one (old), and the metadata that goes
+// with it.
+func decisionLogLine(d *models.Decision, old *models.Decision) (string, map[string]any) {
+	message := fmt.Sprintf("Decision %s asked by %s: %s", d.Key, d.AskedBy, d.Question)
+	if d.DecidedAt != nil {
+		message = fmt.Sprintf("Decision %s: %s Decided by %s (recorded by %s): %s", d.Key, d.Question, d.DecidedBy, d.RecordedBy, d.Chosen)
+	}
+	metadata := map[string]any{"decision_key": d.Key}
+	if old != nil {
+		message += fmt.Sprintf(" This supersedes the earlier record of %s.", old.Key)
+		metadata["supersedes_id"] = old.ID
+	}
+	return message, metadata
 }
 
 // logOnTicket notes a decision in the log of the ticket it is about, as an
@@ -397,15 +418,8 @@ func (s *DecisionService) logOnTicket(ctx context.Context, d *models.Decision, o
 	if d.TicketID == nil {
 		return
 	}
-	message := fmt.Sprintf("Decision %s asked by %s: %s", d.Key, d.AskedBy, d.Question)
-	if d.DecidedAt != nil {
-		message = fmt.Sprintf("Decision %s: %s Decided by %s (recorded by %s): %s", d.Key, d.Question, d.DecidedBy, d.RecordedBy, d.Chosen)
-	}
-	metadata := map[string]any{"decision_id": d.ID, "decision_key": d.Key}
-	if old != nil {
-		message += fmt.Sprintf(" This supersedes the earlier record of %s.", old.Key)
-		metadata["supersedes_id"] = old.ID
-	}
+	message, metadata := decisionLogLine(d, old)
+	metadata["decision_id"] = d.ID
 	_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
 		TicketID:  *d.TicketID,
 		EventType: "progress",
@@ -413,6 +427,23 @@ func (s *DecisionService) logOnTicket(ctx context.Context, d *models.Decision, o
 		Message:   message,
 		Metadata:  metadata,
 	})
+}
+
+// laneLogEntry is the entry that records a decision about a lane in that
+// lane's log: one of kind decision each time such a decision is asked,
+// answered or superseded. It is nil for a decision about a ticket or a spec.
+// The repository stores it with the decision and names the record in it.
+func laneLogEntry(d *models.Decision, old *models.Decision, actor string) *models.LaneLogEntry {
+	if d.LaneID == nil {
+		return nil
+	}
+	message, metadata := decisionLogLine(d, old)
+	return &models.LaneLogEntry{
+		LaneID:   *d.LaneID,
+		Kind:     models.LaneLogKindDecision,
+		Message:  message,
+		Metadata: withActor(actor, metadata),
+	}
 }
 
 // DecisionQuery is the filter of a list as a request spells it: a ticket and

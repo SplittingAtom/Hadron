@@ -185,11 +185,12 @@ RUN=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/tickets/CAT-8/claim" -d '{"agent_id": "impl-2", "agent_provider": "claude-code"}'
 RUN2=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/runs" -d '{"role": "implementer", "label": "impl-2", "ticket": "CAT-8", "wave": "CAT-L1-W1"}' | jq -r .data.id)
+  "$BASE/runs" -d '{"role": "implementer", "label": "impl-2", "ticket": "CAT-8"}' | jq -r .data.id)
 ` + "```" + `
 
 - Keep the run's ` + "`" + `id` + "`" + `: ending the run and reporting its usage need it.
-- **Name the wave.** A run belongs to a lane only through ` + "`" + `wave` + "`" + ` or ` + "`" + `lane` + "`" + `. ` + "`" + `ticket` + "`" + ` alone does not place it, even when the ticket is in a wave, and a run outside the lane is not counted against the agent cap or listed by ` + "`" + `GET /runs?lane=` + "`" + `.
+- **The ticket places the run.** A run with a ` + "`" + `ticket` + "`" + ` and no ` + "`" + `wave` + "`" + `, as for impl-2, goes to the open wave the ticket is in and to that wave's lane, as an event on the ticket does: it counts against the agent cap and is listed by ` + "`" + `GET /runs?lane=` + "`" + `. A ticket in no open wave leaves the run outside any lane, unless you name a ` + "`" + `lane` + "`" + `.
+- **A wave you name must have the ticket.** ` + "`" + `wave` + "`" + ` with a ticket that is not one of its tickets is 400 naming ` + "`" + `wave` + "`" + `, and so is ` + "`" + `lane` + "`" + ` with a ticket whose open wave is in another lane (400 naming ` + "`" + `lane` + "`" + `). A closed wave still takes a run for one of its tickets, a review after the merge for example, but only when you name it.
 - ` + "`" + `"estimated": false` + "`" + ` promises measured figures. Left out, as for impl-2, the run's figures count as an estimate.
 
 ### 4. Report each milestone, and read the stage
@@ -353,10 +354,10 @@ hadron lane start CAT-L1
 hadron wave start CAT-L1-W1
 # wave CAT-L1-W1 active
 
-# 3. A run for each sub-agent. Name the wave; --measured is "estimated": false.
+# 3. A run for each sub-agent. The ticket's open wave places the run, so --wave is optional; --measured is "estimated": false.
 RUN=$(hadron run start CAT-7 --wave=CAT-L1-W1 --role=implementer --model=claude-sonnet-4-5 --label=impl-1 --worktree=../wt/cat-7 --branch=cat-7-rate-limit --measured | awk 'NR==1 {print $2}')
 # run 7f3a52c1-0d4e-4b7a-9c1f-2e6d8a9b0c11 started (CAT-7, implementer, claude-sonnet-4-5): lane CAT-L1 1/2 agents
-RUN2=$(hadron run start CAT-8 --wave=CAT-L1-W1 --label=impl-2 | awk 'NR==1 {print $2}')
+RUN2=$(hadron run start CAT-8 --label=impl-2 | awk 'NR==1 {print $2}')
 # run 1b9e4d77-5a20-4c3f-8e6b-7d1c2f3a4b55 started (CAT-8, implementer): lane CAT-L1 2/2 agents
 
 # 4. Milestones. Each value is typed by the event's own fields: pr_number is a number, commit_sha a string.
@@ -448,7 +449,7 @@ Waves: CAT-L1-W1 active (current); CAT-L1-W2 planned
 Current wave CAT-L1-W1 "Rate limits", active, 2 tickets in order:
 - CAT-7 [done, merged] Rate-limit the login endpoint: merged #41, 9 min ago
 - CAT-8 [in_progress, building] Rate-limit the password reset: no milestone yet
-Running: 1 runs (agent cap 2)
+Running: 1 run (agent cap 2)
 - implementer, model not recorded, CAT-8, running 52 min (impl-2)
 Next: Wait for CI on pull request 42 (CAT-8), then queue it (said 4 min ago)
 (Whole plan: GET /lanes/{id}. History: GET /lanes/{id}/log. Say what comes next: POST /lanes/{id}/next. While waiting: POST /lanes/{id}/heartbeat.)
@@ -474,8 +475,8 @@ Start from ` + "`" + `Next:` + "`" + `: it is what the last session meant to do.
 - **A ticket is in one open wave at a time.** Putting it in another moves it. It stays listed in a wave that closed.
 - **Not checked.** Hadron does not start, merge or deploy anything, and it does not hold a lane to its own record: a wave can be started in a lane that is not active, moved to merged while its tickets are not, and closed with runs still running. Move a wave when you have seen the work done, and end your runs.
 - **The agent cap warns and never refuses.** It is the owner's limit on how many runs the lane has going: treat the warning as a reason to wait, and leave the cap to the owner.
-- **Heartbeat.** ` + "`" + `last_heartbeat_at` + "`" + ` on the lane is the last write that touched it: a change to the lane or one of its waves, a log entry, ` + "`" + `next` + "`" + `, a run of the lane starting, changing or ending, an event on a ticket of one of its open waves, or ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + `.
-- **The lane log** is written by Hadron for ` + "`" + `plan_change` + "`" + ` (wave tickets), ` + "`" + `next` + "`" + `, ` + "`" + `status` + "`" + ` (every lane and wave transition, with its reason) and ` + "`" + `cap_exceeded` + "`" + `. You add ` + "`" + `note` + "`" + `, ` + "`" + `plan_change` + "`" + ` and ` + "`" + `decision` + "`" + ` entries with ` + "`" + `POST /lanes/{id}/log` + "`" + `.
+- **Heartbeat.** ` + "`" + `last_heartbeat_at` + "`" + ` on the lane is the last write that touched it: a change to the lane or one of its waves, a log entry, ` + "`" + `next` + "`" + `, a run of the lane starting, changing or ending, an event that carries the lane (on a ticket of one of its waves), a decision about the lane asked, answered or superseded, or ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + `.
+- **The lane log** is written by Hadron for ` + "`" + `plan_change` + "`" + ` (wave tickets), ` + "`" + `next` + "`" + `, ` + "`" + `status` + "`" + ` (every lane and wave transition, with its reason), ` + "`" + `cap_exceeded` + "`" + ` and ` + "`" + `decision` + "`" + ` (a decision about the lane asked, answered or superseded, with ` + "`" + `decision_id` + "`" + `). You add ` + "`" + `note` + "`" + `, ` + "`" + `plan_change` + "`" + ` and ` + "`" + `decision` + "`" + ` entries with ` + "`" + `POST /lanes/{id}/log` + "`" + `.
 
 ## Endpoint reference
 
@@ -533,7 +534,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | PATCH /waves/{id} | {name} | Rename a wave |
 | POST /waves/{id}/transition | {status*, reason, agent_id} | planned -> active -> merged -> deployed -> closed, or cancelled from planned or active. 400 naming the allowed statuses otherwise |
 | PUT /waves/{id}/tickets | {tickets*, reason*, agent_id} | The whole wave in rank order, by display id or UUID. A ticket in another open wave moves here. Writes a plan_change entry with what was added, removed and moved |
-| POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
+| POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane, and a ticket without a wave puts it in the ticket's open wave and that wave's lane. They must agree: a wave that is not the lane's, a ticket that is not one of the wave's tickets (a closed wave may be named), or a lane that is not the lane of the ticket's open wave is 400 naming the field. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
 | PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
 | POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
 | GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one. Every run answer, here and from the three calls above, also names its lane, wave and ticket by display id: lane_display_id, wave_display_id, ticket_display_id, beside the UUIDs |
@@ -766,7 +767,7 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 
 - ` + "`" + `occurred_at` + "`" + ` is when it happened: now when left out, an earlier RFC 3339 time when you report late, never a time in the future (400; a clock up to a minute ahead of the server is let through).
 - ` + "`" + `source` + "`" + ` is coordinator (default) or github_sync. ` + "`" + `run_id` + "`" + ` is the agent run the event belongs to and must be a run of this project (400 otherwise).
-- The event takes ` + "`" + `lane_id` + "`" + ` and ` + "`" + `wave_id` + "`" + ` from the open wave the ticket is in, and counts as a heartbeat for that lane. A ticket in no open wave gets an event without them.
+- The event takes ` + "`" + `lane_id` + "`" + ` and ` + "`" + `wave_id` + "`" + ` from the open wave the ticket is in, and counts as a heartbeat for that lane. A ticket in no open wave gives it the closed wave the ticket was put in last (by the time it was added to the wave), so an event reported after its wave closed, a late fix_round or deployed, still belongs to that wave and lane. A cancelled wave does not count, and a ticket with neither gets an event without them.
 - Each event is also written to the ticket's log as an entry with event_type milestone (kind queue_drop for merge_dropped, flake for flaky_test, otherwise info), so it shows in ` + "`" + `GET /tickets/{id}/log` + "`" + ` and in the activity feed. The entry's ` + "`" + `metadata.event` + "`" + ` is the event.
 - Reporting an event the ticket already has stores nothing and answers 200 with the event stored first, so a coordinator and a GitHub sync can both report. The same event is: pr_opened or merged for the same pr_number; ci for the same attempt; merge_queued for the same pr_number with no merge_dropped in between (queueing again after a drop is a new event); merge_dropped with no merge_queued in between. Anything else is always stored.
 
@@ -818,6 +819,7 @@ curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, hi
 - **Status.** ` + "`" + `open` + "`" + `, ` + "`" + `decided` + "`" + ` or ` + "`" + `superseded` + "`" + `, read off the record. ` + "`" + `GET /decisions` + "`" + ` lists open and decided; ` + "`" + `?status=superseded` + "`" + ` lists history.
 - **Nothing is edited or deleted.** An open decision is answered once. Answering one that has an answer is 409 ` + "`" + `DECISION_ANSWERED` + "`" + `, with the answer in the message, so two agents cannot overwrite one another unnoticed; ` + "`" + `"supersede": true` + "`" + ` writes the new answer as a new record (201) and keeps the old one. To reword a question or move it to another target, ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `supersedes` + "`" + ` naming the old record. A superseded record cannot be answered or superseded again: 409 ` + "`" + `DECISION_SUPERSEDED` + "`" + `. There is no delete.
 - **On a ticket.** Asking, answering or superseding a decision about a ticket writes an entry of kind ` + "`" + `decision` + "`" + ` to that ticket's log, with ` + "`" + `decision_id` + "`" + ` in its metadata.
+- **On a lane.** Asking, answering or superseding a decision about a lane writes an entry of kind ` + "`" + `decision` + "`" + ` to that lane's log, with ` + "`" + `decision_id` + "`" + ` naming the record, in the same transaction as the decision, and counts as a heartbeat of the lane. You do not need to post one yourself; ` + "`" + `POST /lanes/{id}/log` + "`" + ` still takes a ` + "`" + `decision` + "`" + ` entry, for a decision about a ticket or a spec that matters to the lane.
 - **In a ticket's brief.** ` + "`" + `GET /tickets/{id}` + "`" + ` carries ` + "`" + `decisions` + "`" + `: every current decision, open and decided, about the ticket, about its spec, or about a lane that has the ticket in a wave that was not cancelled, oldest first. Each is the whole record plus ` + "`" + `about` + "`" + `: ` + "`" + `ticket` + "`" + `, ` + "`" + `spec` + "`" + ` or ` + "`" + `lane` + "`" + `. Read the ticket before starting it and you have every decision that bears on it; nobody has to paste them. The lists of tickets do not carry them.
 - **In the briefing.** ` + "`" + `ignite` + "`" + ` lists the open decisions of the project.
 
