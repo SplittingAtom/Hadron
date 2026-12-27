@@ -286,24 +286,25 @@ func (s *Server) toolCreateTicket(base string, args map[string]string) (string, 
 	return fmt.Sprintf("Ticket %s [%s]: %s (idempotent — a replayed key returns this same ticket)", ref, t.Status, t.Title), nil
 }
 
+// listTicketFilters are the hadron_list_tickets arguments, which GET /tickets
+// takes under the same names.
+var listTicketFilters = []string{
+	"status", "type", "priority", "spec_id", "label", "assigned_to", "q",
+	"created_after", "created_before", "closed_after", "closed_before", "updated_after",
+	"sort", "order",
+}
+
 func (s *Server) toolListTickets(base string, args map[string]string) (string, error) {
-	var params []string
-	if v, ok := args["status"]; ok && v != "" {
-		params = append(params, "status="+v)
-	}
-	if v, ok := args["type"]; ok && v != "" {
-		params = append(params, "ticket_type="+v)
-	}
-	if v, ok := args["priority"]; ok && v != "" {
-		params = append(params, "priority="+v)
-	}
-	if v, ok := args["spec_id"]; ok && v != "" {
-		params = append(params, "spec_id="+v)
+	params := url.Values{}
+	for _, name := range listTicketFilters {
+		if v := args[name]; v != "" {
+			params.Set(name, v)
+		}
 	}
 
 	query := ""
 	if len(params) > 0 {
-		query = "?" + strings.Join(params, "&")
+		query = "?" + params.Encode()
 	}
 
 	data, err := s.client.Get(base + "/tickets" + query)

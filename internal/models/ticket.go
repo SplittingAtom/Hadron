@@ -217,6 +217,10 @@ type AppendLogRequest struct {
 	Metadata any    `json:"metadata,omitempty"`
 }
 
+// TicketFilter narrows a ticket query. Every field that is set must match, so
+// filters combine with AND; a field holding several values matches any of
+// them, except Labels, where a ticket must carry all of them. It is shared by
+// the list, the count and the summary, so they agree on what a filter means.
 type TicketFilter struct {
 	Status       []TicketStatus
 	TicketType   []TicketType
@@ -225,10 +229,47 @@ type TicketFilter struct {
 	SubProjectID *uuid.UUID
 	AssignedTo   *string
 	Labels       []string
-	Search       string
-	Sort         string
-	Order        string
+	// Search is a plain substring match on title, display id and description.
+	Search string
+	// Query is free text matched the way GET /tickets/search matches it.
+	Query string
+	// The *After bounds are inclusive and the *Before bounds exclusive, so a
+	// pair of them describes a half-open range such as one day.
+	CreatedAfter  *time.Time
+	CreatedBefore *time.Time
+	ClosedAfter   *time.Time
+	ClosedBefore  *time.Time
+	UpdatedAfter  *time.Time
+	Sort          string
+	Order         string
 }
+
+// TicketSortColumns are the columns GET /tickets can sort by. The value says
+// whether the column can be NULL; those sort after the tickets that have one.
+var TicketSortColumns = map[string]bool{
+	"created_at":   false,
+	"updated_at":   false,
+	"closed_at":    true,
+	"started_at":   true,
+	"completed_at": true,
+	"priority":     false,
+	"status":       false,
+	"ticket_type":  false,
+	"display_id":   true,
+	"title":        false,
+}
+
+// TicketStatuses, TicketTypes and Priorities list every value of their enum,
+// in the order an error message should show them.
+var (
+	TicketStatuses = []TicketStatus{
+		TicketStatusBacklog, TicketStatusReady, TicketStatusAssigned, TicketStatusInProgress,
+		TicketStatusInReview, TicketStatusDone, TicketStatusBlocked, TicketStatusChangesRequested,
+		TicketStatusCancelled,
+	}
+	TicketTypes = []TicketType{TicketTypeFeature, TicketTypeEnhancement, TicketTypeOptimization, TicketTypeBug}
+	Priorities  = []Priority{PriorityCritical, PriorityHigh, PriorityMedium, PriorityLow}
+)
 
 // TicketLinkType is a typed, non-blocking relationship between tickets.
 type TicketLinkType string

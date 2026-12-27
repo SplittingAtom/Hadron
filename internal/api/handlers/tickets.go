@@ -75,7 +75,11 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filter := parseTicketFilter(r)
+	filter, err := parseTicketFilter(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
 	params := parsePagination(r)
 
 	tickets, total, err := h.svc.List(r.Context(), project.ID, filter, params)
@@ -637,43 +641,4 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 		entries = []models.ExecutionLogEntry{}
 	}
 	writePaginated(w, r, entries, total, params)
-}
-
-func parseTicketFilter(r *http.Request) models.TicketFilter {
-	filter := models.TicketFilter{}
-
-	if s := r.URL.Query().Get("status"); s != "" {
-		for _, v := range strings.Split(s, ",") {
-			filter.Status = append(filter.Status, models.TicketStatus(strings.TrimSpace(v)))
-		}
-	}
-	if t := r.URL.Query().Get("ticket_type"); t != "" {
-		for _, v := range strings.Split(t, ",") {
-			filter.TicketType = append(filter.TicketType, models.TicketType(strings.TrimSpace(v)))
-		}
-	}
-	if p := r.URL.Query().Get("priority"); p != "" {
-		for _, v := range strings.Split(p, ",") {
-			filter.Priority = append(filter.Priority, models.Priority(strings.TrimSpace(v)))
-		}
-	}
-	if s := r.URL.Query().Get("spec_id"); s != "" {
-		if id, err := uuid.Parse(s); err == nil {
-			filter.SpecID = &id
-		}
-	}
-	if sp := r.URL.Query().Get("sub_project_id"); sp != "" {
-		if id, err := uuid.Parse(sp); err == nil {
-			filter.SubProjectID = &id
-		}
-	}
-	if a := r.URL.Query().Get("assigned_to"); a != "" {
-		filter.AssignedTo = &a
-	}
-	filter.Search = r.URL.Query().Get("search")
-
-	filter.Sort = r.URL.Query().Get("sort")
-	filter.Order = r.URL.Query().Get("order")
-
-	return filter
 }
