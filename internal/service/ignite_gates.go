@@ -81,8 +81,8 @@ func (lb *laneBriefing) writeLaneGate(b *strings.Builder, l *models.Lane, now ti
 	}
 	gateAddr := lb.base + "/gates/" + g.DisplayID
 	if g.Status == models.GateStatusRejected {
-		fmt.Fprintf(b, "Gate %s was rejected by %s %d min ago (round %d). The owner's notes: %s\n",
-			g.DisplayID, g.DecidedBy, minutesSince(now, *g.DecidedAt), g.Round, oneLine(g.DecisionNotes, igniteGoalLength))
+		fmt.Fprintf(b, "Gate %s was rejected by %s %s ago (round %d). The owner's notes: %s\n",
+			g.DisplayID, g.DecidedBy, waited(now, *g.DecidedAt), g.Round, oneLine(g.DecisionNotes, igniteGoalLength))
 		fmt.Fprintf(b, "Do what the notes ask, then submit the same gate again: GET %s (hadron gate show %s); POST %s/submit {\"evidence\":\"...\"} (hadron gate submit %s --evidence=\"...\").\n",
 			gateAddr, g.DisplayID, gateAddr, g.DisplayID)
 		return

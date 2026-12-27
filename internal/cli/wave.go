@@ -40,7 +40,8 @@ type waveTicketView struct {
 
 // waveVerbs maps the transition commands to the status each asks for. The
 // API's flow is planned -> active -> merged -> deployed -> closed, with
-// cancelled from planned or active; deployed is reached by a deploy.
+// cancelled from planned or active; deployed is reached by a deploy that
+// succeeded (hadron deploy finish).
 var waveVerbs = map[string]string{
 	"start":  "active",
 	"merged": "merged",

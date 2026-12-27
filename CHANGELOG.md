@@ -79,8 +79,12 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     `In no wave of an active lane:`. **In review** is headed `In review (n)` with a lane
     active, and says `in review (lane HDN-L2, wave HDN-L2-W1): the lane's coordinator closes
     it` or `awaiting human`.
-  - Titles are whole up to 160 characters (70 before), and a claim and a run count time the
-    same way (`21 min`, `3h`).
+  - Titles are whole up to 160 characters (70 before), and every age in the briefing of a
+    project with an active lane is in one style (`21 min`, `3h`, `2d`), heartbeats, deploys
+    and gates included.
+  - A `deployed` event written for a deploy record reads `deployed v1.4.0 to production`,
+    not the record's UUID, and a wave with a deploy record leaves which deploy and when to
+    `Last deploys:`.
 - **Status `cancelled`, and `closed_at` / `closed_by` on every ticket** (HDN-56). `transition`
   to `cancelled` needs a `reason`. Entering `done` or `cancelled` sets `closed_at` and
   `closed_by`; tickets already done get `closed_at` from their last update. A cancelled
@@ -307,6 +311,29 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     `helm upgrade`, with one restart of the database. An on-demand `Backup` then needs
     `method: plugin`. [docs/backup-restore.md](docs/backup-restore.md) has the steps, how to
     verify and how to go back.
+- **Deploy records for waves** (HDN-21). `POST /waves/{id}/deploys` records that a deploy of a
+  wave has begun (environment, version, commit, notes), and `POST /deploys/{id}/finish` ends it
+  as `succeeded`, `failed` or `rolled_back` with the browser checks that passed and failed.
+  `GET /deploys/{id}`, `GET /waves/{id}/deploys` and `GET /lanes/{id}/deploys` read them, and
+  `GET /lanes/{id}` carries the lane's deploy history as `deploys`. For a coordinator:
+  - A deploy is started on a wave that is `merged`, or `deployed` already (409
+    `WAVE_NOT_MERGED` otherwise), and a wave has one running deploy for each environment (409
+    `DEPLOY_RUNNING`).
+  - A succeeded deploy moves a merged wave to `deployed` and writes a `deployed` event on each
+    merged ticket of the wave (done, or with a `merged` event), with the deploy's id,
+    environment, version and commit. This replaces posting those events and moving the wave by
+    hand; both still work.
+  - A failed deploy leaves the wave merged. It shows in the lane's deploys, in the lane log
+    and in the ignite briefing, whose Lanes section gains one line, `Last deploys:`, with the
+    last deploy of each open wave.
+  - A finish sent again with the same status is 200 and writes nothing. A succeeded deploy can
+    still be marked `rolled_back`: the record and the lane log say so; the wave stays deployed
+    and the tickets keep their events.
+  - CLI: `hadron deploy start <wave> --env=E [--version=V] [--commit=SHA]`, `hadron deploy
+    finish <deploy|wave> succeeded|failed|rolled_back [--browser-passed=N] [--browser-failed=N]
+    [--notes=N]`, `hadron deploy ls <lane|wave>` and `hadron deploy show <deploy>`. A deploy
+    has no display id: `start` prints its UUID, and `finish` also takes the wave. This is the
+    CLI's way to a `deployed` wave, which it did not have.
 
 ### Changed
 
@@ -372,6 +399,11 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 - **Breaking: a ticket log entry needs a message or metadata** (HDN-92). `POST
   /tickets/{id}/log` with neither (or with a blank message and empty metadata) is 400; it used
   to store an empty entry. The CLI and the MCP tool always send a message.
+- **Two `deployed` events of a ticket with the same `deploy_id` are one event** (HDN-21). The
+  second `POST /tickets/{id}/events` answers 200 with the event stored first, as a repeated
+  `merged` or `ci` event does; it used to store a second row. `deploy_id` is still any text.
+  The event's data also takes `environment`, `version` and `commit_sha`. Events stored before
+  this change are not merged.
 
 ### Fixed
 

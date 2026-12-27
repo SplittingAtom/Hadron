@@ -80,7 +80,9 @@ type laneBriefing struct {
 	tickets  map[uuid.UUID][]models.WaveTicketRef // by wave
 	latest   map[uuid.UUID]models.TicketEvent     // a ticket's latest event that moves it
 	deployed map[uuid.UUID]models.TicketEvent     // a ticket's latest deployed event
-	runs     map[uuid.UUID][]repository.LaneRun
+	// lastDeploy is the deploy record each wave started last.
+	lastDeploy map[uuid.UUID]models.Deploy
+	runs       map[uuid.UUID][]repository.LaneRun
 	// opened is a ticket's latest pr_opened event, for its pull request, and
 	// ticketRuns the running runs that name a ticket.
 	opened     map[uuid.UUID]models.TicketEvent
@@ -115,11 +117,11 @@ func (lb *laneBriefing) mark(ticketID uuid.UUID) string {
 }
 
 // loadLanes reads the active lanes with everything the briefing says about
-// them. It makes eight queries however many lanes are active: lanes, their
-// waves, the waves' tickets, those tickets' latest events, latest deployed
-// events and latest pr_opened events, the running runs, and the decisions
-// answered since the lanes' next lines were set. A project with no active
-// lane costs one.
+// them. It makes nine queries however many lanes are active: lanes, their
+// waves, the waves' tickets, the waves' last deploys, those tickets' latest
+// events, latest deployed events and latest pr_opened events, the running
+// runs, and the decisions answered since the lanes' next lines were set. A
+// project with no active lane costs one.
 func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, agent string) (*laneBriefing, error) {
 	lb := &laneBriefing{base: "/api/v1/projects/" + project.Slug, agent: agent, recent: s.heartbeatRecent(project),
 		marks: map[uuid.UUID]string{}, inOpenWave: map[uuid.UUID]int{},
@@ -150,6 +152,9 @@ func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, 
 	}
 	if lb.tickets, err = s.waveRepo.ListTicketRefs(ctx, waveIDs); err != nil {
 		return nil, fmt.Errorf("list wave tickets: %w", err)
+	}
+	if lb.lastDeploy, err = s.lastDeploys(ctx, waveIDs); err != nil {
+		return nil, fmt.Errorf("last deploys: %w", err)
 	}
 	var ticketIDs []uuid.UUID
 	// Closed waves first, so that the open wave a ticket is in now wins.
@@ -426,7 +431,7 @@ func (lb *laneBriefing) isMerged(t models.WaveTicketRef) bool {
 
 // deployOf is a deployed event in a few words: its deploy id and its age.
 func deployOf(e models.TicketEvent, now time.Time) string {
-	return fmt.Sprintf("%s, %d min ago", describeEvent(e), minutesSince(now, e.OccurredAt))
+	return fmt.Sprintf("%s, %s ago", describeEvent(e), waited(now, e.OccurredAt))
 }
 
 // waveDeploy says how much of a wave's merged work is deployed, from the
@@ -434,7 +439,7 @@ func deployOf(e models.TicketEvent, now time.Time) string {
 // merged tickets only and says how many tickets are not merged yet, so that
 // a deploy of part of the wave does not read as a deploy of all of it. The
 // merged tickets with no deploy are named, up to igniteListLimit.
-func (lb *laneBriefing) waveDeploy(refs []models.WaveTicketRef, now time.Time) string {
+func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef, now time.Time) string {
 	merged, deployed, unmerged := 0, 0, 0
 	var last *models.TicketEvent
 	var missing []string
@@ -466,7 +471,9 @@ func (lb *laneBriefing) waveDeploy(refs []models.WaveTicketRef, now time.Time) s
 		}
 		detail = append(detail, "not "+strings.Join(missing, ", "))
 	}
-	if last != nil {
+	// Which deploy and when is on the Last deploys line for a wave that has
+	// a deploy record; without one the latest deployed event says it here.
+	if _, recorded := lb.lastDeploy[waveID]; last != nil && !recorded {
 		detail = append(detail, "last "+deployOf(*last, now))
 	}
 	if len(detail) > 0 {
@@ -500,8 +507,7 @@ func (lb *laneBriefing) coordinatorLine(l *models.Lane, now time.Time) string {
 	case l.LastHeartbeatAt == nil:
 		return fmt.Sprintf("%s, no heartbeat yet; %s. Nobody appears to be working on it. %s", who, asking, takeOver)
 	}
-	age := minutesSince(now, *l.LastHeartbeatAt)
-	beat := fmt.Sprintf("last heartbeat %d min ago", age)
+	beat := fmt.Sprintf("last heartbeat %s ago", waited(now, *l.LastHeartbeatAt))
 	switch {
 	case mine:
 		return fmt.Sprintf("%s (you), %s. This lane is yours to carry on.", who, beat)
@@ -579,12 +585,15 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 				if cancelled > 0 {
 					parts[i] += fmt.Sprintf(", %d cancelled", cancelled)
 				}
-				if deploy := lb.waveDeploy(refs, now); deploy != "" {
+				if deploy := lb.waveDeploy(w.ID, refs, now); deploy != "" {
 					parts[i] += ", " + deploy
 				}
 			}
 		}
 		fmt.Fprintf(b, "Waves: %s\n", strings.Join(parts, "; "))
+		if line := lb.deployLine(waves, now); line != "" {
+			b.WriteString(line + "\n")
+		}
 		if len(current) == 0 {
 			b.WriteString("Every wave is closed or cancelled: plan another wave or close the lane.\n")
 		}
@@ -625,7 +634,7 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 			milestone := "no milestone yet"
 			stage, event := lb.stageOf(t, waiting)
 			if event != nil {
-				milestone = fmt.Sprintf("%s, %d min ago", describeEvent(*event), minutesSince(now, event.OccurredAt))
+				milestone = fmt.Sprintf("%s, %s ago", describeEvent(*event), waited(now, event.OccurredAt))
 			}
 			if stage != "" {
 				state += ", " + string(stage)
@@ -727,7 +736,7 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 	} else {
 		said := ""
 		if l.NextUpdatedAt != nil {
-			said = fmt.Sprintf(" (said %d min ago)", minutesSince(now, *l.NextUpdatedAt))
+			said = fmt.Sprintf(" (said %s ago)", waited(now, *l.NextUpdatedAt))
 		}
 		next, cut := goalText(l.Next)
 		fmt.Fprintf(b, "Next: %s%s\n", next, said)
@@ -831,7 +840,19 @@ func describeEvent(e models.TicketEvent) string {
 	case models.EventTypeMergeDropped:
 		detail = text("reason")
 	case models.EventTypeDeployed:
-		detail = text("deploy_id")
+		// An event the server wrote for a deploy record has the record's
+		// UUID as deploy_id, and says what went where: that reads better.
+		version, environment := text("version"), text("environment")
+		switch {
+		case version != "" && environment != "":
+			detail = version + " to " + environment
+		case environment != "":
+			detail = "to " + environment
+		case version != "":
+			detail = version
+		default:
+			detail = text("deploy_id")
+		}
 	}
 	if detail == "" {
 		return string(e.Type)

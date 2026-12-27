@@ -338,6 +338,7 @@ func TestAgentAPILaneWalkthroughRuns(t *testing.T) {
 		"POST /lanes/{id}/transition", "POST /waves/{id}/transition",
 		"POST /runs", "PATCH /runs/{id}", "POST /runs/{id}/end",
 		"POST /tickets/{id}/events", "GET /tickets/{id}",
+		"POST /waves/{id}/deploys", "POST /deploys/{id}/finish",
 		"POST /lanes/{id}/next", "POST /lanes/{id}/heartbeat", "POST /lanes/{id}/log",
 		"POST /decisions", "POST /decisions/{id}/answer",
 		"GET /lanes/{id}", "GET /lanes/{id}/log", "GET /runs",
@@ -405,7 +406,7 @@ func TestAgentAPIExamplesReadFieldsTheAnswersHave(t *testing.T) {
 	reference := agentAPIReference(t)
 	vars := map[string]string{
 		"BASE": "/api/v1/projects/p", "HADRON_API_URL": "", "AUTH": "k",
-		"RUN": "r", "RUN2": "r", "REVIEW": "r",
+		"RUN": "r", "RUN2": "r", "REVIEW": "r", "DEPLOY": "d",
 	}
 	checked := 0
 	for _, block := range bashBlocks(reference) {

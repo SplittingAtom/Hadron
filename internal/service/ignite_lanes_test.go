@@ -46,3 +46,21 @@ func TestBriefingWithoutDecisions(t *testing.T) {
 		t.Errorf("loadDecided without a repository: %v, %v", err, lb.decided)
 	}
 }
+
+// TestDescribeDeployedEvent: a deployed event the server wrote for a deploy
+// record says what went where, not the record's UUID; one posted by hand
+// with only a deploy_id says that.
+func TestDescribeDeployedEvent(t *testing.T) {
+	id := uuid.NewString()
+	for want, data := range map[string]map[string]any{
+		"deployed v1.4.0 to production": {"deploy_id": id, "version": "v1.4.0", "environment": "production"},
+		"deployed to production":        {"deploy_id": id, "environment": "production"},
+		"deployed v1.4.0":               {"deploy_id": id, "version": "v1.4.0"},
+		"deployed rev-10":               {"deploy_id": "rev-10"},
+		"deployed":                      {},
+	} {
+		if got := describeEvent(models.TicketEvent{Type: models.EventTypeDeployed, Data: data}); got != want {
+			t.Errorf("describeEvent(%v) = %q, want %q", data, got, want)
+		}
+	}
+}

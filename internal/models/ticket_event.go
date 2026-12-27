@@ -1,6 +1,8 @@
 package models
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"strconv"
@@ -84,6 +86,10 @@ type TicketEvent struct {
 //     "queue:2" is the drop that followed the second queueing. A drop
 //     reported for a ticket with no merge_queued event has no key.
 //   - ci is the same event when it names the same attempt: "attempt:2".
+//   - deployed is the same event when it names the same deploy:
+//     "deploy:<deploy_id>" (DeployDedupeKey). A succeeded deploy record
+//     writes the event with its UUID as deploy_id, so finishing a deploy
+//     again, or posting the event by hand with that UUID, stores nothing new.
 //   - Every other type, and an event that does not carry the field, has no
 //     key and is always stored.
 func (e TicketEvent) DedupeKey() string {
@@ -107,8 +113,32 @@ func (e TicketEvent) DedupeKey() string {
 		if n, ok := wholeNumber(e.Data["attempt"]); ok {
 			return "attempt:" + n
 		}
+	case EventTypeDeployed:
+		if id, ok := e.Data["deploy_id"].(string); ok {
+			return DeployDedupeKey(id)
+		}
 	}
 	return ""
+}
+
+// maxDedupeKey is the width of ticket_events.dedupe_key.
+const maxDedupeKey = 100
+
+// DeployDedupeKey is the dedupe key of a deployed event that names deployID:
+// "deploy:" and the id, without the space around it. An id too long for the
+// column is replaced by its SHA-256, so that any text still gives one key. A
+// blank id gives no key.
+func DeployDedupeKey(deployID string) string {
+	deployID = strings.TrimSpace(deployID)
+	if deployID == "" {
+		return ""
+	}
+	key := "deploy:" + deployID
+	if len(key) > maxDedupeKey {
+		sum := sha256.Sum256([]byte(deployID))
+		key = "deploy:sha256:" + hex.EncodeToString(sum[:])
+	}
+	return key
 }
 
 // wholeNumber reads a positive whole number out of a decoded JSON value, so

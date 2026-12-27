@@ -43,8 +43,10 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	runSvc := service.NewAgentRunService(runRepo, repository.NewLaneRepo(pool), repository.NewWaveRepo(pool),
 		repository.NewLaneLogRepo(pool), ticketRepo)
 	decisionSvc := service.NewDecisionService(decisionRepo, ticketSvc, specRepo, execLogRepo)
+	deployRepo := repository.NewDeployRepo(pool)
 	gateRepo := repository.NewGateRepo(pool)
-	laneSvc := service.NewLaneService(laneRepo, waveRepo, laneLogRepo, ticketRepo, decisionRepo).WithGates(gateRepo)
+	laneSvc := service.NewLaneService(laneRepo, waveRepo, laneLogRepo, ticketRepo, decisionRepo).WithGates(gateRepo).WithDeploys(deployRepo)
+	deploySvc := service.NewDeployService(deployRepo, waveRepo, laneSvc)
 	gateSvc := service.NewGateService(laneSvc, gateRepo, waveRepo, runRepo, laneLogRepo)
 	ticketSvc.PlaceInWaves(laneSvc)
 	eventRepo := repository.NewTicketEventRepo(pool)
@@ -53,6 +55,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo, memoryRepo).
 		WithLanes(laneRepo, waveRepo, runRepo, eventRepo).
 		WithDecisions(decisionRepo).
+		WithDeploys(deployRepo).
 		WithGates(gateRepo)
 
 	// Handlers
@@ -70,6 +73,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		DecisionHandler:   handlers.NewDecisionHandler(decisionSvc),
 		LaneHandler:       handlers.NewLaneHandler(laneSvc),
 		WaveHandler:       handlers.NewWaveHandler(laneSvc),
+		DeployHandler:     handlers.NewDeployHandler(deploySvc, laneSvc),
 		GateHandler:       handlers.NewGateHandler(gateSvc, laneSvc),
 		OnboardingHandler: handlers.NewOnboardingHandler(),
 		AgentAPIHandler:   handlers.NewAgentAPIHandler(),

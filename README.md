@@ -493,6 +493,11 @@ hadron wave start HDN-L3-W1              # planned -> active
 hadron wave merged HDN-L3-W1             # active -> merged
 hadron wave close HDN-L3-W1              # merged or deployed -> closed; `wave cancel` from planned or active
 hadron wave rename HDN-L3-W1 "schema and REST"
+hadron deploy start HDN-L3-W1 --env=production --version=v0.2.0 --commit=abc1234
+                                         # deploy 5c0f... running: HDN-L3-W1 to production (v0.2.0, abc1234)
+hadron deploy finish HDN-L3-W1 succeeded --browser-passed=12   # By the wave, or by the deploy's id: a merged wave
+                                         # becomes deployed and its merged tickets get a deployed event; failed leaves it merged
+hadron deploy ls HDN-L3                  # The lane's deploys, newest first (or a wave's)
 
 hadron run start HDN-12 --wave=HDN-L3-W1 --role=implementer --model=fable
                                          # run 7f3a... started (HDN-12, implementer, fable): lane HDN-L3 3/3 agents

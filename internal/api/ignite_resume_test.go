@@ -666,10 +666,24 @@ func TestIgniteResumeThreeOpenWaves(t *testing.T) {
 		"Decided since `Next:` was said (3, newest first):",
 		"- LQ-9 (lane "+lane.DisplayID+`): "no gate", by owner, recorded 0 min ago`)
 
+	// A deploy record of wave 1: the server writes the deployed events, which
+	// read as what went where, and the wave's own line leaves which deploy
+	// and when to Last deploys instead of saying it twice.
+	f.do(http.MethodPost, "/waves/"+w1.DisplayID+"/deploys", map[string]any{"environment": "production", "version": "v0.2.1"}).expectStatus(t, http.StatusCreated)
+	f.do(http.MethodPost, "/deploys/"+w1.DisplayID+"/finish", map[string]any{"status": "succeeded"}).expectStatus(t, http.StatusOK)
+	lanes := section(f.briefing(t), "Lanes")
+	wantLines(t, lanes,
+		"Last deploys: "+w1.DisplayID+" v0.2.1 to production succeeded 0 min ago",
+		"Wave "+w1.DisplayID+` "Ignite briefing", deployed, awaiting close (1 ticket not done yet). 1 ticket, in order:`,
+		"- "+briefing.DisplayID+" [in_review, deployed] The briefing's lane section: deployed v0.2.1 to production, 0 min ago")
+	if !strings.Contains(lanes, "Waves: "+w1.DisplayID+" deployed, 0/1 done, 1 of 1 merged ticket deployed; "+w2.DisplayID+" active, 2/3 done, 2 of 2 merged tickets deployed (last deployed rev-10, 0 min ago), 1 not merged yet; ") {
+		t.Errorf("a wave with a deploy record says which deploy twice, or one without does not say it:\n%s", lanes)
+	}
+
 	// Every ticket of wave 2 finished, one of them cancelled.
 	f.do(http.MethodPost, "/tickets/"+backups.DisplayID+"/transition", map[string]any{"status": "cancelled", "reason": "not needed"}).expectStatus(t, http.StatusOK)
 	wantLines(t, f.briefing(t), "Wave "+w2.DisplayID+` "Schema", active, every ticket finished: awaiting merged. 3 tickets, in order:`)
-	if lanes := section(f.briefing(t), "Lanes"); !strings.Contains(lanes, w2.DisplayID+" active, 2/3 done, 1 cancelled, 2 of 2 merged tickets deployed (last deployed rev-10, 0 min ago); ") {
+	if lanes = section(f.briefing(t), "Lanes"); !strings.Contains(lanes, w2.DisplayID+" active, 2/3 done, 1 cancelled, 2 of 2 merged tickets deployed (last deployed rev-10, 0 min ago); ") {
 		t.Errorf("a wave with a cancelled ticket does not count it apart:\n%s", lanes)
 	}
 }

@@ -26,6 +26,7 @@ type IgniteService struct {
 	runRepo      *repository.AgentRunRepo
 	eventRepo    *repository.TicketEventRepo
 	decisionRepo *repository.DecisionRepo
+	deployRepo   *repository.DeployRepo
 	// Set by WithGates; see ignite_gates.go.
 	gateRepo *repository.GateRepo
 }

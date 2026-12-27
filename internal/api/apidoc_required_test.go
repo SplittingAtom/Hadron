@@ -43,6 +43,16 @@ func bodySamples() map[string]bodySample {
 		ts.do(http.MethodPost, base(p)+collection, p.APIKey, body).expectStatus(ts.t, http.StatusCreated).decodeData(ts.t, &out)
 		return out[field].(string)
 	}
+	// mergedWave makes a lane with one wave that is merged: one that can be
+	// deployed.
+	mergedWave := func(ts *testServer, p testProject) string {
+		lane := created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id")
+		wave := created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id")
+		for _, status := range []string{"active", "merged"} {
+			ts.do(http.MethodPost, base(p)+"/waves/"+wave+"/transition", p.APIKey, map[string]any{"status": status}).expectStatus(ts.t, http.StatusOK)
+		}
+		return wave
+	}
 	// gate opens a gate on a new active lane and returns its path, the gate
 	// open or submitted.
 	gate := func(ts *testServer, p testProject, status string) string {
@@ -119,6 +129,15 @@ func bodySamples() map[string]bodySample {
 			lane := created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id")
 			return base(p) + "/waves/" + created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id") + "/tickets",
 				map[string]any{"tickets": []string{ts.newTicket(p, "One of a wave")}, "reason": "planned", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/waves/{waveID}/deploys": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/waves/" + mergedWave(ts, p) + "/deploys",
+				map[string]any{"environment": "production", "version": "v1", "commit_sha": "abc1234", "notes": "n", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/deploys/{deployID}/finish": func(ts *testServer, p testProject) (string, map[string]any) {
+			deploy := created(ts, p, "/waves/"+mergedWave(ts, p)+"/deploys", map[string]any{"environment": "production"}, "id")
+			return base(p) + "/deploys/" + deploy + "/finish", map[string]any{
+				"status": "succeeded", "browser_passed": 3, "browser_failed": 0, "notes": "n", "version": "v1", "commit_sha": "abc1234", "agent_id": "sampler"}
 		},
 		"POST /api/v1/projects/{slug}/lanes/{laneID}/gates": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/lanes/" + created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id") + "/gates",

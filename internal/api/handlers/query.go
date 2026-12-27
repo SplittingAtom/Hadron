@@ -97,6 +97,9 @@ var QueryParams = map[string][]QueryParam{
 	// Lanes and waves.
 	"GET " + projectRoute + "/lanes":              join(params("status"), pageParams),
 	"GET " + projectRoute + "/lanes/{laneID}/log": join(params("kind"), pageParams),
+	// Deploy histories, of a lane and of a wave.
+	"GET " + projectRoute + "/lanes/{laneID}/deploys": join(params("status"), pageParams),
+	"GET " + projectRoute + "/waves/{waveID}/deploys": join(params("status"), pageParams),
 
 	"GET " + projectRoute + "/tickets": join(ticketFilterParams, pageParams),
 	// The count and the summary take the list's whole query string, sort
