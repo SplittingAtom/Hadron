@@ -109,13 +109,13 @@ func (s *LaneService) setRequiredGate(ctx context.Context, lane *models.Lane, ga
 		gateID = &gate.ID
 	}
 	updated, err := s.lanes.SetRequiredGate(ctx, lane.ProjectID, lane.ID, gateID)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("lane %s left planned while this request was being handled; read it and try again", lane.DisplayID)
-	case errors.Is(err, repository.ErrRequiredGateInvalid):
-		return nil, &InvalidFieldError{Field: requiredGateField, Message: "expected a gate of another lane of this project"}
 	}
-	return updated, err
+	if err != nil {
+		return nil, requiredGateRefusal(err)
+	}
+	return updated, nil
 }
 
 // checkRequiredGateChange refuses a change to the required gate of a lane
@@ -126,25 +126,6 @@ func checkRequiredGateChange(lane *models.Lane) error {
 			"lane %s is %s: the required gate says when a lane may start, and changes only while the lane is planned", lane.DisplayID, lane.Status)}
 	}
 	return nil
-}
-
-// checkRequiredGateApproved refuses to start a lane whose required gate the
-// owner has not approved. Approved is final, so a gate found approved stays
-// so.
-func (s *LaneService) checkRequiredGateApproved(ctx context.Context, lane *models.Lane) error {
-	if lane.RequiresGateID == nil {
-		return nil
-	}
-	gate, err := s.gates.GetByID(ctx, lane.ProjectID, *lane.RequiresGateID)
-	if err != nil {
-		return err
-	}
-	if gate.Status == models.GateStatusApproved {
-		return nil
-	}
-	return fmt.Errorf("lane %s requires gate %s (%s), which is %s, not approved: the lane starts once the owner has approved that gate, "+
-		"or once the requirement is lifted with PATCH /lanes/{id} and \"requires_gate_id\": null",
-		lane.DisplayID, gate.DisplayID, gate.Title, gate.Status)
 }
 
 // gateSubmittedRefusal words the refusal of a move by hand of a lane whose

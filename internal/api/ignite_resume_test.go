@@ -102,7 +102,7 @@ func TestIgniteResumeLanesSection(t *testing.T) {
 		"Coordinator: coord-1, last heartbeat 0 min ago; you asked as fresh-1. " + liveElsewhere,
 		"Goal: " + resumeGoal,
 		"Waves: " + w1 + " merged, 2/2 finished, 1 of 2 merged tickets deployed (not " + r.merged.DisplayID + "); " + w2 + " planned, 0/4 finished (current); " + w3 + " planned, 0/1 finished",
-		w1 + " is merged with nothing unfinished and still open: the coordinator closes it once its deploy is checked (POST " +
+		w1 + " is merged with nothing unfinished and still open: the coordinator closes it once its deploy is checked and finished (POST " +
 			r.base + "/waves/" + w1 + `/transition {"status":"closed"}; hadron wave close ` + w1 + ").",
 		"Current wave " + w2 + ` "Briefing", planned, 4 tickets in order:`,
 		"- " + r.inReview.DisplayID + " [in_review, in_review] Work in review: ci pass, 0 min ago",

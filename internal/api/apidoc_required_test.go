@@ -47,6 +47,7 @@ func bodySamples() map[string]bodySample {
 	// deployed.
 	mergedWave := func(ts *testServer, p testProject) string {
 		lane := created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id")
+		ts.do(http.MethodPost, base(p)+"/lanes/"+lane+"/transition", p.APIKey, map[string]any{"status": "active"}).expectStatus(ts.t, http.StatusOK)
 		wave := created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id")
 		for _, status := range []string{"active", "merged"} {
 			ts.do(http.MethodPost, base(p)+"/waves/"+wave+"/transition", p.APIKey, map[string]any{"status": status}).expectStatus(ts.t, http.StatusOK)
@@ -121,7 +122,9 @@ func bodySamples() map[string]bodySample {
 			return base(p) + "/waves/" + created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id"), map[string]any{"name": "Renamed"}
 		},
 		"POST /api/v1/projects/{slug}/waves/{waveID}/transition": func(ts *testServer, p testProject) (string, map[string]any) {
+			// A wave starts only in an active lane.
 			lane := created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id")
+			ts.do(http.MethodPost, base(p)+"/lanes/"+lane+"/transition", p.APIKey, map[string]any{"status": "active"}).expectStatus(ts.t, http.StatusOK)
 			return base(p) + "/waves/" + created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id") + "/transition",
 				map[string]any{"status": "active", "reason": "starting", "agent_id": "sampler"}
 		},

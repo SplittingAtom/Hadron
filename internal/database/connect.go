@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -52,6 +54,7 @@ func connect(ctx context.Context, dsn string, wait time.Duration) (*pgxpool.Pool
 	if err != nil {
 		return nil, fmt.Errorf("parse database URL: %w", err)
 	}
+	utcTimestamps(config)
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("create connection pool: %w", err)
@@ -90,5 +93,41 @@ func connect(ctx context.Context, dsn string, wait time.Duration) (*pgxpool.Pool
 		if pause < 2*time.Second {
 			pause *= 2
 		}
+	}
+}
+
+// utcTimestamps makes every connection of the pool read and write time in
+// UTC, whatever the time zone of the server's host (TZ) or of the database.
+//
+// pgx hands a timestamptz to Go in the process's local zone, and Go writes a
+// time to JSON with the offset of its zone, so on a host that is not in UTC
+// every timestamp of a record came back with that host's offset while
+// meta.timestamp, which the API makes itself, was in UTC. Scanning in UTC
+// here, where every query of the server passes, makes all of them UTC: the
+// instant is the same, only the offset it is written with changes.
+//
+// The session's time zone is set as well, so that SQL that turns a time into
+// a date or a text (a day of an analytics chart, say) cuts days at UTC too.
+func utcTimestamps(config *pgxpool.Config) {
+	if config.ConnConfig.RuntimeParams == nil {
+		config.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	config.ConnConfig.RuntimeParams["timezone"] = "UTC"
+
+	afterConnect := config.AfterConnect
+	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		timestamptz := &pgtype.Type{
+			Name: "timestamptz", OID: pgtype.TimestamptzOID,
+			Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
+		}
+		conn.TypeMap().RegisterType(timestamptz)
+		conn.TypeMap().RegisterType(&pgtype.Type{
+			Name: "_timestamptz", OID: pgtype.TimestamptzArrayOID,
+			Codec: &pgtype.ArrayCodec{ElementType: timestamptz},
+		})
+		if afterConnect != nil {
+			return afterConnect(ctx, conn)
+		}
+		return nil
 	}
 }

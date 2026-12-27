@@ -150,18 +150,79 @@ func (f *laneFixture) getWave(t *testing.T, wave waveView) waveView {
 	return waveView{}
 }
 
+// moveLane moves a lane. Abandoning needs a reason, so it gets one.
 func (f *laneFixture) moveLane(t *testing.T, lane, status string) laneView {
 	t.Helper()
+	body := map[string]any{"status": status}
+	if status == "abandoned" {
+		body["reason"] = "Will not be finished"
+	}
 	var moved laneView
-	f.do(http.MethodPost, "/lanes/"+lane+"/transition", map[string]any{"status": status}).expectStatus(t, http.StatusOK).decodeData(t, &moved)
+	f.do(http.MethodPost, "/lanes/"+lane+"/transition", body).expectStatus(t, http.StatusOK).decodeData(t, &moved)
 	return moved
 }
 
+// moveWave moves a wave. Cancelling needs a reason, so it gets one.
 func (f *laneFixture) moveWave(t *testing.T, wave, status string) waveView {
 	t.Helper()
+	body := map[string]any{"status": status}
+	if status == "cancelled" {
+		body["reason"] = "Will not run"
+	}
 	var moved waveView
-	f.do(http.MethodPost, "/waves/"+wave+"/transition", map[string]any{"status": status}).expectStatus(t, http.StatusOK).decodeData(t, &moved)
+	f.do(http.MethodPost, "/waves/"+wave+"/transition", body).expectStatus(t, http.StatusOK).decodeData(t, &moved)
 	return moved
+}
+
+// startedLane creates a lane and starts it: a wave starts only in an active
+// lane.
+func (f *laneFixture) startedLane(t *testing.T, name string) laneView {
+	t.Helper()
+	return f.moveLane(t, f.lane(t, name).ID, "active")
+}
+
+// landed posts a merged event on each ticket, which is what a wave needs of
+// its tickets to be marked merged. The tickets' statuses stay as they are.
+func (f *laneFixture) landed(t *testing.T, tickets ...string) {
+	t.Helper()
+	for i, ticket := range tickets {
+		f.do(http.MethodPost, "/tickets/"+ticket+"/events", map[string]any{
+			"type": "merged", "data": map[string]any{"pr_number": 900 + i, "commit_sha": "abc1234"},
+		}).expectStatus(t, http.StatusCreated)
+	}
+}
+
+// landWave posts a merged event on each ticket of a wave.
+func (f *laneFixture) landWave(t *testing.T, wave waveView) {
+	t.Helper()
+	for _, ticket := range f.getWave(t, wave).Tickets {
+		f.landed(t, ticket.TicketID)
+	}
+}
+
+// finishWave makes every ticket of a wave done, as markDone does: what the
+// wave needs to be marked merged and to be closed. The wave is named by its
+// display id or its UUID.
+func (f *laneFixture) finishWave(t *testing.T, wave string) {
+	t.Helper()
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE tickets SET status = 'done' WHERE id IN (
+		   SELECT wt.ticket_id FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id
+		     JOIN lanes l ON l.id = w.lane_id JOIN projects p ON p.id = l.project_id
+		    WHERE w.id::text = $1 OR p.code || '-L' || l.number || '-W' || w.seq = $1)`, wave); err != nil {
+		t.Fatalf("finish the wave's tickets: %v", err)
+	}
+}
+
+// markDone makes tickets done without the claim, the evidence and the review
+// a ticket takes to get there, which is what a wave needs of its tickets to
+// be closed.
+func (f *laneFixture) markDone(t *testing.T, tickets ...string) {
+	t.Helper()
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE tickets SET status = 'done' WHERE display_id = ANY($1) OR id::text = ANY($1)`, tickets); err != nil {
+		t.Fatalf("mark done: %v", err)
+	}
 }
 
 // ticket creates a ticket and returns its display id.
@@ -406,8 +467,9 @@ func TestLaneTransitions(t *testing.T) {
 	second := f.wave(t, lane.ID, "Two")
 	f.moveWave(t, second.ID, "active")
 	for _, status := range []string{"closed", "abandoned"} {
-		refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/transition", map[string]any{"status": status}),
-			"has waves that are neither closed nor cancelled", wave.DisplayID+" (planned)", second.DisplayID+" (active)")
+		refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/transition", map[string]any{"status": status, "reason": "Out of time"}),
+			"it has waves that are neither closed nor cancelled", wave.DisplayID+" (planned)", second.DisplayID+" (active)",
+			"close or cancel each wave with POST /waves/{id}/transition first")
 	}
 	f.moveWave(t, wave.ID, "cancelled")
 	f.moveWave(t, second.ID, "merged")
@@ -492,6 +554,14 @@ func TestWaveTransitions(t *testing.T) {
 	refusedWith(t, f.do(http.MethodPost, move, map[string]any{}), "status: ", "valid values are planned, active, merged, deployed, closed, cancelled")
 	f.do(http.MethodPost, "/waves/"+lane.DisplayID+"-W9/transition", map[string]any{"status": "active"}).expectStatus(t, http.StatusNotFound)
 
+	// LT-1: a wave does not start while its lane is planned.
+	refusedWith(t, f.do(http.MethodPost, move, map[string]any{"status": "active"}),
+		"wave "+wave.DisplayID+" cannot start while its lane "+lane.DisplayID+" is planned", "start the lane first with POST /lanes/"+lane.DisplayID+"/transition")
+	if got := f.getWave(t, wave); got.Status != "planned" || got.StartedAt != nil {
+		t.Errorf("a refused start left the wave %+v", got)
+	}
+	f.moveLane(t, lane.ID, "active")
+
 	var active waveView
 	f.do(http.MethodPost, move, map[string]any{"status": "active", "reason": "agents are free", "agent_id": "claude-coordinator"}).
 		expectStatus(t, http.StatusOK).decodeData(t, &active)
@@ -520,8 +590,9 @@ func TestWaveTransitions(t *testing.T) {
 	f.moveWave(t, fourth.ID, "merged")
 	f.moveWave(t, fourth.ID, "closed")
 
+	// The oldest entry is the lane's start; the wave's follows it.
 	entries := f.log(t, lane.ID, "kind=status")
-	first := entries[len(entries)-1]
+	first := entries[len(entries)-2]
 	if first.WaveID != wave.ID || first.Reason != "agents are free" || first.Metadata.Actor != "claude-coordinator" ||
 		first.Metadata.Wave != wave.DisplayID || first.Message != "Wave "+wave.DisplayID+": planned -> active" {
 		t.Errorf("first status entry = %+v", first)
@@ -859,7 +930,7 @@ func TestLaneHeartbeat(t *testing.T) {
 // tickets in rank order, and the current next.
 func TestLaneDetail(t *testing.T) {
 	f := newLaneFixture(t)
-	lane := f.lane(t, "Detail")
+	lane := f.startedLane(t, "Detail")
 	one, two, three := f.wave(t, lane.ID, "One"), f.wave(t, lane.ID, "Two"), f.wave(t, lane.ID, "Three")
 	a, b, c, d := f.ticket(t, "A", nil), f.ticket(t, "B", nil), f.ticket(t, "C", nil), f.ticket(t, "D", nil)
 	f.setTickets(t, two.ID, "plan", d.DisplayID, c.DisplayID)
@@ -1093,7 +1164,7 @@ func TestReadyOrderWithoutLanesIsPriorityThenAge(t *testing.T) {
 	g.queueTickets(t)
 	busy := laneFixtureFor(t, g.ts, g.ts.newProject())
 	theirs := busy.queueTickets(t)
-	lane := busy.lane(t, "Busy")
+	lane := busy.startedLane(t, "Busy")
 	wave := busy.wave(t, lane.ID, "One")
 	busy.setTickets(t, wave.ID, "plan", theirs["low"].ID)
 	busy.moveWave(t, wave.ID, "active")
@@ -1163,7 +1234,7 @@ func TestReadyOrderFollowsTheActiveWave(t *testing.T) {
 		second := f.wave(t, lane.ID, "Two")
 		f.setTickets(t, second.ID, "plan", q["medium-old"].ID)
 		f.moveWave(t, second.ID, "active")
-		later := f.lane(t, "Later")
+		later := f.startedLane(t, "Later")
 		theirs := f.wave(t, later.ID, "Theirs")
 		f.setTickets(t, theirs.ID, "plan", q["critical"].ID)
 		f.moveWave(t, theirs.ID, "active")
@@ -1179,6 +1250,7 @@ func TestReadyOrderFollowsTheActiveWave(t *testing.T) {
 		if got := f.readyQueue(t); got != waveFirst {
 			t.Errorf("ready queue = %q\nwant        %q", got, waveFirst)
 		}
+		f.landWave(t, wave)
 		f.moveWave(t, wave.ID, "merged")
 		// The briefing still lists them first, as the lane's work (HDN-101):
 		// the wave is open and they are unfinished. next goes by priority.

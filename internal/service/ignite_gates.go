@@ -67,7 +67,7 @@ func (lb *laneBriefing) writeAwaitingGates(b *strings.Builder, now time.Time) {
 			g.DisplayID, g.LaneDisplayID, oneLine(g.Title, igniteTitleLength), g.SubmittedBy, g.Round, waited(now, *g.SubmittedAt))
 	}
 	fmt.Fprintf(b, "(Only the owner decides a gate, with an owner key: an agent does not approve or reject one, its own least of all. "+
-		"The lane is at_gate and is not moved by hand while it waits. Read a gate with GET %s/gates/<gate> (hadron gate show <gate>); "+
+		"The lane is at_gate: it is not moved by hand and takes no new wave or run while it waits. Read a gate with GET %s/gates/<gate> (hadron gate show <gate>); "+
 		"to change one that is submitted, take it back first with POST %s/gates/<gate>/withdraw (hadron gate withdraw <gate>).)\n", lb.base, lb.base)
 }
 

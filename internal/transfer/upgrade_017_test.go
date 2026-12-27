@@ -244,14 +244,14 @@ func TestImportKeepsTheLaneGateCycle(t *testing.T) {
 		t.Errorf("the gate arrived as %s round %d with %d items, required by its own lane: %v", gateStatus, round, items, requiringLane == gateLane)
 	}
 
-	// The moved gate works: it is submitted again, approved, and its lane closes.
+	// The moved gate works. Its lane arrived with a wave that is open and a
+	// deploy that is running, so the gate is not submitted until both are
+	// finished; then it is submitted again, approved, and its lane closes.
 	gates := repository.NewGateRepo(target)
-	if _, err := gates.Submit(ctx, projectID, gateID, "again", "coordinator-1"); err != nil {
-		t.Fatalf("submit the moved gate: %v", err)
-	}
-	approved, err := gates.Decide(ctx, projectID, gateID, true, "owner", "")
-	if err != nil || approved.Status != models.GateStatusApproved || approved.Round != 2 {
-		t.Fatalf("approve the moved gate: %+v, %v", approved, err)
+	var unfinished *repository.UnfinishedError
+	if _, err := gates.Submit(ctx, projectID, gateID, "again", "coordinator-1"); !errors.As(err, &unfinished) ||
+		len(unfinished.Waves) != 1 || len(unfinished.Deploys) != 1 {
+		t.Fatalf("the moved gate submitted over an open wave and a running deploy: %v", err)
 	}
 	// The deploy that was running when the project moved can be finished.
 	var deployID uuid.UUID
@@ -261,6 +261,16 @@ func TestImportKeepsTheLaneGateCycle(t *testing.T) {
 	if _, _, err := repository.NewDeployRepo(target).Finish(ctx, projectID, deployID,
 		repository.DeployFinish{Status: models.DeployStatusSucceeded}); err != nil {
 		t.Fatalf("finish the moved deploy: %v", err)
+	}
+	if _, err := target.Exec(ctx, `UPDATE waves SET status = 'cancelled' WHERE lane_id = $1 AND status = 'planned'`, gateLane); err != nil {
+		t.Fatalf("cancel the moved wave: %v", err)
+	}
+	if _, err := gates.Submit(ctx, projectID, gateID, "again", "coordinator-1"); err != nil {
+		t.Fatalf("submit the moved gate: %v", err)
+	}
+	approved, err := gates.Decide(ctx, projectID, gateID, true, "owner", "")
+	if err != nil || approved.Status != models.GateStatusApproved || approved.Round != 2 {
+		t.Fatalf("approve the moved gate: %+v, %v", approved, err)
 	}
 	// The foreign key is back in force once the import has committed.
 	if _, err := repository.NewLaneRepo(target).SetRequiredGate(ctx, projectID, requiringLane, ptr(uuid.New())); !errors.Is(err, repository.ErrRequiredGateInvalid) {

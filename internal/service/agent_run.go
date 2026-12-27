@@ -217,13 +217,16 @@ func (s *AgentRunService) Start(ctx context.Context, project *models.Project, re
 		}
 	}
 
-	running := 0
-	if lane != nil {
-		if running, err = s.runs.CountRunning(ctx, project.ID, lane.ID); err != nil {
-			return nil, err
-		}
+	// A run in a lane is counted and stored under the lane's lock, and
+	// refused while the lane's gate is with the owner.
+	running, err := s.runs.CreateInLane(ctx, project.ID, run)
+	var submitted *repository.GateSubmittedError
+	if errors.As(err, &submitted) {
+		return nil, &LaneGateSubmittedError{Message: fmt.Sprintf(
+			"lane %s takes no new run while its gate %s is submitted: the owner is deciding on the lane as it stands. "+
+				"Take the submission back with POST /gates/%s/withdraw, or start the run outside the lane", lane.DisplayID, submitted.Gate, submitted.Gate)}
 	}
-	if err := s.runs.Create(ctx, project.ID, run); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	out := s.names(project.ID).fill(ctx, runView(run, time.Now()))
@@ -231,7 +234,6 @@ func (s *AgentRunService) Start(ctx context.Context, project *models.Project, re
 		return out, nil
 	}
 
-	s.touch(ctx, run)
 	if running >= lane.AgentCap {
 		out.Warning = fmt.Sprintf("lane %s already had %d running of its agent cap of %d; this run makes %d",
 			lane.DisplayID, running, lane.AgentCap, running+1)

@@ -27,9 +27,11 @@ func (f *laneFixture) startRun(t *testing.T, body map[string]any) attachedRun {
 	return run
 }
 
-// closeWave takes a wave from planned to closed.
+// closeWave takes a wave from planned to closed, with its tickets done: a
+// wave closes only when they are.
 func (f *laneFixture) closeWave(t *testing.T, wave string) {
 	t.Helper()
+	f.finishWave(t, wave)
 	for _, status := range []string{"active", "merged", "closed"} {
 		f.moveWave(t, wave, status)
 	}
@@ -93,6 +95,7 @@ func TestRunWithOnlyATicketJoinsTheTicketsWave(t *testing.T) {
 	}
 
 	// A closed wave is not where a run goes unasked: the lane has moved on.
+	f.finishWave(t, wave.DisplayID)
 	f.moveWave(t, wave.DisplayID, "merged")
 	f.moveWave(t, wave.DisplayID, "closed")
 	if run := f.startRun(t, map[string]any{"ticket": ticket.DisplayID}); run.LaneID != "" || run.WaveID != "" {
@@ -105,8 +108,8 @@ func TestRunWithOnlyATicketJoinsTheTicketsWave(t *testing.T) {
 // for one of its tickets when it is named.
 func TestRunTicketAndWaveMustAgree(t *testing.T) {
 	f := newLaneFixture(t)
-	lane := f.lane(t, "One lane")
-	other := f.lane(t, "Another lane")
+	lane := f.startedLane(t, "One lane")
+	other := f.startedLane(t, "Another lane")
 	wave := f.wave(t, lane.DisplayID, "first")
 	second := f.wave(t, lane.DisplayID, "second")
 	elsewhere := f.wave(t, other.DisplayID, "elsewhere")
@@ -220,7 +223,10 @@ func TestEventAfterItsWaveClosedKeepsTheWave(t *testing.T) {
 	in("in its open wave", f.report(t, ticket.DisplayID, "pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}), first)
 	in("in its open wave", f.report(t, ticket.DisplayID, "merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}), first)
 	f.moveWave(t, first.DisplayID, "merged")
+	f.finishWave(t, first.DisplayID)
 	f.moveWave(t, first.DisplayID, "closed")
+	// Reopened after its wave closed: the fix that follows is late.
+	f.exec(t, `UPDATE tickets SET status = 'ready' WHERE id = $1`, ticket.ID)
 	f.moveWave(t, current.DisplayID, "active")
 	before := section(f.briefing(t), "Lanes")
 	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, lane.ID)

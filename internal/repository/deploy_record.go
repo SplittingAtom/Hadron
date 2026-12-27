@@ -24,13 +24,35 @@ func deployTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*models.Deploy, err
 // CreateLogged starts a deploy of a wave, as Create does, and writes the
 // lane log entry that entry builds from the new deploy, in the same
 // transaction. A nil entry, and a nil result of it, write nothing.
+//
+// The wave must be merged or deployed (ErrDeployWaveNotMerged). That is read
+// under the lane's row lock, so a wave cannot be closed, or its lane's gate
+// approved, between the check and the deploy's start.
 func (r *DeployRepo) CreateLogged(ctx context.Context, projectID, waveID uuid.UUID, d *models.Deploy, entry func(*models.Deploy) *models.LaneLogEntry) error {
+	return r.create(ctx, projectID, waveID, d, entry, true)
+}
+
+// create is CreateLogged; with strict false it does not look at the wave's
+// status.
+func (r *DeployRepo) create(ctx context.Context, projectID, waveID uuid.UUID, d *models.Deploy, entry func(*models.Deploy) *models.LaneLogEntry, strict bool) error {
 	var startedAt *time.Time
 	if !d.StartedAt.IsZero() {
 		startedAt = &d.StartedAt
 	}
 	var created *models.Deploy
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, _, err := lockLaneOfWaveTx(ctx, tx, projectID, waveID); err != nil {
+			return err
+		}
+		if strict {
+			var status models.WaveStatus
+			if err := tx.QueryRow(ctx, `SELECT status FROM waves WHERE id = $1 FOR UPDATE`, waveID).Scan(&status); err != nil {
+				return err
+			}
+			if status != models.WaveStatusMerged && status != models.WaveStatusDeployed {
+				return ErrDeployWaveNotMerged
+			}
+		}
 		var id uuid.UUID
 		err := tx.QueryRow(ctx,
 			`INSERT INTO deploys (project_id, wave_id, environment, version, commit_sha, notes, started_by, started_at)
@@ -50,17 +72,30 @@ func (r *DeployRepo) CreateLogged(ctx context.Context, projectID, waveID uuid.UU
 			return err
 		}
 		if entry != nil {
-			if err := appendLaneLogTx(ctx, tx, entry(created)); err != nil {
-				return err
-			}
+			return appendLaneLogTx(ctx, tx, entry(created))
 		}
-		return touchLaneTx(ctx, tx, created.LaneID)
+		return nil
 	})
 	if err != nil {
 		return err
 	}
 	*d = *created
 	return nil
+}
+
+// lockLaneOfDeployTx takes the row lock of the lane of one of the project's
+// deploys, before the deploy and its wave are touched: the order of every
+// lane write. A deploy the project does not have gives pgx.ErrNoRows.
+func lockLaneOfDeployTx(ctx context.Context, tx pgx.Tx, projectID, id uuid.UUID) error {
+	var laneID uuid.UUID
+	// A deploy never changes wave, nor a wave lane, so this needs no lock.
+	if err := tx.QueryRow(ctx,
+		`SELECT w.lane_id FROM deploys d JOIN waves w ON w.id = d.wave_id WHERE d.id = $1 AND d.project_id = $2`,
+		id, projectID).Scan(&laneID); err != nil {
+		return err
+	}
+	_, err := lockLaneTx(ctx, tx, laneID)
+	return err
 }
 
 // DeployOutcome is what finishing a deploy did.
@@ -89,8 +124,7 @@ func mergedTicketsTx(ctx context.Context, tx pgx.Tx, waveID uuid.UUID) ([]merged
 		`SELECT t.id, COALESCE(t.display_id, t.id::text), COALESCE(t.attempts, 0)
 		   FROM wave_tickets wt JOIN tickets t ON t.id = wt.ticket_id
 		  WHERE wt.wave_id = $1 AND t.deleted_at IS NULL
-		    AND (t.status = 'done' OR EXISTS (
-		          SELECT 1 FROM ticket_events e WHERE e.ticket_id = t.id AND e.type = 'merged'))
+		    AND `+mergedTicketSQL+`
 		  ORDER BY wt.position, t.id`, waveID)
 	if err != nil {
 		return nil, err
@@ -131,6 +165,9 @@ func (r *DeployRepo) FinishLogged(ctx context.Context, projectID, id uuid.UUID, 
 	out := &DeployOutcome{}
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		*out = DeployOutcome{}
+		if err := lockLaneOfDeployTx(ctx, tx, projectID, id); err != nil {
+			return err
+		}
 		var waveID uuid.UUID
 		err := tx.QueryRow(ctx,
 			`UPDATE deploys
@@ -178,11 +215,9 @@ func (r *DeployRepo) FinishLogged(ctx context.Context, projectID, id uuid.UUID, 
 			}
 		}
 		if f.Entry != nil {
-			if err := appendLaneLogTx(ctx, tx, f.Entry(out)); err != nil {
-				return err
-			}
+			return appendLaneLogTx(ctx, tx, f.Entry(out))
 		}
-		return touchLaneTx(ctx, tx, out.Deploy.LaneID)
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -228,6 +263,9 @@ func deployedEventsTx(ctx context.Context, tx pgx.Tx, d *models.Deploy, mirror f
 func (r *DeployRepo) RollBackLogged(ctx context.Context, projectID, id uuid.UUID, notes *string, entry func(*models.Deploy) *models.LaneLogEntry) (*models.Deploy, error) {
 	var deploy *models.Deploy
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := lockLaneOfDeployTx(ctx, tx, projectID, id); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx,
 			`UPDATE deploys SET status = 'rolled_back', notes = COALESCE($3, notes)
 			  WHERE project_id = $1 AND id = $2 AND status = 'succeeded'`,
@@ -242,11 +280,9 @@ func (r *DeployRepo) RollBackLogged(ctx context.Context, projectID, id uuid.UUID
 			return err
 		}
 		if entry != nil {
-			if err := appendLaneLogTx(ctx, tx, entry(deploy)); err != nil {
-				return err
-			}
+			return appendLaneLogTx(ctx, tx, entry(deploy))
 		}
-		return touchLaneTx(ctx, tx, deploy.LaneID)
+		return nil
 	})
 	if err != nil {
 		return nil, err

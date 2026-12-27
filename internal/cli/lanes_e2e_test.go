@@ -197,11 +197,27 @@ func TestWaveCommands(t *testing.T) {
 	contains(t, log, "(reason: first plan)", "(reason: HDN-16 first)", "(reason: split the wave)")
 
 	// The status flow: start, merged, close. `wave merged` is the transition
-	// to merged, and a merged wave closes without a deploy.
+	// to merged, and a merged wave closes without a deploy. Each step is the
+	// API's to refuse, in its words, while the work is not there (HDN-98).
+	contains(t, in.refused(cmdWave, "start", w1), "cannot start while its lane "+lane+" is planned", "hadron lane start "+lane)
+	in.ok(cmdLane, "start", lane)
 	want(t, in.ok(cmdWave, "start", w1), "wave "+w1+" active\n")
+	contains(t, in.refused(cmdWave, "merged", w1), "have no merged event: "+c.DisplayID+" (ready), "+a.DisplayID+" (ready)")
+	for _, ticket := range []string{c.DisplayID, a.DisplayID} {
+		in.ok(cmdEvent, ticket, "merged", "pr_number=41", "commit_sha=abc1234")
+	}
 	want(t, in.ok(cmdWave, "merged", w1, "--reason=both pull requests merged"), "wave "+w1+" merged\n")
+	contains(t, in.refused(cmdWave, "close", w1), "neither done nor cancelled: "+c.DisplayID+" (ready), "+a.DisplayID+" (ready)")
+	for _, ticket := range []string{c.DisplayID, a.DisplayID} {
+		in.post("/tickets/"+ticket+"/claim", map[string]string{"agent_id": "impl", "agent_provider": "claude-code"})
+	}
+	in.post("/tickets/bulk/close", map[string]any{
+		"tickets": []string{c.DisplayID, a.DisplayID}, "summary": "Merged",
+		"pr_url": "https://github.com/example/app/pull/41", "commit_sha": "abc1234",
+	})
 	want(t, in.ok(cmdWave, "close", w1), "wave "+w1+" closed\n")
 	want(t, in.ok(cmdWave, "set", w2, "--empty", "--reason=replanning"), "wave "+w2+" set: 0 tickets\n")
+	contains(t, in.refused(cmdWave, "cancel", w2), "reason")
 	want(t, in.ok(cmdWave, "cancel", w2, "--reason=not needed"), "wave "+w2+" cancelled\n")
 
 	// ac-3.

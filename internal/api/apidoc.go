@@ -429,7 +429,12 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Move a lane to another status",
 		Description: "planned -> active -> at_gate -> closed; active may also close, at_gate may return to active, and any of the three may be abandoned. closed and abandoned are final. " +
 			"A move the flow does not allow is 400, naming the statuses the lane can move to. " +
-			"A lane is closed or abandoned only when each of its waves is closed or cancelled: 400 names the waves that are not. The move is written to the lane log as an entry of kind status. " +
+			"Each refusal is 400 and names what is in the way by the id to act on it with. " +
+			"A lane is closed only when each of its waves is closed or cancelled, no agent run and no deploy of it is running, and no decision about it or one of its tickets is open. " +
+			"A lane that has a gate is not closed by hand: it closes when the owner approves the gate. " +
+			"A lane is abandoned with a reason, once its waves are closed or cancelled and no run or deploy of it is running; a gate and decisions left open are named in the lane log entry. " +
+			"It is not abandoned while a planned lane requires its gate, which would then never be approved: 400 names those lanes. " +
+			"The move is written to the lane log as an entry of kind status. " +
 			"A planned lane that requires a gate starts only once that gate is approved: 400 names the gate. While the lane's own gate is submitted the lane is not moved by hand: 400 names the gate, and the owner's decision or POST /gates/{id}/withdraw moves it.",
 		Body: typeOf[models.TransitionLaneRequest](),
 		Data: typeOf[models.Lane](),
@@ -461,7 +466,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"POST " + lanePath + "/waves": {
 		Summary:     "Add a wave at the end of a lane",
-		Description: "The wave starts planned and empty, with the lane's next seq: its display id is <CODE>-L<n>-W<m>. Send {} for a wave without a name. A closed or abandoned lane is refused.",
+		Description: "The wave starts planned and empty, with the lane's next seq: its display id is <CODE>-L<n>-W<m>. Send {} for a wave without a name. A closed or abandoned lane is refused, and so is a lane whose gate is submitted: 400 names the gate, which is withdrawn first.",
 		Body:        typeOf[models.CreateWaveRequest](),
 		Data:        typeOf[models.WaveDetail](), Status: http.StatusCreated,
 	},
@@ -500,7 +505,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"POST " + gatePath + "/submit": {
 		Summary: "Submit a gate: ask the owner to decide",
-		Description: "Refused with 400 while an item is open, naming the open items; while a wave of the lane is neither closed nor cancelled or an agent run of the lane has not ended, naming them; and when the lane is not active. " +
+		Description: "Refused with 400 while an item is open, naming the open items; while the lane has a wave that is neither closed nor cancelled, an agent run that has not ended, a deploy that is still running, or an open decision about the lane or one of its tickets, naming each; and when the lane is not active. " +
 			"The gate becomes submitted, its round goes up by one and the lane moves to at_gate. A rejected gate is submitted again the same way: it is the same gate, next round. " +
 			"A gate that is already submitted, or approved, is 409 GATE_NOT_EDITABLE. Writes an entry of kind status to the lane log.",
 		Body:   typeOf[models.SubmitGateRequest](),
@@ -518,7 +523,7 @@ var routeDocs = map[string]routeDoc{
 	"POST " + gatePath + "/decide": {
 		Summary: "Approve or reject a submitted gate (owner key only)",
 		Description: "Takes an owner key of the project. An agent key and the web UI are refused with 403 OWNER_KEY_REQUIRED. decided_by is the key, and decided_at the time. " +
-			"approve closes the lane and is final; it is refused with 400 while the lane has a wave that is neither closed nor cancelled or an agent run that has not ended. " +
+			"approve closes the lane and is final; it is refused with 400, naming each, while the lane has a wave that is neither closed nor cancelled, an agent run that has not ended, a deploy that is still running, or an open decision about the lane or one of its tickets. " +
 			"reject needs notes and returns the lane to active; the gate can then be changed and submitted again. " +
 			"A gate that is not submitted is 409 GATE_NOT_SUBMITTED. Writes an entry of kind status to the lane log, with the notes as its reason.",
 		Body:   typeOf[models.DecideGateRequest](),
@@ -534,6 +539,10 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Move a wave to another status",
 		Description: "planned -> active -> merged -> deployed -> closed; merged may also close, and planned or active may be cancelled. closed and cancelled are final. " +
 			"A move the flow does not allow is 400, naming the statuses the wave can move to. The move is written to the lane log as an entry of kind status. " +
+			"Each move is tied to the work, and a refusal is 400 naming what is in the way. active: the lane must be active. " +
+			"merged, and deployed by hand: each ticket of the wave that is not cancelled is done or has a merged event; deployed by hand is also refused while a deploy of the wave runs and when the wave has deploy records of which none succeeded. " +
+			"closed: each ticket is done or cancelled, and no deploy of the wave runs. cancelled: reason is required, and no agent run of the wave is running. " +
+			"A ticket that will not finish in the wave is moved out of it with PUT /waves/{id}/tickets first. " +
 			"The tickets of an active wave are offered first by GET /tickets/next, in the wave's order.",
 		Body: typeOf[models.TransitionWaveRequest](),
 		Data: typeOf[models.WaveDetail](),
@@ -824,7 +833,7 @@ var routeDocs = map[string]routeDoc{
 	// Agent runs.
 	"POST " + projectPath + "/runs": {
 		Summary:     "Record the launch of a sub-agent",
-		Description: "The run starts as running. lane, wave and ticket name records of the project by display id or UUID; a run that names a wave and no lane is in the wave's lane, and a run that names a ticket and no wave is in the ticket's open wave and that wave's lane. A wave the ticket is not a ticket of, or a lane that is not the lane of the ticket's open wave, is 400 naming the field; a closed wave may be named for one of its tickets. resumed_from and parent_run_id are runs of the project. The run's figures count as estimated unless estimated is false. Starting a run in a lane is a heartbeat of the lane. A run started in a lane that is already at its agent cap is started all the same: the answer carries a warning and the lane's log gets a cap_exceeded entry.",
+		Description: "The run starts as running. lane, wave and ticket name records of the project by display id or UUID; a run that names a wave and no lane is in the wave's lane, and a run that names a ticket and no wave is in the ticket's open wave and that wave's lane. A wave the ticket is not a ticket of, or a lane that is not the lane of the ticket's open wave, is 400 naming the field; a closed wave may be named for one of its tickets. resumed_from and parent_run_id are runs of the project. The run's figures count as estimated unless estimated is false. Starting a run in a lane is a heartbeat of the lane. A run started in a lane that is already at its agent cap is started all the same: the answer carries a warning and the lane's log gets a cap_exceeded entry. A lane whose gate is submitted takes no new run: 409 GATE_SUBMITTED names the gate.",
 		Body:        typeOf[models.StartRunRequest](),
 		Data:        typeOf[models.AgentRunView](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},
@@ -924,6 +933,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "DEPLOY_FINISHED", Status: http.StatusConflict, Meaning: "The deploy has finished with another status. A deploy is finished once; only a succeeded one can still be marked rolled_back."},
 	{Code: "LANE_HAS_GATE", Status: http.StatusConflict, Meaning: "The lane already has a gate that is not approved. A lane has one gate at a time; the message names it."},
 	{Code: "GATE_NOT_EDITABLE", Status: http.StatusConflict, Meaning: "The gate is submitted or approved: it takes no new item, no item change and no submission. A submitted gate can be withdrawn."},
+	{Code: "GATE_SUBMITTED", Status: http.StatusConflict, Meaning: "The run's lane has a submitted gate: the owner is deciding on the lane as it stands, and it takes no new run. The message names the gate; withdraw it first."},
 	{Code: "GATE_NOT_SUBMITTED", Status: http.StatusConflict, Meaning: "The gate is not submitted, so it cannot be decided or withdrawn. Of two decisions sent at once, the second gets this."},
 	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
 	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
