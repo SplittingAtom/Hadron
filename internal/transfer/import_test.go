@@ -7,7 +7,6 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -416,13 +415,11 @@ func TestImportV010Fixture(t *testing.T) {
 		t.Errorf("FIX-1 = %q, %v", title, err)
 	}
 
-	// The fixture's tickets carry the three columns migration 015 removed.
-	// They are left out and reported, and nothing else is.
-	wantDropped := []string{"tickets.git_issue_url", "tickets.review_status", "tickets.tests_passed"}
-	gotDropped := append([]string(nil), result.Dropped...)
-	sort.Strings(gotDropped)
-	if strings.Join(gotDropped, " ") != strings.Join(wantDropped, " ") {
-		t.Errorf("dropped = %v, want %v", gotDropped, wantDropped)
+	// Every column the fixture carries still exists, the three unused ticket
+	// columns included: they are no longer read, and are dropped only in the
+	// release after v0.2. Nothing is left out.
+	if len(result.Dropped) != 0 {
+		t.Errorf("dropped = %v, want none", result.Dropped)
 	}
 
 	// The fixture's keys predate key roles (migration 011). They arrive as

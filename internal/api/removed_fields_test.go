@@ -86,14 +86,16 @@ func TestRemovedTicketFields(t *testing.T) {
 		t.Errorf("CSV rows = %q", records[1:])
 	}
 
-	var columns int
+	// The columns themselves stay through v0.2 (HDN-90) and are never written:
+	// a request that sends the fields leaves them at their defaults.
+	var holding int
 	if err := testPool.QueryRow(t.Context(),
-		`SELECT COUNT(*) FROM information_schema.columns
-		  WHERE table_schema = current_schema() AND table_name = 'tickets'
-		    AND column_name = ANY($1)`, removed).Scan(&columns); err != nil {
-		t.Fatal(err)
+		`SELECT COUNT(*) FROM tickets
+		  WHERE git_issue_url IS NOT NULL OR tests_passed IS NOT NULL
+		     OR review_status IS DISTINCT FROM 'pending'`).Scan(&holding); err != nil {
+		t.Fatalf("the three columns should still exist, unread: %v", err)
 	}
-	if columns != 0 {
-		t.Errorf("the tickets table still has %d of the removed columns", columns)
+	if holding != 0 {
+		t.Errorf("%d tickets hold a value in a removed field", holding)
 	}
 }

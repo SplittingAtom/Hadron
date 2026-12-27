@@ -28,7 +28,6 @@ var dataUpgrades = map[string]dataUpgrade{
 	"012_soft_delete":                nil,
 	"013_execution_log_kind":         nil, // new column; an older log entry takes the default kind, info
 	"014_cost_measured_estimated":    markCostsEstimated,
-	"015_drop_unused_ticket_fields":  nil, // dropped columns; an older export still carries them and they are left out
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the
