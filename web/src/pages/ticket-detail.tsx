@@ -19,6 +19,7 @@ import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { TypeBadge } from "@/components/shared/type-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { CostDisplay } from "@/components/shared/cost-display";
+import { LogKindBadge } from "@/components/shared/log-kind-badge";
 import {
   Select,
   SelectContent,
@@ -574,6 +575,7 @@ export function TicketDetailPage() {
                     <Badge variant="secondary" className="shrink-0 text-xs">
                       {entry.event_type}
                     </Badge>
+                    <LogKindBadge kind={entry.kind} />
                     <span>{entry.message}</span>
                   </div>
                 ))}

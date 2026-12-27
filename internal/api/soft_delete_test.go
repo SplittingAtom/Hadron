@@ -488,8 +488,8 @@ func TestDeletedSpec(t *testing.T) {
 
 	var got specView
 	ts.do(http.MethodGet, specs+"/"+gone.ID, project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &got)
-	if got.DeletedAt == nil || got.DeletedBy != "api_key" || got.Title != "Gone spec" {
-		t.Errorf("deleted spec by id = %+v, want it marked as deleted by api_key", got)
+	if got.DeletedAt == nil || got.DeletedBy != "default" || got.Title != "Gone spec" {
+		t.Errorf("deleted spec by id = %+v, want it marked as deleted by the key, named default", got)
 	}
 	var live specView
 	ts.do(http.MethodGet, specs+"/"+kept.ID, project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &live)
@@ -540,7 +540,7 @@ func TestDeletedSpec(t *testing.T) {
 	ts.do(http.MethodDelete, specs+"/"+gone.ID+"?agent_id=someone-else", project.APIKey, nil).expectStatus(t, http.StatusNoContent)
 	var again specView
 	ts.do(http.MethodGet, specs+"/"+gone.ID, project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &again)
-	if !again.DeletedAt.Equal(*got.DeletedAt) || again.DeletedBy != "api_key" {
+	if !again.DeletedAt.Equal(*got.DeletedAt) || again.DeletedBy != "default" {
 		t.Errorf("the second delete rewrote the marker: %+v", again)
 	}
 	ts.do(http.MethodDelete, specs+"/00000000-0000-0000-0000-000000000000", project.APIKey, nil).expectStatus(t, http.StatusNotFound)

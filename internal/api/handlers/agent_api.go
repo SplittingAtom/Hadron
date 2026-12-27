@@ -118,6 +118,8 @@ Bodies shown are complete; fields marked * are required.
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
+| GET /tickets/count | Every filter of GET /tickets | {count} |
+| GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
 | GET /tickets/{id} | — | Full detail incl. criteria, links, evidence |
@@ -125,8 +127,8 @@ Bodies shown are complete; fields marked * are required.
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
 | POST /tickets/{id}/transition | {status*} | See status flow below |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
-| POST /tickets/{id}/log | {event_type, message*, metadata} | event_type: started, progress, thought, error, completed |
-| GET /tickets/{id}/log | — | Newest first, paginated |
+| POST /tickets/{id}/log | {event_type, kind, message*, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
+| GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds |
 | POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
 | POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model} | Numbers, not strings |
@@ -155,6 +157,8 @@ A time is an RFC 3339 timestamp (` + "`" + `2026-01-31T09:00:00Z` + "`" + `) or 
 ` + "`" + `sort` + "`" + ` is created_at (default), updated_at, closed_at, started_at, completed_at, priority, status, ticket_type, display_id or title. ` + "`" + `order` + "`" + ` is desc (default) or asc. Tickets without the sorted timestamp come last.
 
 A value a filter cannot use is 400, with a message naming the parameter and what it expects. ` + "`" + `stage` + "`" + `, ` + "`" + `wave` + "`" + ` and ` + "`" + `lane` + "`" + ` are not available yet and are refused with 400 rather than ignored.
+
+` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. Counts by lane and by wave are not available yet. Both leave deleted tickets out.
 
 ## Status flow
 

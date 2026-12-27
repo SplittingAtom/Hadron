@@ -362,14 +362,62 @@ func toStrings[T ~string](values []T) []string {
 	return out
 }
 
-func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+// Count returns how many tickets the filter selects.
+func (r *TicketRepo) Count(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (int, error) {
 	whereClause, args := ticketWhere(projectID, filter)
-
 	var total int
-	err := r.pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM tickets WHERE %s`, whereClause), args...).Scan(&total)
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM tickets WHERE `+whereClause, args...).Scan(&total)
+	return total, err
+}
+
+// Summary counts the tickets the filter selects by status and by label, in
+// one statement so both groupings describe the same set of tickets.
+func (r *TicketRepo) Summary(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (*models.TicketSummary, error) {
+	whereClause, args := ticketWhere(projectID, filter)
+	// A ticket created without labels can hold a JSON null rather than an
+	// empty array, which jsonb_array_elements_text refuses, hence the CASE.
+	rows, err := r.pool.Query(ctx, `
+		WITH selected AS (SELECT id, status, labels FROM tickets WHERE `+whereClause+`)
+		SELECT 'status', status::text, COUNT(*) FROM selected GROUP BY status
+		UNION ALL
+		SELECT 'label', label, COUNT(DISTINCT id)
+		  FROM selected,
+		       jsonb_array_elements_text(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END) AS label
+		 GROUP BY label`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	summary := &models.TicketSummary{
+		ByStatus: map[models.TicketStatus]int{},
+		ByLabel:  map[string]int{},
+	}
+	for _, status := range models.TicketStatuses {
+		summary.ByStatus[status] = 0
+	}
+	for rows.Next() {
+		var group, key string
+		var count int
+		if err := rows.Scan(&group, &key, &count); err != nil {
+			return nil, err
+		}
+		if group == "status" {
+			summary.ByStatus[models.TicketStatus(key)] = count
+			summary.Total += count
+		} else {
+			summary.ByLabel[key] = count
+		}
+	}
+	return summary, rows.Err()
+}
+
+func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+	total, err := r.Count(ctx, projectID, filter)
 	if err != nil {
 		return nil, 0, err
 	}
+	whereClause, args := ticketWhere(projectID, filter)
 
 	orderBy := "created_at"
 	nullable, known := models.TicketSortColumns[filter.Sort]

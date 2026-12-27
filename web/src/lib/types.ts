@@ -158,12 +158,17 @@ export interface Ticket {
   updated_at: string;
 }
 
+// What sort of note a log entry is. Separate from event_type, which says what
+// happened in the ticket's lifecycle.
+export type LogKind = "info" | "warning" | "decision" | "queue_drop" | "flake";
+
 export interface ExecutionLogEntry {
   id: string;
   ticket_id: string;
   attempt: number;
   timestamp: string;
   event_type: string;
+  kind: LogKind;
   message: string;
   metadata?: Record<string, unknown>;
 }

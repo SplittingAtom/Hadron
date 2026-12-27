@@ -94,6 +94,51 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 	writePaginated(w, r, tickets, total, params)
 }
 
+// Count answers how many tickets match, taking the same filters as List.
+func (h *TicketHandler) Count(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	filter, err := parseTicketFilter(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	count, err := h.svc.Count(r.Context(), project.ID, filter)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to count tickets")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, models.TicketCount{Count: count})
+}
+
+// Summary counts tickets by status and by label in one call. It takes the
+// same filters as List, so it can summarise any slice of the project.
+func (h *TicketHandler) Summary(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	filter, err := parseTicketFilter(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	summary, err := h.svc.Summary(r.Context(), project.ID, filter)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to summarise tickets")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, summary)
+}
+
 // resolveTicketRef resolves a UUID-or-display-ID string from a request body
 // or URL segment (unlike resolveTicketID, which reads the ticketID URL param).
 func (h *TicketHandler) resolveTicketRef(r *http.Request, projectID uuid.UUID, raw string) (uuid.UUID, error) {
@@ -622,6 +667,11 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 
 	entry, err := h.svc.AppendLog(r.Context(), project.ID, ticketID, req)
 	if err != nil {
+		var invalidKind *models.InvalidLogKindError
+		if errors.As(err, &invalidKind) {
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+			return
+		}
 		if writeDeleted(w, r, err) {
 			return
 		}
@@ -658,8 +708,14 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	kinds, err := models.ParseLogKindFilter(r.URL.Query().Get("kind"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
 	params := parsePagination(r)
-	entries, total, err := h.svc.GetLog(r.Context(), ticketID, params)
+	entries, total, err := h.svc.GetLog(r.Context(), ticketID, kinds, params)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
