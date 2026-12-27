@@ -24,6 +24,12 @@ var activeStatuses = []string{"assigned", "in_progress", "in_review"}
 // enriched with ticket and project context. When filtered is true, only events
 // from the given project slugs are returned (an empty slug list yields none).
 func (r *ActivityRepo) RecentEvents(ctx context.Context, limit int, filtered bool, slugs []string) ([]models.ActivityEvent, error) {
+	return r.recentEvents(ctx, limit, filtered, slugs, false)
+}
+
+// recentEvents is RecentEvents; with skipMirrors it leaves out the entries
+// that mirror a milestone event, for a reader that has the events themselves.
+func (r *ActivityRepo) recentEvents(ctx context.Context, limit int, filtered bool, slugs []string, skipMirrors bool) ([]models.ActivityEvent, error) {
 	base := `SELECT el.id, el.ticket_id, el.attempt, el.timestamp, el.event_type, el.message, el.metadata,
 	        t.display_id, t.title, t.status, t.assigned_to,
 	        p.slug, p.name
@@ -31,6 +37,9 @@ func (r *ActivityRepo) RecentEvents(ctx context.Context, limit int, filtered boo
 	 JOIN tickets t ON t.id = el.ticket_id
 	 JOIN projects p ON p.id = t.project_id
 	 WHERE t.deleted_at IS NULL`
+	if skipMirrors {
+		base += ` AND NOT (el.event_type = '` + models.MilestoneLogEventType + `' AND el.metadata ? 'event')`
+	}
 
 	var rows pgx.Rows
 	var err error
