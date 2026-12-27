@@ -233,16 +233,11 @@ func (r *TicketEventRepo) LatestByTickets(ctx context.Context, ticketIDs []uuid.
 	return latest, nil
 }
 
-// OpenWave returns the wave the ticket is in now, and that wave's lane: the
-// one wave of the ticket that is not closed or cancelled. Both are nil for a
-// ticket that is in no open wave.
-func (r *TicketEventRepo) OpenWave(ctx context.Context, ticketID uuid.UUID) (laneID, waveID *uuid.UUID, err error) {
-	err = r.pool.QueryRow(ctx,
-		`SELECT w.lane_id, w.id FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id
-		  WHERE wt.ticket_id = $1 AND wt.wave_open`, ticketID).Scan(&laneID, &waveID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, nil
-	}
+// WaveOf returns the wave an event on the ticket belongs to, and that wave's
+// lane: its open wave, or failing that the closed wave it was put in last (see
+// ticketWave). Both are nil for a ticket with neither.
+func (r *TicketEventRepo) WaveOf(ctx context.Context, ticketID uuid.UUID) (laneID, waveID *uuid.UUID, err error) {
+	laneID, waveID, _, err = ticketWave(ctx, r.pool, ticketID)
 	return laneID, waveID, err
 }
 

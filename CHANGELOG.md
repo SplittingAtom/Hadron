@@ -237,6 +237,26 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 
 ### Fixed
 
+- **Runs, events and decisions stay attached to their lane** (HDN-97).
+  - `POST /runs` with a `ticket` and no `wave` puts the run in the ticket's open wave and
+    that wave's lane, as an event on the ticket is. Such a run now counts against the agent
+    cap and is listed by `GET /runs?lane=`; before, it belonged to no lane.
+  - A run's lane, wave and ticket must agree. A `wave` the ticket is not in, or a `lane`
+    that is not the lane of the ticket's open wave, is 400 naming the field; both were
+    accepted. A closed wave still takes a run for one of its tickets (a review after the
+    merge) when the wave is named. A ticket in no open wave leaves the run in the lane
+    named, or in none.
+  - An event reported after the ticket's wave closed carries that wave and lane instead of
+    none: the closed wave the ticket was put in last (by `added_at`), not a cancelled one.
+    A late `fix_round` or `deployed` therefore reaches lane telemetry. The stage and the
+    briefing read the event as before.
+  - Asking, answering and superseding a decision about a lane each write a `decision`
+    entry to that lane's log with `decision_id`, in the same transaction as the decision,
+    and count as a heartbeat of the lane. `POST /lanes/{id}/log` still takes a client's
+    own `decision` entry.
+  - The briefing no longer says "1 runs" or "1 tickets": `Running: 1 run`, `1 ticket in
+    order` and `0/1 ticket done` for a count of one. `hadron run start` prints `1/1 agent`
+    for a lane capped at one.
 - **The agent API reference's search example read `data.items`** (HDN-17); `GET /tickets/search`
   answers `data.results`. The reference also gains "Coordinating a lane": one lane from
   planning to closed, call by call, which CI now runs against the server. The onboarding

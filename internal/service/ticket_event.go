@@ -39,9 +39,11 @@ func NewTicketEventService(tickets *TicketService, events *repository.TicketEven
 // already had the same event (models.TicketEvent.DedupeKey): the event
 // returned is then the one stored first, and nothing was written.
 //
-// The event takes its lane and wave from the wave the ticket is in now, is
-// mirrored into the ticket's execution log, and counts as a heartbeat for
-// the lane.
+// The event takes its lane and wave from the wave the ticket is in now. A
+// ticket in no open wave gives it the wave the ticket was put in last, so
+// that an event reported after its wave closed (a late fix_round, a
+// deployed) still reaches that lane's telemetry. The event is mirrored into
+// the ticket's execution log, and counts as a heartbeat for the lane.
 func (s *TicketEventService) Record(ctx context.Context, projectID, ticketID uuid.UUID, req models.CreateTicketEventRequest) (*models.TicketEvent, bool, error) {
 	event := &models.TicketEvent{TicketID: ticketID, Type: req.Type, Source: req.Source, RunID: req.RunID, Data: req.Data}
 	if req.OccurredAt != nil {
@@ -64,7 +66,7 @@ func (s *TicketEventService) Record(ctx context.Context, projectID, ticketID uui
 		return nil, false, err
 	}
 
-	if event.LaneID, event.WaveID, err = s.events.OpenWave(ctx, ticketID); err != nil {
+	if event.LaneID, event.WaveID, err = s.events.WaveOf(ctx, ticketID); err != nil {
 		return nil, false, err
 	}
 	created, err := s.events.Record(ctx, event, func(stored *models.TicketEvent) *models.ExecutionLogEntry {

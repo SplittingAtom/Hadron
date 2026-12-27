@@ -854,3 +854,43 @@ func placeNewTicketTx(ctx context.Context, tx pgx.Tx, t *models.Ticket, place *N
 	}
 	return touchLaneTx(ctx, tx, laneID)
 }
+
+// ticketWave returns the wave a ticket belongs to, and that wave's lane: the
+// one wave it is in that is not closed or cancelled (open is then true), and
+// failing that the closed wave it was put in last, by wave_tickets.added_at.
+// A ticket joins a wave only when it is in no other open one, so the wave it
+// was put in last is also the last of its waves to have been open. A
+// cancelled wave is passed over: its work was called off. All are nil for a
+// ticket that is in no open wave and was in none that closed.
+func ticketWave(ctx context.Context, q querier, ticketID uuid.UUID) (laneID, waveID *uuid.UUID, open bool, err error) {
+	err = q.QueryRow(ctx,
+		`SELECT w.lane_id, w.id, wt.wave_open FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id
+		  WHERE wt.ticket_id = $1 AND (wt.wave_open OR w.status = 'closed')
+		  ORDER BY wt.wave_open DESC, wt.added_at DESC, w.closed_at DESC, w.id
+		  LIMIT 1`, ticketID).Scan(&laneID, &waveID, &open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, false, nil
+	}
+	return laneID, waveID, open, err
+}
+
+// OpenWaveOf returns the id of the wave the ticket is in now: the one wave of
+// the ticket that is not closed or cancelled. It is nil for a ticket in no
+// open wave.
+func (r *WaveRepo) OpenWaveOf(ctx context.Context, ticketID uuid.UUID) (*uuid.UUID, error) {
+	_, waveID, open, err := ticketWave(ctx, r.pool, ticketID)
+	if err != nil || !open {
+		return nil, err
+	}
+	return waveID, nil
+}
+
+// HasTicket reports whether the ticket is one of the wave's tickets, or was
+// when the wave was closed or cancelled.
+func (r *WaveRepo) HasTicket(ctx context.Context, waveID, ticketID uuid.UUID) (bool, error) {
+	var has bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM wave_tickets WHERE wave_id = $1 AND ticket_id = $2)`,
+		waveID, ticketID).Scan(&has)
+	return has, err
+}

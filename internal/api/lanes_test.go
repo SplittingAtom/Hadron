@@ -965,18 +965,20 @@ func TestLaneLog(t *testing.T) {
 
 	t.Run("list", func(t *testing.T) {
 		all := f.log(t, lane.ID, "")
-		if len(all) != 5 || all[len(all)-1].ID != note.ID {
-			t.Fatalf("log has %d entries, want 5 with the first note last", len(all))
+		// Three notes and changes, the entry Hadron wrote when the decision
+		// about the lane was asked, and the two posted about it.
+		if len(all) != 6 || all[len(all)-1].ID != note.ID {
+			t.Fatalf("log has %d entries, want 6 with the first note last", len(all))
 		}
 		if got := f.log(t, lane.ID, "kind=plan_change"); len(got) != 1 || got[0].ID != change.ID {
 			t.Errorf("kind=plan_change = %+v", got)
 		}
-		if got := f.log(t, lane.ID, "kind=decision,plan_change"); len(got) != 3 {
-			t.Errorf("kind=decision,plan_change returned %d entries, want 3", len(got))
+		if got := f.log(t, lane.ID, "kind=decision,plan_change"); len(got) != 4 {
+			t.Errorf("kind=decision,plan_change returned %d entries, want 4", len(got))
 		}
 		var page []laneLogView
 		total := f.do(http.MethodGet, "/lanes/"+lane.ID+"/log?per_page=2&page=2", nil).expectStatus(t, http.StatusOK).decodeItems(t, &page)
-		if total != 5 || len(page) != 2 || page[0].ID != all[2].ID {
+		if total != 6 || len(page) != 2 || page[0].ID != all[2].ID {
 			t.Errorf("page 2 of 2 = %d entries of %d", len(page), total)
 		}
 		if got := f.log(t, other.ID, ""); len(got) != 0 {

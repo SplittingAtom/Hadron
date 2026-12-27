@@ -501,7 +501,7 @@ func TestLaneLog(t *testing.T) {
 	}
 	// decision_id names a decision record: migration 016 added the foreign key.
 	asked, err := repository.NewDecisionRepo(pool(t)).Create(ctx, &models.Decision{
-		ProjectID: project.ID, Key: "LL-1", Question: "Asked the owner?", AskedBy: "test", LaneID: &lane.ID})
+		ProjectID: project.ID, Key: "LL-1", Question: "Asked the owner?", AskedBy: "test", LaneID: &lane.ID}, nil)
 	if err != nil {
 		t.Fatalf("create the decision the log entry names: %v", err)
 	}
