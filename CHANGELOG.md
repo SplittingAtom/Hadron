@@ -16,6 +16,14 @@ change below.
   query parameters. A ticket read by id carries `dependencies`, which describes both
   directions with display id, title, status and whether the dependency still blocks.
   `blocks` and `blocked_by` are unchanged. `hadron block` and `hadron unblock` do the same.
+- **A done or cancelled ticket can be reopened, with an owner key only** (HDN-57, requirement
+  R12). `POST /projects/{slug}/tickets/{id}/reopen` with `{"reason": "..."}` returns it to
+  `ready`; the reason is required. An agent key and a request with no key, the web UI
+  included, get 403 `OWNER_KEY_REQUIRED`. `transition` and `PATCH` still do not reopen.
+  - The reopen clears `closed_at`, `closed_by`, `completed_at`, `assigned_to` and
+    `agent_provider`, and writes a `reopened` log entry holding the reason and the values it
+    cleared. Completion evidence, criteria results, cost and notes are kept.
+  - `hadron reopen <id> --reason="..."` does the same; `HADRON_API_KEY` must be an owner key.
 
 - **`GET /api/v1/openapi.json`: an OpenAPI 3.0.3 document of every endpoint** (HDN-1, requirement
   A8). It is generated from the running build: paths and methods from the router, schemas from

@@ -76,8 +76,12 @@ func TestOpenAPIAccessIsWhatTheServerDoes(t *testing.T) {
 			t.Errorf("%s has the unknown access %q", rt.Key(), access)
 		}
 	}
-	if counts[openapi.AccessPublic] < 5 || counts[openapi.AccessRead] < 15 || counts[openapi.AccessWrite] < 25 {
+	if counts[openapi.AccessPublic] < 5 || counts[openapi.AccessRead] < 15 || counts[openapi.AccessWrite] < 25 || counts[openapi.AccessOwner] < 1 {
 		t.Fatalf("access classes = %v; the routes were not read as expected", counts)
+	}
+
+	if got := operation(t, http.MethodPost, "/api/v1/projects/{slug}/tickets/{ticketID}/reopen").Access; got != openapi.AccessOwner {
+		t.Errorf("reopen is %s in the document, want owner", got)
 	}
 
 	// A server that demands keys: what separates read from public.

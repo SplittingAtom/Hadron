@@ -345,6 +345,13 @@ var routeDocs = map[string]routeDoc{
 		Data:        ticketType,
 		Errors:      []int{http.StatusConflict},
 	},
+	"POST " + ticketPath + "/reopen": {
+		Summary:     "Reopen a closed ticket: done or cancelled becomes ready",
+		Description: "Takes an owner key of the project. An agent key and the web UI are refused with 403 OWNER_KEY_REQUIRED.",
+		Body:        typeOf[models.ReopenTicketRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
 	"DELETE " + ticketPath: {
 		Summary:     "Delete a ticket",
 		Description: "The ticket leaves lists, search, next and ignite, keeps its display id, and can still be read by id. To drop work, cancel it instead.",

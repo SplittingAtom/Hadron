@@ -197,6 +197,15 @@ export function TicketDetailPage() {
       {ticket.deleted_at && (
         <DeletedNotice kind="ticket" deletedAt={ticket.deleted_at} deletedBy={ticket.deleted_by} />
       )}
+      {/* The web UI has no API key, so it cannot reopen a closed ticket. */}
+      {!deleted && (ticket.status === "done" || ticket.status === "cancelled") && (
+        <p role="note" className="text-sm text-muted-foreground">
+          This ticket is closed. Reopening it needs an owner API key:{" "}
+          <code className="font-mono text-xs">
+            hadron reopen {ticket.display_id ?? ticket.id} --reason="..."
+          </code>
+        </p>
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex-1">

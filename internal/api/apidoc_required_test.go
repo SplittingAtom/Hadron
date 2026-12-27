@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/splittingatom/hadron/internal/openapi"
 )
 
 // bodySample is a request the server accepts for one operation: where to
@@ -120,6 +122,12 @@ func bodySamples() map[string]bodySample {
 			return base(p) + "/tickets/bulk/close", map[string]any{
 				"tickets": []string{ts.newTicket(p, "One of a bulk")}, "pr_url": "https://example.com/pr/1", "commit_sha": "abc1234"}
 		},
+		"POST /api/v1/projects/{slug}/tickets/{ticketID}/reopen": func(ts *testServer, p testProject) (string, map[string]any) {
+			closed := ticket(ts, p, "backlog")
+			ts.do(http.MethodPost, closed+"/transition", p.APIKey, map[string]any{"status": "cancelled", "reason": "to be reopened"}).
+				expectStatus(ts.t, http.StatusOK)
+			return closed + "/reopen", map[string]any{"reason": "still wanted", "agent_id": "sampler"}
+		},
 		"POST /api/v1/projects/{slug}/tickets/{ticketID}/claim": func(ts *testServer, p testProject) (string, map[string]any) {
 			return ticket(ts, p, "ready") + "/claim", map[string]any{"agent_id": "sampler", "agent_provider": "test"}
 		},
@@ -162,6 +170,19 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 	project := ts.newProject()
 	samples := bodySamples()
 
+	// An owner-only operation is sent with an owner key, made when the first
+	// one is met; every other with the project's agent key.
+	ownerKey := ""
+	keyFor := func(op *openapi.OperationObject) string {
+		if op.Access != openapi.AccessOwner {
+			return project.APIKey
+		}
+		if ownerKey == "" {
+			ownerKey = ts.newOwnerKey(project, unique("owner"))
+		}
+		return ownerKey
+	}
+
 	for path, item := range apiDocument().Paths {
 		for method, op := range item {
 			key := strings.ToUpper(method) + " " + path
@@ -190,7 +211,7 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 							body[field] = value
 						}
 					}
-					return ts.do(strings.ToUpper(method), target, project.APIKey, body)
+					return ts.do(strings.ToUpper(method), target, keyFor(op), body)
 				}
 				required := map[string]bool{}
 				for _, field := range schema.Required {
