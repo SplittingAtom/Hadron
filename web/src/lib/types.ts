@@ -80,11 +80,28 @@ export type PriorityLevel = "critical" | "high" | "medium" | "low";
 export type EffortLevel = "trivial" | "small" | "medium" | "large" | "epic";
 export type ReviewStatus = "pending" | "approved" | "rejected";
 
+// One side of a cost: the measured figures or the estimated ones.
+export interface CostPart {
+  tokens_in: number;
+  tokens_out: number;
+  dollars: number;
+}
+
+// tokens_in, tokens_out and dollars are the totals; measured and estimated
+// add up to them.
 export interface AgentCost {
   tokens_in: number;
   tokens_out: number;
   dollars: number;
   model?: string;
+  measured?: CostPart;
+  estimated?: CostPart;
+}
+
+// How much of a dollar total was measured and how much estimated.
+export interface CostSplit {
+  measured: number;
+  estimated: number;
 }
 
 export interface CriterionResult {
@@ -120,6 +137,10 @@ export interface TicketDependency {
   // True when the ticket at the other end has been deleted.
   deleted?: boolean;
 }
+
+// What PATCH /tickets/{id} takes: the fields to change. A spec_id moves the
+// ticket to that spec, and null takes it out of its spec.
+export type TicketUpdate = Omit<Partial<Ticket>, "spec_id"> & { spec_id?: string | null };
 
 export interface Ticket {
   id: string;
@@ -170,12 +191,17 @@ export interface Ticket {
   updated_at: string;
 }
 
+// What sort of note a log entry is. Separate from event_type, which says what
+// happened in the ticket's lifecycle.
+export type LogKind = "info" | "warning" | "decision" | "queue_drop" | "flake";
+
 export interface ExecutionLogEntry {
   id: string;
   ticket_id: string;
   attempt: number;
   timestamp: string;
   event_type: string;
+  kind: LogKind;
   message: string;
   metadata?: Record<string, unknown>;
 }
@@ -248,8 +274,10 @@ export interface AnalyticsOverview {
   specs_total: number;
   active_agents: number;
   total_cost: number;
+  total_cost_split?: CostSplit;
   total_cost_by_type: CostBreakdown[] | null;
   weekly_cost: number;
+  weekly_cost_split?: CostSplit;
   weekly_cost_by_type: CostBreakdown[] | null;
   weekly_cost_by_day: DailyCostPoint[] | null;
 }
@@ -267,6 +295,8 @@ export interface VelocityPoint {
 export interface CostBreakdown {
   label: string;
   dollars: number;
+  measured_dollars?: number;
+  estimated_dollars?: number;
   count: number;
 }
 
@@ -276,6 +306,7 @@ export interface AgentStats {
   done: number;
   success_rate: number;
   total_cost: number;
+  total_cost_split?: CostSplit;
   avg_cost: number;
 }
 

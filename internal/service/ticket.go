@@ -60,7 +60,16 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		req.Priority = models.PriorityMedium
 	}
 
-	// New work is not filed under a deleted spec or a deleted parent.
+	switch req.Status {
+	case "":
+		req.Status = models.TicketStatusBacklog
+	case models.TicketStatusBacklog, models.TicketStatusReady:
+	default:
+		return nil, false, &InvalidFieldError{Field: "status", Message: fmt.Sprintf(
+			"a ticket is created in backlog or ready, got %q; claim and transition move it on from there", req.Status)}
+	}
+
+	// New work is not filed under a deleted spec.
 	if req.SpecID != nil {
 		deleted, err := s.repo.SpecDeleted(ctx, projectID, *req.SpecID)
 		if err != nil {
@@ -70,33 +79,17 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 			return nil, false, fmt.Errorf("spec %s was deleted: a ticket cannot be added to a deleted spec", *req.SpecID)
 		}
 	}
-	if req.ParentID != nil {
-		if parent, err := s.repo.GetByID(ctx, projectID, *req.ParentID); err == nil && parent.DeletedAt != nil {
-			return nil, false, deletedTicket(parent)
-		}
-	}
 
-	if err := s.checkNewTicketDependencies(ctx, projectID, req.Blocks, req.BlockedBy); err != nil {
+	// Every ticket the request names is checked before anything is written.
+	parentID, rel, err := s.createRelations(ctx, projectID, req)
+	if err != nil {
 		return nil, false, err
 	}
 
-	// Generate display_id (e.g. "CAT-1") if project has a code. The number
-	// comes from a counter on the project that only goes up, so a number is
-	// never given out twice, whatever happens to the ticket that had it.
-	var displayID string
-	seq, code, err := s.projectRepo.NextTicketSeq(ctx, projectID)
-	if err != nil {
-		return nil, false, fmt.Errorf("allocate ticket number: %w", err)
-	}
-	if code != "" {
-		displayID = fmt.Sprintf("%s-%d", code, seq)
-	}
-
 	t := &models.Ticket{
-		DisplayID:          displayID,
 		SubProjectID:       req.SubProjectID,
 		SpecID:             req.SpecID,
-		ParentID:           req.ParentID,
+		ParentID:           parentID,
 		Title:              req.Title,
 		Description:        req.Description,
 		AcceptanceCriteria: req.AcceptanceCriteria,
@@ -106,10 +99,12 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		Labels:             req.Labels,
 		TargetBranch:       req.TargetBranch,
 		Repository:         req.Repository,
+		Status:             req.Status,
 		IdempotencyKey:     req.IdempotencyKey,
 	}
 
-	if err := s.repo.Create(ctx, projectID, t); err != nil {
+	// One transaction: a failure leaves no ticket, dependency, link or log.
+	if err := s.repo.Create(ctx, projectID, t, rel); err != nil {
 		// Concurrent replay of the same idempotency key: another request
 		// won the insert race, so return the ticket it created.
 		var pgErr *pgconn.PgError
@@ -127,19 +122,134 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		return nil, false, err
 	}
 
-	// Create dependencies; they were checked before the ticket was made.
-	for _, blockedID := range req.Blocks {
-		_, _ = s.repo.AddDependency(ctx, t.ID, blockedID)
-	}
-	for _, blockerID := range req.BlockedBy {
-		_, _ = s.repo.AddDependency(ctx, blockerID, t.ID)
-	}
-
 	created, err := s.repo.GetByID(ctx, projectID, t.ID)
 	if err != nil {
 		return nil, false, err
 	}
 	return created, true, nil
+}
+
+// createRelations resolves every ticket a create request names: the parent,
+// the dependencies and the links. Each must be a live ticket of the project,
+// named by UUID or display id; the first that is not fails the request with an
+// error that starts with its field and index.
+func (s *TicketService) createRelations(ctx context.Context, projectID uuid.UUID, req models.CreateTicketRequest) (*uuid.UUID, repository.NewTicketRelations, error) {
+	var rel repository.NewTicketRelations
+
+	var parentID *uuid.UUID
+	if strings.TrimSpace(req.ParentID) != "" {
+		parent, err := s.ticketRef(ctx, projectID, "parent_ticket_id", req.ParentID)
+		if err != nil {
+			return nil, rel, err
+		}
+		parentID = &parent.ID
+	}
+
+	// blockers maps each blocker to its place in blocked_by.
+	blockers := map[uuid.UUID]int{}
+	for i, raw := range req.BlockedBy {
+		blocker, err := s.ticketRef(ctx, projectID, fmt.Sprintf("blocked_by[%d]", i), raw)
+		if err != nil {
+			return nil, rel, err
+		}
+		if _, seen := blockers[blocker.ID]; !seen {
+			blockers[blocker.ID] = i
+		}
+		rel.BlockedBy = append(rel.BlockedBy, blocker.ID)
+	}
+	for i, raw := range req.Blocks {
+		field := fmt.Sprintf("blocks[%d]", i)
+		blocked, err := s.ticketRef(ctx, projectID, field, raw)
+		if err != nil {
+			return nil, rel, err
+		}
+		// A new ticket cannot be on both sides of the same ticket.
+		if j, both := blockers[blocked.ID]; both {
+			return nil, rel, &InvalidFieldError{Field: field, Message: fmt.Sprintf(
+				"%s is also blocked_by[%d]: a ticket cannot both block a ticket and be blocked by it", ticketName(blocked), j)}
+		}
+		// The same through tickets that exist: if this one already blocks a
+		// ticket the new one waits on, the new ticket would close the circle.
+		for j, blockerID := range rel.BlockedBy {
+			cycle, err := s.repo.DependencyPathExists(ctx, blocked.ID, blockerID)
+			if err != nil {
+				return nil, rel, err
+			}
+			if cycle {
+				return nil, rel, &InvalidFieldError{Field: field, Message: fmt.Sprintf(
+					"%s already blocks blocked_by[%d], directly or through other tickets: the new ticket would wait on itself", ticketName(blocked), j)}
+			}
+		}
+		rel.Blocks = append(rel.Blocks, blocked.ID)
+	}
+
+	for i, link := range req.Links {
+		if !link.LinkType.Valid() {
+			return nil, rel, &InvalidFieldError{Field: fmt.Sprintf("links[%d].link_type", i), Message: fmt.Sprintf(
+				"expected duplicates, supersedes or related, got %q", link.LinkType)}
+		}
+		target, err := s.ticketRef(ctx, projectID, fmt.Sprintf("links[%d].ticket_id", i), link.TicketID)
+		if err != nil {
+			return nil, rel, err
+		}
+		rel.Links = append(rel.Links, repository.NewTicketLink{
+			TargetID:   target.ID,
+			Type:       link.LinkType,
+			LogMessage: linkLogMessage(link.LinkType, target),
+		})
+	}
+
+	return parentID, rel, nil
+}
+
+// ticketRef finds the live ticket of the project that a request names in
+// field, by UUID or display id. An unknown ticket is an InvalidFieldError and
+// a deleted one a DeletedError; both messages start with the field.
+func (s *TicketService) ticketRef(ctx context.Context, projectID uuid.UUID, field, raw string) (*models.Ticket, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, &InvalidFieldError{Field: field, Message: "expected a ticket's UUID or display id, got an empty value"}
+	}
+
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		id, err = s.repo.GetIDByDisplayID(ctx, projectID, strings.ToUpper(raw))
+	}
+	var t *models.Ticket
+	if err == nil {
+		t, err = s.repo.GetByID(ctx, projectID, id)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, &InvalidFieldError{Field: field, Message: "no ticket " + raw}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t.DeletedAt != nil {
+		return nil, fmt.Errorf("%s: %w", field, deletedTicket(t))
+	}
+	return t, nil
+}
+
+// ticketName is how a message refers to a ticket: its display id when it has
+// one, otherwise its id.
+func ticketName(t *models.Ticket) string {
+	if t.DisplayID != "" {
+		return t.DisplayID
+	}
+	return t.ID.String()
+}
+
+// linkLogMessage is the log line that records a typed link to target.
+func linkLogMessage(linkType models.TicketLinkType, target *models.Ticket) string {
+	switch linkType {
+	case models.LinkTypeDuplicates:
+		return fmt.Sprintf("Marked as duplicate of %s: %s", ticketName(target), target.Title)
+	case models.LinkTypeSupersedes:
+		return fmt.Sprintf("Marked as superseding %s: %s", ticketName(target), target.Title)
+	default:
+		return fmt.Sprintf("Linked as related to %s: %s", ticketName(target), target.Title)
+	}
 }
 
 // GetByID returns a ticket whether or not it has been deleted; a deleted one
@@ -169,6 +279,16 @@ func (s *TicketService) List(ctx context.Context, projectID uuid.UUID, filter mo
 	return s.repo.List(ctx, projectID, filter, params)
 }
 
+// Count returns how many tickets the filter selects.
+func (s *TicketService) Count(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (int, error) {
+	return s.repo.Count(ctx, projectID, filter)
+}
+
+// Summary counts the tickets the filter selects by status and by label.
+func (s *TicketService) Summary(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (*models.TicketSummary, error) {
+	return s.repo.Summary(ctx, projectID, filter)
+}
+
 // Link creates a typed link (duplicates/supersedes/related) between two
 // tickets in the same project.
 func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
@@ -191,23 +311,10 @@ func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID 
 		return err
 	}
 
-	ref := target.DisplayID
-	if ref == "" {
-		ref = target.ID.String()
-	}
-	var msg string
-	switch linkType {
-	case models.LinkTypeDuplicates:
-		msg = fmt.Sprintf("Marked as duplicate of %s: %s", ref, target.Title)
-	case models.LinkTypeSupersedes:
-		msg = fmt.Sprintf("Marked as superseding %s: %s", ref, target.Title)
-	default:
-		msg = fmt.Sprintf("Linked as related to %s: %s", ref, target.Title)
-	}
 	_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
 		TicketID:  sourceID,
 		EventType: "progress",
-		Message:   msg,
+		Message:   linkLogMessage(linkType, target),
 	})
 	return nil
 }
@@ -243,11 +350,84 @@ func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query s
 	return s.repo.Search(ctx, projectID, query, limit)
 }
 
+// Update changes the editable fields of a ticket. A spec_id moves the ticket
+// to another spec of the same project, and DetachSpec takes it out of its
+// spec; either is recorded in the ticket's log with the old and the new spec.
 func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {
-	if _, err := s.live(ctx, projectID, ticketID); err != nil {
+	t, err := s.live(ctx, projectID, ticketID)
+	if err != nil {
 		return nil, err
 	}
-	return s.repo.Update(ctx, projectID, ticketID, req)
+
+	var specChange *models.ExecutionLogEntry
+	if req.SpecID != nil || req.DetachSpec {
+		if specChange, err = s.specChange(ctx, t, req.SpecID); err != nil {
+			return nil, err
+		}
+	}
+
+	updated, err := s.repo.Update(ctx, projectID, ticketID, req)
+	if err != nil {
+		return nil, err
+	}
+	if specChange != nil {
+		_ = s.logRepo.Append(ctx, specChange)
+	}
+	return updated, nil
+}
+
+// specChange checks that a ticket may be moved to the spec `to`, or out of its
+// spec when `to` is nil, and returns the log entry that records the move. It
+// returns no entry when the ticket is already there.
+func (s *TicketService) specChange(ctx context.Context, t *models.Ticket, to *uuid.UUID) (*models.ExecutionLogEntry, error) {
+	if (to == nil && t.SpecID == nil) || (to != nil && t.SpecID != nil && *to == *t.SpecID) {
+		return nil, nil
+	}
+
+	// describe names a spec for the log; the old one may have been deleted.
+	describe := func(id uuid.UUID, ref *repository.SpecRef) string {
+		if ref == nil {
+			return id.String()
+		}
+		return fmt.Sprintf("%q (%s)", ref.Title, id)
+	}
+
+	from, fromID := "no spec", ""
+	if t.SpecID != nil {
+		ref, err := s.repo.GetSpecRef(ctx, t.ProjectID, *t.SpecID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		from, fromID = describe(*t.SpecID, ref), t.SpecID.String()
+	}
+
+	dest, toID := "no spec", ""
+	if to != nil {
+		ref, err := s.repo.GetSpecRef(ctx, t.ProjectID, *to)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, &InvalidFieldError{Field: "spec_id", Message: fmt.Sprintf("no spec %s in this project", *to)}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ref.DeletedAt != nil {
+			return nil, &InvalidFieldError{Field: "spec_id", Message: fmt.Sprintf(
+				"spec %s was deleted on %s: a ticket cannot be moved to a deleted spec", *to, ref.DeletedAt.UTC().Format("2006-01-02"))}
+		}
+		dest, toID = describe(*to, ref), to.String()
+	}
+
+	return &models.ExecutionLogEntry{
+		TicketID:  t.ID,
+		Attempt:   t.Attempts,
+		EventType: "progress",
+		Message:   fmt.Sprintf("Spec changed from %s to %s", from, dest),
+		Metadata: map[string]string{
+			"change":       "spec",
+			"from_spec_id": fromID,
+			"to_spec_id":   toID,
+		},
+	}, nil
 }
 
 // Transition moves a ticket to another status. actor is who asked for it; it
@@ -476,17 +656,22 @@ func (s *TicketService) updateEvidence(ctx context.Context, t *models.Ticket, re
 	return s.repo.GetByID(ctx, t.ProjectID, t.ID)
 }
 
-func (s *TicketService) ReportCost(ctx context.Context, projectID, ticketID uuid.UUID, req models.ReportCostRequest) error {
+// ReportCost records one cost report and returns the ticket's new total.
+//
+// This is the one place that decides what a report does to a ticket's cost.
+// The rule (Hadron v0.2, R9) is that a report adds to the total of a ticket
+// without agent runs. Agent runs do not exist yet, so today that is every
+// ticket. When they arrive, a ticket that has runs takes its cost from the sum
+// of them, and that branch belongs here.
+func (s *TicketService) ReportCost(ctx context.Context, projectID, ticketID uuid.UUID, req models.ReportCostRequest) (*models.AgentCost, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	// A deleted ticket takes no cost, like every other write to it.
 	if _, err := s.live(ctx, projectID, ticketID); err != nil {
-		return err
+		return nil, err
 	}
-	cost := models.AgentCost{
-		TokensIn:  req.TokensIn,
-		TokensOut: req.TokensOut,
-		Dollars:   req.Dollars,
-		Model:     req.Model,
-	}
-	return s.repo.UpdateCost(ctx, projectID, ticketID, cost)
+	return s.repo.AddCost(ctx, projectID, ticketID, req)
 }
 
 func (s *TicketService) ReportCriterion(ctx context.Context, projectID, ticketID uuid.UUID, criterionID string, req models.ReportCriterionRequest) error {
@@ -536,6 +721,11 @@ func (s *TicketService) Delete(ctx context.Context, projectID, ticketID uuid.UUI
 }
 
 func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.UUID, req models.AppendLogRequest) (*models.ExecutionLogEntry, error) {
+	kind, err := models.ParseLogKind(req.Kind)
+	if err != nil {
+		return nil, err
+	}
+
 	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
@@ -545,6 +735,7 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 		TicketID:  ticketID,
 		Attempt:   t.Attempts,
 		EventType: req.EventType,
+		Kind:      kind,
 		Message:   req.Message,
 		Metadata:  req.Metadata,
 	}
@@ -556,6 +747,8 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 	return entry, nil
 }
 
-func (s *TicketService) GetLog(ctx context.Context, ticketID uuid.UUID, params models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
-	return s.logRepo.ListByTicket(ctx, ticketID, params)
+// GetLog returns a ticket's log, newest first. kinds narrows it to entries of
+// those kinds; none means every entry.
+func (s *TicketService) GetLog(ctx context.Context, ticketID uuid.UUID, kinds []models.LogKind, params models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
+	return s.logRepo.ListByTicket(ctx, ticketID, kinds, params)
 }

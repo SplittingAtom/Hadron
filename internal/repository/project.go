@@ -167,21 +167,3 @@ func (r *ProjectRepo) Delete(ctx context.Context, slug string) error {
 	}
 	return nil
 }
-
-// NextTicketSeq atomically increments and returns the next ticket sequence number for a project.
-func (r *ProjectRepo) NextTicketSeq(ctx context.Context, projectID uuid.UUID) (int, string, error) {
-	var seq int
-	var code *string
-	err := r.pool.QueryRow(ctx,
-		`UPDATE projects SET ticket_seq = ticket_seq + 1 WHERE id = $1 RETURNING ticket_seq, code`,
-		projectID,
-	).Scan(&seq, &code)
-	if err != nil {
-		return 0, "", err
-	}
-	c := ""
-	if code != nil {
-		c = *code
-	}
-	return seq, c, nil
-}

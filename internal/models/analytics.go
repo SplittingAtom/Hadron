@@ -20,10 +20,19 @@ type AnalyticsOverview struct {
 	SpecsTotal       int              `json:"specs_total"`
 	ActiveAgents     int              `json:"active_agents"`
 	TotalCost        float64          `json:"total_cost"`
+	TotalCostSplit   CostSplit        `json:"total_cost_split"`
 	TotalCostByType  []CostBreakdown  `json:"total_cost_by_type"`
 	WeeklyCost       float64          `json:"weekly_cost"`
+	WeeklyCostSplit  CostSplit        `json:"weekly_cost_split"`
 	WeeklyCostByType []CostBreakdown  `json:"weekly_cost_by_type"`
 	WeeklyCostByDay  []DailyCostPoint `json:"weekly_cost_by_day"`
+}
+
+// CostSplit says how much of a dollar total was measured and how much was
+// estimated. The two add up to the total it sits beside.
+type CostSplit struct {
+	Measured  float64 `json:"measured"`
+	Estimated float64 `json:"estimated"`
 }
 
 // DailyCostPoint is one calendar day of spend, used for the This Week heatmap.
@@ -40,9 +49,11 @@ type VelocityPoint struct {
 
 // CostBreakdown shows cost grouped by a dimension.
 type CostBreakdown struct {
-	Label   string  `json:"label"`
-	Dollars float64 `json:"dollars"`
-	Count   int     `json:"count"`
+	Label     string  `json:"label"`
+	Dollars   float64 `json:"dollars"`
+	Measured  float64 `json:"measured_dollars"`
+	Estimated float64 `json:"estimated_dollars"`
+	Count     int     `json:"count"`
 }
 
 // AgentStats shows performance metrics for a single agent.
@@ -52,6 +63,7 @@ type AgentStats struct {
 	Done        int        `json:"done"`
 	SuccessRate float64    `json:"success_rate"`
 	TotalCost   float64    `json:"total_cost"`
+	CostSplit   CostSplit  `json:"total_cost_split"`
 	AvgCost     float64    `json:"avg_cost"`
 	FirstDone   *time.Time `json:"first_done,omitempty"`
 	LastDone    *time.Time `json:"last_done,omitempty"`

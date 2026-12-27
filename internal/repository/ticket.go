@@ -215,7 +215,29 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 	return tickets, nil
 }
 
-func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.Ticket) error {
+// NewTicketLink is a typed link from a ticket being created to an existing
+// one, with the line that records it in the new ticket's log.
+type NewTicketLink struct {
+	TargetID   uuid.UUID
+	Type       models.TicketLinkType
+	LogMessage string
+}
+
+// NewTicketRelations are the dependencies and links written with a new ticket.
+type NewTicketRelations struct {
+	Blocks    []uuid.UUID // tickets the new one blocks
+	BlockedBy []uuid.UUID // tickets that block the new one
+	Links     []NewTicketLink
+}
+
+// Create writes a new ticket with its dependencies, its links and their log
+// entries in one transaction: all of it is written, or none of it is.
+//
+// The display id (such as "CAT-1", when the project has a code) is numbered
+// from a counter on the project that only goes up, so a number is never given
+// out twice, whatever happens to the ticket that had it. The counter moves in
+// the same transaction, so a create that fails does not use a number up.
+func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.Ticket, rel NewTicketRelations) error {
 	t.ProjectID = projectID
 	acJSON, _ := json.Marshal(t.AcceptanceCriteria)
 	labelsJSON, _ := json.Marshal(t.Labels)
@@ -226,26 +248,78 @@ func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.
 		effortPtr = &s
 	}
 
-	var displayID *string
-	if t.DisplayID != "" {
-		displayID = &t.DisplayID
-	}
-
 	var idempotencyKey *string
 	if t.IdempotencyKey != "" {
 		idempotencyKey = &t.IdempotencyKey
 	}
 
-	return r.pool.QueryRow(ctx,
-		`INSERT INTO tickets (project_id, sub_project_id, spec_id, parent_ticket_id,
-			title, description, acceptance_criteria, ticket_type, priority, effort, labels,
-			target_branch, repository, display_id, idempotency_key)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-		 RETURNING id, status, attempts, review_status, created_at, updated_at`,
-		projectID, t.SubProjectID, t.SpecID, t.ParentID,
-		t.Title, t.Description, acJSON, string(t.TicketType), string(t.Priority), effortPtr, labelsJSON,
-		t.TargetBranch, t.Repository, displayID, idempotencyKey,
-	).Scan(&t.ID, &t.Status, &t.Attempts, &t.ReviewStatus, &t.CreatedAt, &t.UpdatedAt)
+	status := t.Status
+	if status == "" {
+		status = models.TicketStatusBacklog
+	}
+
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var seq int
+		var code *string
+		if err := tx.QueryRow(ctx,
+			`UPDATE projects SET ticket_seq = ticket_seq + 1 WHERE id = $1 RETURNING ticket_seq, code`,
+			projectID,
+		).Scan(&seq, &code); err != nil {
+			return fmt.Errorf("allocate ticket number: %w", err)
+		}
+		var displayID *string
+		if code != nil && *code != "" {
+			id := fmt.Sprintf("%s-%d", *code, seq)
+			displayID = &id
+		}
+
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO tickets (project_id, sub_project_id, spec_id, parent_ticket_id,
+				title, description, acceptance_criteria, ticket_type, priority, effort, labels,
+				target_branch, repository, display_id, idempotency_key, status)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			 RETURNING id, COALESCE(display_id, ''), status, attempts, review_status, created_at, updated_at`,
+			projectID, t.SubProjectID, t.SpecID, t.ParentID,
+			t.Title, t.Description, acJSON, string(t.TicketType), string(t.Priority), effortPtr, labelsJSON,
+			t.TargetBranch, t.Repository, displayID, idempotencyKey, string(status),
+		).Scan(&t.ID, &t.DisplayID, &t.Status, &t.Attempts, &t.ReviewStatus, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return err
+		}
+
+		const addDependency = `INSERT INTO ticket_dependencies (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+		for _, blockedID := range rel.Blocks {
+			if _, err := tx.Exec(ctx, addDependency, t.ID, blockedID); err != nil {
+				return err
+			}
+		}
+		for _, blockerID := range rel.BlockedBy {
+			if _, err := tx.Exec(ctx, addDependency, blockerID, t.ID); err != nil {
+				return err
+			}
+		}
+		for _, link := range rel.Links {
+			tag, err := tx.Exec(ctx,
+				`INSERT INTO ticket_links (source_id, target_id, link_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				t.ID, link.TargetID, string(link.Type),
+			)
+			if err != nil {
+				return err
+			}
+			// The same link named twice is written, and logged, once.
+			if tag.RowsAffected() == 0 {
+				continue
+			}
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO execution_log (ticket_id, attempt, event_type, message, metadata)
+				 VALUES ($1, 0, 'progress', $2, 'null')`,
+				t.ID, link.LogMessage,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return err
 }
 
 // GetByIdempotencyKey returns the ticket previously created with the given
@@ -262,6 +336,8 @@ func (r *TicketRepo) GetByIdempotencyKey(ctx context.Context, projectID uuid.UUI
 
 	t.Blocks, _ = r.getBlocks(ctx, t.ID)
 	t.BlockedBy, _ = r.getBlockedBy(ctx, t.ID)
+	t.Dependencies, _ = r.getDependencies(ctx, t.ID)
+	t.Links, _ = r.getLinks(ctx, t.ID)
 
 	return t, nil
 }
@@ -363,14 +439,62 @@ func toStrings[T ~string](values []T) []string {
 	return out
 }
 
-func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+// Count returns how many tickets the filter selects.
+func (r *TicketRepo) Count(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (int, error) {
 	whereClause, args := ticketWhere(projectID, filter)
-
 	var total int
-	err := r.pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM tickets WHERE %s`, whereClause), args...).Scan(&total)
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM tickets WHERE `+whereClause, args...).Scan(&total)
+	return total, err
+}
+
+// Summary counts the tickets the filter selects by status and by label, in
+// one statement so both groupings describe the same set of tickets.
+func (r *TicketRepo) Summary(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (*models.TicketSummary, error) {
+	whereClause, args := ticketWhere(projectID, filter)
+	// A ticket created without labels can hold a JSON null rather than an
+	// empty array, which jsonb_array_elements_text refuses, hence the CASE.
+	rows, err := r.pool.Query(ctx, `
+		WITH selected AS (SELECT id, status, labels FROM tickets WHERE `+whereClause+`)
+		SELECT 'status', status::text, COUNT(*) FROM selected GROUP BY status
+		UNION ALL
+		SELECT 'label', label, COUNT(DISTINCT id)
+		  FROM selected,
+		       jsonb_array_elements_text(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END) AS label
+		 GROUP BY label`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	summary := &models.TicketSummary{
+		ByStatus: map[models.TicketStatus]int{},
+		ByLabel:  map[string]int{},
+	}
+	for _, status := range models.TicketStatuses {
+		summary.ByStatus[status] = 0
+	}
+	for rows.Next() {
+		var group, key string
+		var count int
+		if err := rows.Scan(&group, &key, &count); err != nil {
+			return nil, err
+		}
+		if group == "status" {
+			summary.ByStatus[models.TicketStatus(key)] = count
+			summary.Total += count
+		} else {
+			summary.ByLabel[key] = count
+		}
+	}
+	return summary, rows.Err()
+}
+
+func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+	total, err := r.Count(ctx, projectID, filter)
 	if err != nil {
 		return nil, 0, err
 	}
+	whereClause, args := ticketWhere(projectID, filter)
 
 	orderBy := "created_at"
 	nullable, known := models.TicketSortColumns[filter.Sort]
@@ -548,6 +672,11 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 	if req.SubProjectID != nil {
 		t.SubProjectID = req.SubProjectID
 	}
+	if req.SpecID != nil {
+		t.SpecID = req.SpecID
+	} else if req.DetachSpec {
+		t.SpecID = nil
+	}
 	if req.Title != nil {
 		t.Title = *req.Title
 	}
@@ -593,12 +722,12 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 	err = r.pool.QueryRow(ctx,
 		`UPDATE tickets SET sub_project_id=$1, title=$2, description=$3, acceptance_criteria=$4,
 		 ticket_type=$5, priority=$6, effort=$7, labels=$8, target_branch=$9, repository=$10,
-		 reviewer=$11, review_notes=$12
+		 reviewer=$11, review_notes=$12, spec_id=$15
 		 WHERE id=$13 AND project_id=$14 RETURNING updated_at`,
 		t.SubProjectID, t.Title, t.Description, acJSON,
 		string(t.TicketType), string(t.Priority), effortPtr, labelsJSON, t.TargetBranch, t.Repository,
 		t.Reviewer, t.ReviewNotes,
-		ticketID, projectID,
+		ticketID, projectID, t.SpecID,
 	).Scan(&t.UpdatedAt)
 
 	return t, err
@@ -670,15 +799,6 @@ func (r *TicketRepo) UpdateEvidence(ctx context.Context, projectID, ticketID uui
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
-}
-
-func (r *TicketRepo) UpdateCost(ctx context.Context, projectID, ticketID uuid.UUID, cost models.AgentCost) error {
-	costJSON, _ := json.Marshal(cost)
-	_, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET cost=$1 WHERE id=$2 AND project_id=$3`,
-		costJSON, ticketID, projectID,
-	)
-	return err
 }
 
 func (r *TicketRepo) UpdateCriterion(ctx context.Context, projectID, ticketID uuid.UUID, result models.CriterionResult) error {
@@ -807,33 +927,36 @@ func (r *TicketRepo) SpecDeleted(ctx context.Context, projectID, specID uuid.UUI
 	return deleted, err
 }
 
+// SpecRef is what a ticket needs to know about a spec it is filed under.
+type SpecRef struct {
+	Title     string
+	DeletedAt *time.Time
+}
+
+// GetSpecRef returns the title and the delete marker of a spec of the
+// project, or pgx.ErrNoRows when the project has no such spec.
+func (r *TicketRepo) GetSpecRef(ctx context.Context, projectID, specID uuid.UUID) (*SpecRef, error) {
+	ref := &SpecRef{}
+	err := r.pool.QueryRow(ctx,
+		`SELECT title, deleted_at FROM specs WHERE id = $1 AND project_id = $2`,
+		specID, projectID,
+	).Scan(&ref.Title, &ref.DeletedAt)
+	if err != nil {
+		return nil, err
+	}
+	return ref, nil
+}
+
 // Dependency management
 
-// AddDependency records that blocker must be finished before blocked can
-// start. It reports whether this call added it; a dependency that is already
-// there is left alone.
-func (r *TicketRepo) AddDependency(ctx context.Context, blockerID, blockedID uuid.UUID) (bool, error) {
-	tag, err := r.pool.Exec(ctx,
-		`INSERT INTO ticket_dependencies (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-		blockerID, blockedID,
-	)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, nil
-}
-
-// RemoveDependency removes a dependency and reports whether there was one.
-func (r *TicketRepo) RemoveDependency(ctx context.Context, blockerID, blockedID uuid.UUID) (bool, error) {
-	tag, err := r.pool.Exec(ctx,
-		`DELETE FROM ticket_dependencies WHERE blocker_id = $1 AND blocked_id = $2`,
-		blockerID, blockedID,
-	)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, nil
-}
+// dependencyPathQuery reports whether $2 is reachable from $1 by following
+// dependencies from blocker to blocked.
+const dependencyPathQuery = `WITH RECURSIVE reach(id) AS (
+		SELECT blocked_id FROM ticket_dependencies WHERE blocker_id = $1
+		UNION
+		SELECT d.blocked_id FROM ticket_dependencies d JOIN reach ON d.blocker_id = reach.id
+	 )
+	 SELECT EXISTS (SELECT 1 FROM reach WHERE id = $2)`
 
 // DependencyPathExists reports whether toID is reachable from fromID by
 // following dependencies from blocker to blocked: whether fromID blocks toID,
@@ -841,16 +964,93 @@ func (r *TicketRepo) RemoveDependency(ctx context.Context, blockerID, blockedID 
 // state of the tickets on the way.
 func (r *TicketRepo) DependencyPathExists(ctx context.Context, fromID, toID uuid.UUID) (bool, error) {
 	var exists bool
-	err := r.pool.QueryRow(ctx,
-		`WITH RECURSIVE reach(id) AS (
-			SELECT blocked_id FROM ticket_dependencies WHERE blocker_id = $1
-			UNION
-			SELECT d.blocked_id FROM ticket_dependencies d JOIN reach ON d.blocker_id = reach.id
-		 )
-		 SELECT EXISTS (SELECT 1 FROM reach WHERE id = $2)`,
-		fromID, toID,
-	).Scan(&exists)
+	err := r.pool.QueryRow(ctx, dependencyPathQuery, fromID, toID).Scan(&exists)
 	return exists, err
+}
+
+// DependencyChange is one dependency to add or remove, with the lines that
+// record the change in the log of each ticket when it happens.
+type DependencyChange struct {
+	BlockerID, BlockedID   uuid.UUID
+	BlockerLog, BlockedLog string
+	Metadata               map[string]string
+}
+
+// DependencyCycleError reports that the change at Index was refused because
+// its blocker already waits, directly or through other tickets, on the ticket
+// it was to block.
+type DependencyCycleError struct {
+	Index int
+}
+
+func (e *DependencyCycleError) Error() string {
+	return fmt.Sprintf("dependency %d would close a cycle", e.Index)
+}
+
+// logDependencyChange records a change in the log of both tickets.
+func logDependencyChange(ctx context.Context, tx pgx.Tx, c DependencyChange) error {
+	metadata, _ := json.Marshal(c.Metadata)
+	const insert = `INSERT INTO execution_log (ticket_id, attempt, event_type, message, metadata)
+		 VALUES ($1, (SELECT attempts FROM tickets WHERE id = $1), 'progress', $2, $3)`
+	if _, err := tx.Exec(ctx, insert, c.BlockerID, c.BlockerLog, metadata); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, insert, c.BlockedID, c.BlockedLog, metadata)
+	return err
+}
+
+// AddDependencies adds the dependencies in one transaction: all of them, with
+// their log entries, or none. Each is checked for a cycle against the graph as
+// the ones before it left it, and the first that would close one fails the
+// whole call with a DependencyCycleError. A dependency that is already there
+// is left alone and not logged.
+func (r *TicketRepo) AddDependencies(ctx context.Context, changes []DependencyChange) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		for i, c := range changes {
+			var cycle bool
+			if err := tx.QueryRow(ctx, dependencyPathQuery, c.BlockedID, c.BlockerID).Scan(&cycle); err != nil {
+				return err
+			}
+			if cycle {
+				return &DependencyCycleError{Index: i}
+			}
+			tag, err := tx.Exec(ctx,
+				`INSERT INTO ticket_dependencies (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+				c.BlockerID, c.BlockedID,
+			)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				if err := logDependencyChange(ctx, tx, c); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// RemoveDependencies removes the dependencies in one transaction, with their
+// log entries. One that is not there is passed over and not logged.
+func (r *TicketRepo) RemoveDependencies(ctx context.Context, changes []DependencyChange) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		for _, c := range changes {
+			tag, err := tx.Exec(ctx,
+				`DELETE FROM ticket_dependencies WHERE blocker_id = $1 AND blocked_id = $2`,
+				c.BlockerID, c.BlockedID,
+			)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				if err := logDependencyChange(ctx, tx, c); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // OpenBlocker identifies an unfinished ticket that blocks another.

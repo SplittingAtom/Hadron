@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -101,10 +102,12 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   forget <memory-id>                Delete a project memory
   note <ticket-id> "message"        Post agent notes
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
-  cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
+  cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--estimated]
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
   close <ticket-id> [--pr <n>]      Close a ticket from its merged pull request (needs gh)
-  log <ticket-id> "message"         Append execution log entry`)
+  log <ticket-id> [--kind=K] "message"
+                                    Append execution log entry; kind is info (default),
+                                    warning, decision, queue_drop or flake`)
 }
 
 func cmdIgnite(c *Client, base string) error {
@@ -276,13 +279,19 @@ func cmdCriterion(c *Client, base string, args []string) error {
 	return nil
 }
 
-func cmdCost(c *Client, base string, args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: hadron cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]")
-	}
-
-	params := parseFlags(args[1:])
+// costBody builds a cost report from the flags of `hadron cost`. --estimated
+// marks figures that were not measured.
+func costBody(args []string) map[string]any {
+	params := parseFlags(args)
 	body := map[string]any{}
+	for _, arg := range args {
+		if arg == "--estimated" {
+			body["estimated"] = true
+		}
+	}
+	if v, ok := params["estimated"]; ok {
+		body["estimated"] = v == "true"
+	}
 
 	if v, ok := params["tokens-in"]; ok {
 		var n int64
@@ -302,14 +311,45 @@ func cmdCost(c *Client, base string, args []string) error {
 	if v, ok := params["model"]; ok {
 		body["model"] = v
 	}
+	return body
+}
 
-	_, err := c.Post(base+"/tickets/"+args[0]+"/cost", body)
+func cmdCost(c *Client, base string, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: hadron cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--estimated]")
+	}
+
+	data, err := c.Post(base+"/tickets/"+args[0]+"/cost", costBody(args[1:]))
 	if err != nil {
 		return err
 	}
 
+	// A report adds to the ticket's total, so say what the total now is.
+	var result struct {
+		Cost *ticketCost `json:"cost"`
+	}
+	if json.Unmarshal(data, &result) == nil && result.Cost != nil {
+		fmt.Printf("Cost added. Ticket total: %s\n", result.Cost)
+		return nil
+	}
 	fmt.Println("Cost reported.")
 	return nil
+}
+
+// ticketCost is a ticket's cost as the API returns it: the total, and how
+// much of it was measured and how much estimated.
+type ticketCost struct {
+	Dollars  float64 `json:"dollars"`
+	Measured struct {
+		Dollars float64 `json:"dollars"`
+	} `json:"measured"`
+	Estimated struct {
+		Dollars float64 `json:"dollars"`
+	} `json:"estimated"`
+}
+
+func (c *ticketCost) String() string {
+	return fmt.Sprintf("$%.2f ($%.2f measured, $%.2f estimated)", c.Dollars, c.Measured.Dollars, c.Estimated.Dollars)
 }
 
 func cmdDone(c *Client, base string, args []string) error {
@@ -438,19 +478,45 @@ func cmdForget(c *Client, base string, args []string) error {
 	return nil
 }
 
-func cmdLog(c *Client, base string, args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: hadron log <ticket-id> \"message\"")
-	}
+const logUsage = `usage: hadron log <ticket-id> [--kind=info|warning|decision|queue_drop|flake] "message"`
 
-	data, err := c.Post(base+"/tickets/"+args[0]+"/log", map[string]string{
-		"event_type": "progress",
-		"message":    strings.Join(args[1:], " "),
-	})
+// parseLogArgs reads the arguments of `hadron log`: the ticket, an optional
+// --kind (as --kind=K or --kind K, anywhere after the ticket) and the message,
+// which is every other word.
+func parseLogArgs(args []string) (ticket string, body map[string]string, err error) {
+	if len(args) < 2 {
+		return "", nil, errors.New(logUsage)
+	}
+	body = map[string]string{"event_type": "progress"}
+	var words []string
+	rest := args[1:]
+	for i := 0; i < len(rest); i++ {
+		switch {
+		case strings.HasPrefix(rest[i], "--kind="):
+			body["kind"] = strings.TrimPrefix(rest[i], "--kind=")
+		case rest[i] == "--kind" && i+1 < len(rest):
+			i++
+			body["kind"] = rest[i]
+		default:
+			words = append(words, rest[i])
+		}
+	}
+	if len(words) == 0 {
+		return "", nil, errors.New(logUsage)
+	}
+	body["message"] = strings.Join(words, " ")
+	return args[0], body, nil
+}
+
+func cmdLog(c *Client, base string, args []string) error {
+	ticket, body, err := parseLogArgs(args)
 	if err != nil {
 		return err
 	}
-	_ = data
+	// The API checks the kind and lists the valid ones when it refuses.
+	if _, err := c.Post(base+"/tickets/"+ticket+"/log", body); err != nil {
+		return err
+	}
 	fmt.Println("Log entry added.")
 	return nil
 }
@@ -482,20 +548,18 @@ func printJSON(data json.RawMessage) error {
 
 func printTicketSummary(data json.RawMessage) error {
 	var t struct {
-		ID         string `json:"id"`
-		DisplayID  string `json:"display_id"`
-		Title      string `json:"title"`
-		Status     string `json:"status"`
-		TicketType string `json:"ticket_type"`
-		Priority   string `json:"priority"`
-		Effort     string `json:"effort"`
-		SpecID     string `json:"spec_id"`
-		AssignedTo string `json:"assigned_to"`
-		Branch     string `json:"branch"`
-		Attempts   int    `json:"attempts"`
-		Cost       *struct {
-			Dollars float64 `json:"dollars"`
-		} `json:"cost"`
+		ID                 string      `json:"id"`
+		DisplayID          string      `json:"display_id"`
+		Title              string      `json:"title"`
+		Status             string      `json:"status"`
+		TicketType         string      `json:"ticket_type"`
+		Priority           string      `json:"priority"`
+		Effort             string      `json:"effort"`
+		SpecID             string      `json:"spec_id"`
+		AssignedTo         string      `json:"assigned_to"`
+		Branch             string      `json:"branch"`
+		Attempts           int         `json:"attempts"`
+		Cost               *ticketCost `json:"cost"`
 		AcceptanceCriteria []struct {
 			ID          string `json:"id"`
 			Description string `json:"description"`
@@ -523,7 +587,7 @@ func printTicketSummary(data json.RawMessage) error {
 		fmt.Printf("Branch: %s\n", t.Branch)
 	}
 	if t.Cost != nil {
-		fmt.Printf("Cost:   $%.2f\n", t.Cost.Dollars)
+		fmt.Printf("Cost:   %s\n", t.Cost)
 	}
 	if len(t.AcceptanceCriteria) > 0 {
 		fmt.Println("Acceptance Criteria:")

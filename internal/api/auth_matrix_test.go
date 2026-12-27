@@ -85,6 +85,16 @@ func TestAuthMatrix(t *testing.T) {
 			t.Fatalf("route walk found no %q routes; groups: %v", want, groups)
 		}
 	}
+	// The ticket count and summary are static paths beside /tickets/{ticketID}.
+	for _, want := range []string{"/tickets/count", "/tickets/summary"} {
+		found := false
+		for _, rt := range routes {
+			found = found || (rt.method == http.MethodGet && strings.HasSuffix(rt.path, want))
+		}
+		if !found {
+			t.Fatalf("route walk did not find GET %s", want)
+		}
+	}
 	if writes < 25 {
 		t.Fatalf("route walk found only %d writes", writes)
 	}

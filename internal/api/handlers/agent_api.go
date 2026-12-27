@@ -118,19 +118,22 @@ Bodies shown are complete; fields marked * are required.
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
+| GET /tickets/count | Every filter of GET /tickets | {count} |
+| GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
+| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
 | GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence |
-| POST /tickets | {title*, description*, ticket_type, priority, spec_id, acceptance_criteria, effort, labels, blocks, blocked_by} + Idempotency-Key header | 201 created / 200 idempotent replay. blocks and blocked_by take ticket UUIDs |
+| POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
 | POST /tickets/{id}/transition | {status*} | See status flow below. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
 | POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
 | DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
-| POST /tickets/{id}/log | {event_type, message*, metadata} | event_type: started, progress, thought, error, completed |
-| GET /tickets/{id}/log | — | Newest first, paginated |
+| POST /tickets/{id}/log | {event_type, kind, message*, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
+| GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds |
 | POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
-| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model} | Numbers, not strings |
+| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model, estimated} | Numbers, not strings, zero or more. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: true marks figures that were not measured (default false). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
 | GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
@@ -157,13 +160,57 @@ curl -s -H "$AUTH" "$BASE/tickets/CAT-9" \
 curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
 ` + "```" + `
 
-- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display IDs or UUIDs; send either or both. Several in one request are added together or not at all. Both calls answer with the ticket.
+- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display IDs or UUIDs; send either or both. A request is one transaction: every dependency in it is added (or removed), or none is. Both calls answer with the ticket.
 - **On the ticket.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of UUIDs, as before. ` + "`" + `dependencies` + "`" + ` describes the same tickets: ` + "`" + `{direction: "blocked_by" | "blocks", ticket_id, display_id, title, status, blocking, deleted}` + "`" + `. ` + "`" + `blocking` + "`" + ` is true while that dependency holds the blocked ticket up. A list (` + "`" + `GET /tickets` + "`" + `) does not carry dependencies; read the ticket.
 - **What blocks.** A blocker holds a ticket up until it is ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + `. A deleted blocker does not block. The dependency stays on both tickets afterwards, with ` + "`" + `blocking: false` + "`" + `.
 - **What a blocked ticket cannot do.** It cannot be started: ` + "`" + `next` + "`" + ` skips it, and ` + "`" + `claim` + "`" + ` and a transition to ` + "`" + `in_progress` + "`" + ` answer 400 ` + "`" + `BLOCKED` + "`" + ` with a message naming the unfinished blockers and their statuses. It can still move between ` + "`" + `backlog` + "`" + `, ` + "`" + `ready` + "`" + ` and ` + "`" + `assigned` + "`" + `, and be cancelled. A ticket already in progress when it gains a blocker carries on.
-- **Refused.** A ticket depending on itself, and a dependency that would close a cycle (A waits on B, B waits on A, directly or through other tickets): 400. A ticket in another project or an unknown one: 404. A deleted ticket at either end: 409 ` + "`" + `DELETED` + "`" + `. The same rules apply to ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `, which answers 400 and creates nothing.
+- **Refused.** A ticket depending on itself, and a dependency that would close a cycle (A waits on B, B waits on A, directly or through other tickets): 400. A ticket named in the request that is unknown or in another project: 400 as well. Each of these messages starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. A deleted ticket at either end: 409 ` + "`" + `DELETED` + "`" + `. The ticket in the path that does not exist: 404. The same rules apply to ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `.
 - **Repeats are safe.** Adding a dependency that exists, or removing one that does not, answers 200 and changes nothing.
 - **Removing.** The other end may be deleted, so a stale dependency can always be taken off. Each change is written to the log of both tickets.
+
+## Creating a ticket
+
+One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criteria, status, links and dependencies. Only ` + "`" + `title` + "`" + ` and ` + "`" + `description` + "`" + ` are required; this body shows every field:
+
+` + "```" + `json
+{
+  "title": "Rate-limit the login endpoint",
+  "description": "What to build and why. Markdown.",
+  "ticket_type": "feature",
+  "priority": "high",
+  "effort": "small",
+  "status": "ready",
+  "labels": ["auth", "backend"],
+  "acceptance_criteria": [
+    {"id": "ac-1", "description": "The sixth attempt in a minute is refused with 429"},
+    {"id": "ac-2", "description": "The limit is per account, not per address"}
+  ],
+  "spec_id": "11111111-1111-4111-8111-111111111111",
+  "sub_project_id": "22222222-2222-4222-8222-222222222222",
+  "parent_ticket_id": "CAT-1",
+  "blocked_by": ["CAT-2"],
+  "blocks": ["CAT-3"],
+  "links": [{"ticket_id": "CAT-4", "link_type": "related"}],
+  "target_branch": "main",
+  "repository": "example/app",
+  "idempotency_key": "login-rate-limit"
+}
+` + "```" + `
+
+| Field | Values |
+|---|---|
+| ticket_type | feature (default), enhancement, optimization, bug |
+| priority | critical, high, medium (default), low |
+| effort | trivial, small, medium, large, epic |
+| status | backlog (default) or ready. Every later status is reached by claim and transition |
+| spec_id, sub_project_id | The UUID of a spec or sub-project of this project |
+| parent_ticket_id, blocked_by, blocks, links[].ticket_id | Tickets of this project, each by display id (` + "`" + `CAT-7` + "`" + `) or UUID |
+| links[].link_type | duplicates, supersedes, related. The link goes from the new ticket to the one named |
+| idempotency_key | Or the ` + "`" + `Idempotency-Key` + "`" + ` header, which wins. Sending the same key again returns the ticket it created, with 200, and writes nothing |
+
+The create is all or nothing. A ticket named in ` + "`" + `parent_ticket_id` + "`" + `, ` + "`" + `blocked_by` + "`" + `, ` + "`" + `blocks` + "`" + ` or ` + "`" + `links` + "`" + ` that does not exist in this project is 400, and a deleted one is 409 ` + "`" + `DELETED` + "`" + `; the message starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. So is a ticket listed in both ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + `. So is a new ticket that would close a cycle: one that blocks a ticket which already blocks, directly or through others, a ticket it is blocked by. After any error no ticket, link or dependency exists and no display id was used, so fix the body and send it again, with the same idempotency key if it had one.
+
+Placing a ticket in a wave (` + "`" + `wave` + "`" + `, ` + "`" + `wave_id` + "`" + `, ` + "`" + `wave_position` + "`" + `, ` + "`" + `lane` + "`" + `, ` + "`" + `lane_id` + "`" + `) is not available yet and is refused with 400 rather than ignored.
 
 ## Listing tickets
 
@@ -183,6 +230,8 @@ A time is an RFC 3339 timestamp (` + "`" + `2026-01-31T09:00:00Z` + "`" + `) or 
 ` + "`" + `sort` + "`" + ` is created_at (default), updated_at, closed_at, started_at, completed_at, priority, status, ticket_type, display_id or title. ` + "`" + `order` + "`" + ` is desc (default) or asc. Tickets without the sorted timestamp come last.
 
 A value a filter cannot use is 400, with a message naming the parameter and what it expects. ` + "`" + `stage` + "`" + `, ` + "`" + `wave` + "`" + ` and ` + "`" + `lane` + "`" + ` are not available yet and are refused with 400 rather than ignored.
+
+` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. Counts by lane and by wave are not available yet. Both leave deleted tickets out.
 
 ## Status flow
 
@@ -205,7 +254,7 @@ Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{
 2. Search before creating; link or update near-duplicates instead of filing new ones.
 3. Always send Idempotency-Key when creating tickets.
 4. Completion is an auditable claim: summary required, include commit SHA and how you verified.
-5. Report cost after completing.
+5. Report cost after completing. Reports add up: send each amount once, and mark a guess with "estimated": true.
 6. ` + "`" + `remember` + "`" + ` durable conventions and gotchas — future sessions start with them.
 `
 

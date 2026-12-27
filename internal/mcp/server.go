@@ -451,12 +451,17 @@ func (s *Server) toolReportCost(base string, args map[string]string) (string, er
 	if v, ok := args["model"]; ok && v != "" {
 		body["model"] = v
 	}
+	source := "measured"
+	if args["estimated"] == "true" {
+		body["estimated"] = true
+		source = "estimated"
+	}
 
 	_, err := s.client.Post(base+"/tickets/"+id+"/cost", body)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Cost reported: %d in, %d out, $%.2f", tokensIn, tokensOut, dollars), nil
+	return fmt.Sprintf("Cost added to the ticket's total (%s): %d in, %d out, $%.2f", source, tokensIn, tokensOut, dollars), nil
 }
 
 func (s *Server) toolReportCriterion(base string, args map[string]string) (string, error) {
@@ -564,10 +569,14 @@ func (s *Server) toolLog(base string, args map[string]string) (string, error) {
 		eventType = "progress"
 	}
 
-	_, err := s.client.Post(base+"/tickets/"+id+"/log", map[string]string{
+	body := map[string]string{
 		"event_type": eventType,
 		"message":    message,
-	})
+	}
+	if kind := args["kind"]; kind != "" {
+		body["kind"] = kind
+	}
+	_, err := s.client.Post(base+"/tickets/"+id+"/log", body)
 	if err != nil {
 		return "", err
 	}

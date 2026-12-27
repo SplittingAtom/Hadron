@@ -331,7 +331,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | ` + "`" + `hadron tickets` + "`" + ` | List tickets |
 | ` + "`" + `hadron note <id> "msg"` + "`" + ` | Post agent notes |
 | ` + "`" + `hadron criterion <id> <cid> pass/fail "notes"` + "`" + ` | Report criterion |
-| ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N` + "`" + ` | Report cost |
+| ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N [--estimated]` + "`" + ` | Add a cost report to the ticket's total; --estimated marks figures that were not measured |
 | ` + "`" + `hadron done <id> --summary="msg" [--commit=SHA] [--verified="how"]` + "`" + ` | Complete with evidence (summary required) |
 | ` + "`" + `hadron link <id> <duplicates\|supersedes\|related> <target>` + "`" + ` | Link two tickets |
 | ` + "`" + `hadron unlink <id> <type> <target>` + "`" + ` | Remove a link |
@@ -340,7 +340,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | ` + "`" + `hadron remember "insight"` + "`" + ` | Store a durable project memory |
 | ` + "`" + `hadron memories` + "`" + ` | List project memories |
 | ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory |
-| ` + "`" + `hadron log <id> "message"` + "`" + ` | Append log entry |
+| ` + "`" + `hadron log <id> [--kind=K] "message"` + "`" + ` | Append log entry; kind is info (default), warning, decision, queue_drop or flake |
 
 ## Tips
 

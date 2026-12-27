@@ -215,7 +215,7 @@ func TestDependencyRefusals(t *testing.T) {
 
 	t.Run("a ticket cannot depend on itself", func(t *testing.T) {
 		resp := d.add(a.ID, map[string]any{"blocked_by": []string{a.DisplayID}}).expectStatus(t, http.StatusBadRequest)
-		if msg := resp.errorMessage(t); !strings.Contains(msg, "cannot depend on itself") {
+		if msg := resp.errorMessage(t); msg != "blocked_by[0]: "+a.DisplayID+" cannot depend on itself" {
 			t.Errorf("message = %q", msg)
 		}
 		d.add(a.ID, map[string]any{"blocks": []string{a.ID}}).expectStatus(t, http.StatusBadRequest)
@@ -228,7 +228,7 @@ func TestDependencyRefusals(t *testing.T) {
 
 		d.add(a.ID, map[string]any{"blocked_by": []string{b.ID}}).expectStatus(t, http.StatusBadRequest)
 		resp := d.add(a.ID, map[string]any{"blocked_by": []string{c.DisplayID}}).expectStatus(t, http.StatusBadRequest)
-		if msg := resp.errorMessage(t); !strings.Contains(msg, c.DisplayID) || !strings.Contains(msg, a.DisplayID) {
+		if msg := resp.errorMessage(t); !strings.HasPrefix(msg, "blocked_by[0]: "+c.DisplayID+" cannot block "+a.DisplayID) {
 			t.Errorf("message %q does not name both tickets", msg)
 		}
 		d.add(c.ID, map[string]any{"blocks": []string{a.ID}}).expectStatus(t, http.StatusBadRequest)
@@ -243,31 +243,51 @@ func TestDependencyRefusals(t *testing.T) {
 		z := d.create(t, "Z", nil)
 		d.add(x.ID, map[string]any{"blocked_by": []string{z.ID}}).expectStatus(t, http.StatusOK)
 
-		// The first two are fine; the third would make y wait on itself.
-		d.add(x.ID, map[string]any{"blocked_by": []string{z.ID, y.ID}, "blocks": []string{y.ID}}).
+		// The first two are fine; the third would make y wait on itself. The
+		// request is one transaction, so the second is not kept, nor logged.
+		resp := d.add(x.ID, map[string]any{"blocked_by": []string{z.ID, y.ID}, "blocks": []string{y.ID}}).
 			expectStatus(t, http.StatusBadRequest)
+		if msg := resp.errorMessage(t); !strings.HasPrefix(msg, "blocks[0]: ") {
+			t.Errorf("message %q does not name the field and index", msg)
+		}
+		for _, m := range d.logMessages(t, y.ID) {
+			if strings.Contains(m, "block") {
+				t.Errorf("the refused request left a log entry on the other ticket: %q", m)
+			}
+		}
 		if got := d.get(t, x.ID); len(got.BlockedBy) != 1 || got.BlockedBy[0] != z.ID || len(got.Blocks) != 0 {
 			t.Errorf("after the refused request x has blocked_by %v and blocks %v; want only the earlier %s", got.BlockedBy, got.Blocks, z.ID)
 		}
 	})
 
 	t.Run("a ticket in another project is not found", func(t *testing.T) {
-		resp := d.add(a.ID, map[string]any{"blocked_by": []string{foreignTicket.DisplayID}}).expectStatus(t, http.StatusNotFound)
-		if msg := resp.errorMessage(t); !strings.Contains(msg, foreignTicket.DisplayID) {
-			t.Errorf("message %q does not name the reference", msg)
+		// 400 naming the field and index, as at create.
+		resp := d.add(a.ID, map[string]any{"blocked_by": []string{b.ID, foreignTicket.DisplayID}}).expectStatus(t, http.StatusBadRequest)
+		if msg := resp.errorMessage(t); msg != "blocked_by[1]: no ticket "+foreignTicket.DisplayID {
+			t.Errorf("message = %q", msg)
 		}
-		d.add(a.ID, map[string]any{"blocked_by": []string{foreign}}).expectStatus(t, http.StatusNotFound)
-		d.add(a.ID, map[string]any{"blocks": []string{foreign}}).expectStatus(t, http.StatusNotFound)
+		d.add(a.ID, map[string]any{"blocked_by": []string{foreign}}).expectStatus(t, http.StatusBadRequest)
+		resp = d.add(a.ID, map[string]any{"blocks": []string{foreign}}).expectStatus(t, http.StatusBadRequest)
+		if msg := resp.errorMessage(t); msg != "blocks[0]: no ticket "+foreign {
+			t.Errorf("message = %q", msg)
+		}
 		if n := dependencyRows(t, foreign, a.ID) + dependencyRows(t, a.ID, foreign); n != 0 {
 			t.Errorf("%d dependencies across projects were stored", n)
 		}
 	})
 
-	t.Run("an unknown ticket is 404", func(t *testing.T) {
-		d.add(a.ID, map[string]any{"blocked_by": []string{"NOPE-999"}}).expectStatus(t, http.StatusNotFound)
+	t.Run("an unknown ticket in the body is 400, in the path 404", func(t *testing.T) {
+		resp := d.add(a.ID, map[string]any{"blocked_by": []string{"NOPE-999"}}).expectStatus(t, http.StatusBadRequest)
+		if msg := resp.errorMessage(t); msg != "blocked_by[0]: no ticket NOPE-999" {
+			t.Errorf("message = %q", msg)
+		}
 		d.add("NOPE-999", map[string]any{"blocked_by": []string{a.ID}}).expectStatus(t, http.StatusNotFound)
 		d.add("00000000-0000-4000-8000-000000000000", map[string]any{"blocked_by": []string{a.ID}}).expectStatus(t, http.StatusNotFound)
-		d.remove(a.ID, map[string]any{"blocked_by": []string{"NOPE-999"}}).expectStatus(t, http.StatusNotFound)
+		resp = d.remove(a.ID, map[string]any{"blocks": []string{c.ID, "NOPE-999"}}).expectStatus(t, http.StatusBadRequest)
+		if msg := resp.errorMessage(t); msg != "blocks[1]: no ticket NOPE-999" {
+			t.Errorf("message = %q", msg)
+		}
+		d.remove(a.ID, map[string]any{"blocked_by": []string{""}}).expectStatus(t, http.StatusBadRequest)
 		d.remove("NOPE-999", map[string]any{"blocked_by": []string{a.ID}}).expectStatus(t, http.StatusNotFound)
 	})
 
@@ -415,8 +435,8 @@ func TestCreateChecksDependencies(t *testing.T) {
 	try("Deleted blocker", map[string]any{"blocked_by": []string{gone.ID}}).expectStatus(t, http.StatusConflict)
 	// a blocks b already: a new ticket between b and a would close the circle.
 	resp := try("Closes a cycle", map[string]any{"blocked_by": []string{b.ID}, "blocks": []string{a.ID}}).expectStatus(t, http.StatusBadRequest)
-	if msg := resp.errorMessage(t); !strings.Contains(msg, a.DisplayID) || !strings.Contains(msg, b.DisplayID) {
-		t.Errorf("message %q does not name both tickets", msg)
+	if msg := resp.errorMessage(t); !strings.HasPrefix(msg, "blocks[0]: "+a.DisplayID+" already blocks blocked_by[0]") {
+		t.Errorf("message = %q, want the field, the ticket and the blocker it reaches", msg)
 	}
 	try("Same ticket both ways", map[string]any{"blocked_by": []string{a.ID}, "blocks": []string{a.ID}}).expectStatus(t, http.StatusBadRequest)
 
@@ -428,6 +448,33 @@ func TestCreateChecksDependencies(t *testing.T) {
 		t.Errorf("the project lists %d tickets, want only A and B: %+v", len(titles), titles)
 	}
 
-	// The other way round is fine: between a and b, in their order.
-	try("In between", map[string]any{"blocked_by": []string{a.ID}, "blocks": []string{b.ID}}).expectStatus(t, http.StatusCreated)
+	// The other way round is fine: between a and b, in their order. Made in
+	// one call with a link, by display id, the ticket shows both dependencies
+	// at once, and so do the tickets at the other ends.
+	var between depTicket
+	try("In between", map[string]any{
+		"blocked_by": []string{a.DisplayID}, "blocks": []string{b.ID},
+		"links": []map[string]any{{"ticket_id": a.DisplayID, "link_type": "related"}},
+	}).expectStatus(t, http.StatusCreated).decodeData(t, &between)
+	want := []depView{
+		{Direction: "blocked_by", TicketID: a.ID, DisplayID: a.DisplayID, Title: "A", Status: "backlog", Blocking: true},
+		{Direction: "blocks", TicketID: b.ID, DisplayID: b.DisplayID, Title: "B", Status: "backlog", Blocking: true},
+	}
+	for name, got := range map[string]depTicket{"the create response": between, "the ticket read by id": d.get(t, between.ID)} {
+		if len(got.Dependencies) != 2 || got.Dependencies[0] != want[0] || got.Dependencies[1] != want[1] {
+			t.Errorf("%s: dependencies = %+v, want %+v", name, got.Dependencies, want)
+		}
+	}
+	if got := d.get(t, a.ID).Dependencies; len(got) != 2 || got[0].Direction != "blocks" || got[1].TicketID != between.ID {
+		t.Errorf("the blocker shows %+v, want it to block B and the new ticket", got)
+	}
+
+	// A replayed idempotency key answers with the dependencies too.
+	keyed := map[string]any{"blocked_by": []string{a.ID}, "idempotency_key": unique("dep")}
+	try("Keyed", keyed).expectStatus(t, http.StatusCreated)
+	var replay depTicket
+	try("Keyed", keyed).expectStatus(t, http.StatusOK).decodeData(t, &replay)
+	if len(replay.Dependencies) != 1 || replay.Dependencies[0].DisplayID != a.DisplayID {
+		t.Errorf("replayed create: dependencies = %+v", replay.Dependencies)
+	}
 }
