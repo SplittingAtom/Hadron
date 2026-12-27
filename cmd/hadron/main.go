@@ -4,18 +4,17 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/splittingatom/hadron/internal/api"
 	"github.com/splittingatom/hadron/internal/cli"
 	"github.com/splittingatom/hadron/internal/database"
 	"github.com/splittingatom/hadron/internal/keys"
 	"github.com/splittingatom/hadron/internal/mcp"
+	"github.com/splittingatom/hadron/internal/server"
 	"github.com/splittingatom/hadron/internal/transfer"
 	"github.com/splittingatom/hadron/internal/version"
 	"github.com/splittingatom/hadron/web"
@@ -96,43 +95,27 @@ func runServer() {
 	// integration tests so the tested wiring is the shipped wiring.
 	router := api.BuildRouter(pool, web.DistFS())
 
-	// Start server
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "18881"
+	// Serve until SIGTERM or an interrupt, then drain and shut down; the
+	// sequence is in internal/server. Once the first signal has arrived the
+	// default handling is restored, so a second one ends the process at once.
+	cfg, err := server.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(1)
 	}
+	cfg.Handler = router
 
-	srv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      router,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(sigCtx, stop)
+
+	build := version.Get()
+	slog.Info("starting server", "addr", cfg.Addr, "version", build.Version, "commit", build.Commit)
+	if err := server.New(cfg).ListenAndServe(sigCtx); err != nil {
+		slog.Error("server error", "error", err)
+		pool.Close()
+		os.Exit(1)
 	}
-
-	// Graceful shutdown
-	done := make(chan os.Signal, 1)
-	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
-
-	go func() {
-		build := version.Get()
-		slog.Info("starting server", "port", port, "version", build.Version, "commit", build.Commit)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("server error", "error", err)
-			os.Exit(1)
-		}
-	}()
-
-	<-done
-	slog.Info("shutting down server")
-
-	shutdownCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		slog.Error("shutdown error", "error", err)
-	}
-	slog.Info("server stopped")
 }
 
 // autoMigrateEnabled reports whether `serve` applies pending migrations at

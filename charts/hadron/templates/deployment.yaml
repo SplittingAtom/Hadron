@@ -12,6 +12,8 @@ spec:
     matchLabels:
       {{- include "hadron.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: api
+  # A new pod must be ready before an old one is told to stop, whatever the number of
+  # replicas, so a rollout never has fewer ready pods than `replicas`.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -35,6 +37,9 @@ spec:
       {{- end }}
       securityContext:
         {{- include "hadron.podSecurityContext" . | nindent 8 }}
+      # The drain, then the wait for requests in flight, then a margin. Only after all of
+      # that is the container killed.
+      terminationGracePeriodSeconds: {{ include "hadron.terminationGracePeriodSeconds" . }}
       {{- if and .Values.topologySpread.enabled (gt (int .Values.replicas) 1) }}
       topologySpreadConstraints:
         - maxSkew: 1
@@ -67,6 +72,15 @@ spec:
               value: {{ .Values.config.logLevel | quote }}
             - name: REQUIRE_API_KEY
               value: {{ .Values.config.requireApiKey | quote }}
+            # A pod that is told to stop is removed from the Service at the same moment, but
+            # nodes and the ingress controller act on the removal a little later. For the
+            # drain period the server keeps serving (and reports not ready); then it stops
+            # listening and gives requests in flight the shutdown timeout to finish. The
+            # image has no shell, so this is done by the server and not by a preStop sleep.
+            - name: SHUTDOWN_DRAIN
+              value: "{{ int .Values.config.shutdownDrainSeconds }}s"
+            - name: SHUTDOWN_TIMEOUT
+              value: "{{ include "hadron.shutdownTimeoutSeconds" . }}s"
             - name: CORS_ORIGINS
               value: {{ include "hadron.corsOrigins" . | quote }}
             {{- include "hadron.databaseEnv" . | nindent 12 }}
