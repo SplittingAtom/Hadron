@@ -468,6 +468,11 @@ func (s *TicketService) Delete(ctx context.Context, projectID, ticketID uuid.UUI
 }
 
 func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.UUID, req models.AppendLogRequest) (*models.ExecutionLogEntry, error) {
+	kind, err := models.ParseLogKind(req.Kind)
+	if err != nil {
+		return nil, err
+	}
+
 	t, err := s.repo.GetByID(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
@@ -477,6 +482,7 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 		TicketID:  ticketID,
 		Attempt:   t.Attempts,
 		EventType: req.EventType,
+		Kind:      kind,
 		Message:   req.Message,
 		Metadata:  req.Metadata,
 	}
@@ -488,6 +494,8 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 	return entry, nil
 }
 
-func (s *TicketService) GetLog(ctx context.Context, ticketID uuid.UUID, params models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
-	return s.logRepo.ListByTicket(ctx, ticketID, params)
+// GetLog returns a ticket's log, newest first. kinds narrows it to entries of
+// those kinds; none means every entry.
+func (s *TicketService) GetLog(ctx context.Context, ticketID uuid.UUID, kinds []models.LogKind, params models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
+	return s.logRepo.ListByTicket(ctx, ticketID, kinds, params)
 }

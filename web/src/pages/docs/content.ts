@@ -482,7 +482,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron remember "..."\` | Store project memory |
-| \`hadron log HDN-1 "..."\` | Log an event |
+| \`hadron log HDN-1 [--kind=warning] "..."\` | Log an event; kind is \`info\` (default), \`warning\`, \`decision\`, \`queue_drop\` or \`flake\` |
 
 ### API Authentication
 All API requests require an \`X-API-Key\` header with your project's API key.

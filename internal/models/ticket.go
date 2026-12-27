@@ -205,8 +205,10 @@ type PostNotesRequest struct {
 
 type AppendLogRequest struct {
 	EventType string `json:"event_type"`
-	Message   string `json:"message"`
-	Metadata  any    `json:"metadata,omitempty"`
+	// Kind is one of models.LogKinds; an entry that sends none is info.
+	Kind     string `json:"kind,omitempty"`
+	Message  string `json:"message"`
+	Metadata any    `json:"metadata,omitempty"`
 }
 
 type TicketFilter struct {

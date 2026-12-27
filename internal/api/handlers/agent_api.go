@@ -124,8 +124,8 @@ Bodies shown are complete; fields marked * are required.
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
 | POST /tickets/{id}/transition | {status*} | See status flow below |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
-| POST /tickets/{id}/log | {event_type, message*, metadata} | event_type: started, progress, thought, error, completed |
-| GET /tickets/{id}/log | — | Newest first, paginated |
+| POST /tickets/{id}/log | {event_type, kind, message*, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
+| GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds |
 | POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
 | POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model} | Numbers, not strings |
