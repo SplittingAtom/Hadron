@@ -19,21 +19,18 @@ import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
+import { AttentionCard, TimelineRow } from "@/components/activity/timeline";
 import {
   Atom,
   Radio,
   Bot,
-  Play,
-  CheckCircle2,
   MessageSquare,
-  AlertTriangle,
-  CircleDot,
   RefreshCw,
   Ticket as TicketIcon,
   FolderOpen,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import type { ActivityEvent, ActivityTicket, ActiveAgent } from "@/lib/types";
+import type { ActivityTicket, ActiveAgent } from "@/lib/types";
 
 const REFRESH_OPTIONS = [
   { value: "5000", label: "Every 5s" },
@@ -81,7 +78,9 @@ export function AgentActivityPage() {
     });
   }
 
-  const events = data?.events ?? [];
+  // The timeline is the feed: log entries, milestone events, run starts and
+  // ends, and lane entries, with each burst about one ticket as one row.
+  const timeline = data?.timeline ?? [];
   const recentTickets = data?.tickets ?? [];
   const agents = data?.agents ?? [];
 
@@ -182,10 +181,12 @@ export function AgentActivityPage() {
             />
             <StatCard
               icon={MessageSquare}
-              label="Recent Log Events"
-              value={events.length}
+              label="Feed Rows"
+              value={timeline.length}
             />
           </div>
+
+          <AttentionCard attention={data?.attention} />
 
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Event feed */}
@@ -193,21 +194,21 @@ export function AgentActivityPage() {
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <MessageSquare className="h-4 w-4" />
-                  Agent Log Feed
+                  Activity Feed
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
-                {events.length === 0 ? (
+                {timeline.length === 0 ? (
                   <p className="px-6 py-12 text-center text-sm text-muted-foreground">
                     {filterActive
-                      ? "No log entries for the selected projects."
-                      : "No agent log entries yet. Events appear here as agents claim, work on, and complete tickets."}
+                      ? "No activity for the selected projects."
+                      : "No activity yet. Log entries, milestones, agent runs and lane events appear here as agents work."}
                   </p>
                 ) : (
                   <ScrollArea className="h-[620px]">
                     <div className="divide-y">
-                      {events.map((e) => (
-                        <EventRow key={e.id} event={e} />
+                      {timeline.map((item) => (
+                        <TimelineRow key={item.id} item={item} />
                       ))}
                     </div>
                   </ScrollArea>
@@ -346,65 +347,8 @@ function StatCard({
   );
 }
 
-function eventIcon(eventType: string) {
-  switch (eventType) {
-    case "started":
-      return <Play className="h-4 w-4 text-status-info" />;
-    case "completed":
-      return <CheckCircle2 className="h-4 w-4 text-status-success" />;
-    case "progress":
-      return <MessageSquare className="h-4 w-4 text-muted-foreground" />;
-    case "error":
-    case "failed":
-    case "blocked":
-      return <AlertTriangle className="h-4 w-4 text-status-error" />;
-    default:
-      return <CircleDot className="h-4 w-4 text-muted-foreground" />;
-  }
-}
-
 function ticketUrl(projectSlug: string, displayId: string | undefined, id: string) {
   return `/projects/${projectSlug}/tickets/${displayId ?? id}`;
-}
-
-function EventRow({ event }: { event: ActivityEvent }) {
-  return (
-    <div className="flex gap-3 px-4 py-3">
-      <div className="mt-0.5 shrink-0">{eventIcon(event.event_type)}</div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge variant="outline" className="text-xs">
-            {event.project_name}
-          </Badge>
-          <Link
-            to={ticketUrl(event.project_slug, event.ticket_display_id, event.ticket_id)}
-            className="font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
-          >
-            {event.ticket_display_id ?? event.ticket_id.slice(0, 8)}
-          </Link>
-          <span className="truncate text-sm font-medium">{event.ticket_title}</span>
-        </div>
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
-          {event.message}
-        </p>
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="capitalize">{event.event_type.replace(/_/g, " ")}</span>
-          {event.assigned_to && (
-            <span className="flex items-center gap-1">
-              <Bot className="h-3 w-3" />
-              {event.assigned_to}
-            </span>
-          )}
-          <span>
-            {formatDistanceToNow(new Date(event.timestamp), { addSuffix: true })}
-          </span>
-        </div>
-      </div>
-      <div className="shrink-0">
-        <TicketStatusBadge status={event.ticket_status} />
-      </div>
-    </div>
-  );
 }
 
 function AgentRow({ agent }: { agent: ActiveAgent }) {

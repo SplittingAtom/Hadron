@@ -80,7 +80,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		OnboardingHandler: handlers.NewOnboardingHandler(),
 		AgentAPIHandler:   handlers.NewAgentAPIHandler(),
 		SuggestionHandler: handlers.NewSuggestionHandler(suggestionRepo, projectRepo),
-		ActivityHandler:   handlers.NewActivityHandler(activityRepo),
+		ActivityHandler:   handlers.NewActivityHandler(activityRepo, service.NewActivityService(activityRepo, repository.NewTelemetryRepo(pool))),
 		VersionHandler:    handlers.NewVersionHandler(),
 		ReadyHandler:      handlers.NewReadyHandler(pool),
 		EventHandler:      handlers.NewTicketEventHandler(ticketEventSvc, ticketSvc),

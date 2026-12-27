@@ -522,19 +522,25 @@ type LaneUpdate struct {
 	ClearSpec   bool
 	AgentCap    *int
 	Coordinator *string
-	// Entry, when set, is written to the lane's log with the change, all or
-	// nothing.
-	Entry *models.LaneLogEntry
+	// Entry and CoordinatorEntry, when set, are written to the lane's log
+	// with the change, all or nothing: the first records a new agent cap, the
+	// second a new coordinator.
+	Entry            *models.LaneLogEntry
+	CoordinatorEntry *models.LaneLogEntry
 }
 
 // Update changes a lane's fields and sets its heartbeat. An unknown lane
 // gives pgx.ErrNoRows.
 func (r *LaneRepo) Update(ctx context.Context, projectID, id uuid.UUID, u LaneUpdate) (*models.Lane, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := updateLaneTx(ctx, tx, projectID, id, u); err != nil || u.Entry == nil {
+		if err := updateLaneTx(ctx, tx, projectID, id, u); err != nil {
 			return err
 		}
-		return appendLaneLogTx(ctx, tx, u.Entry)
+		// appendLaneLogTx writes nothing for a nil entry.
+		if err := appendLaneLogTx(ctx, tx, u.Entry); err != nil {
+			return err
+		}
+		return appendLaneLogTx(ctx, tx, u.CoordinatorEntry)
 	})
 	if err != nil {
 		return nil, err

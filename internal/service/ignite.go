@@ -74,7 +74,7 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	}
 	// The active lanes are read once too: the Lanes section shows them, and
 	// every list below marks the tickets that belong to one.
-	lanes, err := s.loadLanes(ctx, project, agent)
+	lanes, err := s.loadLanes(ctx, project, agent, now)
 	if err != nil {
 		return "", err
 	}
@@ -116,10 +116,14 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 			line := fmt.Sprintf("%s [%s] %s — %s%s", ticketRef(&t), t.Status, t.Title, t.AssignedTo, you)
 			switch {
 			case t.StartedAt == nil:
+			case lanes.active() && len(lanes.ticketRuns[t.ID]) > 0:
+				// One clock for one ticket: its run's, which is the one the
+				// Lanes section shows on the run's line and the ticket's. The
+				// claim came a little before or after and adds nothing.
+				line += fmt.Sprintf(", %s, attempt %d", lanes.runMark(t.ID, false, now), t.Attempts)
 			case lanes.active():
 				// The Lanes section counts in "min", and so does this. It is
-				// the claim's time, and says so: a run on the ticket has a
-				// start of its own, a little before or after.
+				// the claim's time, and says so.
 				line += fmt.Sprintf(", claimed %s ago, attempt %d", waited(now, *t.StartedAt), t.Attempts)
 			default:
 				line += fmt.Sprintf(", started %s, attempt %d", ago(now, *t.StartedAt), t.Attempts)
@@ -291,7 +295,7 @@ func (s *IgniteService) writeReadyWithLanes(ctx context.Context, b *strings.Buil
 	running := 0
 	for _, t := range ready {
 		switch {
-		case lanes.runMark(t.ID, now) != "":
+		case len(lanes.ticketRuns[t.ID]) > 0:
 			running++
 		case hasLabel(&t, gateLabel):
 			gates = append(gates, t)

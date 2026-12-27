@@ -301,7 +301,7 @@ func TestLaneStaleMinutesDecidesWhoIsLive(t *testing.T) {
 		t.Errorf("with the default, 20 minutes after a heartbeat: %s", got)
 	}
 	setStale(10)
-	if got := line(t); !strings.Contains(got, "No coordinator appears to be live (no write for over 10 min)") {
+	if got := line(t); !strings.Contains(got, "STALE: no write for over 10 min (the project's lane_stale_minutes)") {
 		t.Errorf("with lane_stale_minutes 10, 20 minutes after a heartbeat: %s", got)
 	}
 	setStale(60)
