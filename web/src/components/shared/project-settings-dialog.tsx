@@ -21,7 +21,13 @@ import {
 } from "@/hooks/use-projects";
 import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboarding";
 import { copyText } from "@/lib/clipboard";
-import { expiryFromDateInput, isKeyExpired, keyRoleTone, todayDateInput } from "@/lib/api-keys";
+import {
+  expiryFromDateInput,
+  isKeyExpired,
+  keyRoleTone,
+  ownerKeyCommand,
+  todayDateInput,
+} from "@/lib/api-keys";
 import { pill } from "@/lib/tones";
 import { cn } from "@/lib/utils";
 import type { ApiKeyWithSecret, Project } from "@/lib/types";
@@ -375,6 +381,12 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                                 : "Revoke"}
                             </Button>
                           </>
+                        ) : k.role === "owner" ? (
+                          // The web UI sends no key, and only an owner key
+                          // may rotate or revoke an owner key.
+                          <p className="max-w-40 text-right text-xs text-muted-foreground">
+                            Rotated and revoked through the API, with an owner key
+                          </p>
                         ) : (
                           <>
                             <Button
@@ -495,6 +507,15 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 {createKeyMutation.error.message}
               </p>
             )}
+            <p className="text-xs text-muted-foreground">
+              Keys created here are agent keys. An owner key, which the
+              owner-only actions ask for, cannot be created in the browser:
+              the first one is created on the server, and an owner key can
+              create more through the API.
+            </p>
+            <code className="block overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
+              {ownerKeyCommand(project.slug)}
+            </code>
           </div>
 
           <Separator />

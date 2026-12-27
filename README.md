@@ -128,11 +128,16 @@ Hadron assumes a trusted network. These rules govern the API:
 - **An API key is scoped to its project.** Addressing another project's URL with
   it returns 403 rather than silently operating on the key's own project.
 - **A key has a role, and may have an agent label and an expiry.** `POST
-  /api/v1/projects/{slug}/keys` takes `name` and, optionally, `agent_id` (a label
-  naming the agent the key is for) and `expires_at` (RFC 3339, in the future); the
-  key list shows them. The role is `agent`; asking this endpoint for `owner` is
-  refused with 403. An expired key gets 401 with code `KEY_EXPIRED` and a message
-  saying when it expired. Rotating a key keeps its role, label and expiry.
+  /api/v1/projects/{slug}/keys` takes `name` and, optionally, `role`, `agent_id` (a
+  label naming the agent the key is for) and `expires_at` (RFC 3339, in the future);
+  the key list shows them. An expired key gets 401 with code `KEY_EXPIRED` and a
+  message saying when it expired. Rotating a key keeps its role, label and expiry.
+- **Owner-only actions need an owner key.** The role is `agent` unless the request
+  asks for `owner`. Only an owner key of the project can create, rotate or revoke an
+  owner key; an agent key, and the web UI, which sends no key, get 403 with code
+  `OWNER_KEY_REQUIRED`. Agent keys are managed as before, by any key of the project
+  or the web UI. A project's first owner key is created on the server: see
+  [Owner keys](#owner-keys).
 - **Reads need no key.** Without one, the project comes from the URL slug. Set
   `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
   sends no key, so its project pages stop working in that mode.
@@ -147,6 +152,35 @@ Hadron assumes a trusted network. These rules govern the API:
 The `Origin` check keeps an agent that forgot its key from writing
 unattributed; it is not a security boundary, since `Origin` can be set by any
 client. Put Hadron on a trusted network.
+
+### Owner keys
+
+A key made in the web UI or with an agent key is an agent key. An owner key is for the
+person who owns the project: the owner-only actions accept nothing else. Because the API
+never gives an owner key to a caller that does not already hold one, the first is created
+by a command that runs on the server and writes to the database directly:
+
+```bash
+kubectl -n hadron exec deploy/hadron -- \
+  hadron keys create --project <slug> --name owner --role owner
+```
+
+Use the namespace and deployment name of your release; the chart's install notes print the
+command for it. The secret is the only line written to standard output, and it is shown once:
+Hadron stores a hash of it, like every key, and it is not logged. Lines about the key (its
+role, id and expiry) go to standard error. The command also takes `--agent-id <label>` and
+`--expires-at <RFC 3339 time>`, and without `--role` it creates an agent key. The limit of
+10 keys per project applies.
+
+With an owner key you can create further owner keys through the API:
+
+```bash
+curl -X POST -H "X-API-Key: $HADRON_OWNER_KEY" -H "Content-Type: application/json" \
+  https://hadron.example.com/api/v1/projects/<slug>/keys \
+  -d '{"name": "owner-2", "role": "owner"}'
+```
+
+Keep an owner key away from agents. Whoever holds it can act as the owner.
 
 ## Testing
 

@@ -25,6 +25,7 @@ type dataUpgrade func(*Document) error
 var dataUpgrades = map[string]dataUpgrade{
 	"010_cancelled_and_close_fields": backfillClosedAt,
 	"011_api_key_role_label_expiry":  nil, // new columns; an older key takes the default role, agent
+	"012_soft_delete":                nil,
 	"013_execution_log_kind":         nil, // new column; an older log entry takes the default kind, info
 }
 

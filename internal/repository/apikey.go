@@ -98,6 +98,15 @@ func (r *APIKeyRepo) GetByPrefix(ctx context.Context, prefix string) (*models.AP
 	return scanAPIKey(row)
 }
 
+// GetByID returns one of a project's keys. A key of another project is not
+// found.
+func (r *APIKeyRepo) GetByID(ctx context.Context, projectID, keyID uuid.UUID) (*models.APIKey, error) {
+	row := r.pool.QueryRow(ctx,
+		`SELECT `+apiKeyColumns+` FROM project_api_keys WHERE id = $1 AND project_id = $2`, keyID, projectID,
+	)
+	return scanAPIKey(row)
+}
+
 // UpdateSecret rotates a key's secret in place, keeping its id, name, role,
 // agent label and expiry.
 func (r *APIKeyRepo) UpdateSecret(ctx context.Context, projectID, keyID uuid.UUID, prefix, hash string) (*models.APIKey, error) {

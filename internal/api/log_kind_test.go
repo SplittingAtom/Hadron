@@ -136,3 +136,26 @@ func TestInvalidLogKindIsRefused(t *testing.T) {
 		refused(t, get("?kind=warning,"), `\"\"`)
 	})
 }
+
+// A deleted ticket takes no new entry, whatever its kind, and its log stays
+// readable and filterable like the rest of the ticket.
+func TestLogKindsOnADeletedTicket(t *testing.T) {
+	s := newSoftDelete(t)
+	gone := s.create(t, "Gone", nil)
+	s.post(gone.ID, "log", map[string]any{"kind": "warning", "message": "before the delete"}).expectStatus(t, http.StatusCreated)
+	s.delete(t, gone.ID)
+
+	resp := s.post(gone.ID, "log", map[string]any{"kind": "flake", "message": "after the delete"})
+	if resp.Status != http.StatusConflict || resp.errorCode(t) != "DELETED" {
+		t.Errorf("status %d, code %q; want 409 DELETED; body: %s", resp.Status, resp.errorCode(t), resp.Body)
+	}
+	// An invalid kind is still the first thing refused.
+	s.post(gone.ID, "log", map[string]any{"kind": "urgent", "message": "x"}).expectStatus(t, http.StatusBadRequest)
+
+	var entries []logKindEntry
+	total := s.ts.do(http.MethodGet, s.base+"/"+gone.ID+"/log?kind=warning,flake", s.project.APIKey, nil).
+		expectStatus(t, http.StatusOK).decodeItems(t, &entries)
+	if total != 1 || len(entries) != 1 || entries[0].Kind != "warning" {
+		t.Errorf("total = %d, entries = %+v", total, entries)
+	}
+}

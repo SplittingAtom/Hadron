@@ -10,6 +10,7 @@ import { SpecStatusBadge, TicketStatusBadge } from "@/components/shared/status-b
 import { TypeBadge } from "@/components/shared/type-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { Markdown } from "@/components/shared/markdown";
+import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { Save, ArrowRight } from "lucide-react";
 import type { SpecStatus } from "@/lib/types";
 
@@ -73,10 +74,15 @@ export function SpecDetailPage() {
   if (isLoading) return <p className="text-muted-foreground">Loading spec...</p>;
   if (!spec) return <p className="text-muted-foreground">Spec not found.</p>;
 
-  const nextStatuses = transitions[spec.status] ?? [];
+  // A deleted spec is shown as it was and offers nothing that would change it.
+  const deleted = Boolean(spec.deleted_at);
+  const nextStatuses = deleted ? [] : (transitions[spec.status] ?? []);
 
   return (
     <div className="space-y-6">
+      {spec.deleted_at && (
+        <DeletedNotice kind="spec" deletedAt={spec.deleted_at} deletedBy={spec.deleted_by} />
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -106,7 +112,7 @@ export function SpecDetailPage() {
               {s.replace(/_/g, " ")}
             </Button>
           ))}
-          {editing ? (
+          {deleted ? null : editing ? (
             <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
               <Save className="mr-1 h-4 w-4" />
               Save

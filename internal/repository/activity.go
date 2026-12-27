@@ -29,12 +29,13 @@ func (r *ActivityRepo) RecentEvents(ctx context.Context, limit int, filtered boo
 	        p.slug, p.name
 	 FROM execution_log el
 	 JOIN tickets t ON t.id = el.ticket_id
-	 JOIN projects p ON p.id = t.project_id`
+	 JOIN projects p ON p.id = t.project_id
+	 WHERE t.deleted_at IS NULL`
 
 	var rows pgx.Rows
 	var err error
 	if filtered {
-		rows, err = r.pool.Query(ctx, base+` WHERE p.slug = ANY($2) ORDER BY el.timestamp DESC LIMIT $1`, limit, slugs)
+		rows, err = r.pool.Query(ctx, base+` AND p.slug = ANY($2) ORDER BY el.timestamp DESC LIMIT $1`, limit, slugs)
 	} else {
 		rows, err = r.pool.Query(ctx, base+` ORDER BY el.timestamp DESC LIMIT $1`, limit)
 	}
@@ -66,12 +67,13 @@ func (r *ActivityRepo) RecentTickets(ctx context.Context, limit int, filtered bo
 	base := `SELECT t.id, t.display_id, t.title, t.status, t.priority, t.ticket_type,
 	        t.assigned_to, t.updated_at, t.cost, p.slug, p.name
 	 FROM tickets t
-	 JOIN projects p ON p.id = t.project_id`
+	 JOIN projects p ON p.id = t.project_id
+	 WHERE t.deleted_at IS NULL`
 
 	var rows pgx.Rows
 	var err error
 	if filtered {
-		rows, err = r.pool.Query(ctx, base+` WHERE p.slug = ANY($2) ORDER BY t.updated_at DESC LIMIT $1`, limit, slugs)
+		rows, err = r.pool.Query(ctx, base+` AND p.slug = ANY($2) ORDER BY t.updated_at DESC LIMIT $1`, limit, slugs)
 	} else {
 		rows, err = r.pool.Query(ctx, base+` ORDER BY t.updated_at DESC LIMIT $1`, limit)
 	}
@@ -104,7 +106,7 @@ func (r *ActivityRepo) ActiveAgents(ctx context.Context, filtered bool, slugs []
 	base := `SELECT t.assigned_to, p.slug, p.name, COUNT(*), MAX(t.updated_at)
 	 FROM tickets t
 	 JOIN projects p ON p.id = t.project_id
-	 WHERE t.assigned_to IS NOT NULL AND t.status = ANY($1)`
+	 WHERE t.deleted_at IS NULL AND t.assigned_to IS NOT NULL AND t.status = ANY($1)`
 	const tail = `
 	 GROUP BY t.assigned_to, p.slug, p.name
 	 ORDER BY MAX(t.updated_at) DESC`

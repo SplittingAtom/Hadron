@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
 	"github.com/splittingatom/hadron/internal/service"
@@ -121,13 +122,13 @@ func (h *ProjectHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key, err := h.svc.CreateKey(r.Context(), slug, req)
+	key, err := h.svc.CreateKey(r.Context(), slug, req, middleware.GetAPIKey(r.Context()))
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrKeyLimitReached):
 			writeError(w, r, http.StatusConflict, "KEY_LIMIT_REACHED", err.Error())
-		case errors.Is(err, service.ErrOwnerKeyNotAllowed):
-			writeError(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
+		case errors.Is(err, service.ErrOwnerKeyRequired):
+			writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
 		case errors.Is(err, repository.ErrDuplicateKeyName):
 			writeError(w, r, http.StatusConflict, "DUPLICATE_KEY_NAME", err.Error())
 		default:
@@ -146,13 +147,16 @@ func (h *ProjectHandler) RotateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key, err := h.svc.RotateKey(r.Context(), slug, keyID)
+	key, err := h.svc.RotateKey(r.Context(), slug, keyID, middleware.GetAPIKey(r.Context()))
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		switch {
+		case errors.Is(err, service.ErrOwnerKeyRequired):
+			writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
+		case errors.Is(err, pgx.ErrNoRows):
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
-			return
+		default:
+			writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to rotate key")
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 	writeJSON(w, r, http.StatusOK, key)
@@ -166,8 +170,10 @@ func (h *ProjectHandler) DeleteKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.DeleteKey(r.Context(), slug, keyID); err != nil {
+	if err := h.svc.DeleteKey(r.Context(), slug, keyID, middleware.GetAPIKey(r.Context())); err != nil {
 		switch {
+		case errors.Is(err, service.ErrOwnerKeyRequired):
+			writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
 		case errors.Is(err, service.ErrLastKey):
 			writeError(w, r, http.StatusConflict, "LAST_KEY", err.Error())
 		case errors.Is(err, pgx.ErrNoRows):

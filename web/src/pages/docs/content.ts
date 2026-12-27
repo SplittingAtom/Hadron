@@ -189,6 +189,10 @@ backlog → ready → assigned → in_progress → in_review → done
 
 **Done** and **Cancelled** are closed and final. Entering either records \`closed_at\` and \`closed_by\`, which later edits do not change. A cancelled ticket no longer blocks the tickets that depend on it.
 
+### Deleting
+
+Deleting a ticket or a spec hides it: it leaves the lists, search, the board, the queue and the counts. The record is kept and can still be read by its id or link, where it shows \`deleted_at\` and \`deleted_by\`. A deleted record cannot be changed (the API answers \`409 DELETED\`), a deleted ticket no longer blocks the tickets that depend on it, and its display id is never given to another ticket. To close work that will not be done, cancel the ticket instead: a cancelled ticket stays visible.
+
 ### Valid Transitions
 
 Status changes **must** go through \`POST /tickets/{id}/transition\`. The \`PATCH\` endpoint does not accept a \`status\` field — it will return a validation error if you try.
@@ -486,6 +490,8 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 
 ### API Authentication
 All API requests require an \`X-API-Key\` header with your project's API key.
+
+A key is an \`agent\` key or an \`owner\` key. Keys made in Project Settings are agent keys. Owner-only actions need an owner key; a project's first one is created on the server with \`hadron keys create --project <slug> --name owner --role owner\`, and only an owner key can create, rotate or revoke an owner key.
 
 ### Display IDs
 Tickets use human-friendly IDs like \`HDN-1\` based on the project code. These work in the API, CLI, MCP tools, and web UI wherever a ticket ID is needed.

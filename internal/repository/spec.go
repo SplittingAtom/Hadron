@@ -28,7 +28,7 @@ func scanSpec(row pgx.Row) (*models.Spec, error) {
 		&s.ID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
 		&goalsJSON, &s.Architecture, &constraintsJSON, &acJSON,
 		&s.Status, &s.Author, &reviewersJSON, &s.ApprovedBy, &s.ApprovedAt,
-		&s.CreatedAt, &s.UpdatedAt,
+		&s.CreatedAt, &s.UpdatedAt, &s.DeletedAt, &s.DeletedBy,
 	)
 	if err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func scanSpec(row pgx.Row) (*models.Spec, error) {
 	return s, nil
 }
 
-const specColumns = `id, project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers, approved_by, approved_at, created_at, updated_at`
+const specColumns = `id, project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers, approved_by, approved_at, created_at, updated_at, deleted_at, deleted_by`
 
 func (r *SpecRepo) Create(ctx context.Context, projectID uuid.UUID, s *models.Spec) error {
 	s.ProjectID = projectID
@@ -68,7 +68,7 @@ func (r *SpecRepo) GetByID(ctx context.Context, projectID, specID uuid.UUID) (*m
 }
 
 func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.SpecFilter, params models.PaginationParams) ([]models.Spec, int, error) {
-	where := []string{"project_id = $1"}
+	where := []string{"project_id = $1", "deleted_at IS NULL"}
 	args := []any{projectID}
 	argIdx := 2
 
@@ -109,7 +109,7 @@ func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.
 			&s.ID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
 			&goalsJSON, &s.Architecture, &constraintsJSON, &acJSON,
 			&s.Status, &s.Author, &reviewersJSON, &s.ApprovedBy, &s.ApprovedAt,
-			&s.CreatedAt, &s.UpdatedAt,
+			&s.CreatedAt, &s.UpdatedAt, &s.DeletedAt, &s.DeletedBy,
 		); err != nil {
 			return nil, 0, err
 		}
@@ -181,12 +181,28 @@ func (r *SpecRepo) UpdateStatus(ctx context.Context, projectID, specID uuid.UUID
 	return err
 }
 
-func (r *SpecRepo) Delete(ctx context.Context, projectID, specID uuid.UUID) error {
-	ct, err := r.pool.Exec(ctx, `DELETE FROM specs WHERE id = $1 AND project_id = $2`, specID, projectID)
+// Delete marks a spec as deleted. The row stays and can still be read by id;
+// its tickets are not touched. Deleting a spec that is already deleted changes
+// nothing.
+func (r *SpecRepo) Delete(ctx context.Context, projectID, specID uuid.UUID, deletedBy string) error {
+	ct, err := r.pool.Exec(ctx,
+		`UPDATE specs SET deleted_at = NOW(), deleted_by = NULLIF($3, '')
+		 WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL`,
+		specID, projectID, deletedBy,
+	)
 	if err != nil {
 		return err
 	}
-	if ct.RowsAffected() == 0 {
+	if ct.RowsAffected() == 1 {
+		return nil
+	}
+	var exists bool
+	if err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM specs WHERE id = $1 AND project_id = $2)`, specID, projectID,
+	).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
 		return pgx.ErrNoRows
 	}
 	return nil
