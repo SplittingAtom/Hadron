@@ -96,7 +96,7 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   forget <memory-id>                Delete a project memory
   note <ticket-id> "message"        Post agent notes
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
-  cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--estimated]
+  cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--measured]
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
   close <ticket-id> [--pr <n>]      Close a ticket from its merged pull request (needs gh)
   log <ticket-id> [--kind=K] "message"
@@ -273,14 +273,18 @@ func cmdCriterion(c *Client, base string, args []string) error {
 	return nil
 }
 
-// costBody builds a cost report from the flags of `hadron cost`. --estimated
-// marks figures that were not measured.
+// costBody builds a cost report from the flags of `hadron cost`. --measured
+// says the figures are measured usage; without it the server counts the
+// report as an estimate. --estimated says so explicitly.
 func costBody(args []string) map[string]any {
 	params := parseFlags(args)
 	body := map[string]any{}
 	for _, arg := range args {
 		if arg == "--estimated" {
 			body["estimated"] = true
+		}
+		if arg == "--measured" {
+			body["estimated"] = false
 		}
 	}
 	if v, ok := params["estimated"]; ok {
@@ -310,7 +314,7 @@ func costBody(args []string) map[string]any {
 
 func cmdCost(c *Client, base string, args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: hadron cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--estimated]")
+		return fmt.Errorf("usage: hadron cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--measured]")
 	}
 
 	data, err := c.Post(base+"/tickets/"+args[0]+"/cost", costBody(args[1:]))

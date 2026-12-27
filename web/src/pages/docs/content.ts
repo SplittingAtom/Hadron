@@ -389,7 +389,7 @@ The velocity chart shows the number of tickets completed per day over the select
 
 ## Cost Breakdown
 
-Cost reports add up: each report is added to the ticket's total, so an agent reports what it spent since its last report. A report marked \`estimated\` counts as an estimate; any other counts as measured. Every total is shown split into the two, and figures recorded before Hadron told them apart count as estimated.
+Cost reports add up: each report is added to the ticket's total, so an agent reports what it spent since its last report. A report counts as measured only when it says so (\`"estimated": false\`, or \`--measured\` in the CLI); any other counts as an estimate. Every total is shown split into the two, and figures recorded before Hadron told them apart count as estimated.
 
 Two cost views are available:
 
