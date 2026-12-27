@@ -125,34 +125,39 @@ func TestLaneAndWaveDisplayIDs(t *testing.T) {
 
 func TestTicketEventDedupeKey(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		typ  EventType
-		data map[string]any
-		want string
+		name  string
+		typ   EventType
+		data  map[string]any
+		round int
+		want  string
 	}{
-		{"pr_opened by pull request", EventTypePROpened, map[string]any{"pr_number": float64(41)}, "pr:41"},
-		{"merge_queued by pull request", EventTypeMergeQueued, map[string]any{"pr_number": 41}, "pr:41"},
-		{"merged by pull request", EventTypeMerged, map[string]any{"pr_number": int64(41), "commit_sha": "abc"}, "pr:41"},
-		{"a number sent as text", EventTypeMerged, map[string]any{"pr_number": " 41 "}, "pr:41"},
-		{"a json.Number", EventTypeMerged, map[string]any{"pr_number": json.Number("41")}, "pr:41"},
-		{"ci by attempt", EventTypeCI, map[string]any{"attempt": float64(2), "result": "pass"}, "attempt:2"},
-		{"ci without an attempt", EventTypeCI, map[string]any{"result": "pass"}, ""},
-		{"ci does not key on a pull request", EventTypeCI, map[string]any{"pr_number": 41}, ""},
-		{"merged without a pull request", EventTypeMerged, nil, ""},
-		{"a fraction", EventTypeMerged, map[string]any{"pr_number": 41.5}, ""},
-		{"zero", EventTypeMerged, map[string]any{"pr_number": 0}, ""},
-		{"negative", EventTypeMerged, map[string]any{"pr_number": -1}, ""},
-		{"too large to be exact", EventTypeMerged, map[string]any{"pr_number": 1e18}, ""},
-		{"text that is not a number", EventTypeMerged, map[string]any{"pr_number": "forty-one"}, ""},
-		{"a json.Number that is not whole", EventTypeMerged, map[string]any{"pr_number": json.Number("4.1")}, ""},
-		{"not a number at all", EventTypeMerged, map[string]any{"pr_number": true}, ""},
-		{"review", EventTypeReview, map[string]any{"pr_number": 41, "verdict": "approve"}, ""},
-		{"fix_round", EventTypeFixRound, map[string]any{"round": 1}, ""},
-		{"merge_dropped", EventTypeMergeDropped, map[string]any{"reason": "flaky", "pr_number": 41}, ""},
-		{"flaky_test", EventTypeFlakyTest, map[string]any{"test": "TestX"}, ""},
-		{"deployed", EventTypeDeployed, map[string]any{"deploy_id": "d"}, ""},
+		{"pr_opened by pull request", EventTypePROpened, map[string]any{"pr_number": float64(41)}, 0, "pr:41"},
+		{"merge_queued by pull request", EventTypeMergeQueued, map[string]any{"pr_number": 41}, 0, "pr:41"},
+		{"merged by pull request", EventTypeMerged, map[string]any{"pr_number": int64(41), "commit_sha": "abc"}, 0, "pr:41"},
+		{"a number sent as text", EventTypeMerged, map[string]any{"pr_number": " 41 "}, 0, "pr:41"},
+		{"a json.Number", EventTypeMerged, map[string]any{"pr_number": json.Number("41")}, 0, "pr:41"},
+		{"ci by attempt", EventTypeCI, map[string]any{"attempt": float64(2), "result": "pass"}, 0, "attempt:2"},
+		{"ci without an attempt", EventTypeCI, map[string]any{"result": "pass"}, 0, ""},
+		{"ci does not key on a pull request", EventTypeCI, map[string]any{"pr_number": 41}, 0, ""},
+		{"merged without a pull request", EventTypeMerged, nil, 0, ""},
+		{"a fraction", EventTypeMerged, map[string]any{"pr_number": 41.5}, 0, ""},
+		{"zero", EventTypeMerged, map[string]any{"pr_number": 0}, 0, ""},
+		{"negative", EventTypeMerged, map[string]any{"pr_number": -1}, 0, ""},
+		{"too large to be exact", EventTypeMerged, map[string]any{"pr_number": 1e18}, 0, ""},
+		{"text that is not a number", EventTypeMerged, map[string]any{"pr_number": "forty-one"}, 0, ""},
+		{"a json.Number that is not whole", EventTypeMerged, map[string]any{"pr_number": json.Number("4.1")}, 0, ""},
+		{"not a number at all", EventTypeMerged, map[string]any{"pr_number": true}, 0, ""},
+		{"review", EventTypeReview, map[string]any{"pr_number": 41, "verdict": "approve"}, 0, ""},
+		{"fix_round", EventTypeFixRound, map[string]any{"round": 1}, 0, ""},
+		{"merge_queued again after a drop", EventTypeMergeQueued, map[string]any{"pr_number": 41}, 2, "pr:41:requeue:2"},
+		{"merge_queued without a pull request", EventTypeMergeQueued, nil, 1, ""},
+		{"merge_dropped with nothing queued", EventTypeMergeDropped, map[string]any{"reason": "flaky"}, 0, ""},
+		{"merge_dropped after the second queueing", EventTypeMergeDropped, map[string]any{"reason": "flaky"}, 2, "queue:2"},
+		{"the round is for the merge queue only", EventTypeMerged, map[string]any{"pr_number": 41}, 3, "pr:41"},
+		{"flaky_test", EventTypeFlakyTest, map[string]any{"test": "TestX"}, 0, ""},
+		{"deployed", EventTypeDeployed, map[string]any{"deploy_id": "d"}, 0, ""},
 	} {
-		if got := (TicketEvent{Type: tc.typ, Data: tc.data}).DedupeKey(); got != tc.want {
+		if got := (TicketEvent{Type: tc.typ, Data: tc.data, QueueRound: tc.round}).DedupeKey(); got != tc.want {
 			t.Errorf("%s: key = %q, want %q", tc.name, got, tc.want)
 		}
 	}

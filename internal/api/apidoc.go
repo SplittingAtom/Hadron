@@ -600,6 +600,25 @@ var routeDocs = map[string]routeDoc{
 		Data:    typeOf[models.ExecutionLogEntry](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},
 	},
+	"GET " + ticketPath + "/events": {
+		Summary:     "The ticket's milestone events, oldest first",
+		Description: "The pipeline stages the ticket passed through: pull request opened, CI, review, fix round, merge queue, merged, flaky test, deployed.",
+		Query: withPagination(
+			openapi.Param{Name: "type", Description: "Only events of this type."},
+		),
+		Data: typeOf[models.TicketEvent](), Page: true,
+	},
+	"POST " + ticketPath + "/events": {
+		Summary: "Record a milestone event on a ticket",
+		Description: "data holds the fields of the event's type and is checked against them. " +
+			"The event takes lane_id and wave_id from the wave the ticket is in, is written to the ticket's execution log as a milestone entry, and counts as a heartbeat for the lane. It does not change the ticket's status. " +
+			"An event the ticket already has is not stored again: the answer is 200 with the event stored first, where a new event is 201. " +
+			"pr_opened and merged are the same event when they name the same pull request; ci when it names the same attempt; " +
+			"merge_queued when it names the same pull request and no merge_dropped came in between; merge_dropped when no merge_queued came in between. Every other event is stored.",
+		Body: typeOf[models.CreateTicketEventRequest](),
+		Data: typeOf[models.TicketEvent](), Status: http.StatusCreated, AlsoSuccess: []int{http.StatusOK},
+		Errors: []int{http.StatusConflict},
+	},
 
 	// Agent runs.
 	"POST " + projectPath + "/runs": {
@@ -633,6 +652,16 @@ var routeDocs = map[string]routeDoc{
 		Data:        typeOf[models.AgentRunView](),
 		Errors:      []int{http.StatusConflict},
 	},
+}
+
+// eventDataVariants are the structs an event's data is one of, in the order
+// of models.EventTypes.
+func eventDataVariants() []reflect.Type {
+	variants := make([]reflect.Type, len(models.EventTypes))
+	for i, eventType := range models.EventTypes {
+		variants[i] = reflect.TypeOf(models.EventDataTypes[eventType])
+	}
+	return variants
 }
 
 // customSchemas are the structs that read their own JSON, with what they
@@ -897,6 +926,7 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 		ErrorCodes: errorCodes,
 		PathParams: pathParams,
 		Custom:     customSchemas,
+		Variants:   map[reflect.Type][]reflect.Type{typeOf[models.EventData](): eventDataVariants()},
 	}, operations)
 
 	problems = append(problems, reflector.Problems...)

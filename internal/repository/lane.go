@@ -159,6 +159,14 @@ func (r *LaneRepo) SetStatus(ctx context.Context, projectID, id uuid.UUID, from,
 	return r.GetByID(ctx, projectID, id)
 }
 
+// Touch records a heartbeat for one of the project's lanes: something
+// authenticated just wrote to it. A lane that does not exist is not an error.
+func (r *LaneRepo) Touch(ctx context.Context, projectID, laneID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE lanes SET last_heartbeat_at = now() WHERE project_id = $1 AND id = $2`, projectID, laneID)
+	return err
+}
+
 // WaveRepo reads and writes waves and the tickets they hold.
 type WaveRepo struct {
 	pool *pgxpool.Pool
@@ -390,11 +398,4 @@ func (r *LaneLogRepo) ListByLane(ctx context.Context, laneID uuid.UUID, kinds []
 		return nil, 0, err
 	}
 	return entries, total, nil
-}
-
-// Touch records a heartbeat on the lane: last_heartbeat_at becomes now.
-func (r *LaneRepo) Touch(ctx context.Context, projectID, laneID uuid.UUID) error {
-	_, err := r.pool.Exec(ctx,
-		`UPDATE lanes SET last_heartbeat_at = NOW() WHERE project_id = $1 AND id = $2`, projectID, laneID)
-	return err
 }

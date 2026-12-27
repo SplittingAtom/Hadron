@@ -186,6 +186,8 @@ type Config struct {
 	PathParams map[string]string
 	// Custom is handed to the reflector: see Reflector.Custom.
 	Custom map[reflect.Type]func(fields *Schema) *Schema
+	// Variants is handed to the reflector: see Reflector.Variants.
+	Variants map[reflect.Type][]reflect.Type
 }
 
 const errorResponse = "Error"
@@ -202,6 +204,7 @@ func TypeOf[T any]() reflect.Type {
 func Build(cfg Config, operations []Operation) (*Document, *Reflector) {
 	r := NewReflector()
 	r.Custom = cfg.Custom
+	r.Variants = cfg.Variants
 	doc := &Document{
 		OpenAPI: Version,
 		Info:    Info{Title: cfg.Title, Description: cfg.Description, Version: cfg.Version, Commit: cfg.Commit},

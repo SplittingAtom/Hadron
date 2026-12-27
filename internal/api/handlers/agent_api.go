@@ -136,6 +136,8 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/{id}/notes | {notes} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
 | GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
+| POST /tickets/{id}/events | {type*, data*, occurred_at, source, run_id} | Record a milestone event. 201 new / 200 already known. See "Milestone events" below |
+| GET /tickets/{id}/events | ?type= ?page= ?per_page= | Oldest first, paginated |
 | POST /tickets/{id}/criteria/{ac-id} | {passed, notes} | passed is boolean; left out, it counts as false |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
 | POST /tickets/{id}/cost | {tokens_in, tokens_out, dollars, model, estimated} | Numbers, not strings, zero or more; one left out counts as zero. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
@@ -368,6 +370,35 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 ` + "```" + `
 
 A ticket without that evidence, or in any other status, is refused on its own and left as it was. Evidence already on the ticket does not count: send the merged pull request's. Hadron cannot read the pull request, so it does not check that it is merged or that it is the ticket's: close only what you have seen merged (` + "`" + `hadron close` + "`" + ` checks both with ` + "`" + `gh` + "`" + `). The close is recorded as a single one is: ` + "`" + `closed_by` + "`" + ` is ` + "`" + `agent_id` + "`" + `, or else the key's name, and the ticket's log gains the completion and the close.
+
+## Milestone events
+
+A milestone event records a pipeline stage a ticket passed through. It never changes the ticket's status.
+
+` + "```bash" + `
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/events" -d '{"type": "pr_opened", "data": {"pr_number": 41, "pr_url": "https://example.com/pulls/41", "branch": "cat-7-auth"}}'
+` + "```" + `
+
+data holds the fields of the event's type and no others. A field marked * is required; a wrong or unknown one is 400 naming it, as in ` + "`data.pr_number: expected an integer, got a string`" + `.
+
+| type | data | Notes |
+|---|---|---|
+| pr_opened | pr_number*, pr_url*, branch | pr_number is a whole number from 1 |
+| ci | result*, minutes, attempt | result: pass or fail. attempt counts the ticket's CI runs from 1 |
+| review | verdict*, run_id, fix_now, follow_up, dropped | verdict: approved, changes_requested or rejected. run_id is the reviewer's agent run. The three counts are whole numbers, 0 when left out |
+| fix_round | round*, reason | round counts from 1 |
+| merge_queued | pr_number* | |
+| merge_dropped | reason* | reason: conflict, flaky or failure |
+| merged | pr_number*, commit_sha* | |
+| flaky_test | test*, ticket | ticket is the follow-up ticket: a display id or UUID of this project |
+| deployed | deploy_id* | |
+
+- occurred_at is when it happened: now when left out, an earlier RFC 3339 time when you report late, never a time in the future (400; a clock up to a minute ahead of the server is let through).
+- source is coordinator (default) or github_sync. run_id is the agent run the event belongs to and must be a run of this project (400 otherwise).
+- The event takes lane_id and wave_id from the wave the ticket is in, and counts as a heartbeat for that lane.
+- Each event is also written to the ticket's log as an entry with event_type milestone (kind queue_drop for merge_dropped, flake for flaky_test, otherwise info), so it shows in GET /tickets/{id}/log and in the activity feed. The entry's metadata.event is the event.
+- Reporting an event the ticket already has stores nothing and answers 200 with the event stored first, so a coordinator and a GitHub sync can both report. The same event is: pr_opened or merged for the same pr_number; ci for the same attempt; merge_queued for the same pr_number with no merge_dropped in between (queueing again after a drop is a new event); merge_dropped with no merge_queued in between. Anything else is always stored.
 
 ## Errors and strict inputs
 

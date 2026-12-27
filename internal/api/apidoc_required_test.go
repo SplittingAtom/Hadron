@@ -157,6 +157,10 @@ func bodySamples() map[string]bodySample {
 		"POST /api/v1/projects/{slug}/tickets/{ticketID}/log": func(ts *testServer, p testProject) (string, map[string]any) {
 			return ticket(ts, p, "backlog") + "/log", map[string]any{"message": "a line", "event_type": "progress"}
 		},
+		"POST /api/v1/projects/{slug}/tickets/{ticketID}/events": func(ts *testServer, p testProject) (string, map[string]any) {
+			return ticket(ts, p, "backlog") + "/events", map[string]any{
+				"type": "fix_round", "data": map[string]any{"round": 1}, "source": "coordinator", "occurred_at": "2026-01-31T09:00:00Z"}
+		},
 		"POST /api/v1/projects/{slug}/runs": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/runs", map[string]any{"role": "reviewer", "model": "m", "label": "a run", "estimated": false}
 		},
