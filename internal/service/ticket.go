@@ -451,7 +451,7 @@ func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid
 	}
 	if !allowed {
 		if t.Status.IsClosed() {
-			return fmt.Errorf("invalid transition from %s to %s: a %s ticket is closed", t.Status, req.Status, t.Status)
+			return fmt.Errorf("invalid transition from %s to %s: a %s ticket is closed; only POST /tickets/{id}/reopen with an owner key opens it again", t.Status, req.Status, t.Status)
 		}
 		return fmt.Errorf("invalid transition from %s to %s; from %s a ticket can move to %s",
 			t.Status, req.Status, t.Status, joinValues(valid))
