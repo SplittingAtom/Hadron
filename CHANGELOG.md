@@ -63,7 +63,7 @@ change below.
     after it move one place to the left. Read the export by column name, not by position.
   - A request that still sends one of the fields is served as before: the field is ignored.
   - The web UI no longer has the "Git Issue URL" input, which was never saved.
-  - Migration `015_drop_unused_ticket_fields` drops the three columns and the `review_status`
-    type. Rolling it back puts them back empty. `hadron project import` still accepts an
-    export from an older schema and reports the three columns as not imported.
+  - The three columns stay in the database through v0.2, empty and unread, and are dropped
+    in the release after it (HDN-90). Dropping them now would fail requests during a rolling
+    upgrade, while pods of the previous version are still serving.
   - A review's verdict is to be recorded by the `review` event, which arrives later in v0.2.
