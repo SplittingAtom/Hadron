@@ -40,7 +40,15 @@ const tokensOnly: AgentCost = {
   measured: { tokens_in: 0, tokens_out: 0, dollars: 0 },
   estimated: { tokens_in: 302000, tokens_out: 0, dollars: 0 },
 };
-const costly = ticket({ id: "t1", display_id: "HDN-1", title: "Costly", status: "done", cost: tokensOnly });
+// Closed just now, so that the board's Done column, which goes back 14 days, shows it.
+const costly = ticket({
+  id: "t1",
+  display_id: "HDN-1",
+  title: "Costly",
+  status: "done",
+  closed_at: new Date().toISOString(),
+  cost: tokensOnly,
+});
 
 const day = (date: string, dollars: number, tokens: number) => ({ date, dollars, tokens });
 
