@@ -47,12 +47,12 @@ func (lb *laneBriefing) deployLine(waves []models.Wave, now time.Time) string {
 		}
 		switch d.Status {
 		case models.DeployStatusRunning:
-			what += fmt.Sprintf(" running for %d min", minutesSince(now, d.StartedAt))
+			what += fmt.Sprintf(" running for %s", waited(now, d.StartedAt))
 		case models.DeployStatusSucceeded:
-			what += fmt.Sprintf(" succeeded %d min ago", minutesSince(now, ended))
+			what += fmt.Sprintf(" succeeded %s ago", waited(now, ended))
 		default:
-			what += fmt.Sprintf(" %s %d min ago (wave still %s)",
-				strings.ToUpper(strings.ReplaceAll(string(d.Status), "_", " ")), minutesSince(now, ended), w.Status)
+			what += fmt.Sprintf(" %s %s ago (wave still %s)",
+				strings.ToUpper(strings.ReplaceAll(string(d.Status), "_", " ")), waited(now, ended), w.Status)
 			if d.Notes != "" {
 				what += ": " + oneLine(d.Notes, igniteTitleLength)
 			}
