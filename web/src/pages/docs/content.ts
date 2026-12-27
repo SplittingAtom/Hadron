@@ -485,6 +485,8 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 ### API Authentication
 All API requests require an \`X-API-Key\` header with your project's API key.
 
+A key is an \`agent\` key or an \`owner\` key. Keys made in Project Settings are agent keys. Owner-only actions need an owner key; a project's first one is created on the server with \`hadron keys create --project <slug> --name owner --role owner\`, and only an owner key can create, rotate or revoke an owner key.
+
 ### Display IDs
 Tickets use human-friendly IDs like \`HDN-1\` based on the project code. These work in the API, CLI, MCP tools, and web UI wherever a ticket ID is needed.
 `;

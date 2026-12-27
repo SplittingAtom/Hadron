@@ -9,3 +9,9 @@ Migrations run in the Job {{ include "hadron.fullname" . }}-migrate{{ if and (eq
 
 A new instance has no projects and so no API keys. Create the first project in the web UI, or
 load one with `hadron project import`.
+
+Keys made in the web UI or through the API are agent keys. The owner-only actions need an
+owner key, and a project's first one is created on the server. It prints the secret once:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "hadron.fullname" . }} -- \
+    hadron keys create --project <slug> --name owner --role owner

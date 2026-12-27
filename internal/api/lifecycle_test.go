@@ -154,7 +154,7 @@ func TestCancelTicket(t *testing.T) {
 				continue
 			}
 			if e.Metadata["reason"] != "the feature was dropped" || e.Metadata["from_status"] != "in_progress" ||
-				e.Metadata["closed_by"] != "api_key" || !strings.Contains(e.Message, "the feature was dropped") {
+				e.Metadata["closed_by"] != "default" || !strings.Contains(e.Message, "the feature was dropped") {
 				t.Errorf("log entry = %+v", e)
 			}
 			return
@@ -215,11 +215,24 @@ func TestCloseFields(t *testing.T) {
 			t.Errorf("named: closed_by %q, closed_at %v", got.ClosedBy, got.ClosedAt)
 		}
 
-		// A key with no name given.
+		// A key with no name given in the body is recorded by the key's own
+		// name: the project's first key is called "default".
 		id = l.ticketIn(t, "in_review")
 		l.transition(t, id, map[string]any{"status": "done"}).expectStatus(t, http.StatusOK)
-		if got := l.get(t, id); got.ClosedBy != "api_key" || got.ClosedAt == nil {
+		if got := l.get(t, id); got.ClosedBy != "default" || got.ClosedAt == nil {
 			t.Errorf("keyed: closed_by %q, closed_at %v", got.ClosedBy, got.ClosedAt)
+		}
+
+		// A key with an agent label is recorded by the label.
+		var labelled keyView
+		l.ts.do(http.MethodPost, "/api/v1/projects/"+l.project.Slug+"/keys", l.project.APIKey,
+			map[string]any{"name": unique("closer"), "agent_id": "claude-closer"}).
+			expectStatus(t, http.StatusCreated).decodeData(t, &labelled)
+		id = l.ticketIn(t, "in_review")
+		l.ts.do(http.MethodPost, l.base+"/"+id+"/transition", labelled.Secret, map[string]any{"status": "done"}).
+			expectStatus(t, http.StatusOK)
+		if got := l.get(t, id); got.ClosedBy != "claude-closer" {
+			t.Errorf("labelled key: closed_by %q, want the key's agent label", got.ClosedBy)
 		}
 
 		// The web UI, which sends no key.
