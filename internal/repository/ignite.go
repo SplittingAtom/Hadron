@@ -11,7 +11,7 @@ import (
 // ListReadyUnblocked returns the top ready tickets that have no unfinished
 // blockers, in priority order, plus the total count of such tickets.
 func (r *TicketRepo) ListReadyUnblocked(ctx context.Context, projectID uuid.UUID, limit int) ([]models.Ticket, int, error) {
-	where := "project_id = $1 AND status = 'ready' AND " + noOpenBlockersClause
+	where := "project_id = $1 AND deleted_at IS NULL AND status = 'ready' AND " + noOpenBlockersClause
 
 	var total int
 	if err := r.pool.QueryRow(ctx,
@@ -54,8 +54,8 @@ func (r *TicketRepo) ListBlockedReady(ctx context.Context, projectID uuid.UUID, 
 			array_agg(COALESCE(b.display_id, LEFT(b.id::text, 8)) ORDER BY b.created_at)
 		 FROM tickets t
 		 JOIN ticket_dependencies d ON d.blocked_id = t.id
-		 JOIN tickets b ON b.id = d.blocker_id AND b.status NOT IN ('done', 'cancelled')
-		 WHERE t.project_id = $1 AND t.status = 'ready'
+		 JOIN tickets b ON b.id = d.blocker_id AND b.status NOT IN ('done', 'cancelled') AND b.deleted_at IS NULL
+		 WHERE t.project_id = $1 AND t.status = 'ready' AND t.deleted_at IS NULL
 		 GROUP BY t.id, t.display_id, t.title
 		 ORDER BY MIN(t.created_at)
 		 LIMIT $2`,

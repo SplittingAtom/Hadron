@@ -59,6 +59,9 @@ export interface Spec {
   approved_at?: string;
   created_at: string;
   updated_at: string;
+  // Set when the spec has been deleted: it is still readable by its link.
+  deleted_at?: string;
+  deleted_by?: string;
 }
 
 export type TicketStatus =
@@ -99,6 +102,8 @@ export interface TicketLink {
   display_id?: string;
   title: string;
   status: TicketStatus;
+  // True when the ticket at the other end has been deleted.
+  deleted?: boolean;
 }
 
 export interface Ticket {
@@ -138,6 +143,9 @@ export interface Ticket {
   blocks?: string[];
   blocked_by?: string[];
   links?: TicketLink[];
+  // Set when the ticket has been deleted: it is still readable by its link.
+  deleted_at?: string;
+  deleted_by?: string;
   idempotency_key?: string;
   completion_summary?: string;
   commit_sha?: string;

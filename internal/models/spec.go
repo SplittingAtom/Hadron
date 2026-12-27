@@ -40,6 +40,10 @@ type Spec struct {
 	ApprovedAt         *time.Time            `json:"approved_at,omitempty"`
 	CreatedAt          time.Time             `json:"created_at"`
 	UpdatedAt          time.Time             `json:"updated_at"`
+	// DeletedAt is set when the spec has been deleted. A deleted spec is left
+	// out of lists and can still be read by id.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy *string    `json:"deleted_by,omitempty"`
 }
 
 type CreateSpecRequest struct {

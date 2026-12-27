@@ -27,7 +27,7 @@ const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, pare
 	status, assigned_to, agent_provider, started_at, completed_at, agent_notes, attempts, cost,
 	criteria_results, tests_passed, review_status, reviewer, review_notes,
 	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification,
-	closed_at, closed_by`
+	closed_at, closed_by, deleted_at, deleted_by`
 
 func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	t := &models.Ticket{}
@@ -38,7 +38,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	var assignedTo, agentProvider, agentNotes *string
 	var reviewer, reviewNotes *string
 	var idempotencyKey *string
-	var completionSummary, commitSHA, verification, closedBy *string
+	var completionSummary, commitSHA, verification, closedBy, deletedBy *string
 
 	err := row.Scan(
 		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -47,7 +47,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 		&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 		&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
 		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-		&t.ClosedAt, &closedBy,
+		&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
 	)
 	if err != nil {
 		return nil, err
@@ -116,6 +116,9 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	if closedBy != nil {
 		t.ClosedBy = *closedBy
 	}
+	if deletedBy != nil {
+		t.DeletedBy = *deletedBy
+	}
 
 	return t, nil
 }
@@ -130,7 +133,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
 		var idempotencyKey *string
-		var completionSummary, commitSHA, verification, closedBy *string
+		var completionSummary, commitSHA, verification, closedBy, deletedBy *string
 		t := models.Ticket{}
 		if err := rows.Scan(
 			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
@@ -139,7 +142,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy,
+			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -203,6 +206,9 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 		}
 		if closedBy != nil {
 			t.ClosedBy = *closedBy
+		}
+		if deletedBy != nil {
+			t.DeletedBy = *deletedBy
 		}
 		tickets = append(tickets, t)
 	}
@@ -288,7 +294,7 @@ func (r *TicketRepo) GetIDByDisplayID(ctx context.Context, projectID uuid.UUID, 
 }
 
 func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
-	where := []string{"project_id = $1"}
+	where := []string{"project_id = $1", "deleted_at IS NULL"}
 	args := []any{projectID}
 	argIdx := 2
 
@@ -396,6 +402,7 @@ const ticketSearchQuery = `SELECT ` + ticketColumns + `,
 	) AS score
 	FROM tickets
 	WHERE project_id = $1
+	  AND deleted_at IS NULL
 	  AND (
 		title % $2
 		OR $2 <% description
@@ -422,7 +429,7 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 		var assignedTo, agentProvider, agentNotes *string
 		var reviewer, reviewNotes *string
 		var idempotencyKey *string
-		var completionSummary, commitSHA, verification, closedBy *string
+		var completionSummary, commitSHA, verification, closedBy, deletedBy *string
 		res := models.TicketSearchResult{}
 		t := &res.Ticket
 		if err := rows.Scan(
@@ -432,7 +439,7 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &t.TestsPassed, &reviewStatus, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy,
+			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
 			&res.Score,
 		); err != nil {
 			return nil, err
@@ -497,6 +504,9 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 		}
 		if closedBy != nil {
 			t.ClosedBy = *closedBy
+		}
+		if deletedBy != nil {
+			t.DeletedBy = *deletedBy
 		}
 		results = append(results, res)
 	}
@@ -660,15 +670,17 @@ func (r *TicketRepo) UpdateNotes(ctx context.Context, projectID, ticketID uuid.U
 }
 
 // noOpenBlockersClause excludes tickets that depend on unfinished work. A
-// blocker that is closed, done or cancelled, no longer holds anything up.
+// blocker that is closed, done or cancelled, no longer holds anything up, and
+// neither does one that was deleted.
 const noOpenBlockersClause = `NOT EXISTS (
 		SELECT 1 FROM ticket_dependencies d
 		JOIN tickets blocker ON blocker.id = d.blocker_id
 		WHERE d.blocked_id = tickets.id AND blocker.status NOT IN ('done', 'cancelled')
+		  AND blocker.deleted_at IS NULL
 	)`
 
 func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, ticketType *models.TicketType, priority *models.Priority) (*models.Ticket, error) {
-	where := []string{"project_id = $1", "status = 'ready'", noOpenBlockersClause}
+	where := []string{"project_id = $1", "deleted_at IS NULL", "status = 'ready'", noOpenBlockersClause}
 	args := []any{projectID}
 	argIdx := 2
 
@@ -694,7 +706,7 @@ func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, tick
 
 func (r *TicketRepo) ListBySpec(ctx context.Context, projectID, specID uuid.UUID) ([]models.Ticket, error) {
 	rows, err := r.pool.Query(ctx,
-		fmt.Sprintf(`SELECT %s FROM tickets WHERE project_id = $1 AND spec_id = $2 ORDER BY created_at ASC`, ticketColumns),
+		fmt.Sprintf(`SELECT %s FROM tickets WHERE project_id = $1 AND spec_id = $2 AND deleted_at IS NULL ORDER BY created_at ASC`, ticketColumns),
 		projectID, specID,
 	)
 	if err != nil {
@@ -709,15 +721,42 @@ func (r *TicketRepo) ListBySpec(ctx context.Context, projectID, specID uuid.UUID
 	return tickets, nil
 }
 
-func (r *TicketRepo) Delete(ctx context.Context, projectID, ticketID uuid.UUID) error {
-	ct, err := r.pool.Exec(ctx, `DELETE FROM tickets WHERE id = $1 AND project_id = $2`, ticketID, projectID)
+// Delete marks a ticket as deleted and reports whether this call did it. The
+// row stays, with its display id, its log and its relations, so the number is
+// never given out again and the ticket can still be read by id. Deleting a
+// ticket that is already deleted changes nothing and reports false.
+func (r *TicketRepo) Delete(ctx context.Context, projectID, ticketID uuid.UUID, deletedBy string) (bool, error) {
+	ct, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET deleted_at = NOW(), deleted_by = NULLIF($3, '')
+		 WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL`,
+		ticketID, projectID, deletedBy,
+	)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if ct.RowsAffected() == 0 {
-		return pgx.ErrNoRows
+	if ct.RowsAffected() == 1 {
+		return true, nil
 	}
-	return nil
+	var exists bool
+	if err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM tickets WHERE id = $1 AND project_id = $2)`, ticketID, projectID,
+	).Scan(&exists); err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, pgx.ErrNoRows
+	}
+	return false, nil
+}
+
+// SpecDeleted reports whether the spec exists in the project and is deleted.
+func (r *TicketRepo) SpecDeleted(ctx context.Context, projectID, specID uuid.UUID) (bool, error) {
+	var deleted bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM specs WHERE id = $1 AND project_id = $2 AND deleted_at IS NOT NULL)`,
+		specID, projectID,
+	).Scan(&deleted)
+	return deleted, err
 }
 
 // Dependency management
@@ -745,13 +784,14 @@ type OpenBlocker struct {
 	Status    string
 }
 
-// GetOpenBlockers returns the blockers of a ticket that are still open.
+// GetOpenBlockers returns the blockers of a ticket that are still open. A
+// deleted blocker is not one of them.
 func (r *TicketRepo) GetOpenBlockers(ctx context.Context, ticketID uuid.UUID) ([]OpenBlocker, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT b.id, COALESCE(b.display_id, ''), b.status
 		 FROM ticket_dependencies d
 		 JOIN tickets b ON b.id = d.blocker_id
-		 WHERE d.blocked_id = $1 AND b.status NOT IN ('done', 'cancelled')`,
+		 WHERE d.blocked_id = $1 AND b.status NOT IN ('done', 'cancelled') AND b.deleted_at IS NULL`,
 		ticketID,
 	)
 	if err != nil {
@@ -794,14 +834,15 @@ func (r *TicketRepo) RemoveLink(ctx context.Context, sourceID, targetID uuid.UUI
 	return nil
 }
 
-// getLinks returns links in both directions from the ticket's perspective.
+// getLinks returns links in both directions from the ticket's perspective. A
+// link to a deleted ticket is kept and marked as such.
 func (r *TicketRepo) getLinks(ctx context.Context, ticketID uuid.UUID) ([]models.TicketLink, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT l.link_type, 'out' AS direction, t.id, COALESCE(t.display_id, ''), t.title, t.status
+		`SELECT l.link_type, 'out' AS direction, t.id, COALESCE(t.display_id, ''), t.title, t.status, t.deleted_at IS NOT NULL
 		 FROM ticket_links l JOIN tickets t ON t.id = l.target_id
 		 WHERE l.source_id = $1
 		 UNION ALL
-		 SELECT l.link_type, 'in', t.id, COALESCE(t.display_id, ''), t.title, t.status
+		 SELECT l.link_type, 'in', t.id, COALESCE(t.display_id, ''), t.title, t.status, t.deleted_at IS NOT NULL
 		 FROM ticket_links l JOIN tickets t ON t.id = l.source_id
 		 WHERE l.target_id = $1
 		 ORDER BY 1, 2`,
@@ -815,7 +856,7 @@ func (r *TicketRepo) getLinks(ctx context.Context, ticketID uuid.UUID) ([]models
 	var links []models.TicketLink
 	for rows.Next() {
 		var l models.TicketLink
-		if err := rows.Scan(&l.Type, &l.Direction, &l.TicketID, &l.DisplayID, &l.Title, &l.Status); err != nil {
+		if err := rows.Scan(&l.Type, &l.Direction, &l.TicketID, &l.DisplayID, &l.Title, &l.Status, &l.Deleted); err != nil {
 			return nil, err
 		}
 		links = append(links, l)
