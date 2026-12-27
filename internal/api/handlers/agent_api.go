@@ -479,7 +479,7 @@ Start from ` + "`" + `Next:` + "`" + `: it is what the last session meant to do.
 
 ## Endpoint reference
 
-Bodies shown are complete: every field the endpoint takes. A request without a field marked * is refused with 400. The server does not insist on the others, and a call that leaves out the one that carries its content (a log's message, a cost's figures) records nothing useful.
+Bodies shown are complete: every field the endpoint takes. A request without a field marked * is refused with 400. The server does not insist on the others, and a call that leaves out the one that carries its content (a cost's figures) records nothing useful. A ticket log entry is the exception: it needs a message or metadata.
 
 | Endpoint | Body / params | Notes |
 |---|---|---|
@@ -493,12 +493,12 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, references (see "Ticket references" below) and decisions: every decision that bears on the ticket (see "Decisions") |
-| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
+| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. A claim without agent_id is recorded under the key's agent label, or else its name; send agent_id when several agents share a key. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
 | POST /tickets/{id}/transition | {status*, reason, agent_id} | See status flow below. reason is required to cancel; agent_id names who made the change. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
 | POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display ids or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
 | DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes} | Markdown; overwrites agent_notes |
-| POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
+| POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused. 400 when the entry has neither a message nor metadata |
 | GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
 | POST /tickets/{id}/events | {type*, data*, occurred_at, source, run_id} | Record a milestone event. 201 new / 200 already known. See "Milestone events" below |
 | GET /tickets/{id}/events | ?type= ?page= ?per_page= | Oldest first, paginated |
@@ -557,10 +557,10 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /keys | {name*, role, agent_id, expires_at} | role: agent (default) or owner, which takes an owner key. The secret is in api_key, once |
 | POST /keys/{uuid}/rotate | — | New secret in api_key, once |
 | DELETE /keys/{uuid} | — | Revoke. A project keeps at least one key |
-| POST /sub-projects | {name, slug, description, path} | Create a sub-project |
+| POST /sub-projects | {name*, slug*, description, path} | Create a sub-project. slug: lower-case letters and digits, in words joined by single hyphens, 100 characters at most; 409 DUPLICATE_SUB_PROJECT_SLUG if the project already has it |
 | GET /sub-projects | ?page= ?per_page= | List sub-projects |
 | GET /sub-projects/{slug} | — | One sub-project |
-| PATCH /sub-projects/{slug} | {name, description, path} | Only the fields sent change |
+| PATCH /sub-projects/{slug} | {name, description, path} | Only the fields sent change. The name cannot be emptied; the slug does not change |
 | DELETE /sub-projects/{slug} | — | Delete a sub-project |
 | POST /specs | {title*, description*, author*, sub_project_id, goals, architecture, constraints, acceptance_criteria, reviewers} | Created as draft |
 | PATCH /specs/{uuid} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change |
