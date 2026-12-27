@@ -166,7 +166,12 @@ type CreateTicketRequest struct {
 }
 
 type UpdateTicketRequest struct {
-	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
+	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty"`
+	// SpecID moves the ticket to another spec of the same project.
+	SpecID *uuid.UUID `json:"spec_id,omitempty"`
+	// DetachSpec takes the ticket out of its spec. The handler sets it when
+	// the body carries "spec_id": null; leaving spec_id out changes nothing.
+	DetachSpec         bool                  `json:"-"`
 	Title              *string               `json:"title,omitempty"`
 	Description        *string               `json:"description,omitempty"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
@@ -202,11 +207,16 @@ type CompleteTicketRequest struct {
 	Verification   string `json:"verification,omitempty"`
 }
 
+// ReportCostRequest is one cost report. It holds what was spent since the
+// last report, not a running total: reports add up.
 type ReportCostRequest struct {
 	TokensIn  int64   `json:"tokens_in"`
 	TokensOut int64   `json:"tokens_out"`
 	Dollars   float64 `json:"dollars"`
 	Model     string  `json:"model,omitempty"`
+	// Estimated marks figures that were not measured. A report that does not
+	// send it counts as measured.
+	Estimated bool `json:"estimated,omitempty"`
 }
 
 type ReportCriterionRequest struct {
@@ -220,8 +230,10 @@ type PostNotesRequest struct {
 
 type AppendLogRequest struct {
 	EventType string `json:"event_type"`
-	Message   string `json:"message"`
-	Metadata  any    `json:"metadata,omitempty"`
+	// Kind is one of models.LogKinds; an entry that sends none is info.
+	Kind     string `json:"kind,omitempty"`
+	Message  string `json:"message"`
+	Metadata any    `json:"metadata,omitempty"`
 }
 
 // TicketFilter narrows a ticket query. Every field that is set must match, so
@@ -249,6 +261,21 @@ type TicketFilter struct {
 	UpdatedAfter  *time.Time
 	Sort          string
 	Order         string
+}
+
+// TicketSummary counts the tickets a filter selects, grouped two ways.
+type TicketSummary struct {
+	Total int `json:"total"`
+	// ByStatus has an entry for every status, zero included.
+	ByStatus map[TicketStatus]int `json:"by_status"`
+	// ByLabel has an entry for each label in use. A ticket with several
+	// labels is counted under each, so the entries do not add up to Total.
+	ByLabel map[string]int `json:"by_label"`
+}
+
+// TicketCount is the answer of GET /tickets/count.
+type TicketCount struct {
+	Count int `json:"count"`
 }
 
 // TicketSortColumns are the columns GET /tickets can sort by. The value says

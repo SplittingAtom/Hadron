@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -113,6 +114,51 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 		tickets = []models.Ticket{}
 	}
 	writePaginated(w, r, tickets, total, params)
+}
+
+// Count answers how many tickets match, taking the same filters as List.
+func (h *TicketHandler) Count(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	filter, err := parseTicketFilter(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	count, err := h.svc.Count(r.Context(), project.ID, filter)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to count tickets")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, models.TicketCount{Count: count})
+}
+
+// Summary counts tickets by status and by label in one call. It takes the
+// same filters as List, so it can summarise any slice of the project.
+func (h *TicketHandler) Summary(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	filter, err := parseTicketFilter(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	summary, err := h.svc.Summary(r.Context(), project.ID, filter)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to summarise tickets")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, summary)
 }
 
 // resolveTicketRef resolves a UUID-or-display-ID string from a request body
@@ -286,6 +332,12 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	detachSpec, err := checkSpecID(raw)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
 	// Re-marshal into the typed request
 	rawBytes, _ := json.Marshal(raw)
 	var req models.UpdateTicketRequest
@@ -293,6 +345,7 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 		return
 	}
+	req.DetachSpec = detachSpec
 
 	ticket, err := h.svc.Update(r.Context(), project.ID, ticketID, req)
 	if err != nil {
@@ -303,10 +356,40 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
+		var invalid *service.InvalidFieldError
+		if errors.As(err, &invalid) {
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+			return
+		}
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)
+}
+
+// checkSpecID looks at the spec_id of a PATCH body before it is decoded. A
+// spec has no id but its UUID. It reports true when the body carries
+// "spec_id": null, which takes the ticket out of its spec; a body without
+// spec_id leaves the spec alone.
+func checkSpecID(raw map[string]any) (detach bool, err error) {
+	value, present := raw["spec_id"]
+	if !present {
+		return false, nil
+	}
+	if value == nil {
+		return true, nil
+	}
+	text, isString := value.(string)
+	if _, parseErr := uuid.Parse(text); !isString || parseErr != nil {
+		return false, fmt.Errorf("spec_id: expected the UUID of a spec, or null to take the ticket out of its spec, got %v", jsonText(value))
+	}
+	return false, nil
+}
+
+// jsonText renders a decoded JSON value the way it was sent.
+func jsonText(value any) string {
+	b, _ := json.Marshal(value)
+	return string(b)
 }
 
 func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
@@ -503,7 +586,13 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.ReportCost(r.Context(), project.ID, ticketID, req); err != nil {
+	cost, err := h.svc.ReportCost(r.Context(), project.ID, ticketID, req)
+	if err != nil {
+		var invalid *models.InvalidCostError
+		if errors.As(err, &invalid) {
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+			return
+		}
 		if writeDeleted(w, r, err) {
 			return
 		}
@@ -514,7 +603,9 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+	// "status" is what the endpoint has always returned; "cost" is the
+	// ticket's total after this report.
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": "ok", "cost": cost})
 }
 
 func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) {
@@ -606,6 +697,11 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 
 	entry, err := h.svc.AppendLog(r.Context(), project.ID, ticketID, req)
 	if err != nil {
+		var invalidKind *models.InvalidLogKindError
+		if errors.As(err, &invalidKind) {
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+			return
+		}
 		if writeDeleted(w, r, err) {
 			return
 		}
@@ -642,8 +738,14 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	kinds, err := models.ParseLogKindFilter(r.URL.Query().Get("kind"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
 	params := parsePagination(r)
-	entries, total, err := h.svc.GetLog(r.Context(), ticketID, params)
+	entries, total, err := h.svc.GetLog(r.Context(), ticketID, kinds, params)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return

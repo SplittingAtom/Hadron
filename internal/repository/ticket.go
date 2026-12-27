@@ -437,14 +437,62 @@ func toStrings[T ~string](values []T) []string {
 	return out
 }
 
-func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+// Count returns how many tickets the filter selects.
+func (r *TicketRepo) Count(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (int, error) {
 	whereClause, args := ticketWhere(projectID, filter)
-
 	var total int
-	err := r.pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM tickets WHERE %s`, whereClause), args...).Scan(&total)
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM tickets WHERE `+whereClause, args...).Scan(&total)
+	return total, err
+}
+
+// Summary counts the tickets the filter selects by status and by label, in
+// one statement so both groupings describe the same set of tickets.
+func (r *TicketRepo) Summary(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (*models.TicketSummary, error) {
+	whereClause, args := ticketWhere(projectID, filter)
+	// A ticket created without labels can hold a JSON null rather than an
+	// empty array, which jsonb_array_elements_text refuses, hence the CASE.
+	rows, err := r.pool.Query(ctx, `
+		WITH selected AS (SELECT id, status, labels FROM tickets WHERE `+whereClause+`)
+		SELECT 'status', status::text, COUNT(*) FROM selected GROUP BY status
+		UNION ALL
+		SELECT 'label', label, COUNT(DISTINCT id)
+		  FROM selected,
+		       jsonb_array_elements_text(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END) AS label
+		 GROUP BY label`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	summary := &models.TicketSummary{
+		ByStatus: map[models.TicketStatus]int{},
+		ByLabel:  map[string]int{},
+	}
+	for _, status := range models.TicketStatuses {
+		summary.ByStatus[status] = 0
+	}
+	for rows.Next() {
+		var group, key string
+		var count int
+		if err := rows.Scan(&group, &key, &count); err != nil {
+			return nil, err
+		}
+		if group == "status" {
+			summary.ByStatus[models.TicketStatus(key)] = count
+			summary.Total += count
+		} else {
+			summary.ByLabel[key] = count
+		}
+	}
+	return summary, rows.Err()
+}
+
+func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+	total, err := r.Count(ctx, projectID, filter)
 	if err != nil {
 		return nil, 0, err
 	}
+	whereClause, args := ticketWhere(projectID, filter)
 
 	orderBy := "created_at"
 	nullable, known := models.TicketSortColumns[filter.Sort]
@@ -622,6 +670,11 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 	if req.SubProjectID != nil {
 		t.SubProjectID = req.SubProjectID
 	}
+	if req.SpecID != nil {
+		t.SpecID = req.SpecID
+	} else if req.DetachSpec {
+		t.SpecID = nil
+	}
 	if req.Title != nil {
 		t.Title = *req.Title
 	}
@@ -667,12 +720,12 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 	err = r.pool.QueryRow(ctx,
 		`UPDATE tickets SET sub_project_id=$1, title=$2, description=$3, acceptance_criteria=$4,
 		 ticket_type=$5, priority=$6, effort=$7, labels=$8, target_branch=$9, repository=$10,
-		 reviewer=$11, review_notes=$12
+		 reviewer=$11, review_notes=$12, spec_id=$15
 		 WHERE id=$13 AND project_id=$14 RETURNING updated_at`,
 		t.SubProjectID, t.Title, t.Description, acJSON,
 		string(t.TicketType), string(t.Priority), effortPtr, labelsJSON, t.TargetBranch, t.Repository,
 		t.Reviewer, t.ReviewNotes,
-		ticketID, projectID,
+		ticketID, projectID, t.SpecID,
 	).Scan(&t.UpdatedAt)
 
 	return t, err
@@ -744,15 +797,6 @@ func (r *TicketRepo) UpdateEvidence(ctx context.Context, projectID, ticketID uui
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
-}
-
-func (r *TicketRepo) UpdateCost(ctx context.Context, projectID, ticketID uuid.UUID, cost models.AgentCost) error {
-	costJSON, _ := json.Marshal(cost)
-	_, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET cost=$1 WHERE id=$2 AND project_id=$3`,
-		costJSON, ticketID, projectID,
-	)
-	return err
 }
 
 func (r *TicketRepo) UpdateCriterion(ctx context.Context, projectID, ticketID uuid.UUID, result models.CriterionResult) error {
@@ -877,6 +921,26 @@ func (r *TicketRepo) SpecDeleted(ctx context.Context, projectID, specID uuid.UUI
 		specID, projectID,
 	).Scan(&deleted)
 	return deleted, err
+}
+
+// SpecRef is what a ticket needs to know about a spec it is filed under.
+type SpecRef struct {
+	Title     string
+	DeletedAt *time.Time
+}
+
+// GetSpecRef returns the title and the delete marker of a spec of the
+// project, or pgx.ErrNoRows when the project has no such spec.
+func (r *TicketRepo) GetSpecRef(ctx context.Context, projectID, specID uuid.UUID) (*SpecRef, error) {
+	ref := &SpecRef{}
+	err := r.pool.QueryRow(ctx,
+		`SELECT title, deleted_at FROM specs WHERE id = $1 AND project_id = $2`,
+		specID, projectID,
+	).Scan(&ref.Title, &ref.DeletedAt)
+	if err != nil {
+		return nil, err
+	}
+	return ref, nil
 }
 
 // Dependency management

@@ -126,6 +126,82 @@ describe("ticket detail", () => {
   });
 });
 
+describe("ticket spec", () => {
+  const specs = {
+    items: [
+      { id: "s-old", title: "Lanes spec" },
+      { id: "s-new", title: "v0.2 spec" },
+    ],
+  };
+
+  // Radix Select needs these of the browser, and jsdom has neither.
+  function stubSelectSupport() {
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.scrollIntoView = () => {};
+  }
+
+  async function choose(option: string) {
+    stubSelectSupport();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const trigger = await screen.findByRole("combobox", { name: "Spec" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: option }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  }
+
+  it("moves a ticket to another spec from the edit form", async () => {
+    const calls = serve({
+      "GET /projects/p/tickets/HDN-1": ticket({ spec_id: "s-old" }),
+      "GET /projects/p/specs": specs,
+    });
+    show("/projects/p/tickets/HDN-1");
+
+    await choose("v0.2 spec");
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ spec_id: "s-new" }),
+    );
+  });
+
+  it("takes a ticket out of its spec", async () => {
+    const calls = serve({
+      "GET /projects/p/tickets/HDN-1": ticket({ spec_id: "s-old" }),
+      "GET /projects/p/specs": specs,
+    });
+    show("/projects/p/tickets/HDN-1");
+
+    await choose("No spec");
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ spec_id: null }),
+    );
+  });
+
+  it("leaves the spec out of a save that did not change it", async () => {
+    const calls = serve({
+      // The ticket's spec is not in the list, as a deleted one is not.
+      "GET /projects/p/tickets/HDN-1": ticket({ spec_id: "s-gone" }),
+      "GET /projects/p/specs": specs,
+    });
+    show("/projects/p/tickets/HDN-1");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect((await screen.findByRole("combobox", { name: "Spec" })).textContent).toContain(
+      "Current spec",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("spec_id");
+  });
+
+  it("offers no spec to choose in a project without specs", async () => {
+    serve({ "GET /projects/p/tickets/HDN-1": ticket({}) });
+    show("/projects/p/tickets/HDN-1");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByRole("button", { name: "Save" });
+    expect(screen.queryByRole("combobox", { name: "Spec" })).toBeNull();
+  });
+});
+
 describe("deleted ticket", () => {
   it("is shown by its link, says it is deleted and offers no change", async () => {
     const calls = serve({
