@@ -22,6 +22,26 @@ const (
 	sumEstimated = `COALESCE(SUM((cost->'estimated'->>'dollars')::numeric), 0)`
 )
 
+// Sums of ticket cost in tokens, in plus out: the total, and the measured and
+// estimated shares that add up to it.
+const (
+	sumTokens          = `COALESCE(SUM(` + tokensOf + `), 0)::bigint`
+	sumMeasuredTokens  = `COALESCE(SUM(` + measuredTokensOf + `), 0)::bigint`
+	sumEstimatedTokens = `COALESCE(SUM(` + estimatedTokensOf + `), 0)::bigint`
+
+	tokensOf          = `COALESCE((cost->>'tokens_in')::numeric, 0) + COALESCE((cost->>'tokens_out')::numeric, 0)`
+	measuredTokensOf  = `COALESCE((cost->'measured'->>'tokens_in')::numeric, 0) + COALESCE((cost->'measured'->>'tokens_out')::numeric, 0)`
+	estimatedTokensOf = `COALESCE((cost->'estimated'->>'tokens_in')::numeric, 0) + COALESCE((cost->'estimated'->>'tokens_out')::numeric, 0)`
+
+	// The six sums a cost total is read as, dollars first.
+	sumCost = sumDollars + `, ` + sumMeasured + `, ` + sumEstimated + `, ` +
+		sumTokens + `, ` + sumMeasuredTokens + `, ` + sumEstimatedTokens
+
+	// Most dollars first; among rows with the same dollars, most tokens first,
+	// so that costs reported as tokens only are still in order.
+	orderByCost = `SUM((cost->>'dollars')::numeric) DESC NULLS LAST, ` + sumTokens + ` DESC`
+)
+
 func NewAnalyticsRepo(pool *pgxpool.Pool) *AnalyticsRepo {
 	return &AnalyticsRepo{pool: pool}
 }
@@ -66,10 +86,11 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 
 	// Total cost
 	err = r.pool.QueryRow(ctx,
-		`SELECT `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`
+		`SELECT `+sumCost+`
 		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL`,
 		projectID,
-	).Scan(&o.TotalCost, &o.TotalCostSplit.Measured, &o.TotalCostSplit.Estimated)
+	).Scan(&o.TotalCost, &o.TotalCostSplit.Measured, &o.TotalCostSplit.Estimated,
+		&o.TotalTokens, &o.TotalTokensSplit.Measured, &o.TotalTokensSplit.Estimated)
 	if err != nil {
 		return nil, err
 	}
@@ -77,10 +98,11 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	// Weekly cost (last 7 days)
 	weekAgo := time.Now().AddDate(0, 0, -7)
 	err = r.pool.QueryRow(ctx,
-		`SELECT `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`
+		`SELECT `+sumCost+`
 		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL AND updated_at >= $2`,
 		projectID, weekAgo,
-	).Scan(&o.WeeklyCost, &o.WeeklyCostSplit.Measured, &o.WeeklyCostSplit.Estimated)
+	).Scan(&o.WeeklyCost, &o.WeeklyCostSplit.Measured, &o.WeeklyCostSplit.Estimated,
+		&o.WeeklyTokens, &o.WeeklyTokensSplit.Measured, &o.WeeklyTokensSplit.Estimated)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +126,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 
 	// Total cost by ticket type
 	totalCostRows, err := r.pool.Query(ctx,
-		`SELECT ticket_type::text, `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
+		`SELECT ticket_type::text, `+sumCost+`, COUNT(*)
 		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL
 		 GROUP BY ticket_type ORDER BY ticket_type`,
 		projectID,
@@ -115,7 +137,8 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	defer totalCostRows.Close()
 	for totalCostRows.Next() {
 		var b models.CostBreakdown
-		if err := totalCostRows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated, &b.Count); err != nil {
+		if err := totalCostRows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated,
+			&b.Tokens, &b.MeasuredTokens, &b.EstimatedTokens, &b.Count); err != nil {
 			return nil, err
 		}
 		o.TotalCostByType = append(o.TotalCostByType, b)
@@ -123,7 +146,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 
 	// Weekly cost by ticket type
 	weeklyCostRows, err := r.pool.Query(ctx,
-		`SELECT ticket_type::text, `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
+		`SELECT ticket_type::text, `+sumCost+`, COUNT(*)
 		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL AND updated_at >= $2
 		 GROUP BY ticket_type ORDER BY ticket_type`,
 		projectID, weekAgo,
@@ -134,7 +157,8 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	defer weeklyCostRows.Close()
 	for weeklyCostRows.Next() {
 		var b models.CostBreakdown
-		if err := weeklyCostRows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated, &b.Count); err != nil {
+		if err := weeklyCostRows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated,
+			&b.Tokens, &b.MeasuredTokens, &b.EstimatedTokens, &b.Count); err != nil {
 			return nil, err
 		}
 		o.WeeklyCostByType = append(o.WeeklyCostByType, b)
@@ -145,7 +169,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	now := time.Now()
 	startDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
 	dayRows, err := r.pool.Query(ctx,
-		`SELECT updated_at::date AS day, COALESCE(SUM((cost->>'dollars')::numeric), 0)
+		`SELECT updated_at::date AS day, `+sumDollars+`, `+sumTokens+`
 		 FROM tickets
 		 WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL AND updated_at >= $2
 		 GROUP BY day`,
@@ -155,21 +179,23 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 		return nil, err
 	}
 	defer dayRows.Close()
-	byDay := make(map[string]float64)
+	byDay := make(map[string]models.DailyCostPoint)
 	for dayRows.Next() {
 		var day time.Time
-		var dollars float64
-		if err := dayRows.Scan(&day, &dollars); err != nil {
+		var p models.DailyCostPoint
+		if err := dayRows.Scan(&day, &p.Dollars, &p.Tokens); err != nil {
 			return nil, err
 		}
-		byDay[day.Format("2006-01-02")] = dollars
+		byDay[day.Format("2006-01-02")] = p
 	}
 	if err := dayRows.Err(); err != nil {
 		return nil, err
 	}
 	for i := 0; i < 7; i++ {
 		d := startDay.AddDate(0, 0, i).Format("2006-01-02")
-		o.WeeklyCostByDay = append(o.WeeklyCostByDay, models.DailyCostPoint{Date: d, Dollars: byDay[d]})
+		p := byDay[d]
+		p.Date = d
+		o.WeeklyCostByDay = append(o.WeeklyCostByDay, p)
 	}
 
 	return o, nil
@@ -210,9 +236,9 @@ func (r *AnalyticsRepo) GetVelocity(ctx context.Context, projectID uuid.UUID, da
 
 func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT ticket_type::text, `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
+		`SELECT ticket_type::text, `+sumCost+`, COUNT(*)
 		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL
-		 GROUP BY ticket_type ORDER BY SUM((cost->>'dollars')::numeric) DESC NULLS LAST`,
+		 GROUP BY ticket_type ORDER BY `+orderByCost,
 		projectID,
 	)
 	if err != nil {
@@ -223,7 +249,8 @@ func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) 
 	var result []models.CostBreakdown
 	for rows.Next() {
 		var b models.CostBreakdown
-		if err := rows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated, &b.Count); err != nil {
+		if err := rows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated,
+			&b.Tokens, &b.MeasuredTokens, &b.EstimatedTokens, &b.Count); err != nil {
 			return nil, err
 		}
 		result = append(result, b)
@@ -233,9 +260,9 @@ func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) 
 
 func (r *AnalyticsRepo) GetCostByAgent(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT COALESCE(assigned_to, 'unassigned'), `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
+		`SELECT COALESCE(assigned_to, 'unassigned'), `+sumCost+`, COUNT(*)
 		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL
-		 GROUP BY assigned_to ORDER BY SUM((cost->>'dollars')::numeric) DESC NULLS LAST`,
+		 GROUP BY assigned_to ORDER BY `+orderByCost,
 		projectID,
 	)
 	if err != nil {
@@ -246,7 +273,8 @@ func (r *AnalyticsRepo) GetCostByAgent(ctx context.Context, projectID uuid.UUID)
 	var result []models.CostBreakdown
 	for rows.Next() {
 		var b models.CostBreakdown
-		if err := rows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated, &b.Count); err != nil {
+		if err := rows.Scan(&b.Label, &b.Dollars, &b.Measured, &b.Estimated,
+			&b.Tokens, &b.MeasuredTokens, &b.EstimatedTokens, &b.Count); err != nil {
 			return nil, err
 		}
 		result = append(result, b)
@@ -262,7 +290,7 @@ func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) 
 			assigned_to,
 			COUNT(*) FILTER (WHERE status != 'cancelled'),
 			COUNT(*) FILTER (WHERE status = 'done'),
-			`+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`,
+			`+sumCost+`,
 			MIN(completed_at) FILTER (WHERE status = 'done'),
 			MAX(completed_at) FILTER (WHERE status = 'done')
 		 FROM tickets
@@ -278,7 +306,8 @@ func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) 
 	var result []models.AgentStats
 	for rows.Next() {
 		var a models.AgentStats
-		if err := rows.Scan(&a.Agent, &a.Total, &a.Done, &a.TotalCost, &a.CostSplit.Measured, &a.CostSplit.Estimated, &a.FirstDone, &a.LastDone); err != nil {
+		if err := rows.Scan(&a.Agent, &a.Total, &a.Done, &a.TotalCost, &a.CostSplit.Measured, &a.CostSplit.Estimated,
+			&a.TotalTokens, &a.TokensSplit.Measured, &a.TokensSplit.Estimated, &a.FirstDone, &a.LastDone); err != nil {
 			return nil, err
 		}
 		if a.Total > 0 {

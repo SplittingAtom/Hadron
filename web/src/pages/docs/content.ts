@@ -397,7 +397,7 @@ The top of the page shows summary metrics:
 | **Total Tickets** | All tickets in the project |
 | **Active Specs** | Specs in \`approved\` or \`in_progress\` status |
 | **Active Agents** | Agents with \`in_progress\` tickets |
-| **Total Cost** | Sum of all reported costs, shown split into measured and estimated |
+| **Total Cost** | Sum of all reported costs, in dollars and in tokens, shown split into measured and estimated |
 | **Weekly Cost** | Cost in the last 7 days |
 
 ## Velocity
@@ -407,6 +407,8 @@ The velocity chart shows the number of tickets completed per day over the select
 ## Cost Breakdown
 
 Cost reports add up: each report is added to the ticket's total, so an agent reports what it spent since its last report. A report counts as measured only when it says so (\`"estimated": false\`, or \`--measured\` in the CLI); any other counts as an estimate. Every total is shown split into the two, and figures recorded before Hadron told them apart count as estimated.
+
+A cost has dollars and tokens (tokens in plus tokens out), and both are shown: \`$4.10 · 302k tokens\`. An agent that reports tokens only leaves the dollars at zero, and its cost is shown as tokens alone.
 
 Two cost views are available:
 
