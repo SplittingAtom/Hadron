@@ -3,16 +3,36 @@ import type {
   ApiKey,
   ApiKeyCreateRequest,
   ApiKeyWithSecret,
+  CostReportRequest,
+  CriterionReportRequest,
+  LogAppendRequest,
+  NotesRequest,
   Project,
   ProjectCreateRequest,
   ProjectCreateResponse,
+  ProjectUpdateRequest,
   Spec,
+  SpecCreateRequest,
+  SpecListParams,
+  SpecStatus,
+  SpecTransitionRequest,
+  SpecUpdateRequest,
   SubProject,
+  SubProjectCreateRequest,
+  SubProjectUpdateRequest,
   Suggestion,
+  SuggestionCreateRequest,
+  SuggestionStatusRequest,
   Ticket,
-  TicketUpdate,
+  TicketCreateRequest,
+  TicketDependencyRequest,
+  TicketFilterParams,
+  TicketListParams,
+  TicketStatus,
+  TicketSummary,
+  TicketTransitionRequest,
+  TicketUpdateRequest,
   ExecutionLogEntry,
-  LogKind,
   AnalyticsSummary,
   ActivityFeed,
 } from "./types";
@@ -91,19 +111,48 @@ async function requestPaginated<T>(path: string, options: RequestInit = {}): Pro
   return resp.data;
 }
 
+// A query string from the parameters that are set. Every params type is a
+// set of optional strings, so a parameter the server does not take cannot be
+// passed here without a type error at the caller.
+function queryString(params?: object): string {
+  const set = Object.entries(params ?? {}).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  );
+  return set.length > 0 ? "?" + new URLSearchParams(set).toString() : "";
+}
+
+// A request body. The type parameter is the endpoint's request type, so the
+// body is checked against what the server accepts where it is built.
+function json<B>(body: B): string {
+  return JSON.stringify(body);
+}
+
+// Every item of a list endpoint. A list answers with one page, 50 items
+// unless per_page says otherwise and never more than MAX_PER_PAGE, so a whole
+// list is read a page at a time.
+async function requestAll<T>(path: string, params?: object): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 1; ; page++) {
+    const qs = queryString({ ...params, per_page: String(MAX_PER_PAGE), page: String(page) });
+    const data = await requestPaginated<T>(`${path}${qs}`);
+    all.push(...data.items);
+    if (data.items.length === 0 || page >= (data.pagination?.pages ?? 1)) return all;
+  }
+}
+
 // Projects
 export const projects = {
-  list: () => requestList<Project>("/projects"),
+  list: () => requestAll<Project>("/projects"),
   get: (slug: string) => request<Project>(`/projects/${slug}`),
   create: (data: ProjectCreateRequest) =>
     request<ProjectCreateResponse>("/projects", {
       method: "POST",
-      body: JSON.stringify(data),
+      body: json<ProjectCreateRequest>(data),
     }),
-  update: (slug: string, data: Partial<Project>) =>
+  update: (slug: string, data: ProjectUpdateRequest) =>
     request<Project>(`/projects/${slug}`, {
       method: "PATCH",
-      body: JSON.stringify(data),
+      body: json<ProjectUpdateRequest>(data),
     }),
   delete: (slug: string) =>
     request<void>(`/projects/${slug}`, { method: "DELETE" }),
@@ -111,7 +160,7 @@ export const projects = {
   createKey: (slug: string, data: ApiKeyCreateRequest) =>
     request<ApiKeyWithSecret>(`/projects/${slug}/keys`, {
       method: "POST",
-      body: JSON.stringify(data),
+      body: json<ApiKeyCreateRequest>(data),
     }),
   rotateKey: (slug: string, keyId: string) =>
     request<ApiKeyWithSecret>(`/projects/${slug}/keys/${keyId}/rotate`, {
@@ -124,18 +173,18 @@ export const projects = {
 // Sub-projects
 export const subProjects = {
   list: (slug: string) =>
-    requestList<SubProject>(`/projects/${slug}/sub-projects`),
+    requestAll<SubProject>(`/projects/${slug}/sub-projects`),
   get: (slug: string, subSlug: string) =>
     request<SubProject>(`/projects/${slug}/sub-projects/${subSlug}`),
-  create: (slug: string, data: Partial<SubProject>) =>
+  create: (slug: string, data: SubProjectCreateRequest) =>
     request<SubProject>(`/projects/${slug}/sub-projects`, {
       method: "POST",
-      body: JSON.stringify(data),
+      body: json<SubProjectCreateRequest>(data),
     }),
-  update: (slug: string, subSlug: string, data: Partial<SubProject>) =>
+  update: (slug: string, subSlug: string, data: SubProjectUpdateRequest) =>
     request<SubProject>(`/projects/${slug}/sub-projects/${subSlug}`, {
       method: "PATCH",
-      body: JSON.stringify(data),
+      body: json<SubProjectUpdateRequest>(data),
     }),
   delete: (slug: string, subSlug: string) =>
     request<void>(`/projects/${slug}/sub-projects/${subSlug}`, {
@@ -145,29 +194,28 @@ export const subProjects = {
 
 // Specs
 export const specs = {
-  list: (slug: string, params?: Record<string, string>) => {
-    const qs = params ? "?" + new URLSearchParams(params).toString() : "";
-    return requestList<Spec>(`/projects/${slug}/specs${qs}`);
-  },
+  // Every spec the filter selects, however many pages that takes.
+  listAll: (slug: string, params?: SpecListParams) =>
+    requestAll<Spec>(`/projects/${slug}/specs`, params),
   get: (slug: string, specId: string) =>
     request<Spec>(`/projects/${slug}/specs/${specId}`),
-  create: (slug: string, data: Partial<Spec>) =>
+  create: (slug: string, data: SpecCreateRequest) =>
     request<Spec>(`/projects/${slug}/specs`, {
       method: "POST",
-      body: JSON.stringify(data),
+      body: json<SpecCreateRequest>(data),
     }),
-  update: (slug: string, specId: string, data: Partial<Spec>) =>
+  update: (slug: string, specId: string, data: SpecUpdateRequest) =>
     request<Spec>(`/projects/${slug}/specs/${specId}`, {
       method: "PATCH",
-      body: JSON.stringify(data),
+      body: json<SpecUpdateRequest>(data),
     }),
   delete: (slug: string, specId: string) =>
     request<void>(`/projects/${slug}/specs/${specId}`, { method: "DELETE" }),
   // The server refuses a transition to "approved" without approvedBy.
-  transition: (slug: string, specId: string, status: string, approvedBy?: string) =>
+  transition: (slug: string, specId: string, status: SpecStatus, approvedBy?: string) =>
     request<Spec>(`/projects/${slug}/specs/${specId}/transition`, {
       method: "POST",
-      body: JSON.stringify(approvedBy ? { status, approved_by: approvedBy } : { status }),
+      body: json<SpecTransitionRequest>(approvedBy ? { status, approved_by: approvedBy } : { status }),
     }),
   listTickets: (slug: string, specId: string) =>
     request<Ticket[]>(`/projects/${slug}/specs/${specId}/tickets`),
@@ -175,55 +223,48 @@ export const specs = {
 
 // Tickets
 export const tickets = {
-  list: (slug: string, params?: Record<string, string>) => {
-    const qs = params ? "?" + new URLSearchParams(params).toString() : "";
-    return requestList<Ticket>(`/projects/${slug}/tickets${qs}`);
-  },
-  listPaginated: (slug: string, params?: Record<string, string>) => {
-    const qs = params ? "?" + new URLSearchParams(params).toString() : "";
-    return requestPaginated<Ticket>(`/projects/${slug}/tickets${qs}`);
-  },
-  // Every ticket the filters select. The server refuses a per_page above
-  // MAX_PER_PAGE, so a whole list is read a page at a time.
-  listAll: async (slug: string, params?: Record<string, string>) => {
-    const all: Ticket[] = [];
-    for (let page = 1; ; page++) {
-      const data = await tickets.listPaginated(slug, {
-        ...params,
-        per_page: String(MAX_PER_PAGE),
-        page: String(page),
-      });
-      all.push(...data.items);
-      if (data.items.length === 0 || page >= (data.pagination?.pages ?? 1)) return all;
-    }
-  },
+  // One page of the tickets the filters select: 50 unless per_page says
+  // otherwise.
+  list: (slug: string, params?: TicketListParams) =>
+    requestList<Ticket>(`/projects/${slug}/tickets${queryString(params)}`),
+  listPaginated: (slug: string, params?: TicketListParams) =>
+    requestPaginated<Ticket>(`/projects/${slug}/tickets${queryString(params)}`),
+  // Every ticket the filters select, however many pages that takes.
+  listAll: (slug: string, params?: TicketFilterParams) =>
+    requestAll<Ticket>(`/projects/${slug}/tickets`, params),
+  // How many tickets the filters select, by status and by label, without
+  // reading the tickets.
+  summary: (slug: string, params?: TicketFilterParams) =>
+    request<TicketSummary>(`/projects/${slug}/tickets/summary${queryString(params)}`),
   get: (slug: string, ticketId: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}`),
-  create: (slug: string, data: Partial<Ticket>) =>
+  create: (slug: string, data: TicketCreateRequest) =>
     request<Ticket>(`/projects/${slug}/tickets`, {
       method: "POST",
-      body: JSON.stringify(data),
+      body: json<TicketCreateRequest>(data),
     }),
-  update: (slug: string, ticketId: string, data: TicketUpdate) =>
+  update: (slug: string, ticketId: string, data: TicketUpdateRequest) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}`, {
       method: "PATCH",
-      body: JSON.stringify(data),
+      body: json<TicketUpdateRequest>(data),
     }),
   delete: (slug: string, ticketId: string) =>
     request<void>(`/projects/${slug}/tickets/${ticketId}`, {
       method: "DELETE",
     }),
   // reason is required by the server when the new status is cancelled.
-  transition: (slug: string, ticketId: string, status: string, reason?: string) =>
+  transition: (slug: string, ticketId: string, status: TicketStatus, reason?: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/transition`, {
       method: "POST",
-      body: JSON.stringify(reason ? { status, reason } : { status }),
+      body: json<TicketTransitionRequest>(reason ? { status, reason } : { status }),
     }),
   // other is a display id or a UUID; the server answers with the ticket.
   addDependency: (slug: string, ticketId: string, direction: "blocked_by" | "blocks", other: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/dependencies`, {
       method: "POST",
-      body: JSON.stringify({ [direction]: [other] }),
+      body: json<TicketDependencyRequest>(
+        direction === "blocks" ? { blocks: [other] } : { blocked_by: [other] },
+      ),
     }),
   removeDependency: (slug: string, ticketId: string, direction: "blocked_by" | "blocks", other: string) =>
     request<Ticket>(
@@ -232,30 +273,30 @@ export const tickets = {
     ),
   next: (slug: string) =>
     request<Ticket>(`/projects/${slug}/tickets/next`),
-  reportCost: (slug: string, ticketId: string, cost: { tokens_in: number; tokens_out: number; dollars: number; model?: string; estimated?: boolean }) =>
+  reportCost: (slug: string, ticketId: string, cost: CostReportRequest) =>
     request<{ status: string; cost: AgentCost }>(`/projects/${slug}/tickets/${ticketId}/cost`, {
       method: "POST",
-      body: JSON.stringify(cost),
+      body: json<CostReportRequest>(cost),
     }),
   postNotes: (slug: string, ticketId: string, notes: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/notes`, {
       method: "POST",
-      body: JSON.stringify({ notes }),
+      body: json<NotesRequest>({ notes }),
     }),
   reportCriterion: (slug: string, ticketId: string, criterionId: string, passed: boolean, notes?: string) =>
     request<Ticket>(
       `/projects/${slug}/tickets/${ticketId}/criteria/${criterionId}`,
       {
         method: "POST",
-        body: JSON.stringify({ passed, notes }),
+        body: json<CriterionReportRequest>({ passed, notes }),
       },
     ),
   getLog: (slug: string, ticketId: string) =>
     requestList<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`),
-  appendLog: (slug: string, ticketId: string, entry: { event_type: string; kind?: LogKind; message: string; metadata?: Record<string, unknown> }) =>
+  appendLog: (slug: string, ticketId: string, entry: LogAppendRequest) =>
     request<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`, {
       method: "POST",
-      body: JSON.stringify(entry),
+      body: json<LogAppendRequest>(entry),
     }),
 };
 
@@ -289,19 +330,18 @@ export const onboarding = {
 
 // Suggestions
 export const suggestions = {
-  list: (params?: Record<string, string>) => {
-    const qs = params ? "?" + new URLSearchParams(params).toString() : "";
-    return requestPaginated<Suggestion>(`/suggestions${qs}`);
-  },
-  create: (data: { project_slug: string; body: string; author?: string }) =>
+  // One page of suggestions, 50 unless per_page says otherwise.
+  list: (params?: { status?: Suggestion["status"]; page?: string; per_page?: string }) =>
+    requestPaginated<Suggestion>(`/suggestions${queryString(params)}`),
+  create: (data: SuggestionCreateRequest) =>
     request<Suggestion>("/suggestions", {
       method: "POST",
-      body: JSON.stringify(data),
+      body: json<SuggestionCreateRequest>(data),
     }),
-  updateStatus: (id: string, status: string) =>
+  updateStatus: (id: string, status: Suggestion["status"]) =>
     request<{ status: string }>(`/suggestions?id=${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: json<SuggestionStatusRequest>({ status }),
     }),
 };
 

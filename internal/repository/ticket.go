@@ -653,6 +653,8 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 
 	if req.SubProjectID != nil {
 		t.SubProjectID = req.SubProjectID
+	} else if req.DetachSubProject {
+		t.SubProjectID = nil
 	}
 	if req.SpecID != nil {
 		t.SpecID = req.SpecID

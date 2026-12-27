@@ -121,7 +121,7 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/count | Every filter of GET /tickets | {count} |
 | GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
-| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
+| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |

@@ -39,7 +39,7 @@ export type SpecStatus = "draft" | "review" | "approved" | "in_progress" | "comp
 export interface AcceptanceCriterion {
   id: string;
   description: string;
-  category?: string;
+  passed?: boolean;
 }
 
 export interface Spec {
@@ -147,10 +147,6 @@ export interface TicketReference {
   // True when the ticket referred to has been deleted.
   deleted?: boolean;
 }
-
-// What PATCH /tickets/{id} takes: the fields to change. A spec_id moves the
-// ticket to that spec, and null takes it out of its spec.
-export type TicketUpdate = Omit<Partial<Ticket>, "spec_id"> & { spec_id?: string | null };
 
 export interface Ticket {
   id: string;
@@ -353,6 +349,17 @@ export interface Suggestion {
   updated_at: string;
 }
 
+// Request bodies and query strings.
+//
+// The server refuses a body field or a query parameter it does not know, so
+// each type below lists exactly what one endpoint takes and nothing else: it
+// mirrors the Go request struct named beside it (internal/models), and an
+// object literal with any other field does not compile. That check is made
+// for a literal only: build a body field by field, and do not pass a record
+// read from the server back as one. The types are written by hand; when a
+// struct changes, its type here changes with it.
+
+// CreateProjectRequest.
 export interface ProjectCreateRequest {
   name: string;
   slug: string;
@@ -360,6 +367,227 @@ export interface ProjectCreateRequest {
   description?: string;
   repository?: string;
   default_branch?: string;
+  settings?: ProjectSettings;
+}
+
+// UpdateProjectRequest: only the fields sent change.
+export interface ProjectUpdateRequest {
+  name?: string;
+  code?: string;
+  description?: string;
+  repository?: string;
+  default_branch?: string;
+  settings?: ProjectSettings;
+}
+
+// CreateSubProjectRequest.
+export interface SubProjectCreateRequest {
+  name: string;
+  slug: string;
+  description?: string;
+  path?: string;
+}
+
+// UpdateSubProjectRequest. A sub-project's slug does not change.
+export interface SubProjectUpdateRequest {
+  name?: string;
+  description?: string;
+  path?: string;
+}
+
+// CreateSpecRequest.
+export interface SpecCreateRequest {
+  sub_project_id?: string;
+  title: string;
+  description: string;
+  goals?: string[];
+  architecture?: string;
+  constraints?: string[];
+  acceptance_criteria?: AcceptanceCriterion[];
+  author: string;
+  reviewers?: string[];
+}
+
+// UpdateSpecRequest. The status changes through a transition.
+export interface SpecUpdateRequest {
+  title?: string;
+  description?: string;
+  goals?: string[];
+  architecture?: string;
+  constraints?: string[];
+  acceptance_criteria?: AcceptanceCriterion[];
+  reviewers?: string[];
+}
+
+// TransitionSpecRequest. approved_by is required to approve.
+export interface SpecTransitionRequest {
+  status: SpecStatus;
+  approved_by?: string;
+}
+
+// The query of GET /specs, without the paging.
+export interface SpecListParams {
+  status?: SpecStatus;
+}
+
+// LinkTicketRequest. ticket_id is a UUID or a display id.
+export interface TicketLinkRequest {
+  ticket_id: string;
+  link_type: TicketLinkType;
+}
+
+// CreateTicketRequest. parent_ticket_id, blocks, blocked_by and the links name
+// tickets by UUID or display id.
+export interface TicketCreateRequest {
+  sub_project_id?: string;
+  spec_id?: string;
+  parent_ticket_id?: string;
+  title: string;
+  description: string;
+  acceptance_criteria?: AcceptanceCriterion[];
+  ticket_type?: TicketType;
+  priority?: PriorityLevel;
+  effort?: EffortLevel;
+  labels?: string[];
+  target_branch?: string;
+  repository?: string;
+  status?: "backlog" | "ready";
+  blocks?: string[];
+  blocked_by?: string[];
+  links?: TicketLinkRequest[];
+  idempotency_key?: string;
+}
+
+// UpdateTicketRequest: only the fields sent change. A spec_id or a
+// sub_project_id moves the ticket there, and null takes it out. The status is
+// not here: it changes through a transition.
+export interface TicketUpdateRequest {
+  sub_project_id?: string | null;
+  spec_id?: string | null;
+  title?: string;
+  description?: string;
+  acceptance_criteria?: AcceptanceCriterion[];
+  ticket_type?: TicketType;
+  priority?: PriorityLevel;
+  effort?: EffortLevel;
+  labels?: string[];
+  target_branch?: string;
+  repository?: string;
+  reviewer?: string;
+  review_notes?: string;
+}
+
+// TransitionTicketRequest. reason is required to cancel.
+export interface TicketTransitionRequest {
+  status: TicketStatus;
+  reason?: string;
+  agent_id?: string;
+}
+
+// DependencyRequest: tickets by UUID or display id.
+export interface TicketDependencyRequest {
+  blocked_by?: string[];
+  blocks?: string[];
+}
+
+// CompleteTicketRequest.
+export interface TicketCompleteRequest {
+  summary: string;
+  branch?: string;
+  pr_url?: string;
+  commit_sha?: string;
+  verification?: string;
+}
+
+// ReportCostRequest: what was spent since the last report. A report that
+// does not say "estimated": false counts as an estimate.
+export interface CostReportRequest {
+  tokens_in: number;
+  tokens_out: number;
+  dollars: number;
+  model?: string;
+  estimated?: boolean;
+}
+
+// ReportCriterionRequest.
+export interface CriterionReportRequest {
+  passed: boolean;
+  notes?: string;
+}
+
+// PostNotesRequest.
+export interface NotesRequest {
+  notes: string;
+}
+
+// AppendLogRequest.
+export interface LogAppendRequest {
+  event_type: string;
+  kind?: LogKind;
+  message: string;
+  metadata?: Record<string, unknown>;
+}
+
+// CreateSuggestionRequest.
+export interface SuggestionCreateRequest {
+  project_slug: string;
+  body: string;
+  author?: string;
+}
+
+// The body of PATCH /suggestions.
+export interface SuggestionStatusRequest {
+  status: Suggestion["status"];
+}
+
+// The filters and the sort of GET /tickets, /tickets/count and
+// /tickets/summary (ticketFilterParams in internal/api/handlers). status,
+// type, ticket_type, priority and label take a comma-separated list.
+export interface TicketFilterParams {
+  status?: string;
+  type?: string;
+  ticket_type?: string;
+  priority?: string;
+  spec_id?: string;
+  sub_project_id?: string;
+  assigned_to?: string;
+  label?: string;
+  search?: string;
+  q?: string;
+  created_after?: string;
+  created_before?: string;
+  closed_after?: string;
+  closed_before?: string;
+  updated_after?: string;
+  sort?: TicketSortColumn;
+  order?: "asc" | "desc";
+}
+
+export type TicketSortColumn =
+  | "created_at"
+  | "updated_at"
+  | "closed_at"
+  | "started_at"
+  | "completed_at"
+  | "priority"
+  | "status"
+  | "ticket_type"
+  | "display_id"
+  | "title";
+
+// The query of GET /tickets: the filters and one page. per_page is at most
+// 200 and is 50 when left out.
+export interface TicketListParams extends TicketFilterParams {
+  page?: string;
+  per_page?: string;
+}
+
+// The answer of GET /tickets/summary: the tickets a filter selects, counted.
+// by_status has every status, zero included.
+export interface TicketSummary {
+  total: number;
+  by_status: Record<TicketStatus, number>;
+  by_label: Record<string, number>;
 }
 
 export interface ProjectCreateResponse {
@@ -388,8 +616,10 @@ export interface ApiKeyWithSecret extends ApiKey {
   api_key: string;
 }
 
+// CreateAPIKeyRequest. role is agent unless an owner key asks for owner.
 export interface ApiKeyCreateRequest {
   name: string;
+  role?: ApiKeyRole;
   agent_id?: string;
   expires_at?: string;
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSuggestions, useUpdateSuggestionStatus } from "@/hooks/use-suggestions";
+import type { Suggestion } from "@/lib/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ import { ErrorMessage } from "@/components/shared/error-message";
 import { Atom, Lightbulb, Check, X } from "lucide-react";
 
 export function SuggestionsPage() {
-  const [statusFilter, setStatusFilter] = useState("open");
+  const [statusFilter, setStatusFilter] = useState<Suggestion["status"] | "all">("open");
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data, isLoading, error, refetch } = useSuggestions(params);
   const updateStatus = useUpdateSuggestionStatus();
@@ -62,7 +63,7 @@ export function SuggestionsPage() {
             <h1 className="text-xl font-bold">Suggestions</h1>
           </div>
         </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
+        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as Suggestion["status"] | "all")}>
           <SelectTrigger className="w-36">
             <SelectValue />
           </SelectTrigger>

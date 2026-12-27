@@ -15,7 +15,8 @@ export default defineConfig({
       // Every source file is reported, tested or not, so CI can measure the
       // coverage of new code. components/ui is vendored shadcn output.
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/components/ui/**", "src/**/*.test.{ts,tsx}", "src/main.tsx"],
+      // src/test holds helpers that only the tests run.
+      exclude: ["src/components/ui/**", "src/**/*.test.{ts,tsx}", "src/test/**", "src/main.tsx"],
     },
   },
 })

@@ -52,6 +52,19 @@ change below.
   - 500 responses carry a fixed message. The cause, which could include database text, is in
     the server log with the request id.
 
+### Fixed
+
+- **The web UI no longer stops at the first 50 of a list** (HDN-91). The board shows every
+  ticket in a status it has a column for, the project activity page shows the 50 tickets
+  changed most recently out of all of them (it chose among the 50 created last), and the spec and
+  sub-project pickers and lists hold every spec and sub-project. The board now says how many
+  blocked and changes-requested tickets it leaves out, as it did for cancelled ones.
+- **A ticket can be taken out of its sub-project** (HDN-91). `PATCH /tickets/{id}` with
+  `"sub_project_id": null` clears it, as `"spec_id": null` clears the spec; leaving the field
+  out changes nothing. Before, there was no way to clear it, and choosing "No sub-project" in
+  the web UI saved without changing anything.
+- A save the server refuses is now shown on the ticket's edit form (HDN-91).
+
 ### Removed
 
 - **Ticket fields `review_status`, `tests_passed` and `git_issue_url`** (HDN-61, requirement F7

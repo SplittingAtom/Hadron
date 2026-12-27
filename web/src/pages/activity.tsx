@@ -6,23 +6,19 @@ import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { Activity as ActivityIcon, Bot } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import type { Ticket } from "@/lib/types";
+import type { Ticket, TicketListParams } from "@/lib/types";
+
+// The feed is the tickets changed most recently. The server sorts and cuts
+// the list, so the page reads one page however many tickets the project has.
+const feedParams: TicketListParams = { sort: "updated_at", order: "desc", per_page: "50" };
 
 export function ActivityPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { data: allTickets, isLoading } = useTickets(slug!);
+  const { data: feedTickets, isLoading } = useTickets(slug!, feedParams);
 
   if (isLoading) return <p className="text-muted-foreground">Loading activity...</p>;
 
-  const ticketList = allTickets ?? [];
-
-  // Build a feed from ticket state: recently updated tickets sorted by time
-  const feed = [...ticketList]
-    .sort(
-      (a, b) =>
-        new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
-    )
-    .slice(0, 50);
+  const feed = feedTickets ?? [];
 
   return (
     <div className="space-y-4">
