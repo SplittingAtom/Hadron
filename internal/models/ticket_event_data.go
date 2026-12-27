@@ -42,12 +42,17 @@ const (
 // CIResults lists every CI result.
 var CIResults = []CIResult{CIResultPass, CIResultFail}
 
-// CIData is the data of a ci event. Attempt counts the ticket's CI runs from
-// 1; two reports of the same attempt are one event.
+// CIData is the data of a ci event. Attempt counts the CI runs of a pull
+// request from 1; two reports of the same attempt of the same pull request
+// are one event. PRNumber is the pull request the run was on: left out, the
+// server fills it with the pull request the ticket opened last before the
+// run (TicketEventService.fillPullRequest), and a ticket with no pr_opened
+// event has none, so that its attempts count for the ticket.
 type CIData struct {
-	Result  CIResult `json:"result" openapi:"required"`
-	Minutes *float64 `json:"minutes,omitempty" min:"0"`
-	Attempt int      `json:"attempt,omitempty" min:"1"`
+	Result   CIResult `json:"result" openapi:"required"`
+	Minutes  *float64 `json:"minutes,omitempty" min:"0"`
+	Attempt  int      `json:"attempt,omitempty" min:"1"`
+	PRNumber int      `json:"pr_number,omitempty" min:"1"`
 }
 
 // ReviewVerdict is what a review concluded.
@@ -74,9 +79,12 @@ type ReviewData struct {
 }
 
 // FixRoundData is the data of a fix_round event. Round counts from 1.
+// PRNumber is the pull request the fixes were pushed to, filled by the server
+// as for a ci event when it is left out. A fix_round is never a duplicate.
 type FixRoundData struct {
-	Round  int    `json:"round" openapi:"required" min:"1"`
-	Reason string `json:"reason,omitempty"`
+	Round    int    `json:"round" openapi:"required" min:"1"`
+	Reason   string `json:"reason,omitempty"`
+	PRNumber int    `json:"pr_number,omitempty" min:"1"`
 }
 
 // MergeQueuedData is the data of a merge_queued event.

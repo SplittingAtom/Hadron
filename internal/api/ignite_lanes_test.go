@@ -61,8 +61,8 @@ func (f *laneFixture) writeCalls(closesOnMerge bool) []string {
 	}
 	return []string{
 		"Write calls (REST | CLI); {ticket} and {wave} are display ids, {run} a run's id from its line, {deploy} the id a deploy's start answers with, or its wave; other values are examples:",
-		"- Milestone event (run_id optional; types and data, * required: pr_opened pr_number* pr_url* branch; ci result* minutes attempt; " +
-			"review run_id verdict* fix_now follow_up dropped; fix_round round* reason; merge_queued pr_number*; merge_dropped reason*; merged pr_number* commit_sha*; " +
+		"- Milestone event (run_id optional; types and data, * required: pr_opened pr_number* pr_url* branch; ci result* minutes attempt pr_number; " +
+			"review run_id verdict* fix_now follow_up dropped; fix_round round* reason pr_number; merge_queued pr_number*; merge_dropped reason*; merged pr_number* commit_sha*; " +
 			"flaky_test test* ticket; deployed deploy_id* environment version commit_sha; a deploy record writes deployed itself): " +
 			"POST " + f.base + `/tickets/{ticket}/events {"type":"merged","data":{"pr_number":65,"commit_sha":"abc1234"},"run_id":"{run}"} | ` +
 			"hadron event {ticket} merged pr_number=65 commit_sha=abc1234 --run={run}",

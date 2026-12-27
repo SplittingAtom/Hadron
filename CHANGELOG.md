@@ -753,6 +753,21 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     After a change to a route, a query parameter, a request struct or the transitions,
     `HADRON_UPDATE_WEB=1 go test ./internal/models ./internal/api -run TestWeb` writes both
     files again.
+- **A ticket's second pull request records its own CI runs** (HDN-103). A `ci` event was the
+  same event as another with the same `attempt`, so `ci result=pass minutes=7 attempt=1` on a
+  ticket's second pull request was answered "already recorded" and nothing was stored. `ci` and
+  `fix_round` now take an optional `pr_number`, and a `ci` event is the same event only for the
+  same attempt of the same pull request. A client that does not send it changes nothing: the
+  server fills `pr_number` from the ticket's newest `pr_opened` event at or before the event's
+  time, and the answer shows it. A ticket with no `pr_opened` event keeps events without one,
+  told apart by attempt as before, and so do `ci` events already stored: such an older event
+  counts for the pull request that was the ticket's latest when it occurred, so a repeat of it
+  still stores nothing. `fix_round` is never a duplicate, as before. The CLI takes
+  `hadron event T ci result=pass minutes=7 attempt=1 pr_number=65`. No migration.
+- **A deploy left running is flagged** (HDN-103). A deploy record carries `running_seconds`
+  while it is running, and ignite's `Last deploys` line marks one that has been running for an
+  hour or more with the call that finishes it as failed. Nothing ends a deploy but that call,
+  and until then its wave cannot be deployed to that environment again.
 
 ### Removed
 

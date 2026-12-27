@@ -184,8 +184,11 @@ type Deploy struct {
 	StartedBy     string     `json:"started_by,omitempty"`
 	StartedAt     time.Time  `json:"started_at"`
 	FinishedAt    *time.Time `json:"finished_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	// RunningSeconds is how long a running deploy has been running, by the
+	// database's clock when it was read. A finished deploy has none.
+	RunningSeconds *int64    `json:"running_seconds,omitempty" doc:"Only while the deploy is running: the seconds since started_at when it was read. A deploy left running keeps its wave from being deployed to that environment again; finish it as failed if it is gone."`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // GateDisplayID builds a gate's display id: HDN-L2-G1.

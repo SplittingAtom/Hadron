@@ -356,11 +356,11 @@ func TestEventCommand(t *testing.T) {
 	contains(t, again, id+" pr_opened already recorded at ", "nothing stored: pr_number=41 pr_url="+url)
 
 	want(t, in.ok(cmdEvent, id, "ci", "result=pass", "minutes=4.5", "attempt=1", "--source=github_sync"),
-		id+" ci recorded: result=pass minutes=4.5 attempt=1\n")
+		id+" ci recorded: result=pass minutes=4.5 attempt=1 pr_number=41\n")
 	want(t, in.ok(cmdEvent, id, "review", "verdict=changes_requested", "fix_now=2", "follow_up=1"),
 		id+" review recorded: verdict=changes_requested fix_now=2 follow_up=1 dropped=0\n")
 	want(t, in.ok(cmdEvent, id, "fix_round", "round=1", "reason=two findings: a=b"),
-		id+" fix_round recorded: round=1 reason=two findings: a=b\n")
+		id+" fix_round recorded: round=1 reason=two findings: a=b pr_number=41\n")
 	want(t, in.ok(cmdEvent, id, "merge_queued", "pr_number=41"), id+" merge_queued recorded: pr_number=41\n")
 	want(t, in.ok(cmdEvent, id, "merge_dropped", "reason=flaky"), id+" merge_dropped recorded: reason=flaky\n")
 	want(t, in.ok(cmdEvent, id, "flaky_test", "test=TestRunList"), id+" flaky_test recorded: test=TestRunList\n")
@@ -430,6 +430,14 @@ func TestEventCommand(t *testing.T) {
 	contains(t, in.refused(cmdEvent, "NOPE-999", "deployed", "deploy_id=d1"), "NOT_FOUND")
 	contains(t, in.refused(cmdEvent, "NOPE-999"), "NOT_FOUND")
 	contains(t, in.refused(cmdEvent, id, "deployed", "deploy_id=d1", "--at=tomorrow"), "occurred_at")
+
+	// The same run on the ticket's second pull request is its own event, and
+	// a repeat of it is not (HDN-103). The first went without pr_number: the
+	// server took the ticket's latest pull request.
+	want(t, in.ok(cmdEvent, id, "ci", "result=pass", "minutes=4.5", "attempt=1", "pr_number=65", "--source=github_sync"),
+		id+" ci recorded: result=pass minutes=4.5 attempt=1 pr_number=65\n")
+	contains(t, in.ok(cmdEvent, id, "ci", "result=pass", "minutes=4.5", "attempt=1", "pr_number=65"),
+		id+" ci already recorded at ", "nothing stored: result=pass minutes=4.5 attempt=1 pr_number=65")
 }
 
 func TestDecisionCommands(t *testing.T) {
