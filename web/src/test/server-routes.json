@@ -151,6 +151,7 @@
       ]
     }
   },
+  "GET /projects/{slug}/lanes/{laneID}/telemetry": {},
   "GET /projects/{slug}/memories": {
     "query": {
       "limit": [
@@ -214,6 +215,14 @@
     }
   },
   "GET /projects/{slug}/sub-projects/{subSlug}": {},
+  "GET /projects/{slug}/telemetry": {
+    "query": {
+      "days": [
+        1,
+        365
+      ]
+    }
+  },
   "GET /projects/{slug}/tickets": {
     "query": {
       "assigned_to": true,

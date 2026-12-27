@@ -113,6 +113,12 @@ type Lane struct {
 	NextUpdatedAt   *time.Time `json:"next_updated_at,omitempty"`
 	Coordinator     string     `json:"coordinator,omitempty"`
 	LastHeartbeatAt *time.Time `json:"last_heartbeat_at,omitempty"`
+	// Stale and HeartbeatAgeSeconds are computed each time the lane is read
+	// and never stored (see SetHealth). Stale is true for an active lane
+	// whose last heartbeat is more than the project's lane_stale_minutes ago,
+	// or that has none; a lane in any other status is never stale.
+	Stale               bool   `json:"stale" doc:"True for an active lane whose last heartbeat is more than the project's lane_stale_minutes ago, or that has none: its coordinator no longer counts as live. Always false for a lane in any other status. Computed when the lane is read."`
+	HeartbeatAgeSeconds *int64 `json:"heartbeat_age_seconds,omitempty" doc:"Seconds since the lane's last heartbeat, in any status. Left out when it has none."`
 	// RequiresGateID is the gate that must be approved before this lane may
 	// start.
 	RequiresGateID *uuid.UUID `json:"requires_gate_id,omitempty"`

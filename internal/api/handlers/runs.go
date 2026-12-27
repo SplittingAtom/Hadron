@@ -70,7 +70,7 @@ func (h *RunHandler) Start(w http.ResponseWriter, r *http.Request) {
 	}
 	// A run started over its lane's agent cap is recorded all the same, with
 	// the warning beside the run and in meta.warnings.
-	writeJSONWarning(w, r, http.StatusCreated, run, run.Warning)
+	writeJSONWarning(w, r, http.StatusCreated, runHealth(project, run), run.Warning)
 }
 
 // Update changes a run's label, model, worktree, branch or figures.
@@ -94,7 +94,7 @@ func (h *RunHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeRunError(w, r, err, "failed to update the run")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, run)
+	writeJSON(w, r, http.StatusOK, runHealth(project, run))
 }
 
 // End ends a running run.
@@ -118,7 +118,7 @@ func (h *RunHandler) End(w http.ResponseWriter, r *http.Request) {
 		writeRunError(w, r, err, "failed to end the run")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, run)
+	writeJSON(w, r, http.StatusOK, runHealth(project, run))
 }
 
 // List returns the project's runs, newest first.
@@ -140,6 +140,9 @@ func (h *RunHandler) List(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeRunError(w, r, err, "failed to list runs")
 		return
+	}
+	for i := range runs {
+		runHealth(project, &runs[i])
 	}
 	writePaginated(w, r, runs, total, params)
 }

@@ -26,6 +26,7 @@ type RouterConfig struct {
 	SpecHandler       *handlers.SpecHandler
 	TicketHandler     *handlers.TicketHandler
 	AnalyticsHandler  *handlers.AnalyticsHandler
+	TelemetryHandler  *handlers.TelemetryHandler
 	IgniteHandler     *handlers.IgniteHandler
 	MemoryHandler     *handlers.MemoryHandler
 	DecisionHandler   *handlers.DecisionHandler
@@ -186,6 +187,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/{laneID}/next", cfg.LaneHandler.SetNext)
 				r.Post("/{laneID}/heartbeat", cfg.LaneHandler.Heartbeat)
 				r.Get("/{laneID}/log", cfg.LaneHandler.GetLog)
+				r.Get("/{laneID}/telemetry", cfg.TelemetryHandler.Lane)
 				r.Post("/{laneID}/log", cfg.LaneHandler.AppendLog)
 				r.Post("/{laneID}/waves", cfg.WaveHandler.Create)
 				r.Get("/{laneID}/deploys", cfg.DeployHandler.ListByLane)
@@ -217,6 +219,9 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.With(middleware.RequireOwnerKey).Post("/{gateID}/decide", cfg.GateHandler.Decide)
 			})
 			r.Patch("/gate-items/{itemID}", cfg.GateHandler.UpdateItem)
+
+			// Telemetry of the whole project; a lane's is under /lanes.
+			r.Get("/telemetry", cfg.TelemetryHandler.Project)
 
 			// Analytics
 			r.Route("/analytics", func(r chi.Router) {
