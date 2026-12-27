@@ -1,10 +1,11 @@
 import { Outlet, NavLink, Link } from "react-router-dom";
-import { Atom, BookOpen, FileText, BarChart3, Rocket } from "lucide-react";
+import { Atom, BookOpen, FileText, BarChart3, Rocket, Waves } from "lucide-react";
 
 const sidebarItems = [
   { to: "/docs", icon: BookOpen, label: "Overview", end: true },
   { to: "/docs/onboarding", icon: Rocket, label: "Getting Started" },
   { to: "/docs/specs-and-tickets", icon: FileText, label: "Specs & Tickets" },
+  { to: "/docs/lanes", icon: Waves, label: "Lanes" },
   { to: "/docs/analytics", icon: BarChart3, label: "Analytics" },
 ];
 

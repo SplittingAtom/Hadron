@@ -1,4 +1,19 @@
-import type { DecisionStatus, LogKind, PriorityLevel, SpecStatus, TicketStage, TicketStatus, TicketType } from "@/lib/types";
+import type {
+  DecisionStatus,
+  DeployStatus,
+  GateItemState,
+  GateStatus,
+  LaneLogEntryKind,
+  LaneStatus,
+  LogKind,
+  PriorityLevel,
+  RunStatus,
+  SpecStatus,
+  TicketStage,
+  TicketStatus,
+  TicketType,
+  WaveStatus,
+} from "@/lib/types";
 
 // Every status, type and priority colour in the UI comes from here, and every
 // entry is built from theme tokens, so each theme shows them in its own palette.
@@ -89,4 +104,57 @@ export const decisionStatusTone: Record<DecisionStatus, Tone> = {
   open: "attention",
   decided: "success",
   superseded: "closed",
+};
+
+export const laneStatusTone: Record<LaneStatus, Tone> = {
+  planned: "neutral",
+  active: "warning",
+  at_gate: "attention",
+  closed: "success",
+  abandoned: "closed",
+};
+
+export const waveStatusTone: Record<WaveStatus, Tone> = {
+  planned: "neutral",
+  active: "warning",
+  merged: "violet",
+  deployed: "cyan",
+  closed: "success",
+  cancelled: "closed",
+};
+
+export const gateStatusTone: Record<GateStatus, Tone> = {
+  open: "neutral",
+  submitted: "attention",
+  approved: "success",
+  rejected: "danger",
+};
+
+export const gateItemStateTone: Record<GateItemState, Tone> = {
+  open: "neutral",
+  done: "success",
+  waived: "attention",
+};
+
+export const deployStatusTone: Record<DeployStatus, Tone> = {
+  running: "warning",
+  succeeded: "success",
+  failed: "danger",
+  rolled_back: "attention",
+};
+
+export const runStatusTone: Record<RunStatus, Tone> = {
+  running: "warning",
+  succeeded: "success",
+  failed: "danger",
+  abandoned: "closed",
+};
+
+export const laneLogKindTone: Record<LaneLogEntryKind, Tone> = {
+  note: "neutral",
+  plan_change: "info",
+  next: "cyan",
+  status: "violet",
+  decision: "attention",
+  cap_exceeded: "danger",
 };

@@ -50,6 +50,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	gateSvc := service.NewGateService(laneSvc, gateRepo, waveRepo, runRepo, laneLogRepo)
 	ticketSvc.PlaceInWaves(laneSvc)
 	eventRepo := repository.NewTicketEventRepo(pool)
+	laneSvc.WithEvents(eventRepo)
 	ticketEventSvc := service.NewTicketEventService(ticketSvc, eventRepo,
 		repository.NewAgentRunRepo(pool), laneRepo)
 	igniteSvc := service.NewIgniteService(ticketRepo, analyticsRepo, memoryRepo).

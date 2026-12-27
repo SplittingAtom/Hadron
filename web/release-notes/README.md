@@ -33,8 +33,8 @@ ids sort by time.
 |---|---|
 | `title` | Required. One line, at most 80 characters. What changed, as the reader would say it. |
 | `summary` | Required. One line, at most 240 characters. What it means for the reader, in plain words. |
-| `area` | Required. One of `Board`, `Tickets`, `Decisions`, `Specs`, `Projects`, `Analytics`, `Hadron` (anything general). |
-| `link` | Optional. A page of the in-app docs: `/docs`, `/docs/onboarding`, `/docs/specs-and-tickets` or `/docs/analytics`. Shown as "Learn more". |
+| `area` | Required. One of `Board`, `Tickets`, `Decisions`, `Lanes`, `Specs`, `Projects`, `Analytics`, `Hadron` (anything general). |
+| `link` | Optional. A page of the in-app docs: `/docs`, `/docs/onboarding`, `/docs/specs-and-tickets`, `/docs/lanes` or `/docs/analytics`. Shown as "Learn more". |
 | `icon` | Optional. One of `sparkles` (the default), `board`, `ticket`, `question`, `link`, `coins`, `folder`, `bell`, `wrench`. |
 
 Write for the person at the board, not for a client author: say what they can now do or will

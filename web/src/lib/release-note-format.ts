@@ -7,6 +7,7 @@ export const NOTE_AREAS = [
   "Board",
   "Tickets",
   "Decisions",
+  "Lanes",
   "Specs",
   "Projects",
   "Analytics",
@@ -18,6 +19,7 @@ export const NOTE_LINKS = [
   "/docs",
   "/docs/onboarding",
   "/docs/specs-and-tickets",
+  "/docs/lanes",
   "/docs/analytics",
 ] as const;
 
