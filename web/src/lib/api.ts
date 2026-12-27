@@ -5,6 +5,11 @@ import type {
   ApiKeyWithSecret,
   CostReportRequest,
   CriterionReportRequest,
+  Decision,
+  DecisionAnswerRequest,
+  DecisionCreateRequest,
+  DecisionDetail,
+  DecisionListParams,
   LogAppendRequest,
   NotesRequest,
   Project,
@@ -297,6 +302,28 @@ export const tickets = {
     request<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`, {
       method: "POST",
       body: json<LogAppendRequest>(entry),
+    }),
+};
+
+// Decisions: questions for the owner and their answers.
+export const decisions = {
+  // Every decision the filter selects, newest first, however many pages that
+  // takes.
+  listAll: (slug: string, params?: DecisionListParams) =>
+    requestAll<Decision>(`/projects/${slug}/decisions`, params),
+  // One decision, by UUID or key, with the records it replaced.
+  get: (slug: string, decisionId: string) =>
+    request<DecisionDetail>(`/projects/${slug}/decisions/${encodeURIComponent(decisionId)}`),
+  create: (slug: string, data: DecisionCreateRequest) =>
+    request<Decision>(`/projects/${slug}/decisions`, {
+      method: "POST",
+      body: json<DecisionCreateRequest>(data),
+    }),
+  // The server refuses a second answer unless data.supersede is true.
+  answer: (slug: string, decisionId: string, data: DecisionAnswerRequest) =>
+    request<Decision>(`/projects/${slug}/decisions/${encodeURIComponent(decisionId)}/answer`, {
+      method: "POST",
+      body: json<DecisionAnswerRequest>(data),
     }),
 };
 

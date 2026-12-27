@@ -19,6 +19,7 @@ function reply(status: number, body: unknown) {
 function fakeServer(input: RequestInfo | URL, init?: RequestInit) {
   const url = String(input);
   if (url.endsWith("/tickets")) return reply(200, { data: [] });
+  if (url.includes("/decisions")) return reply(200, { data: { items: [] } });
   if (url.endsWith("/transition")) {
     const body = JSON.parse(String(init?.body));
     transitions.push(body);

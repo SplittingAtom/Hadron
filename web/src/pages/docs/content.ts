@@ -233,6 +233,7 @@ Click any ticket to see full details including:
 - Execution log (timestamped events)
 - Completion evidence (summary, verification statement, commit SHA)
 - Linked tickets (duplicates, supersedes, related — both directions)
+- Decisions: the questions asked about the ticket or its spec, and their answers
 - Git information (branch, PR, issue link)
 - Cost tracking (tokens and dollars)
 
@@ -369,6 +370,25 @@ Create them with \`hadron link HDN-2 duplicates HDN-1\`, the
 \`hadron_link_tickets\` MCP tool, or \`POST /tickets/{id}/links\`. Links show
 up on both tickets' detail pages. When a similarity search surfaces
 overlapping work, link it instead of leaving the connection implicit.
+
+### Decisions
+
+A decision is a question for the owner and, once it is answered, the answer.
+An agent asks through the API (\`POST /decisions\`); a question can also be
+asked from the **Decisions** section of a ticket's or a spec's page. That
+section lists the decisions about the ticket or spec, open questions first; a
+ticket's page also lists the decisions about its spec, marked as such.
+
+The **Decisions** tab of a project lists every open question, the one that
+has waited longest first, with a count on the tab, and below it the decisions
+already made, which can be searched. To answer, choose one of the options or
+type another answer, add a note if it helps, and say who decided: the name is
+always asked for, and the last one used is offered again in the same browser.
+If someone else answered first, the page shows the refusal and the answer
+that was given.
+
+A record is never edited. **Change the answer** on a decided question writes
+a new record and keeps the old one, which **Show history** lists.
 
 ### Display IDs
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type {
   ApiKeyCreateRequest,
+  DecisionAnswerRequest,
+  DecisionListParams,
   ProjectUpdateRequest,
   SpecCreateRequest,
   SpecUpdateRequest,
@@ -78,6 +80,20 @@ export const refused = {
     // @ts-expect-error not a column the list sorts by
     sort: "cost",
   } satisfies TicketListParams,
+  answerWithoutDecider: {
+    chosen: "keep",
+    // @ts-expect-error decided_by is required: the server never guesses it
+  } satisfies DecisionAnswerRequest,
+  answerRecordedBy: {
+    chosen: "keep",
+    decided_by: "chris",
+    // @ts-expect-error the server records who entered the answer
+    recorded_by: "chris",
+  } satisfies DecisionAnswerRequest,
+  decisionStatus: {
+    // @ts-expect-error not a decision status
+    status: "answered",
+  } satisfies DecisionListParams,
 };
 
 describe("request types", () => {

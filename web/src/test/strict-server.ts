@@ -124,6 +124,23 @@ export const routes: Record<string, RouteSpec> = {
   [`GET ${P}/specs/{specID}/tickets`]: {},
   [`DELETE ${P}/specs/{specID}`]: { query: { agent_id: true } },
 
+  [`GET ${P}/decisions`]: {
+    query: {
+      q: true, status: ["open", "decided", "superseded"], key: true, ticket_id: true,
+      spec_id: true, lane_id: true, ...paging,
+    },
+  },
+  [`POST ${P}/decisions`]: {
+    body: fields(
+      "key", "question", "options", "ticket_id", "spec_id", "lane_id", "supersedes", "chosen",
+      "note", "decided_by", "decided_at", "agent_id",
+    ),
+  },
+  [`GET ${P}/decisions/{decisionID}`]: {},
+  [`POST ${P}/decisions/{decisionID}/answer`]: {
+    body: fields("chosen", "decided_by", "note", "decided_at", "supersede", "agent_id"),
+  },
+
   [`GET ${P}/analytics`]: { query: { days: [1, 365] } },
 
   [`GET ${P}/tickets`]: { query: { ...ticketFilters, ...paging } },

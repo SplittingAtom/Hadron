@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logKindTone, pill, priorityTone, specStatusTone, swatch, ticketStatusTone, ticketTypeTone } from "./tones";
+import { decisionStatusTone, logKindTone, pill, priorityTone, specStatusTone, swatch, ticketStatusTone, ticketTypeTone } from "./tones";
 
 // Fixed Tailwind palette colours (bg-green-500 and the like) do not follow the
 // theme. Everything here must be built from tokens.
@@ -19,7 +19,7 @@ describe("tones", () => {
   });
 
   it("maps every status, type and priority to a known tone", () => {
-    for (const map of [ticketStatusTone, specStatusTone, ticketTypeTone, priorityTone, logKindTone]) {
+    for (const map of [ticketStatusTone, specStatusTone, ticketTypeTone, priorityTone, logKindTone, decisionStatusTone]) {
       for (const tone of Object.values(map)) {
         expect(pill[tone]).toBeTruthy();
       }

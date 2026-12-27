@@ -70,6 +70,13 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   display id or UUID; the summary gains `by_lane` and `by_wave`, keyed by display id and
   empty for a project without lanes. `POST /tickets` takes `wave` and `wave_position` and
   places the new ticket in the same transaction. These were refused as not available yet.
+- **Decisions in the web UI** (HDN-78, requirement R7). A project has a **Decisions** tab: every
+  open question, the one that has waited longest first, with a count on the tab, and a
+  searchable list of the decisions made. A ticket's page and a spec's page have a Decisions
+  section with the decisions about them and their history; a ticket's page also lists the
+  decisions about its spec. A question is answered in the page with one of its options or
+  other text, a note and who decided, which is always asked for; an answer can be replaced,
+  which keeps the old record; and a question can be asked from a ticket's or a spec's page.
 - **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
   `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
   drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.
