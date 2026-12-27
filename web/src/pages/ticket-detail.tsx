@@ -8,6 +8,7 @@ import {
   useDeleteTicket,
 } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
+import { useSpecs } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,8 @@ const linkLabels: Record<TicketLink["type"], { out: string; in: string }> = {
 const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
 const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 const efforts: EffortLevel[] = ["trivial", "small", "medium", "large", "epic"];
+// The specs a ticket can be moved to: as many as one page of the list holds.
+const specListParams = { per_page: "200" };
 
 export function TicketDetailPage() {
   const { slug, ticketId } = useParams<{ slug: string; ticketId: string }>();
@@ -79,6 +82,7 @@ export function TicketDetailPage() {
   const transitionMutation = useTransitionTicket();
   const deleteMutation = useDeleteTicket();
   const { data: subProjectList } = useSubProjects(slug!);
+  const { data: specList } = useSpecs(slug!, specListParams);
 
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
@@ -89,6 +93,7 @@ export function TicketDetailPage() {
   const [labelsText, setLabelsText] = useState("");
   const [criteria, setCriteria] = useState<AcceptanceCriterion[]>([]);
   const [subProjectId, setSubProjectId] = useState<string>("");
+  const [specId, setSpecId] = useState<string>("none");
   const [gitIssueUrl, setGitIssueUrl] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -103,6 +108,7 @@ export function TicketDetailPage() {
     setLabelsText(ticket.labels?.join(", ") ?? "");
     setCriteria(ticket.acceptance_criteria ?? []);
     setSubProjectId(ticket.sub_project_id ?? "");
+    setSpecId(ticket.spec_id ?? "none");
     setGitIssueUrl(ticket.git_issue_url ?? "");
     setEditing(true);
   }
@@ -128,6 +134,11 @@ export function TicketDetailPage() {
           ...(subProjectId && subProjectId !== "none"
             ? { sub_project_id: subProjectId }
             : { sub_project_id: undefined }),
+          // The spec is sent only when it was changed; null takes the ticket
+          // out of its spec.
+          ...(specId !== (ticket?.spec_id ?? "none")
+            ? { spec_id: specId === "none" ? null : specId }
+            : {}),
         },
       },
       { onSuccess: () => setEditing(false) },
@@ -367,6 +378,28 @@ export function TicketDetailPage() {
                   {subProjectList.map((sp) => (
                     <SelectItem key={sp.id} value={sp.id}>
                       {sp.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {specList && specList.length > 0 && (
+            <div>
+              <label className="mb-1 block text-sm font-medium">Spec</label>
+              <Select value={specId} onValueChange={setSpecId}>
+                <SelectTrigger aria-label="Spec">
+                  <SelectValue placeholder="No spec" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No spec</SelectItem>
+                  {/* A spec that is deleted, or past the page, is not in the list. */}
+                  {ticket.spec_id && !specList.some((sp) => sp.id === ticket.spec_id) && (
+                    <SelectItem value={ticket.spec_id}>Current spec</SelectItem>
+                  )}
+                  {specList.map((sp) => (
+                    <SelectItem key={sp.id} value={sp.id}>
+                      {sp.title}
                     </SelectItem>
                   ))}
                 </SelectContent>

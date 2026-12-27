@@ -119,6 +119,7 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
+| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
 | GET /tickets/{id} | — | Full detail incl. criteria, links, evidence |
 | POST /tickets | {title*, description*, ticket_type, priority, spec_id, acceptance_criteria, effort, labels} + Idempotency-Key header | 201 created / 200 idempotent replay |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |

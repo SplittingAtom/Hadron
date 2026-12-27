@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { tickets } from "@/lib/api";
 import type { PaginatedData } from "@/lib/api";
-import type { Ticket } from "@/lib/types";
+import type { Ticket, TicketUpdate } from "@/lib/types";
 
 export function useTickets(slug: string, params?: Record<string, string>) {
   return useQuery({
@@ -56,7 +56,7 @@ export function useUpdateTicket() {
     }: {
       slug: string;
       ticketId: string;
-      data: Partial<Ticket>;
+      data: TicketUpdate;
     }) => tickets.update(slug, ticketId, data),
     onSuccess: (_d, vars) =>
       qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),

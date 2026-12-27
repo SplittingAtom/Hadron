@@ -157,7 +157,12 @@ type CreateTicketRequest struct {
 }
 
 type UpdateTicketRequest struct {
-	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
+	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty"`
+	// SpecID moves the ticket to another spec of the same project.
+	SpecID *uuid.UUID `json:"spec_id,omitempty"`
+	// DetachSpec takes the ticket out of its spec. The handler sets it when
+	// the body carries "spec_id": null; leaving spec_id out changes nothing.
+	DetachSpec         bool                  `json:"-"`
 	Title              *string               `json:"title,omitempty"`
 	Description        *string               `json:"description,omitempty"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`

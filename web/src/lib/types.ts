@@ -106,6 +106,10 @@ export interface TicketLink {
   deleted?: boolean;
 }
 
+// What PATCH /tickets/{id} takes: the fields to change. A spec_id moves the
+// ticket to that spec, and null takes it out of its spec.
+export type TicketUpdate = Omit<Partial<Ticket>, "spec_id"> & { spec_id?: string | null };
+
 export interface Ticket {
   id: string;
   display_id?: string;

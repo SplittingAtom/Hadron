@@ -547,6 +547,11 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 	if req.SubProjectID != nil {
 		t.SubProjectID = req.SubProjectID
 	}
+	if req.SpecID != nil {
+		t.SpecID = req.SpecID
+	} else if req.DetachSpec {
+		t.SpecID = nil
+	}
 	if req.Title != nil {
 		t.Title = *req.Title
 	}
@@ -592,12 +597,12 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 	err = r.pool.QueryRow(ctx,
 		`UPDATE tickets SET sub_project_id=$1, title=$2, description=$3, acceptance_criteria=$4,
 		 ticket_type=$5, priority=$6, effort=$7, labels=$8, target_branch=$9, repository=$10,
-		 reviewer=$11, review_notes=$12
+		 reviewer=$11, review_notes=$12, spec_id=$15
 		 WHERE id=$13 AND project_id=$14 RETURNING updated_at`,
 		t.SubProjectID, t.Title, t.Description, acJSON,
 		string(t.TicketType), string(t.Priority), effortPtr, labelsJSON, t.TargetBranch, t.Repository,
 		t.Reviewer, t.ReviewNotes,
-		ticketID, projectID,
+		ticketID, projectID, t.SpecID,
 	).Scan(&t.UpdatedAt)
 
 	return t, err
@@ -802,6 +807,26 @@ func (r *TicketRepo) SpecDeleted(ctx context.Context, projectID, specID uuid.UUI
 		specID, projectID,
 	).Scan(&deleted)
 	return deleted, err
+}
+
+// SpecRef is what a ticket needs to know about a spec it is filed under.
+type SpecRef struct {
+	Title     string
+	DeletedAt *time.Time
+}
+
+// GetSpecRef returns the title and the delete marker of a spec of the
+// project, or pgx.ErrNoRows when the project has no such spec.
+func (r *TicketRepo) GetSpecRef(ctx context.Context, projectID, specID uuid.UUID) (*SpecRef, error) {
+	ref := &SpecRef{}
+	err := r.pool.QueryRow(ctx,
+		`SELECT title, deleted_at FROM specs WHERE id = $1 AND project_id = $2`,
+		specID, projectID,
+	).Scan(&ref.Title, &ref.DeletedAt)
+	if err != nil {
+		return nil, err
+	}
+	return ref, nil
 }
 
 // Dependency management
