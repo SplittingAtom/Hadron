@@ -100,10 +100,12 @@ var ErrKeyLimitReached = fmt.Errorf("project has reached the maximum of %d API k
 // ErrLastKey is returned when deleting a key would leave the project with none.
 var ErrLastKey = fmt.Errorf("cannot delete the last remaining API key")
 
-// ErrOwnerKeyNotAllowed is returned when the API is asked to create an owner
-// key. An owner key decides gates and other owner-only actions, so a key
-// must not be able to mint one for itself.
-var ErrOwnerKeyNotAllowed = errors.New("an owner key cannot be created through the API; create it on the server")
+// ErrOwnerKeyRequired is returned when a caller that does not hold an owner
+// key of the project asks to create, rotate or revoke an owner key. An owner
+// key decides the owner-only actions, so an agent key or the keyless web UI
+// must not be able to mint one, take one over or remove one.
+var ErrOwnerKeyRequired = errors.New("an owner key of this project is required to create, rotate or revoke an owner key; " +
+	"the first owner key is created on the server with `hadron keys create --role owner`")
 
 // ErrKeyExpired is returned by AuthenticateKey for a key whose expiry has
 // passed. The secret was correct, so the caller may be told why.
@@ -118,11 +120,35 @@ func (s *ProjectService) ListKeys(ctx context.Context, slug string) ([]models.AP
 	return s.keyRepo.List(ctx, p.ID)
 }
 
-// CreateKey mints a new named key for the project, enforcing the per-project
-// cap. The plaintext secret is returned exactly once.
+// IsOwnerKey reports whether actor is an owner key of the given project.
+// A nil actor is a request that carried no key: it is never an owner. This
+// is the one place that decides it; the owner-only guard and the key rules
+// both ask here.
+func IsOwnerKey(actor *models.APIKey, projectID uuid.UUID) bool {
+	return actor != nil && actor.Role == models.KeyRoleOwner && actor.ProjectID == projectID
+}
+
+// CreateKey mints a new named key for the project on behalf of an API
+// request, enforcing the per-project cap. The plaintext secret is returned
+// exactly once.
 //
-// Only agent keys can be created here: see ErrOwnerKeyNotAllowed.
-func (s *ProjectService) CreateKey(ctx context.Context, slug string, req models.CreateAPIKeyRequest) (*models.APIKeyWithSecret, error) {
+// actor is the key the request authenticated with, nil when it carried none.
+// An owner key is created only for an owner key: see ErrOwnerKeyRequired.
+func (s *ProjectService) CreateKey(ctx context.Context, slug string, req models.CreateAPIKeyRequest, actor *models.APIKey) (*models.APIKeyWithSecret, error) {
+	return s.createKey(ctx, slug, req, func(projectID uuid.UUID) bool { return IsOwnerKey(actor, projectID) })
+}
+
+// CreateKeyOnServer mints a key for the server-side command `hadron keys
+// create`, which works on the database directly. Whoever can run it already
+// holds the database, so it may create an owner key with no key of its own:
+// that is how a project gets its first one.
+func (s *ProjectService) CreateKeyOnServer(ctx context.Context, slug string, req models.CreateAPIKeyRequest) (*models.APIKeyWithSecret, error) {
+	return s.createKey(ctx, slug, req, func(uuid.UUID) bool { return true })
+}
+
+// createKey validates the request and stores the key. mayCreateOwner is asked
+// only when the request is for an owner key.
+func (s *ProjectService) createKey(ctx context.Context, slug string, req models.CreateAPIKeyRequest, mayCreateOwner func(projectID uuid.UUID) bool) (*models.APIKeyWithSecret, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return nil, fmt.Errorf("key name is required")
@@ -131,10 +157,11 @@ func (s *ProjectService) CreateKey(ctx context.Context, slug string, req models.
 		return nil, fmt.Errorf("key name must be 100 characters or fewer")
 	}
 
-	switch req.Role {
-	case "", models.KeyRoleAgent:
-	case models.KeyRoleOwner:
-		return nil, ErrOwnerKeyNotAllowed
+	role := req.Role
+	switch role {
+	case "":
+		role = models.KeyRoleAgent
+	case models.KeyRoleAgent, models.KeyRoleOwner:
 	default:
 		return nil, fmt.Errorf("role must be %q or %q", models.KeyRoleAgent, models.KeyRoleOwner)
 	}
@@ -156,6 +183,10 @@ func (s *ProjectService) CreateKey(ctx context.Context, slug string, req models.
 		return nil, err
 	}
 
+	if role == models.KeyRoleOwner && !mayCreateOwner(p.ID) {
+		return nil, ErrOwnerKeyRequired
+	}
+
 	count, err := s.keyRepo.Count(ctx, p.ID)
 	if err != nil {
 		return nil, err
@@ -171,7 +202,7 @@ func (s *ProjectService) CreateKey(ctx context.Context, slug string, req models.
 
 	k := &models.APIKey{
 		Name: name, KeyPrefix: prefix, KeyHash: hash,
-		Role: models.KeyRoleAgent, AgentID: agentID, ExpiresAt: req.ExpiresAt,
+		Role: role, AgentID: agentID, ExpiresAt: req.ExpiresAt,
 	}
 	if err := s.keyRepo.Create(ctx, p.ID, k); err != nil {
 		return nil, err
@@ -180,11 +211,32 @@ func (s *ProjectService) CreateKey(ctx context.Context, slug string, req models.
 	return &models.APIKeyWithSecret{APIKey: *k, Secret: apiKey}, nil
 }
 
+// requireOwnerForOwnerKey refuses a change to an owner key by anyone but an
+// owner key of the same project. Agent keys are managed as before, by any key
+// of the project or the web UI.
+func (s *ProjectService) requireOwnerForOwnerKey(ctx context.Context, projectID, keyID uuid.UUID, actor *models.APIKey) error {
+	target, err := s.keyRepo.GetByID(ctx, projectID, keyID)
+	if err != nil {
+		return err
+	}
+	if target.Role == models.KeyRoleOwner && !IsOwnerKey(actor, projectID) {
+		return ErrOwnerKeyRequired
+	}
+	return nil
+}
+
 // RotateKey regenerates the secret for an existing key, keeping its id, name,
 // role, agent label and expiry. Rotating does not extend an expiry.
-func (s *ProjectService) RotateKey(ctx context.Context, slug string, keyID uuid.UUID) (*models.APIKeyWithSecret, error) {
+//
+// actor is the key the request authenticated with, nil when it carried none.
+// Rotating hands the caller a working secret for the key, so an owner key is
+// rotated only by an owner key.
+func (s *ProjectService) RotateKey(ctx context.Context, slug string, keyID uuid.UUID, actor *models.APIKey) (*models.APIKeyWithSecret, error) {
 	p, err := s.repo.GetBySlug(ctx, slug)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.requireOwnerForOwnerKey(ctx, p.ID, keyID, actor); err != nil {
 		return nil, err
 	}
 
@@ -201,10 +253,15 @@ func (s *ProjectService) RotateKey(ctx context.Context, slug string, keyID uuid.
 	return &models.APIKeyWithSecret{APIKey: *k, Secret: apiKey}, nil
 }
 
-// DeleteKey revokes a key. A project must always retain at least one key.
-func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.UUID) error {
+// DeleteKey revokes a key. A project must always retain at least one key, and
+// an owner key is revoked only by an owner key (actor, nil for a request that
+// carried no key).
+func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.UUID, actor *models.APIKey) error {
 	p, err := s.repo.GetBySlug(ctx, slug)
 	if err != nil {
+		return err
+	}
+	if err := s.requireOwnerForOwnerKey(ctx, p.ID, keyID, actor); err != nil {
 		return err
 	}
 
@@ -219,34 +276,39 @@ func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.
 	return s.keyRepo.Delete(ctx, p.ID, keyID)
 }
 
-// AuthenticateKey validates an API key and returns the associated project.
+// AuthenticateKey validates an API key and returns its project and the key
+// itself, so callers know the role and agent label the request acts under.
 // A correct key that has expired gets an error wrapping ErrKeyExpired, whose
 // text says when it expired.
-func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*models.Project, error) {
+func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*models.Project, *models.APIKey, error) {
 	prefix := extractPrefix(apiKey)
 	if prefix == "" {
-		return nil, fmt.Errorf("invalid API key format")
+		return nil, nil, fmt.Errorf("invalid API key format")
 	}
 
 	k, err := s.keyRepo.GetByPrefix(ctx, prefix)
 	if err != nil {
-		return nil, fmt.Errorf("invalid API key")
+		return nil, nil, fmt.Errorf("invalid API key")
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(k.KeyHash), []byte(apiKey)); err != nil {
-		return nil, fmt.Errorf("invalid API key")
+		return nil, nil, fmt.Errorf("invalid API key")
 	}
 
 	// Checked after the hash, so only a caller holding the secret learns that
 	// the key exists and has expired.
 	if k.Expired(time.Now()) {
-		return nil, fmt.Errorf("%w on %s", ErrKeyExpired, k.ExpiresAt.UTC().Format(time.RFC3339))
+		return nil, nil, fmt.Errorf("%w on %s", ErrKeyExpired, k.ExpiresAt.UTC().Format(time.RFC3339))
 	}
 
 	// Best-effort usage timestamp; never fail auth on this.
 	_ = s.keyRepo.TouchLastUsed(ctx, k.ID)
 
-	return s.repo.GetByID(ctx, k.ProjectID)
+	p, err := s.repo.GetByID(ctx, k.ProjectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, k, nil
 }
 
 // generateAPIKey creates a new API key with format: hdn_proj_{random}_{checksum}

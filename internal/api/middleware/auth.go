@@ -18,6 +18,7 @@ type contextKey string
 const (
 	ProjectContextKey    contextKey = "project"
 	authMethodContextKey contextKey = "auth_method"
+	apiKeyContextKey     contextKey = "api_key"
 )
 
 // AuthMethod records how a request established its project context.
@@ -41,6 +42,49 @@ func GetProject(ctx context.Context) *models.Project {
 func GetAuthMethod(ctx context.Context) AuthMethod {
 	m, _ := ctx.Value(authMethodContextKey).(AuthMethod)
 	return m
+}
+
+// GetAPIKey returns the key the request authenticated with: its id, name,
+// role and agent label. It is nil for a keyless request, so a handler that
+// asks for a role never finds one on the web UI's slug fallback.
+func GetAPIKey(ctx context.Context) *models.APIKey {
+	k, _ := ctx.Value(apiKeyContextKey).(*models.APIKey)
+	return k
+}
+
+// IsOwner reports whether the request authenticated with an owner key of the
+// project it addresses. Handlers whose rule depends on more than the route
+// (who may change which key, for one) ask this; a route that is owner-only
+// outright uses RequireOwnerKey.
+func IsOwner(ctx context.Context) bool {
+	project := GetProject(ctx)
+	return project != nil && service.IsOwnerKey(GetAPIKey(ctx), project.ID)
+}
+
+// OwnerKeyRequiredCode is the error code of every 403 that means "this takes
+// an owner key".
+const OwnerKeyRequiredCode = "OWNER_KEY_REQUIRED"
+
+const ownerKeyRequiredMessage = "this action requires an owner API key for this project in the X-API-Key header; " +
+	"an agent key and the web UI cannot perform it"
+
+// RequireOwnerKey guards an owner-only route, after APIKeyAuth:
+//
+//	r.With(middleware.RequireOwnerKey).Post("/{ticketID}/reopen", h.Reopen)
+//
+// It passes only a request that authenticated with a valid, unexpired owner
+// key of the project in the URL. An agent key gets 403, and so does a keyless
+// request, the web UI in a browser included: no key means no role. A wrong,
+// expired or other project's key never reaches it, because APIKeyAuth has
+// already refused the request.
+func RequireOwnerKey(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !IsOwner(r.Context()) {
+			writeError(w, http.StatusForbidden, OwnerKeyRequiredCode, ownerKeyRequiredMessage)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // RequireAPIKeyEnabled reports whether the keyless slug fallback is disabled.
@@ -78,7 +122,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 					return
 				}
 
-				project, err := projectSvc.AuthenticateKey(r.Context(), apiKey)
+				project, key, err := projectSvc.AuthenticateKey(r.Context(), apiKey)
 				if err != nil {
 					writeKeyError(w, err)
 					return
@@ -93,6 +137,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 
 				ctx := context.WithValue(r.Context(), ProjectContextKey, project)
 				ctx = context.WithValue(ctx, authMethodContextKey, AuthMethodAPIKey)
+				ctx = context.WithValue(ctx, apiKeyContextKey, key)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
@@ -231,7 +276,7 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, allowedOrigins [
 				return
 			}
 			if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
-				if _, err := projectSvc.AuthenticateKey(r.Context(), apiKey); err != nil {
+				if _, _, err := projectSvc.AuthenticateKey(r.Context(), apiKey); err != nil {
 					writeKeyError(w, err)
 					return
 				}

@@ -366,14 +366,14 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 
 // requestActor names who is making a request, from what the request carries.
 // An agent names itself in the body, as it does when it claims a ticket.
-// Otherwise the caller is known only by how it reached the API: with a project
-// key, or from the web UI.
+// Otherwise a keyed request is named by its key (the key's agent label, or
+// its name when it has none), and a keyless one is the web UI.
 func requestActor(r *http.Request, agentID string) string {
 	if id := strings.TrimSpace(agentID); id != "" {
 		return id
 	}
-	if middleware.GetAuthMethod(r.Context()) == middleware.AuthMethodAPIKey {
-		return "api_key"
+	if key := middleware.GetAPIKey(r.Context()); key != nil {
+		return key.Actor()
 	}
 	return "web_ui"
 }

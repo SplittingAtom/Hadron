@@ -10,7 +10,8 @@ import (
 const MaxAPIKeysPerProject = 10
 
 // API key roles. An agent key does the day-to-day work. An owner key is the
-// one the owner-only actions will ask for.
+// one the owner-only actions ask for; the first is created on the server
+// with `hadron keys create`.
 const (
 	KeyRoleAgent = "agent"
 	KeyRoleOwner = "owner"
@@ -47,7 +48,8 @@ type APIKeyWithSecret struct {
 }
 
 // CreateAPIKeyRequest is the input for minting a new named key.
-// Role defaults to agent. AgentID and ExpiresAt are optional.
+// Role defaults to agent; owner is accepted only from an owner key.
+// AgentID and ExpiresAt are optional.
 type CreateAPIKeyRequest struct {
 	Name      string     `json:"name"`
 	Role      string     `json:"role,omitempty"`
@@ -58,4 +60,13 @@ type CreateAPIKeyRequest struct {
 // Expired reports whether the key's expiry has passed at the given moment.
 func (k *APIKey) Expired(now time.Time) bool {
 	return k.ExpiresAt != nil && !k.ExpiresAt.After(now)
+}
+
+// Actor names the key in records of who did something (closed_by, for one):
+// its agent label when it has one, otherwise its name.
+func (k *APIKey) Actor() string {
+	if k.AgentID != nil && *k.AgentID != "" {
+		return *k.AgentID
+	}
+	return k.Name
 }

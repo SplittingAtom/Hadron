@@ -98,20 +98,13 @@ func TestKeyRoleLabelAndExpiry(t *testing.T) {
 		}
 	})
 
-	t.Run("an owner key cannot be created through the API", func(t *testing.T) {
+	t.Run("an agent key cannot create an owner key", func(t *testing.T) {
 		before := len(ts.listKeys(project))
 		body := map[string]any{"name": "boss", "role": "owner"}
 
-		resp := ts.do(http.MethodPost, path, project.APIKey, body).expectStatus(t, http.StatusForbidden)
-		if got := resp.errorCode(t); got != "FORBIDDEN" {
-			t.Errorf("error code = %q, want FORBIDDEN", got)
-		}
-		if msg := resp.errorMessage(t); !strings.Contains(msg, "owner key") {
-			t.Errorf("message %q does not say an owner key was refused", msg)
-		}
+		expectOwnerKeyRequired(t, ts.do(http.MethodPost, path, project.APIKey, body))
 		// The web UI is refused the same way.
-		ts.doWithHeaders(http.MethodPost, path, "", body, ts.browserHeaders()).
-			expectStatus(t, http.StatusForbidden)
+		expectOwnerKeyRequired(t, ts.doWithHeaders(http.MethodPost, path, "", body, ts.browserHeaders()))
 
 		if after := len(ts.listKeys(project)); after != before {
 			t.Errorf("key count went from %d to %d on refused requests", before, after)
