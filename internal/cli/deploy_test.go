@@ -14,6 +14,7 @@ var deployStarted = regexp.MustCompile(`^deploy ([0-9a-f-]{36}) running: `)
 func TestDeployCommands(t *testing.T) {
 	in := newInstance(t)
 	lane := in.newLane("Deploys")
+	in.ok(cmdLane, "start", lane)
 	a, b := in.newTicket("ready"), in.newTicket("ready")
 	wave := lane + "-W1"
 	in.ok(cmdWave, "plan", lane, "--tickets="+a.DisplayID+","+b.DisplayID)

@@ -42,6 +42,38 @@ func scanAgentRun(row pgx.Row) (*models.AgentRun, error) {
 // so a caller that takes it from a request applies the request's default
 // (estimated unless it says measured) first.
 func (r *AgentRunRepo) Create(ctx context.Context, projectID uuid.UUID, run *models.AgentRun) error {
+	return createAgentRun(ctx, r.pool, projectID, run)
+}
+
+// CreateInLane is Create for a run that has a lane. It takes the lane's row
+// lock first, so the start is ordered against the lane's transitions and its
+// gate: a lane whose gate is submitted takes no new run (a
+// GateSubmittedError), since the owner is deciding on the lane as it stands,
+// and a lane cannot be closed between this check and the run's start. It
+// returns how many runs the lane had running before this one, counted under
+// the same lock, and sets the lane's heartbeat.
+func (r *AgentRunRepo) CreateInLane(ctx context.Context, projectID uuid.UUID, run *models.AgentRun) (running int, err error) {
+	if run.LaneID == nil {
+		return 0, r.Create(ctx, projectID, run)
+	}
+	err = pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, err := lockLaneTx(ctx, tx, *run.LaneID); err != nil {
+			return err
+		}
+		if err := refuseSubmittedGateTx(ctx, tx, *run.LaneID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`SELECT COUNT(*) FROM agent_runs WHERE project_id = $1 AND lane_id = $2 AND status = 'running'`,
+			projectID, *run.LaneID).Scan(&running); err != nil {
+			return err
+		}
+		return createAgentRun(ctx, tx, projectID, run)
+	})
+	return running, err
+}
+
+func createAgentRun(ctx context.Context, q querier, projectID uuid.UUID, run *models.AgentRun) error {
 	if run.Role == "" {
 		run.Role = models.RunRoleImplementer
 	}
@@ -53,7 +85,7 @@ func (r *AgentRunRepo) Create(ctx context.Context, projectID uuid.UUID, run *mod
 		startedAt = run.StartedAt
 	}
 	run.ProjectID = projectID
-	return r.pool.QueryRow(ctx,
+	return q.QueryRow(ctx,
 		`INSERT INTO agent_runs (project_id, lane_id, wave_id, ticket_id, role, model, label, parent_run_id,
 			worktree, branch, status, outcome, resumed_from, started_at, ended_at,
 			tokens_in, tokens_out, dollars, estimated)

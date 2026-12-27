@@ -24,16 +24,19 @@ func NewRunHandler(svc *service.AgentRunService) *RunHandler {
 
 // writeRunError answers a refusal from the run service: 400 for a field that
 // cannot be used, 404 for a run the project does not have, 409 for a run that
-// has ended or a ticket that was deleted.
+// has ended, a ticket that was deleted, or a lane whose gate is submitted.
 func writeRunError(w http.ResponseWriter, r *http.Request, err error, failure string) {
 	var invalid *service.InvalidFieldError
 	var usage *models.InvalidUsageError
 	var ended *service.RunEndedError
+	var gateSubmitted *service.LaneGateSubmittedError
 	switch {
 	case errors.As(err, &invalid), errors.As(err, &usage):
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.As(err, &ended):
 		writeError(w, r, http.StatusConflict, "RUN_ENDED", err.Error())
+	case errors.As(err, &gateSubmitted):
+		writeError(w, r, http.StatusConflict, "GATE_SUBMITTED", err.Error())
 	case writeDeleted(w, r, err):
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "run not found")

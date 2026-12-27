@@ -73,6 +73,11 @@ func (r *LaneRepo) Create(ctx context.Context, projectID uuid.UUID, l *models.La
 	}
 
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if l.RequiresGateID != nil {
+			if err := lockRequirementTx(ctx, tx, projectID, nil, *l.RequiresGateID); err != nil {
+				return err
+			}
+		}
 		var number int
 		var code *string
 		if err := tx.QueryRow(ctx,
@@ -201,6 +206,10 @@ func scanWave(row pgx.Row) (*models.Wave, error) {
 //
 // The seq comes from the lane's wave counter, incremented in the same
 // transaction as the insert, as a lane's number does from its project.
+//
+// A closed or abandoned lane takes no new wave (ErrLaneClosed), and neither
+// does a lane whose gate is submitted (a GateSubmittedError): the owner is
+// deciding on the lane as it stands.
 func (r *WaveRepo) Create(ctx context.Context, laneID uuid.UUID, w *models.Wave) error {
 	status := w.Status
 	if status == "" {
@@ -210,14 +219,23 @@ func (r *WaveRepo) Create(ctx context.Context, laneID uuid.UUID, w *models.Wave)
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		var seq, laneNumber int
 		var code string
+		var laneStatus models.LaneStatus
 		if err := tx.QueryRow(ctx,
 			`UPDATE lanes l SET wave_seq = l.wave_seq + 1
 			   FROM projects p
 			  WHERE l.id = $1 AND p.id = l.project_id
-			  RETURNING l.wave_seq, l.number, COALESCE(p.code, '')`,
+			  RETURNING l.wave_seq, l.number, COALESCE(p.code, ''), l.status`,
 			laneID,
-		).Scan(&seq, &laneNumber, &code); err != nil {
+		).Scan(&seq, &laneNumber, &code, &laneStatus); err != nil {
 			return fmt.Errorf("allocate wave seq: %w", err)
+		}
+		// The update holds the lane's row lock: the lane is not closed, and
+		// its gate is not submitted, between these checks and the commit.
+		if laneStatus.IsClosed() {
+			return ErrLaneClosed
+		}
+		if err := refuseSubmittedGateTx(ctx, tx, laneID); err != nil {
+			return err
 		}
 
 		if err := tx.QueryRow(ctx,
@@ -565,7 +583,12 @@ func (r *LaneRepo) SetNext(ctx context.Context, projectID, id uuid.UUID, next st
 // the heartbeat, all or nothing. It returns pgx.ErrNoRows when the lane is
 // not in from, and a GateSubmittedError when the lane has a submitted gate:
 // only the owner's decision, or withdrawing the gate, moves such a lane.
-func (r *LaneRepo) Transition(ctx context.Context, projectID, id uuid.UUID, from, to models.LaneStatus, entry *models.LaneLogEntry) (*models.Lane, error) {
+//
+// The move is checked against the lane's work under the lane's row lock
+// (checkLaneMoveTx): an UnfinishedError, a GateOpenError, a GateRequiredError
+// or a RequiredGateError refuses it. entry builds the log entry from what a
+// lane that ends leaves behind.
+func (r *LaneRepo) Transition(ctx context.Context, projectID, id uuid.UUID, from, to models.LaneStatus, entry func(LaneLeft) *models.LaneLogEntry) (*models.Lane, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		var updated uuid.UUID
 		if err := tx.QueryRow(ctx,
@@ -580,12 +603,19 @@ func (r *LaneRepo) Transition(ctx context.Context, projectID, id uuid.UUID, from
 		).Scan(&updated); err != nil {
 			return err
 		}
-		// The update holds the lane's row lock, so this reads the gate as
-		// it will be when the move commits.
+		// The update holds the lane's row lock, so these read the gate and
+		// the work as they will be when the move commits.
 		if err := refuseSubmittedGateTx(ctx, tx, id); err != nil {
 			return err
 		}
-		return appendLaneLogTx(ctx, tx, entry)
+		left, err := checkLaneMoveTx(ctx, tx, id, from, to)
+		if err != nil {
+			return err
+		}
+		if entry == nil {
+			return nil
+		}
+		return appendLaneLogTx(ctx, tx, entry(left))
 	})
 	if err != nil {
 		return nil, err
@@ -608,16 +638,11 @@ func (r *LaneLogRepo) AppendTouching(ctx context.Context, e *models.LaneLogEntry
 // gives pgx.ErrNoRows.
 func (r *WaveRepo) UpdateName(ctx context.Context, projectID, id uuid.UUID, name string) (*models.Wave, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		var laneID uuid.UUID
-		if err := tx.QueryRow(ctx,
-			`UPDATE waves w SET name = $3 FROM lanes l
-			  WHERE l.id = w.lane_id AND l.project_id = $1 AND w.id = $2
-			  RETURNING w.lane_id`,
-			projectID, id, name,
-		).Scan(&laneID); err != nil {
+		if _, _, err := lockLaneOfWaveTx(ctx, tx, projectID, id); err != nil {
 			return err
 		}
-		return touchLaneTx(ctx, tx, laneID)
+		_, err := tx.Exec(ctx, `UPDATE waves SET name = $2 WHERE id = $1`, id, name)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -628,27 +653,34 @@ func (r *WaveRepo) UpdateName(ctx context.Context, projectID, id uuid.UUID, name
 // Transition is SetStatus with the lane log entry that records the move and
 // the lane's heartbeat, all or nothing. It returns pgx.ErrNoRows when the
 // wave is not in from.
+//
+// The move is checked against the wave's work under the lane's row lock
+// (checkWaveMoveTx): a LaneStatusError, an UnfinishedError or a
+// DeployNotSucceededError refuses it.
 func (r *WaveRepo) Transition(ctx context.Context, projectID, id uuid.UUID, from, to models.WaveStatus, entry *models.LaneLogEntry) (*models.Wave, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		var laneID uuid.UUID
+		laneID, laneStatus, err := lockLaneOfWaveTx(ctx, tx, projectID, id)
+		if err != nil {
+			return err
+		}
+		var updated uuid.UUID
 		if err := tx.QueryRow(ctx,
 			`UPDATE waves w
-			    SET status = $4::text,
-			        started_at = CASE WHEN $4::text = 'active' THEN COALESCE(w.started_at, NOW()) ELSE w.started_at END,
-			        merged_at = CASE WHEN $4::text = 'merged' THEN COALESCE(w.merged_at, NOW()) ELSE w.merged_at END,
-			        deployed_at = CASE WHEN $4::text = 'deployed' THEN COALESCE(w.deployed_at, NOW()) ELSE w.deployed_at END,
-			        closed_at = CASE WHEN $4::text IN ('closed', 'cancelled') THEN COALESCE(w.closed_at, NOW()) ELSE w.closed_at END
-			   FROM lanes l
-			  WHERE l.id = w.lane_id AND l.project_id = $1 AND w.id = $2 AND w.status = $3::text
-			  RETURNING w.lane_id`,
-			projectID, id, string(from), string(to),
-		).Scan(&laneID); err != nil {
+			    SET status = $3::text,
+			        started_at = CASE WHEN $3::text = 'active' THEN COALESCE(w.started_at, NOW()) ELSE w.started_at END,
+			        merged_at = CASE WHEN $3::text = 'merged' THEN COALESCE(w.merged_at, NOW()) ELSE w.merged_at END,
+			        deployed_at = CASE WHEN $3::text = 'deployed' THEN COALESCE(w.deployed_at, NOW()) ELSE w.deployed_at END,
+			        closed_at = CASE WHEN $3::text IN ('closed', 'cancelled') THEN COALESCE(w.closed_at, NOW()) ELSE w.closed_at END
+			  WHERE w.id = $1 AND w.status = $2::text
+			  RETURNING w.id`,
+			id, string(from), string(to),
+		).Scan(&updated); err != nil {
 			return err
 		}
-		if err := appendLaneLogTx(ctx, tx, entry); err != nil {
+		if err := checkWaveMoveTx(ctx, tx, laneID, id, laneStatus, to); err != nil {
 			return err
 		}
-		return touchLaneTx(ctx, tx, laneID)
+		return appendLaneLogTx(ctx, tx, entry)
 	})
 	if err != nil {
 		return nil, err
@@ -710,17 +742,17 @@ type MembershipChange struct {
 	MovedFrom map[uuid.UUID]models.Wave
 }
 
-// lockOpenWave locks a wave's row for the rest of the transaction and returns
-// its lane. A closed or cancelled wave gives ErrWaveClosed, and a wave the
+// lockOpenWave locks a wave's lane and then the wave for the rest of the
+// transaction, sets the lane's heartbeat and returns the lane. A closed or cancelled wave gives ErrWaveClosed, and a wave the
 // project does not have pgx.ErrNoRows.
 func lockOpenWave(ctx context.Context, tx pgx.Tx, projectID, waveID uuid.UUID) (uuid.UUID, error) {
-	var laneID uuid.UUID
+	// The lane first, then the wave: the order of every lane write.
+	laneID, _, err := lockLaneOfWaveTx(ctx, tx, projectID, waveID)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var status models.WaveStatus
-	if err := tx.QueryRow(ctx,
-		`SELECT w.lane_id, w.status FROM waves w JOIN lanes l ON l.id = w.lane_id
-		  WHERE w.id = $1 AND l.project_id = $2 FOR UPDATE OF w`,
-		waveID, projectID,
-	).Scan(&laneID, &status); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT status FROM waves WHERE id = $1 FOR UPDATE`, waveID).Scan(&status); err != nil {
 		return uuid.Nil, err
 	}
 	if status.IsClosed() {
@@ -778,10 +810,10 @@ func (r *WaveRepo) ReplaceTickets(ctx context.Context, projectID, waveID uuid.UU
 		ticketIDs = []uuid.UUID{}
 	}
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		laneID, err := lockOpenWave(ctx, tx, projectID, waveID)
-		if err != nil {
+		if _, err := lockOpenWave(ctx, tx, projectID, waveID); err != nil {
 			return err
 		}
+		var err error
 		change := MembershipChange{MovedFrom: map[uuid.UUID]models.Wave{}}
 		if change.Before, err = waveMembersTx(ctx, tx, waveID); err != nil {
 			return err
@@ -825,7 +857,7 @@ func (r *WaveRepo) ReplaceTickets(ctx context.Context, projectID, waveID uuid.UU
 				return err
 			}
 		}
-		return touchLaneTx(ctx, tx, laneID)
+		return nil
 	})
 }
 
@@ -842,8 +874,7 @@ type NewTicketWave struct {
 // placeNewTicketTx puts a ticket that was created in this transaction into a
 // wave, writes the lane log entry and sets the lane's heartbeat.
 func placeNewTicketTx(ctx context.Context, tx pgx.Tx, t *models.Ticket, place *NewTicketWave) error {
-	laneID, err := lockOpenWave(ctx, tx, t.ProjectID, place.WaveID)
-	if err != nil {
+	if _, err := lockOpenWave(ctx, tx, t.ProjectID, place.WaveID); err != nil {
 		return err
 	}
 	members, err := waveMembersTx(ctx, tx, place.WaveID)
@@ -868,11 +899,9 @@ func placeNewTicketTx(ctx context.Context, tx pgx.Tx, t *models.Ticket, place *N
 		return err
 	}
 	if place.LogEntry != nil {
-		if err := appendLaneLogTx(ctx, tx, place.LogEntry(t, index+1)); err != nil {
-			return err
-		}
+		return appendLaneLogTx(ctx, tx, place.LogEntry(t, index+1))
 	}
-	return touchLaneTx(ctx, tx, laneID)
+	return nil
 }
 
 // ticketWave returns the wave a ticket belongs to, and that wave's lane: the

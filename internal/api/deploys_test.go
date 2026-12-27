@@ -76,6 +76,19 @@ func (f *deployFixture) merged(t *testing.T) {
 	f.moveWave(t, f.wave.DisplayID, "merged")
 }
 
+// forceWave puts a wave in a status as the rules before HDN-98 allowed and
+// the transition now refuses: merged with a ticket that has not landed,
+// closed with a deploy still running. Such waves exist, and what is done to
+// them afterwards has to keep working.
+func (f *deployFixture) forceWave(t *testing.T, wave, status string) {
+	t.Helper()
+	f.exec(t, `UPDATE waves w SET status = $2::text,
+	                  merged_at = COALESCE(w.merged_at, NOW()),
+	                  closed_at = CASE WHEN $2::text = 'closed' THEN NOW() ELSE w.closed_at END
+	             FROM lanes l JOIN projects p ON p.id = l.project_id
+	            WHERE l.id = w.lane_id AND p.code || '-L' || l.number || '-W' || w.seq = $1`, wave, status)
+}
+
 func (f *deployFixture) start(t *testing.T, body map[string]any) deployView {
 	t.Helper()
 	var d deployView
@@ -279,7 +292,12 @@ func TestDeploySucceeded(t *testing.T) {
 	f.done(t, deleted)
 	f.do(http.MethodDelete, "/tickets/"+deleted.DisplayID, nil).expectStatus(t, http.StatusNoContent)
 	f.done(t, already)
-	f.merged(t)
+	// LT-2: the wave is not marked merged over the ticket that has not
+	// landed. A wave merged before that rule holds one, and its deploy gives
+	// the event to the tickets that did land.
+	refusedWith(t, f.do(http.MethodPost, "/waves/"+f.wave.DisplayID+"/transition", map[string]any{"status": "merged"}),
+		"cannot be marked merged while it has tickets that are not cancelled and have no merged event: "+open.DisplayID+" (backlog);")
+	f.forceWave(t, f.wave.DisplayID, "merged")
 
 	d := f.start(t, map[string]any{"environment": "production", "version": "v1.4.0", "commit_sha": "abc1234"})
 	// A coordinator that posts the event by hand with the deploy's id is not
@@ -501,10 +519,14 @@ func TestDeployFailed(t *testing.T) {
 		t.Errorf("a running deploy rolled back = %+v", out)
 	}
 
-	// A wave closed while its deploy ran: the deploy still finishes, the wave
-	// stays closed, and the merged tickets get their events.
+	// A wave does not close while its deploy runs. One that did, before that
+	// rule: the deploy still finishes, the wave stays closed, and the merged
+	// tickets get their events.
 	fourth := f.start(t, map[string]any{"environment": "production", "version": "v1.5.0"})
-	f.moveWave(t, wave, "closed")
+	refusedWith(t, f.do(http.MethodPost, "/waves/"+wave+"/transition", map[string]any{"status": "closed"}),
+		"cannot be closed while it has deploys that are still running: "+fourth.ID+" ("+wave+" to production, running since ",
+		"finish each deploy with POST /deploys/{id}/finish first")
+	f.forceWave(t, wave, "closed")
 	late := f.finish(t, fourth.ID, map[string]any{"status": "succeeded"})
 	if late.WaveStatus != "closed" || len(late.DeployedTickets) != 1 || f.waveStatus(t) != "closed" {
 		t.Errorf("a deploy finished after its wave closed = %+v", late)
@@ -645,10 +667,11 @@ func TestDeployFinishConcurrently(t *testing.T) {
 
 // TestDeployAndTheLaneGate holds how deploy records and the lane's gate meet.
 // A gate that is open or rejected does not stand in the way of a deploy. A
-// gate is submitted only once every wave is closed or cancelled, so while it
-// is submitted no deploy can be started: the wave's status refuses it. A
-// deploy that was still running when its wave closed can be finished whatever
-// the gate and the lane have become, so that no record is left running.
+// gate is submitted only once every wave is closed or cancelled and no deploy
+// of the lane is running, so while it is submitted no deploy can be started:
+// the wave's status refuses it. A deploy that was left running in a wave
+// closed under the earlier rules can be finished whatever the lane has
+// become, so that no record is left running.
 func TestDeployAndTheLaneGate(t *testing.T) {
 	f, tickets := newDeployFixture(t, "Done")
 	f.done(t, tickets[0])
@@ -662,16 +685,37 @@ func TestDeployAndTheLaneGate(t *testing.T) {
 		t.Errorf("a deploy with the lane's gate open = %+v", out)
 	}
 
-	// A deploy left running when its wave closes, and the gate is submitted.
+	// Deploys left running in a wave that closed before the rule against it:
+	// the gate is not submitted over them, and each is named.
 	running := f.start(t, map[string]any{"environment": "production", "version": "v2"})
 	late := f.start(t, map[string]any{"environment": "staging"})
-	f.moveWave(t, wave, "closed")
+	f.forceWave(t, wave, "closed")
+	submit := func() *apiResponse {
+		return f.do(http.MethodPost, "/gates/"+gate.DisplayID+"/submit", map[string]any{"evidence": "All waves closed"})
+	}
+	refusedWith(t, submit(), "gate "+gate.DisplayID+" cannot be submitted while lane "+f.lane.DisplayID+" has deploys that are still running: ",
+		running.ID+" ("+wave+" to production, running since ", late.ID+" ("+wave+" to staging, running since ",
+		"finish each deploy with POST /deploys/{id}/finish first")
+	if out := f.finish(t, running.ID, map[string]any{"status": "failed", "notes": "timed out"}); out.Status != "failed" || out.WaveStatus != "closed" {
+		t.Errorf("a deploy finished in a closed wave = %+v", out)
+	}
+	if msg := submit().errorMessage(t); strings.Contains(msg, running.ID) || !strings.Contains(msg, late.ID) {
+		t.Errorf("with one deploy left running: %q", msg)
+	}
+	// A lane that reached its gate with a deploy still running, as it could:
+	// the deploy can be finished, and until then the gate is not approved.
+	f.exec(t, `UPDATE deploys SET status = 'failed', finished_at = NOW() WHERE id = $1`, late.ID)
 	f.submit(t, gate.DisplayID, "All waves closed")
+	f.exec(t, `UPDATE deploys SET status = 'running', finished_at = NULL WHERE id = $1`, late.ID)
 	if got := f.getLane(t, f.lane.DisplayID).Status; got != "at_gate" {
 		t.Fatalf("the lane is %s after the gate was submitted, want at_gate", got)
 	}
 	conflict(t, f.do(http.MethodPost, "/waves/"+wave+"/deploys", map[string]any{"environment": "qa"}), "WAVE_NOT_MERGED", wave+" is closed")
-	if out := f.finish(t, running.ID, map[string]any{"status": "failed", "notes": "timed out"}); out.Status != "failed" || out.WaveStatus != "closed" {
+	owner := f.ts.newOwnerKey(f.project, unique("owner"))
+	refusedWith(t, f.decide(owner, gate.DisplayID, map[string]any{"decision": "approve"}),
+		"gate "+gate.DisplayID+" cannot be approved while lane "+f.lane.DisplayID+" has deploys that are still running: "+late.ID,
+		"finish each deploy with POST /deploys/{id}/finish first, or reject the gate with notes")
+	if out := f.finish(t, late.ID, map[string]any{"status": "failed", "notes": "timed out"}); out.Status != "failed" || out.WaveStatus != "closed" {
 		t.Errorf("a deploy finished while the gate is submitted = %+v", out)
 	}
 	if got := f.getLane(t, f.lane.DisplayID).Status; got != "at_gate" {
@@ -679,7 +723,6 @@ func TestDeployAndTheLaneGate(t *testing.T) {
 	}
 
 	// Rejected: the lane is active again, and a new wave can be deployed.
-	owner := f.ts.newOwnerKey(f.project, unique("owner"))
 	f.decide(owner, gate.DisplayID, map[string]any{"decision": "reject", "notes": "one more wave"}).expectStatus(t, http.StatusOK)
 	second := f.laneFixture.wave(t, f.lane.DisplayID, "Wave two")
 	f.moveWave(t, second.DisplayID, "active")
@@ -697,7 +740,9 @@ func TestDeployAndTheLaneGate(t *testing.T) {
 	if got := f.getLane(t, f.lane.DisplayID).Status; got != "closed" {
 		t.Fatalf("the lane is %s after the gate was approved, want closed", got)
 	}
-	if out := f.finish(t, late.ID, map[string]any{"status": "rolled_back"}); out.Status != "rolled_back" {
+	// A deploy left running in a lane that closed, as it could: it finishes.
+	f.exec(t, `UPDATE deploys SET status = 'running', finished_at = NULL WHERE id = $1`, d.ID)
+	if out := f.finish(t, d.ID, map[string]any{"status": "rolled_back"}); out.Status != "rolled_back" {
 		t.Errorf("a deploy finished after the lane closed = %+v", out)
 	}
 	conflict(t, f.do(http.MethodPost, "/waves/"+second.DisplayID+"/deploys", map[string]any{"environment": "production"}), "WAVE_NOT_MERGED")

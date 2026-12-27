@@ -364,11 +364,12 @@ func TestGateSubmit(t *testing.T) {
 	f.moveWave(t, cancelled.ID, "cancelled")
 	run := f.startRun(t, map[string]any{"lane": lane.DisplayID, "role": "reviewer"})
 	refusedWith(t, f.do(http.MethodPost, submitPath, map[string]any{"evidence": "e"}),
-		"cannot be submitted while lane "+lane.DisplayID+" has unfinished work",
-		"wave "+wave.DisplayID+" (planned)", "run "+run.ID+" (reviewer, running)")
+		"cannot be submitted while lane "+lane.DisplayID+" has waves that are neither closed nor cancelled: "+wave.DisplayID+" (planned)",
+		"runs that have not ended: "+run.ID+" (reviewer)",
+		"close or cancel each wave with POST /waves/{id}/transition, end each run with POST /runs/{id}/end first")
 	f.closeWave(t, wave.ID)
 	msg := f.do(http.MethodPost, submitPath, map[string]any{"evidence": "e"}).errorMessage(t)
-	if strings.Contains(msg, wave.DisplayID) || !strings.Contains(msg, "run "+run.ID) {
+	if strings.Contains(msg, wave.DisplayID) || !strings.Contains(msg, run.ID) {
 		t.Errorf("with only a run left: %q", msg)
 	}
 	f.do(http.MethodPost, "/runs/"+run.ID+"/end", map[string]any{"status": "succeeded"}).expectStatus(t, http.StatusOK)
@@ -396,7 +397,7 @@ func TestGateSubmit(t *testing.T) {
 
 	// And the lane is not moved by hand: the owner's decision moves it.
 	for _, status := range []string{"active", "closed", "abandoned"} {
-		refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/transition", map[string]any{"status": status}),
+		refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/transition", map[string]any{"status": status, "reason": "Changed my mind"}),
 			"cannot be moved by hand while its gate "+gate.DisplayID+" is submitted", "POST /gates/"+gate.DisplayID+"/withdraw")
 	}
 	if got := f.getLane(t, lane.ID); got.Status != "at_gate" {
@@ -532,12 +533,27 @@ func TestGateRejectThenApprove(t *testing.T) {
 	}
 	f.submit(t, gate.ID, "round two, again")
 
-	// Work that started after the submission stops an approval, not a
-	// rejection.
-	late := f.wave(t, lane.ID, "Late")
+	// A lane whose gate is with the owner takes no new wave and no new run:
+	// the owner is deciding on the lane as it stands.
+	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/waves", map[string]any{"name": "Late"}),
+		"lane "+lane.DisplayID+" takes no new wave while its gate "+gate.DisplayID+" is submitted", "POST /gates/"+gate.DisplayID+"/withdraw")
+	conflict(t, f.do(http.MethodPost, "/runs", map[string]any{"lane": lane.DisplayID, "role": "reviewer"}), "GATE_SUBMITTED",
+		"lane "+lane.DisplayID+" takes no new run while its gate "+gate.DisplayID+" is submitted", "POST /gates/"+gate.DisplayID+"/withdraw")
+	if got := f.getLane(t, lane.ID); len(got.Waves) != 0 {
+		t.Errorf("a refused wave was created: %+v", got.Waves)
+	}
+
+	// What opened after the submission stops an approval, not a rejection:
+	// the approval is checked again, in its own transaction.
+	f.do(http.MethodPost, "/decisions", map[string]any{"key": "LATE-1", "question": "Ship on Friday?", "lane_id": lane.DisplayID}).
+		expectStatus(t, http.StatusCreated)
 	refusedWith(t, f.decide(owner, gate.ID, map[string]any{"decision": "approve"}),
-		"cannot be approved while lane "+lane.DisplayID+" has unfinished work", "wave "+late.DisplayID+" (planned)", "Reject the gate")
-	f.moveWave(t, late.ID, "cancelled")
+		"gate "+gate.DisplayID+" cannot be approved while lane "+lane.DisplayID+" has open decisions: LATE-1 (about the lane)",
+		"have each decision answered (POST /decisions/{id}/answer) first, or reject the gate with notes")
+	if got := f.getGate(t, gate.ID); got.Status != "submitted" {
+		t.Errorf("a refused approval left the gate %s", got.Status)
+	}
+	f.do(http.MethodPost, "/decisions/LATE-1/answer", map[string]any{"chosen": "Yes", "decided_by": "owner"}).expectStatus(t, http.StatusOK)
 
 	// Approve: the lane closes, and both are final.
 	var approved gateView

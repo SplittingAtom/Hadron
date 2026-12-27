@@ -154,10 +154,7 @@ func (s *LaneService) CreateLane(ctx context.Context, project *models.Project, r
 		if errors.Is(err, repository.ErrProjectCodeRequired) {
 			return nil, fmt.Errorf("this project has no code, and lane display ids are built from it: set one with PATCH on the project first")
 		}
-		if errors.Is(err, repository.ErrRequiredGateInvalid) {
-			return nil, &InvalidFieldError{Field: requiredGateField, Message: "expected a gate of another lane of this project"}
-		}
-		return nil, err
+		return nil, requiredGateRefusal(err)
 	}
 	if err := s.lanes.Touch(ctx, projectID, lane.ID); err != nil {
 		return nil, err
@@ -274,9 +271,9 @@ func withActor(actor string, fields map[string]any) map[string]any {
 
 // TransitionLane moves a lane along its status flow (planned, active,
 // at_gate, closed; abandoned from any of the first three) and records the
-// move in the lane log. A lane cannot be closed or abandoned while one of its
-// waves is neither closed nor cancelled: nothing closes a wave but a
-// transition of that wave.
+// move in the lane log. A lane is closed or abandoned only when its work
+// bears that out, and abandoned only with a reason: the rules are in
+// transition_rules.go.
 func (s *LaneService) TransitionLane(ctx context.Context, lane *models.Lane, req models.TransitionLaneRequest, actor string) (*models.Lane, error) {
 	valid := models.ValidLaneTransitions[lane.Status]
 	if !contains(valid, req.Status) {
@@ -287,46 +284,41 @@ func (s *LaneService) TransitionLane(ctx context.Context, lane *models.Lane, req
 			lane.Status, req.Status, lane.Status, joinValues(valid))
 	}
 
-	// A lane that requires a gate starts once the owner has approved it.
-	if req.Status == models.LaneStatusActive && lane.Status == models.LaneStatusPlanned {
-		if err := s.checkRequiredGateApproved(ctx, lane); err != nil {
-			return nil, err
-		}
+	// Abandoning says why, as cancelling a wave or a ticket does.
+	reason := strings.TrimSpace(req.Reason)
+	if req.Status == models.LaneStatusAbandoned && reason == "" {
+		return nil, &InvalidFieldError{Field: "reason", Message: "a lane is abandoned with a reason: say why it will not be finished"}
 	}
 
-	if req.Status.IsClosed() {
-		waves, err := s.waves.ListByLane(ctx, lane.ID)
-		if err != nil {
-			return nil, err
+	// Whether the lane's work bears the move out is checked by the
+	// repository, in the transaction of the move (see transition_rules.go).
+	entry := func(left repository.LaneLeft) *models.LaneLogEntry {
+		message := fmt.Sprintf("Lane %s: %s -> %s", lane.DisplayID, lane.Status, req.Status)
+		fields := map[string]any{"from": string(lane.Status), "to": string(req.Status)}
+		if left.Gate != "" {
+			message += fmt.Sprintf("; gate %s left %s", left.Gate, left.GateStatus)
+			fields["gate"], fields["gate_status"] = left.Gate, string(left.GateStatus)
 		}
-		var open []string
-		for _, w := range waves {
-			if !w.Status.IsClosed() {
-				open = append(open, fmt.Sprintf("%s (%s)", w.DisplayID, w.Status))
-			}
+		if len(left.Decisions) > 0 {
+			message += "; open decisions left: " + strings.Join(left.Decisions, ", ")
+			fields["open_decisions"] = left.Decisions
 		}
-		if len(open) > 0 {
-			return nil, fmt.Errorf("lane %s has waves that are neither closed nor cancelled: %s; move each to closed or cancelled with POST /waves/{id}/transition first",
-				lane.DisplayID, strings.Join(open, ", "))
+		return &models.LaneLogEntry{
+			LaneID:   lane.ID,
+			Kind:     models.LaneLogKindStatus,
+			Message:  message,
+			Reason:   reason,
+			Metadata: withActor(actor, fields),
 		}
-	}
-
-	entry := &models.LaneLogEntry{
-		LaneID:   lane.ID,
-		Kind:     models.LaneLogKindStatus,
-		Message:  fmt.Sprintf("Lane %s: %s -> %s", lane.DisplayID, lane.Status, req.Status),
-		Reason:   strings.TrimSpace(req.Reason),
-		Metadata: withActor(actor, map[string]any{"from": string(lane.Status), "to": string(req.Status)}),
 	}
 	moved, err := s.lanes.Transition(ctx, lane.ProjectID, lane.ID, lane.Status, req.Status, entry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("lane %s left %s while this request was being handled; read it and try again", lane.DisplayID, lane.Status)
 	}
-	var submitted *repository.GateSubmittedError
-	if errors.As(err, &submitted) {
-		return nil, gateSubmittedRefusal(lane, submitted.Gate)
+	if err != nil {
+		return nil, laneMoveRefusal(lane, req.Status, err)
 	}
-	return moved, err
+	return moved, nil
 }
 
 // SetNext replaces what the coordinator will do next. The value also goes to
@@ -457,7 +449,8 @@ func (s *LaneService) ListLog(ctx context.Context, lane *models.Lane, kinds []mo
 }
 
 // CreateWave adds a planned, empty wave at the end of a lane. A closed or
-// abandoned lane takes no new wave.
+// abandoned lane takes no new wave, and neither does a lane whose gate is
+// submitted.
 func (s *LaneService) CreateWave(ctx context.Context, lane *models.Lane, req models.CreateWaveRequest) (*models.Wave, error) {
 	if lane.Status.IsClosed() {
 		return nil, fmt.Errorf("lane %s is %s: a finished lane takes no new wave", lane.DisplayID, lane.Status)
@@ -468,7 +461,7 @@ func (s *LaneService) CreateWave(ctx context.Context, lane *models.Lane, req mod
 	}
 	wave := &models.Wave{Name: name}
 	if err := s.waves.Create(ctx, lane.ID, wave); err != nil {
-		return nil, err
+		return nil, waveCreateRefusal(lane, err)
 	}
 	if err := s.lanes.Touch(ctx, lane.ProjectID, lane.ID); err != nil {
 		return nil, err
@@ -494,7 +487,8 @@ func (s *LaneService) UpdateWave(ctx context.Context, projectID uuid.UUID, wave 
 
 // TransitionWave moves a wave along its status flow (planned, active, merged,
 // deployed, closed; cancelled from planned or active) and records the move in
-// the lane log.
+// the lane log. A wave moves only when its work bears the move out, and is
+// cancelled only with a reason: the rules are in transition_rules.go.
 func (s *LaneService) TransitionWave(ctx context.Context, projectID uuid.UUID, wave *models.Wave, req models.TransitionWaveRequest, actor string) (*models.Wave, error) {
 	valid := models.ValidWaveTransitions[wave.Status]
 	if !contains(valid, req.Status) {
@@ -504,19 +498,26 @@ func (s *LaneService) TransitionWave(ctx context.Context, projectID uuid.UUID, w
 		return nil, fmt.Errorf("invalid transition from %s to %s; from %s a wave can move to %s",
 			wave.Status, req.Status, wave.Status, joinValues(valid))
 	}
+	reason := strings.TrimSpace(req.Reason)
+	if req.Status == models.WaveStatusCancelled && reason == "" {
+		return nil, &InvalidFieldError{Field: "reason", Message: "a wave is cancelled with a reason: say why its work will not be done"}
+	}
 	entry := &models.LaneLogEntry{
 		LaneID:   wave.LaneID,
 		WaveID:   &wave.ID,
 		Kind:     models.LaneLogKindStatus,
 		Message:  fmt.Sprintf("Wave %s: %s -> %s", wave.DisplayID, wave.Status, req.Status),
-		Reason:   strings.TrimSpace(req.Reason),
+		Reason:   reason,
 		Metadata: withActor(actor, map[string]any{"wave": wave.DisplayID, "from": string(wave.Status), "to": string(req.Status)}),
 	}
 	moved, err := s.waves.Transition(ctx, projectID, wave.ID, wave.Status, req.Status, entry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("wave %s left %s while this request was being handled; read it and try again", wave.DisplayID, wave.Status)
 	}
-	return moved, err
+	if err != nil {
+		return nil, waveMoveRefusal(wave, req.Status, err)
+	}
+	return moved, nil
 }
 
 // PlannedTicket is one ticket of a plan change, as the lane log's metadata

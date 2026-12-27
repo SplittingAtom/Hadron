@@ -71,7 +71,8 @@ func TestLaneAndWaveWritesOnWhatIsNotThere(t *testing.T) {
 	// A refused transition wrote nothing: the entry and the move are one
 	// transaction.
 	entry := &models.LaneLogEntry{LaneID: lane.ID, Kind: models.LaneLogKindStatus, Message: "must not be written"}
-	if _, err := lanes.Transition(ctx, project.ID, lane.ID, models.LaneStatusActive, models.LaneStatusClosed, entry); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err := lanes.Transition(ctx, project.ID, lane.ID, models.LaneStatusActive, models.LaneStatusClosed,
+		func(repository.LaneLeft) *models.LaneLogEntry { return entry }); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("Transition = %v, want pgx.ErrNoRows", err)
 	}
 	if n := count(t, `SELECT COUNT(*) FROM lane_log WHERE lane_id = $1`, lane.ID); n != 0 {

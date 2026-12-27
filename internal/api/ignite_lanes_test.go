@@ -251,7 +251,8 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 	f.moveWave(t, w2.DisplayID, "cancelled")
 	wantLines(t, f.briefing(t),
 		"Waves: "+w1.DisplayID+" closed; "+w2.DisplayID+" cancelled",
-		"Every wave is closed or cancelled: plan another wave or close the lane.")
+		"Every wave is closed or cancelled: plan another wave, or end the lane. A lane with a gate ends by submitting the gate; "+
+			"one without is closed by hand, once no run or deploy is running and no decision about it is open.")
 }
 
 // TestIgniteLanesMilestones covers how each event type reads as a ticket's
@@ -356,6 +357,11 @@ func TestIgniteWithoutActiveLanesIsUnchanged(t *testing.T) {
 	if section(f.briefing(t), "Lanes") == "" {
 		t.Error("an active lane is not in the briefing")
 	}
+	// A wave is not cancelled, nor a lane abandoned, over a run that has not
+	// ended.
+	refusedWith(t, f.do(http.MethodPost, "/waves/"+wave.DisplayID+"/transition", map[string]any{"status": "cancelled", "reason": "Dropped"}),
+		"cannot be cancelled while it has runs that have not ended", "end each run with POST /runs/{id}/end first")
+	f.exec(t, `UPDATE agent_runs SET status = 'abandoned', ended_at = NOW() WHERE lane_id = $1 AND status = 'running'`, planned.ID)
 	f.moveWave(t, wave.DisplayID, "cancelled")
 	f.moveLane(t, planned.DisplayID, "abandoned")
 	if after := f.briefing(t); after != before {
@@ -384,9 +390,12 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 		}
 	}
 	f.moveLane(t, lane.DisplayID, "active")
+	f.finishWave(t, waves[0].DisplayID)
 	for _, status := range []string{"active", "merged", "closed"} {
 		f.moveWave(t, waves[0].DisplayID, status)
 	}
+	// The closed wave's tickets were reopened: unfinished work it left behind.
+	f.exec(t, `UPDATE tickets SET status = 'backlog' WHERE id IN (SELECT ticket_id FROM wave_tickets WHERE wave_id = $1)`, waves[0].ID)
 	f.moveWave(t, waves[1].DisplayID, "active")
 	for _, ticket := range current {
 		f.event(t, ticket, "pr_opened", map[string]any{"pr_number": 9, "pr_url": "https://example.com/pr/9"})
