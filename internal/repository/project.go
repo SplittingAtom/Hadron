@@ -11,6 +11,30 @@ import (
 	"github.com/splittingatom/hadron/internal/models"
 )
 
+// DuplicateProjectError is returned when another project already has the
+// slug or the code a project was given. Field is "slug" or "code".
+type DuplicateProjectError struct {
+	Field string
+	Value string
+}
+
+func (e *DuplicateProjectError) Error() string {
+	return fmt.Sprintf("%s %q is already used by another project", e.Field, e.Value)
+}
+
+// duplicateProject turns a unique violation on a project's slug or code into
+// a DuplicateProjectError, so the database's own text never reaches a caller.
+// Any other error is returned as it is.
+func duplicateProject(err error, slug, code string) error {
+	switch {
+	case isUniqueViolation(err, "projects_slug_key"):
+		return &DuplicateProjectError{Field: "slug", Value: slug}
+	case isUniqueViolation(err, "projects_code_key"):
+		return &DuplicateProjectError{Field: "code", Value: code}
+	}
+	return err
+}
+
 type ProjectRepo struct {
 	pool *pgxpool.Pool
 }
@@ -30,12 +54,23 @@ func (r *ProjectRepo) Create(ctx context.Context, p *models.Project) error {
 		code = &p.Code
 	}
 
-	return r.pool.QueryRow(ctx,
+	err = r.pool.QueryRow(ctx,
 		`INSERT INTO projects (name, slug, code, description, repository, default_branch, settings)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 RETURNING id, created_at, updated_at`,
 		p.Name, p.Slug, code, p.Description, p.Repository, p.DefaultBranch, settingsJSON,
 	).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
+	return duplicateProject(err, p.Slug, p.Code)
+}
+
+// HasTickets reports whether the project has any ticket, deleted ones
+// included: a deleted ticket keeps its display id.
+func (r *ProjectRepo) HasTickets(ctx context.Context, projectID uuid.UUID) (bool, error) {
+	var has bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM tickets WHERE project_id = $1)`, projectID,
+	).Scan(&has)
+	return has, err
 }
 
 func scanProject(row pgx.Row) (*models.Project, error) {
@@ -153,8 +188,10 @@ func (r *ProjectRepo) Update(ctx context.Context, slug string, req models.Update
 		 WHERE slug=$7 RETURNING updated_at`,
 		p.Name, code, p.Description, p.Repository, p.DefaultBranch, settingsJSON, slug,
 	).Scan(&p.UpdatedAt)
-
-	return p, err
+	if err != nil {
+		return nil, duplicateProject(err, slug, p.Code)
+	}
+	return p, nil
 }
 
 func (r *ProjectRepo) Delete(ctx context.Context, slug string) error {
