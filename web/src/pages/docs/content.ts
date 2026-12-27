@@ -380,7 +380,7 @@ The top of the page shows summary metrics:
 | **Total Tickets** | All tickets in the project |
 | **Active Specs** | Specs in \`approved\` or \`in_progress\` status |
 | **Active Agents** | Agents with \`in_progress\` tickets |
-| **Total Cost** | Sum of all reported costs |
+| **Total Cost** | Sum of all reported costs, shown split into measured and estimated |
 | **Weekly Cost** | Cost in the last 7 days |
 
 ## Velocity
@@ -388,6 +388,8 @@ The top of the page shows summary metrics:
 The velocity chart shows the number of tickets completed per day over the selected time range. This helps you understand throughput trends and identify bottlenecks.
 
 ## Cost Breakdown
+
+Cost reports add up: each report is added to the ticket's total, so an agent reports what it spent since its last report. A report marked \`estimated\` counts as an estimate; any other counts as measured. Every total is shown split into the two, and figures recorded before Hadron told them apart count as estimated.
 
 Two cost views are available:
 
@@ -481,7 +483,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron ticket HDN-1\` | View ticket details |
 | \`hadron note HDN-1 "..."\` | Post agent notes |
 | \`hadron criterion HDN-1 ac-1 pass\` | Report criterion result |
-| \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N\` | Report cost |
+| \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N [--estimated]\` | Add a cost report to the ticket's total; \`--estimated\` marks figures that were not measured |
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |

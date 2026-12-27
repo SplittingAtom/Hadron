@@ -486,17 +486,22 @@ func (s *TicketService) updateEvidence(ctx context.Context, t *models.Ticket, re
 	return s.repo.GetByID(ctx, t.ProjectID, t.ID)
 }
 
-func (s *TicketService) ReportCost(ctx context.Context, projectID, ticketID uuid.UUID, req models.ReportCostRequest) error {
+// ReportCost records one cost report and returns the ticket's new total.
+//
+// This is the one place that decides what a report does to a ticket's cost.
+// The rule (Hadron v0.2, R9) is that a report adds to the total of a ticket
+// without agent runs. Agent runs do not exist yet, so today that is every
+// ticket. When they arrive, a ticket that has runs takes its cost from the sum
+// of them, and that branch belongs here.
+func (s *TicketService) ReportCost(ctx context.Context, projectID, ticketID uuid.UUID, req models.ReportCostRequest) (*models.AgentCost, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	// A deleted ticket takes no cost, like every other write to it.
 	if _, err := s.live(ctx, projectID, ticketID); err != nil {
-		return err
+		return nil, err
 	}
-	cost := models.AgentCost{
-		TokensIn:  req.TokensIn,
-		TokensOut: req.TokensOut,
-		Dollars:   req.Dollars,
-		Model:     req.Model,
-	}
-	return s.repo.UpdateCost(ctx, projectID, ticketID, cost)
+	return s.repo.AddCost(ctx, projectID, ticketID, req)
 }
 
 func (s *TicketService) ReportCriterion(ctx context.Context, projectID, ticketID uuid.UUID, criterionID string, req models.ReportCriterionRequest) error {

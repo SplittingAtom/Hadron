@@ -216,7 +216,7 @@ func defineTools() []Tool {
 		},
 		{
 			Name:        "hadron_report_cost",
-			Description: "Report token usage and cost for a ticket.",
+			Description: "Report token usage and cost for a ticket. Each report adds to the ticket's total, so report what was spent since your last report, not a running total, and do not repeat a report that succeeded.",
 			InputSchema: ToolSchema{
 				Type: "object",
 				Properties: map[string]Property{
@@ -225,6 +225,7 @@ func defineTools() []Tool {
 					"tokens_out": {Type: "string", Description: "Output tokens (as string number)"},
 					"dollars":    {Type: "string", Description: "Cost in USD (as string number)"},
 					"model":      {Type: "string", Description: "Model used (e.g. claude-sonnet-4)"},
+					"estimated":  {Type: "string", Description: "Set to true when the figures are an estimate, not measured usage; measured when omitted", Enum: []string{"true", "false"}},
 				},
 				Required: []string{"ticket_id", "tokens_in", "tokens_out", "dollars"},
 			},
