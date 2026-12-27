@@ -368,6 +368,7 @@ hadron cost HDN-1 --tokens-in=1000 --tokens-out=500 --dollars=0.05 --model=claud
 hadron done HDN-1 --summary="Added login endpoint with tests" \
   --commit=abc1234 --verified="go test ./... — 42/42 passed"
 hadron close HDN-1 --pr 12     # Merged pull request -> evidence, done, logged (reads it with gh)
+hadron close HDN-1 HDN-2 --pr 12   # One pull request that closes several tickets; it must name each
 hadron link HDN-2 duplicates HDN-1   # Mark HDN-2 as a duplicate of HDN-1
 hadron remember "Deploys go through docker compose; no Go on the host"
 hadron log HDN-1 "Implemented login endpoint"
