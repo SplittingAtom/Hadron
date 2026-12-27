@@ -418,6 +418,58 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `lane_stale_minutes`, or that has none) and `heartbeat_age_seconds`. Every run answer carries
   `overdue` (running for longer than its role's `run_overdue_minutes`) and, while it runs,
   `overdue_after_seconds`.
+- **The web UI has a Lanes page and a page for each lane** (HDN-29). Both only read, and ask
+  again every 15 seconds while their tab is visible.
+  - **Lanes** (a tab of the project) lists the lanes, active first, then at a gate, then
+    planned; closed and abandoned lanes are behind a button that counts them. Each lane shows
+    its status, goal, coordinator and heartbeat age, tickets done, running agents against the
+    cap, its gate's state, its open decisions, its waves as a strip and its `next`. The stale
+    flag of a lane and the overdue flag of a run are shown when the server sends them.
+  - **A lane's page** (`/projects/{slug}/lanes/{id}`, by display id) has tabs, named in the
+    address (`?tab=runs`): Plan (waves in order with their tickets and deploy records), Runs
+    (running first, then ended with outcome and cost), Log (paged, under the pinned `next`),
+    Gate (checklist, round, submission, the owner's decision; read only) and Decisions.
+  - `GET /lanes/{id}` now gives each ticket of a wave its `stage`, its `last_event` (`type`,
+    `occurred_at`, `data`: the latest milestone event, the one the stage is read from) and its
+    `pull_request` (`number`, `url`, from the latest `pr_opened` event), each left out when
+    there is none. The answers that carry one wave do not have them.
+  - The in-app docs have a Lanes page that says what a lane, wave, run, gate and deploy record
+    are, and a decision about a lane on the Decisions page links to the lane.
+- **Prometheus metrics at `GET /api/v1/metrics`** (HDN-28), in the text exposition format
+  (`text/plain; version=0.0.4`): the one success of the API that is not JSON and has no
+  `{data, meta}` envelope. Every project of the instance in one answer:
+  `hadron_lanes{project,status}`, `hadron_lane_stale{project,lane}`,
+  `hadron_lane_agent_cap{project,lane}`, `hadron_agent_runs_running` and
+  `hadron_agent_runs_overdue{project,lane,role}`, `hadron_gates_awaiting_owner{project}`,
+  `hadron_decisions_open{project}` (gauges); `hadron_agent_run_tokens_total` and
+  `hadron_agent_run_dollars_total{project,role,model}`,
+  `hadron_ticket_events_total{project,type,result}` (counters); and
+  `hadron_stage_seconds{project,stage,quantile}`, a summary of the stage durations over the
+  last 7 days with quantiles 0.5 and 0.9 and `_count`. Each has a `HELP` line that defines it,
+  and the reference (`GET /api/v1/agent-api`, "Prometheus metrics") has the table.
+  - **What it exposes:** project slugs, the display ids of open lanes, counts, and token and
+    dollar totals by role and model. No ticket id, title, agent name or log text is in a
+    label. `model` is whatever clients reported as a run's model.
+  - **Open by default**, as the other reads are. Set `HADRON_METRICS_TOKEN` and a scrape must
+    send `Authorization: Bearer <token>`; anything else is 401. A project API key is not a
+    metrics token. Without a token configured the `Authorization` header is still refused
+    there, as everywhere.
+  - **Series are bounded by what is open.** A lane has series of its own while it is planned,
+    active or at its gate (the two run gauges for every role, also at 0); a closed lane is
+    counted in `hadron_lanes` only. Every project has every event type and result from 0.
+  - The two cost counters are sums over the runs on record, running ones included: correcting
+    a run's figures or model can lower one, which Prometheus reads as a counter reset.
+    `hadron_stage_seconds_count` is the tickets in the 7-day window, so it falls as well as
+    rises, and there is no `_sum`.
+  - **Cost of a scrape.** One read of the database answers every scrape for 10 seconds, and
+    scrapes that arrive during a read share it; nothing runs between scrapes. A read that
+    takes more than 5 seconds is given up and the scrape gets 503 `METRICS_UNAVAILABLE`.
+    Scrape every 15 seconds or slower. Each replica answers for the whole instance, so
+    aggregate with `max by (...)`, not `sum`, when every pod is scraped.
+  - **Chart:** `metrics.serviceMonitor.enabled` (off by default) adds a `ServiceMonitor` for
+    the Prometheus Operator, with `interval`, `scrapeTimeout` and `labels`.
+    `metrics.token.existingSecret` and `metrics.token.key` name a Secret holding the token:
+    the pods require it and the `ServiceMonitor` sends it. The token is never a value.
 
 ### Changed
 

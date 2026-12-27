@@ -29,7 +29,7 @@ zero tool-schema overhead: fetch this document only when you need it.
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Telemetry (with stale lanes and overdue runs, and the activity feed), Errors and strict inputs, Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Telemetry (with stale lanes and overdue runs, the activity feed, and Prometheus metrics), Errors and strict inputs, Status flow
 - Rules
 
 ## Setup
@@ -561,7 +561,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /decisions/{id}/answer | {chosen*, decided_by*, note, decided_at, supersede, agent_id} | Record the answer. 409 DECISION_ANSWERED if it has one, unless supersede is true |
 | POST /lanes | {name*, goal, spec_id, agent_cap, coordinator, requires_gate_id} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is the owner's: leave it out and the lane gets the project's settings.default_agent_cap (3 unless the owner changed it); any other number is 403 OWNER_KEY_REQUIRED without an owner key. requires_gate_id: a gate of another lane (CAT-L1-G1 or its UUID) that must be approved before this lane starts |
 | GET /lanes | ?status= ?page= ?per_page= | Lanes in number order, without their waves. status: planned, active, at_gate, closed, abandoned (comma-separated). Every lane answer, here and from the other lane calls, carries stale and heartbeat_age_seconds (see "Telemetry") |
-| GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, its current next, its gates with their checklists, requires_gate: the gate it waits on, and deploys: every deploy of its waves, newest first |
+| GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order (a ticket has its stage, last_event: its latest milestone event, and pull_request: from its latest pr_opened event, each when there is one), its current next, its gates with their checklists, requires_gate: the gate it waits on, and deploys: every deploy of its waves, newest first |
 | PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator, requires_gate_id} | Only the fields sent change. A new agent_cap takes an owner key (403 OWNER_KEY_REQUIRED otherwise) and is written to the lane log; the other fields take any key. A coordinator that changes is written to the lane log too, as a status entry with metadata.event coordinator_changed, from and to. spec_id null takes the lane out of its spec. requires_gate_id changes only while the lane is planned; null lifts the requirement |
 | POST /lanes/{id}/transition | {status*, reason, agent_id} | planned -> active -> at_gate -> closed, or abandoned. 400 naming the allowed statuses otherwise. Closing needs every wave closed or cancelled, no run or deploy running, no open decision about the lane or its tickets, and no gate: a lane with a gate closes by the gate's approval. Abandoning needs a reason, every wave closed or cancelled and no run or deploy running, and is refused while a planned lane requires this lane's gate. Each 400 names what is in the way. Starting a lane that requires a gate is 400 naming the gate until it is approved. While the lane's own gate is submitted, any move by hand is 400 naming the gate |
 | POST /lanes/{id}/next | {next*, agent_id} | What the coordinator will do next. The earlier values stay in the lane log as entries of kind next |
@@ -602,6 +602,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/agent-api | ?format= | This document. format=json returns it in the envelope as data.content |
 | GET /api/v1/onboarding | ?format= | The getting-started guide |
 | GET /api/v1/activity | ?limit= ?projects= | Recent events, tickets and active agents across projects, and the feed: ` + "`" + `timeline` + "`" + ` and ` + "`" + `attention` + "`" + ` (below) |
+| GET /api/v1/metrics | — | Every project's figures for a Prometheus scrape, as text and not JSON: no data envelope. See "Prometheus metrics" under "Telemetry" |
 | GET /api/v1/projects | ?page= ?per_page= | List projects |
 | POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once. 409 if the slug or code is taken |
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
@@ -1067,6 +1068,36 @@ Both are computed each time a lane or a run is read, from the project's settings
 - **Bursts.** Entries about one ticket (or, with no ticket, one run) that follow each other by no more than two minutes are one row: the newest entry is the row, and the others are in its ` + "`" + `earlier` + "`" + `, newest first, whatever other tickets did in between. A longer pause starts a new row. Lane rows are never folded. ` + "`" + `limit` + "`" + ` counts rows, and the server reads four times as many entries of each kind to fill them, so a very long burst is cut at its older end.
 - ` + "`" + `attention` + "`" + ` on a row is true for what somebody should look at: a gate submitted or rejected, a deploy failed or rolled back, an agent cap exceeded, a run that failed or was abandoned, a run still running and overdue, and a milestone that is a failed CI run, a review asking for changes, a pull request dropped from the merge queue or a flaky test. Each entry in ` + "`" + `earlier` + "`" + ` has its own.
 - ` + "`" + `attention` + "`" + ` on the feed is what is wrong now, however old: ` + "`" + `stale_lanes` + "`" + ` (each with its project, display id, name, coordinator, ` + "`" + `heartbeat_age_seconds` + "`" + ` when it has a heartbeat, and ` + "`" + `stale_after_seconds` + "`" + `) and ` + "`" + `overdue_runs` + "`" + ` (each with its id, role, model, label, lane, ticket, ` + "`" + `running_seconds` + "`" + `, ` + "`" + `overdue_after_seconds` + "`" + ` and ` + "`" + `overdue_by_seconds` + "`" + `), longest running first; the stale lanes are the longest silent first. Both lists are empty arrays when nothing is.
+
+### Prometheus metrics
+
+` + "`" + `GET /api/v1/metrics` + "`" + ` is for a Prometheus scraper, not for an agent. It is the one endpoint whose success is not JSON: it answers in the Prometheus text exposition format (` + "`" + `text/plain; version=0.0.4` + "`" + `), without the data envelope. Its errors are the usual JSON error.
+
+` + "`" + `` + "`" + `` + "`" + `bash
+curl -sS "$HADRON_API_URL/api/v1/metrics"
+` + "`" + `` + "`" + `` + "`" + `
+
+| Metric | Type | Labels | What it is |
+|---|---|---|---|
+| hadron_lanes | gauge | project, status | Lanes by status; all five statuses, also at 0 |
+| hadron_lane_stale | gauge | project, lane | 1 when the lane is stale, else 0 |
+| hadron_lane_agent_cap | gauge | project, lane | The lane's agent cap |
+| hadron_agent_runs_running | gauge | project, lane, role | Runs running now. lane is empty for runs outside a lane |
+| hadron_agent_runs_overdue | gauge | project, lane, role | Runs that are overdue |
+| hadron_gates_awaiting_owner | gauge | project | Submitted gates |
+| hadron_decisions_open | gauge | project | Decisions without an answer |
+| hadron_agent_run_tokens_total | counter | project, role, model | Tokens of agent runs, in plus out, measured and estimated together |
+| hadron_agent_run_dollars_total | counter | project, role, model | Dollars of agent runs |
+| hadron_ticket_events_total | counter | project, type, result | Milestone events. result is a ci result, a review verdict or a merge_dropped reason, and empty for the other types |
+| hadron_stage_seconds | summary | project, stage, quantile | Stage durations over the last 7 days: quantile 0.5 and 0.9, and ` + "`" + `hadron_stage_seconds_count` + "`" + ` |
+
+- **What it exposes.** For every project of the instance: its slug, the display ids of its open lanes, counts, and token and dollar totals by role and model. It exposes no ticket id, title, description, agent name, key or log text. The one label whose value clients choose is ` + "`" + `model` + "`" + `: what was sent as a run's model.
+- **Who may read it.** Anyone who can reach the server, like the other reads, unless the server runs with ` + "`" + `HADRON_METRICS_TOKEN` + "`" + `. With that set, a request must send ` + "`" + `Authorization: Bearer <token>` + "`" + `, and anything else is 401. A project API key is not a metrics token. Without a token configured, an Authorization header is refused as on every other endpoint.
+- **Series are bounded by what is open.** A lane has series of its own (` + "`" + `hadron_lane_stale` + "`" + `, ` + "`" + `hadron_lane_agent_cap` + "`" + `, and the two run gauges for every role, also at 0) while it is planned, active or at its gate. A closed or abandoned lane has none and is counted in ` + "`" + `hadron_lanes` + "`" + `.
+- **The two cost counters are sums over the runs on record**, running runs included with their figures so far. Correcting a run's figures or its model can lower a sum, which ` + "`" + `rate()` + "`" + ` and ` + "`" + `increase()` + "`" + ` read as a counter reset. ` + "`" + `hadron_ticket_events_total` + "`" + ` only rises.
+- **hadron_stage_seconds** uses the stages and the definitions of "stages" above, over the intervals that ended in the last 7 days. ` + "`" + `_count` + "`" + ` is the number of tickets with a sample in that window, so it falls as well as rises, and there is no ` + "`" + `_sum` + "`" + `. A stage with no sample has no series.
+- **Cost of a scrape.** One read of the database answers every scrape for 10 seconds, and scrapes that arrive during a read share it. Scrape every 15 seconds or slower. When the figures cannot be read within 5 seconds the answer is 503 ` + "`" + `METRICS_UNAVAILABLE` + "`" + `.
+- **More than one replica.** Each replica answers for the whole instance, so a scraper that reads every pod gets the same figures once per pod: aggregate with ` + "`" + `max by (project, ...)` + "`" + `, not ` + "`" + `sum` + "`" + `.
 
 ## Errors and strict inputs
 

@@ -45,6 +45,16 @@ type waveView struct {
 		Title     string `json:"title"`
 		Status    string `json:"status"`
 		Position  int    `json:"position"`
+		Stage     string `json:"stage"`
+		LastEvent *struct {
+			Type       string         `json:"type"`
+			OccurredAt time.Time      `json:"occurred_at"`
+			Data       map[string]any `json:"data"`
+		} `json:"last_event"`
+		PullRequest *struct {
+			Number int    `json:"number"`
+			URL    string `json:"url"`
+		} `json:"pull_request"`
 	} `json:"tickets"`
 }
 
@@ -969,6 +979,62 @@ func TestLaneDetail(t *testing.T) {
 	}
 	if first := got.Waves[0].Tickets[0]; first.TicketID != a.ID || first.Title != "A" || first.Status != "ready" || first.Position != 1 {
 		t.Errorf("first ticket of the first wave = %+v", first)
+	}
+}
+
+// GET /lanes/{id} says where each ticket of a wave stands: its stage as a
+// ticket read gives it, the milestone event the stage is read from and its
+// pull request. A ticket nothing was reported on has none of the three, and
+// the answers that carry one wave leave them out.
+func TestLaneDetailPipeline(t *testing.T) {
+	f := newLaneFixture(t)
+	lane := f.startedLane(t, "Pipeline")
+	wave := f.wave(t, lane.ID, "One")
+	inCI, failed, asked, quiet := f.ticket(t, "In CI", nil), f.ticket(t, "Failed", nil), f.ticket(t, "Asked", nil), f.ticket(t, "Quiet", nil)
+	set := f.setTickets(t, wave.ID, "plan", inCI.DisplayID, failed.DisplayID, asked.DisplayID, quiet.DisplayID)
+	for _, ticket := range set.Tickets {
+		if ticket.Stage != "" || ticket.LastEvent != nil || ticket.PullRequest != nil {
+			t.Errorf("PUT /waves/{id}/tickets answered with pipeline fields: %+v", ticket)
+		}
+	}
+
+	event := func(ticket, kind string, data map[string]any) {
+		t.Helper()
+		f.do(http.MethodPost, "/tickets/"+ticket+"/events", map[string]any{"type": kind, "data": data}).expectStatus(t, http.StatusCreated)
+	}
+	event(inCI.DisplayID, "pr_opened", map[string]any{"pr_number": 41, "pr_url": "https://example.com/pull/41"})
+	event(failed.DisplayID, "pr_opened", map[string]any{"pr_number": 42, "pr_url": "https://example.com/pull/42"})
+	event(failed.DisplayID, "ci", map[string]any{"result": "fail", "attempt": 1})
+	// A flaky test is not a milestone: the CI failure stays the latest.
+	event(failed.DisplayID, "flaky_test", map[string]any{"test": "TestFlaky"})
+	f.do(http.MethodPost, "/decisions", map[string]any{"key": "PIPE-1", "question": "Which?", "ticket_id": asked.DisplayID}).expectStatus(t, http.StatusCreated)
+
+	tickets := f.getLane(t, lane.DisplayID).Waves[0].Tickets
+	if len(tickets) != 4 {
+		t.Fatalf("tickets = %+v, want four", tickets)
+	}
+	if got := tickets[0]; got.Stage != "in_ci" || got.LastEvent == nil || got.LastEvent.Type != "pr_opened" ||
+		got.LastEvent.OccurredAt.IsZero() || got.PullRequest == nil || got.PullRequest.Number != 41 ||
+		got.PullRequest.URL != "https://example.com/pull/41" {
+		t.Errorf("ticket with a pull request = %+v", got)
+	}
+	if got := tickets[1]; got.Stage != "building" || got.LastEvent == nil || got.LastEvent.Type != "ci" ||
+		got.LastEvent.Data["result"] != "fail" || got.PullRequest == nil || got.PullRequest.Number != 42 {
+		t.Errorf("ticket whose CI failed = %+v", got)
+	}
+	if got := tickets[2]; got.Stage != "waiting_on_owner" || got.LastEvent != nil || got.PullRequest != nil {
+		t.Errorf("ticket with an open decision = %+v", got)
+	}
+	if got := tickets[3]; got.Stage != "" || got.LastEvent != nil || got.PullRequest != nil {
+		t.Errorf("ticket nothing was reported on = %+v", got)
+	}
+	// The stage is the one the ticket's own read gives.
+	var read struct {
+		Stage string `json:"stage"`
+	}
+	f.do(http.MethodGet, "/tickets/"+failed.DisplayID, nil).expectStatus(t, http.StatusOK).decodeData(t, &read)
+	if read.Stage != tickets[1].Stage {
+		t.Errorf("ticket read stage = %q, lane detail = %q", read.Stage, tickets[1].Stage)
 	}
 }
 

@@ -1,11 +1,12 @@
 import { useLocation } from "react-router-dom";
 import { Markdown } from "@/components/shared/markdown";
-import { docsIndex, onboarding, specsAndTickets, analytics } from "./content";
+import { docsIndex, onboarding, specsAndTickets, analytics, lanes } from "./content";
 
 const pages: Record<string, string> = {
   "/docs": docsIndex,
   "/docs/onboarding": onboarding,
   "/docs/specs-and-tickets": specsAndTickets,
+  "/docs/lanes": lanes,
   "/docs/analytics": analytics,
 };
 

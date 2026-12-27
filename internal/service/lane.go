@@ -26,6 +26,16 @@ type LaneService struct {
 	// gates is set by WithGates; see lane_gates.go.
 	gates   *repository.GateRepo
 	deploys *repository.DeployRepo
+	// events is set by WithEvents: the milestone events a lane's detail
+	// reads each ticket's stage from.
+	events *repository.TicketEventRepo
+}
+
+// WithEvents gives a lane's detail each ticket's stage, latest milestone
+// event and pull request.
+func (s *LaneService) WithEvents(events *repository.TicketEventRepo) *LaneService {
+	s.events = events
+	return s
 }
 
 // WithDeploys gives a lane's detail its deploy history.
@@ -183,6 +193,9 @@ func (s *LaneService) LaneDetail(ctx context.Context, lane *models.Lane) (*model
 		return nil, err
 	}
 	detail := &models.LaneDetail{Lane: *lane, Waves: make([]models.WaveDetail, len(waves)), Deploys: []models.Deploy{}}
+	if err := s.fillPipeline(ctx, lane.ProjectID, tickets); err != nil {
+		return nil, err
+	}
 	for i, w := range waves {
 		detail.Waves[i] = models.WaveDetail{Wave: w, Tickets: tickets[w.ID]}
 	}
@@ -195,6 +208,62 @@ func (s *LaneService) LaneDetail(ctx context.Context, lane *models.Lane) (*model
 		return nil, err
 	}
 	return detail, nil
+}
+
+// fillPipeline sets, on each ticket of the waves, its stage, the milestone
+// event the stage is read from and its pull request. The stage is derived as
+// a ticket read derives it (models.DeriveStage), from three queries however
+// many tickets there are.
+func (s *LaneService) fillPipeline(ctx context.Context, projectID uuid.UUID, byWave map[uuid.UUID][]models.WaveTicketRef) error {
+	if s.events == nil {
+		return nil
+	}
+	var ids []uuid.UUID
+	for _, refs := range byWave {
+		for _, t := range refs {
+			ids = append(ids, t.TicketID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	latest, err := s.events.LatestByTickets(ctx, ids, models.StageNeutralEventTypes...)
+	if err != nil {
+		return err
+	}
+	opened, err := s.events.LatestOfTypeByTickets(ctx, ids, models.EventTypePROpened)
+	if err != nil {
+		return err
+	}
+	open, err := s.decisions.ListOpen(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	waiting := map[uuid.UUID]bool{}
+	for _, d := range open {
+		if d.TicketID != nil {
+			waiting[*d.TicketID] = true
+		}
+	}
+	for _, refs := range byWave {
+		for i := range refs {
+			t := &refs[i]
+			var event *models.TicketEvent
+			if e, ok := latest[t.TicketID]; ok {
+				event = &e
+				t.LastEvent = &models.WaveTicketEvent{Type: e.Type, OccurredAt: e.OccurredAt, Data: e.Data}
+			}
+			t.Stage = models.DeriveStage(t.Status, event, waiting[t.TicketID])
+			if e, ok := opened[t.TicketID]; ok {
+				number, _ := e.Data["pr_number"].(float64)
+				url, _ := e.Data["pr_url"].(string)
+				if number > 0 {
+					t.PullRequest = &models.WaveTicketPullRef{Number: int(number), URL: url}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // WaveDetail returns a wave with its tickets in rank order.

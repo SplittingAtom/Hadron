@@ -831,3 +831,244 @@ export interface DecisionListParams {
   spec_id?: string;
   lane_id?: string;
 }
+
+// Lanes, waves, runs, gates and deploys, as the lane pages read them.
+
+export type LaneStatus = "planned" | "active" | "at_gate" | "closed" | "abandoned";
+export type WaveStatus = "planned" | "active" | "merged" | "deployed" | "closed" | "cancelled";
+export type LaneLogEntryKind = "note" | "plan_change" | "next" | "status" | "decision" | "cap_exceeded";
+export type GateStatus = "open" | "submitted" | "approved" | "rejected";
+export type GateItemKind = "check" | "decision" | "deploy_step";
+export type GateItemState = "open" | "done" | "waived";
+export type DeployStatus = "running" | "succeeded" | "failed" | "rolled_back";
+export type RunRole = "implementer" | "reviewer" | "chore" | "other";
+export type RunStatus = "running" | "succeeded" | "failed" | "abandoned";
+export type TicketEventType =
+  | "pr_opened"
+  | "ci"
+  | "review"
+  | "fix_round"
+  | "merge_queued"
+  | "merge_dropped"
+  | "merged"
+  | "flaky_test"
+  | "deployed";
+
+export interface Lane {
+  id: string;
+  project_id: string;
+  number: number;
+  display_id: string;
+  name: string;
+  goal?: string;
+  spec_id?: string;
+  status: LaneStatus;
+  agent_cap: number;
+  next?: string;
+  next_updated_at?: string;
+  coordinator?: string;
+  last_heartbeat_at?: string;
+  requires_gate_id?: string;
+  started_at?: string;
+  closed_at?: string;
+  created_at: string;
+  updated_at: string;
+  // Whether an active lane's coordinator has gone quiet. A server that does
+  // not compute it leaves it out, and then nothing is said either way.
+  stale?: boolean;
+  heartbeat_age_seconds?: number;
+}
+
+// A ticket's latest milestone event, as a wave lists it.
+export interface WaveTicketEvent {
+  type: TicketEventType;
+  occurred_at: string;
+  data?: Record<string, unknown> | null;
+}
+
+export interface WaveTicket {
+  ticket_id: string;
+  display_id?: string;
+  title: string;
+  status: TicketStatus;
+  priority: PriorityLevel;
+  position: number;
+  added_at: string;
+  stage?: TicketStage;
+  last_event?: WaveTicketEvent;
+  pull_request?: { number: number; url?: string };
+}
+
+export interface Wave {
+  id: string;
+  lane_id: string;
+  seq: number;
+  display_id: string;
+  name?: string;
+  status: WaveStatus;
+  started_at?: string;
+  merged_at?: string;
+  deployed_at?: string;
+  closed_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WaveDetail extends Wave {
+  tickets: WaveTicket[] | null;
+}
+
+export interface GateItem {
+  id: string;
+  gate_id: string;
+  text: string;
+  source_ticket_id?: string;
+  source_ticket_display_id?: string;
+  kind: GateItemKind;
+  state: GateItemState;
+  waive_note?: string;
+  created_by?: string;
+  resolved_by?: string;
+  resolved_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LaneSummary {
+  id: string;
+  display_id: string;
+  name: string;
+  status: LaneStatus;
+}
+
+export interface GateSummary {
+  id: string;
+  display_id: string;
+  lane_id: string;
+  lane_display_id: string;
+  title: string;
+  status: GateStatus;
+}
+
+// A gate with its checklist. round counts the submissions. After a
+// resubmission decided_by, decided_at and decision_notes still describe the
+// rejection before it, until the owner decides again.
+export interface Gate {
+  id: string;
+  project_id: string;
+  lane_id: string;
+  seq: number;
+  display_id: string;
+  lane_display_id: string;
+  title: string;
+  status: GateStatus;
+  evidence?: string;
+  round: number;
+  created_by?: string;
+  submitted_by?: string;
+  submitted_at?: string;
+  decided_by?: string;
+  decided_at?: string;
+  decision_notes?: string;
+  open_items: number;
+  created_at: string;
+  updated_at: string;
+  items: GateItem[] | null;
+  unblocks: LaneSummary[] | null;
+}
+
+export interface Deploy {
+  id: string;
+  project_id: string;
+  wave_id: string;
+  wave_display_id: string;
+  lane_id: string;
+  environment?: string;
+  version?: string;
+  commit_sha?: string;
+  status: DeployStatus;
+  browser_passed: number;
+  browser_failed: number;
+  notes?: string;
+  started_by?: string;
+  started_at: string;
+  finished_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// GET /lanes/{id}: the lane with its waves in order, its gates and its
+// deploys, newest first.
+export interface LaneDetail extends Lane {
+  waves: WaveDetail[] | null;
+  gates: Gate[] | null;
+  requires_gate?: GateSummary;
+  deploys: Deploy[] | null;
+}
+
+export interface LaneLogEntry {
+  id: string;
+  lane_id: string;
+  wave_id?: string;
+  at: string;
+  kind: LaneLogEntryKind;
+  message: string;
+  reason?: string;
+  decision_id?: string;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface AgentRun {
+  id: string;
+  project_id: string;
+  lane_id?: string;
+  wave_id?: string;
+  ticket_id?: string;
+  role: RunRole;
+  model?: string;
+  label?: string;
+  parent_run_id?: string;
+  worktree?: string;
+  branch?: string;
+  status: RunStatus;
+  outcome?: string;
+  resumed_from?: string;
+  started_at: string;
+  ended_at?: string;
+  tokens_in: number;
+  tokens_out: number;
+  dollars: number;
+  estimated: boolean;
+  lane_display_id?: string;
+  wave_display_id?: string;
+  ticket_display_id?: string;
+  duration_seconds: number;
+  // Whether a running run has gone on longer than its role's threshold. A
+  // server that does not compute it leaves it out.
+  overdue?: boolean;
+  overdue_after_seconds?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+// The query of GET /lanes, without the paging. status takes several,
+// comma-separated.
+export interface LaneListParams {
+  status?: string;
+}
+
+// The query of GET /lanes/{id}/log. Entries come newest first.
+export interface LaneLogParams {
+  kind?: string;
+  page?: string;
+  per_page?: string;
+}
+
+// The query of GET /runs, without the paging. lane, wave and ticket take a
+// display id or a UUID.
+export interface RunListParams {
+  status?: RunStatus;
+  lane?: string;
+  wave?: string;
+  ticket?: string;
+}
