@@ -128,7 +128,7 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/{id}/log | — | Newest first, paginated |
 | POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
-| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model} | Numbers, not strings |
+| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model, estimated} | Numbers, not strings, zero or more. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: true marks figures that were not measured (default false). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
 | GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
@@ -155,7 +155,7 @@ Any open ticket can be cancelled: ` + "`" + `POST /tickets/{id}/transition` + "`
 2. Search before creating; link or update near-duplicates instead of filing new ones.
 3. Always send Idempotency-Key when creating tickets.
 4. Completion is an auditable claim: summary required, include commit SHA and how you verified.
-5. Report cost after completing.
+5. Report cost after completing. Reports add up: send each amount once, and mark a guess with "estimated": true.
 6. ` + "`" + `remember` + "`" + ` durable conventions and gotchas — future sessions start with them.
 `
 

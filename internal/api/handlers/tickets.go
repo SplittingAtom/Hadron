@@ -449,11 +449,22 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.ReportCost(r.Context(), project.ID, ticketID, req); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+	cost, err := h.svc.ReportCost(r.Context(), project.ID, ticketID, req)
+	if err != nil {
+		var invalid *models.InvalidCostError
+		switch {
+		case errors.As(err, &invalid):
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		case errors.Is(err, pgx.ErrNoRows):
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+		default:
+			writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		}
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+	// "status" is what the endpoint has always returned; "cost" is the
+	// ticket's total after this report.
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": "ok", "cost": cost})
 }
 
 func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) {

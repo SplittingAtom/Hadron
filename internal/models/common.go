@@ -58,12 +58,16 @@ type AcceptanceCriterion struct {
 	Passed      *bool  `json:"passed,omitempty"`
 }
 
-// AgentCost tracks token usage and cost.
+// AgentCost tracks token usage and cost. TokensIn, TokensOut and Dollars are
+// the totals; Measured and Estimated say how much of each came from measured
+// figures and how much from estimates, and always add up to the totals.
 type AgentCost struct {
-	TokensIn  int64   `json:"tokens_in"`
-	TokensOut int64   `json:"tokens_out"`
-	Dollars   float64 `json:"dollars"`
-	Model     string  `json:"model,omitempty"`
+	TokensIn  int64    `json:"tokens_in"`
+	TokensOut int64    `json:"tokens_out"`
+	Dollars   float64  `json:"dollars"`
+	Model     string   `json:"model,omitempty"`
+	Measured  CostPart `json:"measured"`
+	Estimated CostPart `json:"estimated"`
 }
 
 // CriterionResult records pass/fail on a criterion.

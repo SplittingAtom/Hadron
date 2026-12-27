@@ -187,11 +187,16 @@ type CompleteTicketRequest struct {
 	Verification   string `json:"verification,omitempty"`
 }
 
+// ReportCostRequest is one cost report. It holds what was spent since the
+// last report, not a running total: reports add up.
 type ReportCostRequest struct {
 	TokensIn  int64   `json:"tokens_in"`
 	TokensOut int64   `json:"tokens_out"`
 	Dollars   float64 `json:"dollars"`
 	Model     string  `json:"model,omitempty"`
+	// Estimated marks figures that were not measured. A report that does not
+	// send it counts as measured.
+	Estimated bool `json:"estimated,omitempty"`
 }
 
 type ReportCriterionRequest struct {

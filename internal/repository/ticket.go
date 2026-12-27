@@ -636,15 +636,6 @@ func (r *TicketRepo) UpdateEvidence(ctx context.Context, projectID, ticketID uui
 	return tag.RowsAffected() == 1, nil
 }
 
-func (r *TicketRepo) UpdateCost(ctx context.Context, projectID, ticketID uuid.UUID, cost models.AgentCost) error {
-	costJSON, _ := json.Marshal(cost)
-	_, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET cost=$1 WHERE id=$2 AND project_id=$3`,
-		costJSON, ticketID, projectID,
-	)
-	return err
-}
-
 func (r *TicketRepo) UpdateCriterion(ctx context.Context, projectID, ticketID uuid.UUID, result models.CriterionResult) error {
 	t, err := r.GetByID(ctx, projectID, ticketID)
 	if err != nil {

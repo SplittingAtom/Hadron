@@ -1,4 +1,5 @@
 import type {
+  AgentCost,
   ApiKey,
   ApiKeyCreateRequest,
   ApiKeyWithSecret,
@@ -210,8 +211,8 @@ export const tickets = {
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/complete`, {
       method: "POST",
     }),
-  reportCost: (slug: string, ticketId: string, cost: { tokens_in: number; tokens_out: number; dollars: number; model?: string }) =>
-    request<Ticket>(`/projects/${slug}/tickets/${ticketId}/cost`, {
+  reportCost: (slug: string, ticketId: string, cost: { tokens_in: number; tokens_out: number; dollars: number; model?: string; estimated?: boolean }) =>
+    request<{ status: string; cost: AgentCost }>(`/projects/${slug}/tickets/${ticketId}/cost`, {
       method: "POST",
       body: JSON.stringify(cost),
     }),

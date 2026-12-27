@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/select";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
+import { CostSplitBar, CostSplitText } from "@/components/shared/cost-split";
+import { rowSplit } from "@/lib/cost";
 import { BarChart3, Download } from "lucide-react";
 
 export function AnalyticsPage() {
@@ -91,9 +93,11 @@ export function AnalyticsPage() {
           <CardContent>
             <div className="text-center">
               <p className="text-4xl font-bold">${summary.overview.total_cost.toFixed(2)}</p>
+              <CostSplitText split={summary.overview.total_cost_split} className="block text-sm" />
               <p className="mt-1 text-sm text-muted-foreground">
                 ${summary.overview.weekly_cost.toFixed(2)} this week
               </p>
+              <CostSplitText split={summary.overview.weekly_cost_split} className="block" />
             </div>
           </CardContent>
         </Card>
@@ -154,16 +158,20 @@ export function AnalyticsPage() {
               <div className="space-y-2">
                 {summary.cost_by_type.map((item) => {
                   const total = summary.cost_by_type!.reduce((s, v) => s + v.dollars, 0);
-                  const pct = total > 0 ? (item.dollars / total) * 100 : 0;
                   return (
                     <div key={item.label}>
                       <div className="flex items-center justify-between text-sm">
                         <span className="capitalize">{item.label} ({item.count})</span>
                         <span className="font-mono">${item.dollars.toFixed(2)}</span>
                       </div>
-                      <div className="mt-1 h-2 w-full rounded bg-muted">
-                        <div className="h-2 rounded bg-chart-1" style={{ width: `${pct}%` }} />
-                      </div>
+                      <CostSplitBar
+                        dollars={item.dollars}
+                        measured={item.measured_dollars}
+                        estimated={item.estimated_dollars}
+                        of={total}
+                        color="bg-chart-1"
+                      />
+                      {item.dollars > 0 && <CostSplitText split={rowSplit(item)} />}
                     </div>
                   );
                 })}
@@ -184,16 +192,20 @@ export function AnalyticsPage() {
               <div className="space-y-2">
                 {summary.cost_by_agent.map((item) => {
                   const total = summary.cost_by_agent!.reduce((s, v) => s + v.dollars, 0);
-                  const pct = total > 0 ? (item.dollars / total) * 100 : 0;
                   return (
                     <div key={item.label}>
                       <div className="flex items-center justify-between text-sm">
                         <span className="font-mono">{item.label} ({item.count})</span>
                         <span className="font-mono">${item.dollars.toFixed(2)}</span>
                       </div>
-                      <div className="mt-1 h-2 w-full rounded bg-muted">
-                        <div className="h-2 rounded bg-chart-2" style={{ width: `${pct}%` }} />
-                      </div>
+                      <CostSplitBar
+                        dollars={item.dollars}
+                        measured={item.measured_dollars}
+                        estimated={item.estimated_dollars}
+                        of={total}
+                        color="bg-chart-2"
+                      />
+                      {item.dollars > 0 && <CostSplitText split={rowSplit(item)} />}
                     </div>
                   );
                 })}
@@ -233,7 +245,10 @@ export function AnalyticsPage() {
                         <td className="py-2 text-right">{a.total}</td>
                         <td className="py-2 text-right">{a.success_rate.toFixed(0)}%</td>
                         <td className="py-2 text-right font-mono">${a.avg_cost.toFixed(2)}</td>
-                        <td className="py-2 text-right font-mono">${a.total_cost.toFixed(2)}</td>
+                        <td className="py-2 text-right font-mono">
+                          ${a.total_cost.toFixed(2)}
+                          {a.total_cost > 0 && <CostSplitText split={a.total_cost_split} className="block font-sans" />}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
