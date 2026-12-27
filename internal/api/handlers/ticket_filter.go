@@ -23,6 +23,8 @@ var deferredTicketFilters = [][2]string{
 	{"lane", "lanes and waves"},
 }
 
+const maxTicketQuery = 500
+
 // parseTicketFilter reads the ticket filters and the sort from the query
 // string. GET /tickets, /tickets/count and /tickets/summary share it. An error
 // names the parameter and says what was expected.
@@ -64,6 +66,11 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 	filter.Labels = splitList(q.Get("label"))
 	filter.Search = q.Get("search")
 	filter.Query = strings.TrimSpace(q.Get("q"))
+	// The same bound /tickets/search puts on its query, to cap the cost.
+	if len(filter.Query) > maxTicketQuery {
+		// The cut can land inside a character; the broken tail is dropped.
+		filter.Query = strings.ToValidUTF8(filter.Query[:maxTicketQuery], "")
+	}
 
 	for name, target := range map[string]**time.Time{
 		"created_after":  &filter.CreatedAfter,

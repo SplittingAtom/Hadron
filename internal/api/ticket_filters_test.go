@@ -185,6 +185,9 @@ func filterCases(f *filterFixture) []struct{ query, want string } {
 		{"q=" + f.display["export"], "export"},
 		{"q=" + url.QueryEscape("signing keys"), "keys"},
 		{"q=zzzzqqqq", ""},
+		// A long query is cut to 500 bytes, as search does, without breaking a character.
+		{"q=pagination" + strings.Repeat("+pagination", 80), "paging"},
+		{"q=" + url.QueryEscape("pagination "+strings.Repeat("é", 300)), "paging"},
 
 		// Combined.
 		{"label=backend&status=cancelled", "archive,export"},
