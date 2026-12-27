@@ -41,6 +41,11 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 	if req.IdempotencyKey != "" {
 		existing, err := s.repo.GetByIdempotencyKey(ctx, projectID, req.IdempotencyKey)
 		if err == nil {
+			// The key still belongs to the ticket it created. Handing back a
+			// deleted ticket as if the create had worked would mislead.
+			if existing.DeletedAt != nil {
+				return nil, false, deletedTicket(existing)
+			}
 			return existing, false, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -55,7 +60,25 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		req.Priority = models.PriorityMedium
 	}
 
-	// Generate display_id (e.g. "CAT-1") if project has a code
+	// New work is not filed under a deleted spec or a deleted parent.
+	if req.SpecID != nil {
+		deleted, err := s.repo.SpecDeleted(ctx, projectID, *req.SpecID)
+		if err != nil {
+			return nil, false, err
+		}
+		if deleted {
+			return nil, false, fmt.Errorf("spec %s was deleted: a ticket cannot be added to a deleted spec", *req.SpecID)
+		}
+	}
+	if req.ParentID != nil {
+		if parent, err := s.repo.GetByID(ctx, projectID, *req.ParentID); err == nil && parent.DeletedAt != nil {
+			return nil, false, deletedTicket(parent)
+		}
+	}
+
+	// Generate display_id (e.g. "CAT-1") if project has a code. The number
+	// comes from a counter on the project that only goes up, so a number is
+	// never given out twice, whatever happens to the ticket that had it.
 	var displayID string
 	seq, code, err := s.projectRepo.NextTicketSeq(ctx, projectID)
 	if err != nil {
@@ -92,6 +115,9 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 			if getErr != nil {
 				return nil, false, getErr
 			}
+			if existing.DeletedAt != nil {
+				return nil, false, deletedTicket(existing)
+			}
 			return existing, false, nil
 		}
 		return nil, false, err
@@ -112,8 +138,23 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 	return created, true, nil
 }
 
+// GetByID returns a ticket whether or not it has been deleted; a deleted one
+// has deleted_at set.
 func (s *TicketService) GetByID(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {
 	return s.repo.GetByID(ctx, projectID, ticketID)
+}
+
+// live returns a ticket that is to be changed, and refuses with a
+// DeletedError when it has been deleted.
+func (s *TicketService) live(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {
+	t, err := s.repo.GetByID(ctx, projectID, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if t.DeletedAt != nil {
+		return nil, deletedTicket(t)
+	}
+	return t, nil
 }
 
 func (s *TicketService) ResolveDisplayID(ctx context.Context, projectID uuid.UUID, displayID string) (uuid.UUID, error) {
@@ -133,11 +174,11 @@ func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID 
 	if sourceID == targetID {
 		return fmt.Errorf("a ticket cannot be linked to itself")
 	}
-	// Both tickets must exist in this project.
-	if _, err := s.repo.GetByID(ctx, projectID, sourceID); err != nil {
+	// Both tickets must exist in this project, and neither may be deleted.
+	if _, err := s.live(ctx, projectID, sourceID); err != nil {
 		return err
 	}
-	target, err := s.repo.GetByID(ctx, projectID, targetID)
+	target, err := s.live(ctx, projectID, targetID)
 	if err != nil {
 		return err
 	}
@@ -167,12 +208,12 @@ func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID 
 	return nil
 }
 
-// Unlink removes a typed link.
+// Unlink removes a typed link. The other end may be a deleted ticket.
 func (s *TicketService) Unlink(ctx context.Context, projectID, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
 	if !linkType.Valid() {
 		return fmt.Errorf("invalid link_type %q: must be duplicates, supersedes, or related", linkType)
 	}
-	if _, err := s.repo.GetByID(ctx, projectID, sourceID); err != nil {
+	if _, err := s.live(ctx, projectID, sourceID); err != nil {
 		return err
 	}
 	return s.repo.RemoveLink(ctx, sourceID, targetID, linkType)
@@ -199,6 +240,9 @@ func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query s
 }
 
 func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {
+	if _, err := s.live(ctx, projectID, ticketID); err != nil {
+		return nil, err
+	}
 	return s.repo.Update(ctx, projectID, ticketID, req)
 }
 
@@ -208,7 +252,7 @@ func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUI
 // Cancelling is allowed from every open status and needs a reason, which is
 // kept in the ticket's log. Done and cancelled are final.
 func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid.UUID, req models.TransitionTicketRequest, actor string) error {
-	t, err := s.repo.GetByID(ctx, projectID, ticketID)
+	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return err
 	}
@@ -289,7 +333,7 @@ func claimable(t *models.Ticket) error {
 }
 
 func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID, req models.ClaimTicketRequest) (*models.Ticket, error) {
-	t, err := s.repo.GetByID(ctx, projectID, ticketID)
+	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +393,7 @@ func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID
 // That is how a ticket completed when its pull request was opened gets the
 // merge commit once the pull request is merged.
 func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) (*models.Ticket, error) {
-	t, err := s.repo.GetByID(ctx, projectID, ticketID)
+	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
 	}
@@ -443,10 +487,17 @@ func (s *TicketService) ReportCost(ctx context.Context, projectID, ticketID uuid
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	// A deleted ticket takes no cost, like every other write to it.
+	if _, err := s.live(ctx, projectID, ticketID); err != nil {
+		return nil, err
+	}
 	return s.repo.AddCost(ctx, projectID, ticketID, req)
 }
 
 func (s *TicketService) ReportCriterion(ctx context.Context, projectID, ticketID uuid.UUID, criterionID string, req models.ReportCriterionRequest) error {
+	if _, err := s.live(ctx, projectID, ticketID); err != nil {
+		return err
+	}
 	result := models.CriterionResult{
 		CriterionID: criterionID,
 		Passed:      req.Passed,
@@ -456,6 +507,9 @@ func (s *TicketService) ReportCriterion(ctx context.Context, projectID, ticketID
 }
 
 func (s *TicketService) PostNotes(ctx context.Context, projectID, ticketID uuid.UUID, notes string) error {
+	if _, err := s.live(ctx, projectID, ticketID); err != nil {
+		return err
+	}
 	return s.repo.UpdateNotes(ctx, projectID, ticketID, notes)
 }
 
@@ -467,12 +521,27 @@ func (s *TicketService) ListBySpec(ctx context.Context, projectID, specID uuid.U
 	return s.repo.ListBySpec(ctx, projectID, specID)
 }
 
-func (s *TicketService) Delete(ctx context.Context, projectID, ticketID uuid.UUID) error {
-	return s.repo.Delete(ctx, projectID, ticketID)
+// Delete soft-deletes a ticket: it is hidden from lists, search, the queue and
+// the counts, and stays readable by id with its display id, log and relations.
+// actor is who asked for it. Deleting a deleted ticket does nothing.
+func (s *TicketService) Delete(ctx context.Context, projectID, ticketID uuid.UUID, actor string) error {
+	deleted, err := s.repo.Delete(ctx, projectID, ticketID, actor)
+	if err != nil {
+		return err
+	}
+	if deleted {
+		_ = s.logRepo.Append(ctx, &models.ExecutionLogEntry{
+			TicketID:  ticketID,
+			EventType: "deleted",
+			Message:   fmt.Sprintf("Deleted by %s", actor),
+			Metadata:  map[string]string{"deleted_by": actor},
+		})
+	}
+	return nil
 }
 
 func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.UUID, req models.AppendLogRequest) (*models.ExecutionLogEntry, error) {
-	t, err := s.repo.GetByID(ctx, projectID, ticketID)
+	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
 	}

@@ -278,9 +278,9 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | PATCH | /projects/{slug} | Update project |
 | DELETE | /projects/{slug} | Delete project |
 | GET | /projects/{slug}/keys | List API keys |
-| POST | /projects/{slug}/keys | Create a named API key (max 10) |
-| POST | /projects/{slug}/keys/{id}/rotate | Rotate an API key |
-| DELETE | /projects/{slug}/keys/{id} | Revoke an API key |
+| POST | /projects/{slug}/keys | Create a named API key (max 10); role owner needs an owner key |
+| POST | /projects/{slug}/keys/{id}/rotate | Rotate an API key (an owner key: owner key only) |
+| DELETE | /projects/{slug}/keys/{id} | Revoke an API key (an owner key: owner key only) |
 | POST | /projects/{slug}/specs | Create spec |
 | GET | /projects/{slug}/specs | List specs |
 | GET | /projects/{slug}/specs/{id} | Get spec |
@@ -293,7 +293,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | GET | /projects/{slug}/tickets/search?q= | Similarity search, ranked with scores |
 | GET | /projects/{slug}/tickets/{id} | Get ticket |
 | PATCH | /projects/{slug}/tickets/{id} | Update ticket |
-| DELETE | /projects/{slug}/tickets/{id} | Delete ticket |
+| DELETE | /projects/{slug}/tickets/{id} | Delete ticket: hidden from lists, still readable by id, number not reused |
 | POST | /projects/{slug}/tickets/{id}/transition | Change ticket status |
 | POST | /projects/{slug}/tickets/{id}/claim | Agent claims ticket (fails if blocked) |
 | POST | /projects/{slug}/tickets/{id}/complete | Complete with evidence (summary required) |

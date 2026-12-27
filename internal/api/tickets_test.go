@@ -80,13 +80,19 @@ func TestTicketCRUD(t *testing.T) {
 		}
 	})
 
-	t.Run("delete removes the ticket", func(t *testing.T) {
+	t.Run("delete hides the ticket and keeps it readable by id", func(t *testing.T) {
 		id := ts.newTicket(project, "Doomed ticket")
 
 		ts.do(http.MethodDelete, base+"/"+id, project.APIKey, nil).
 			expectStatus(t, http.StatusNoContent)
+		var fetched struct {
+			DeletedAt *string `json:"deleted_at"`
+		}
 		ts.do(http.MethodGet, base+"/"+id, project.APIKey, nil).
-			expectStatus(t, http.StatusNotFound)
+			expectStatus(t, http.StatusOK).decodeData(t, &fetched)
+		if fetched.DeletedAt == nil {
+			t.Error("a deleted ticket read by id does not say it is deleted")
+		}
 	})
 
 	t.Run("unknown ticket is not found", func(t *testing.T) {

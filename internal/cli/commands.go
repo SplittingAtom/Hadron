@@ -78,6 +78,7 @@ Server commands:
   serve                     Start the API server
   migrate <up|down>         Run database migrations
   mcp-server                Start the MCP server
+  keys create               Create an API key on the server, such as a project's first owner key
 
 Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   ignite                            Session briefing: your work, ready queue, recent activity

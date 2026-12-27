@@ -36,7 +36,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 			COUNT(*) FILTER (WHERE status = 'done'),
 			COUNT(*) FILTER (WHERE status = 'cancelled'),
 			COUNT(*)
-		 FROM tickets WHERE project_id = $1`, projectID,
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL`, projectID,
 	).Scan(&o.TicketsOpen, &o.TicketsDone, &o.TicketsCancelled, &o.TicketsTotal)
 	if err != nil {
 		return nil, err
@@ -48,7 +48,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 			COUNT(*) FILTER (WHERE status IN ('approved', 'in_progress')),
 			COUNT(*) FILTER (WHERE status = 'draft'),
 			COUNT(*)
-		 FROM specs WHERE project_id = $1`, projectID,
+		 FROM specs WHERE project_id = $1 AND deleted_at IS NULL`, projectID,
 	).Scan(&o.SpecsActive, &o.SpecsDraft, &o.SpecsTotal)
 	if err != nil {
 		return nil, err
@@ -57,7 +57,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	// Active agents
 	err = r.pool.QueryRow(ctx,
 		`SELECT COUNT(DISTINCT assigned_to)
-		 FROM tickets WHERE project_id = $1 AND status IN ('assigned', 'in_progress') AND assigned_to IS NOT NULL`,
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL AND status IN ('assigned', 'in_progress') AND assigned_to IS NOT NULL`,
 		projectID,
 	).Scan(&o.ActiveAgents)
 	if err != nil {
@@ -67,7 +67,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	// Total cost
 	err = r.pool.QueryRow(ctx,
 		`SELECT `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`
-		 FROM tickets WHERE project_id = $1 AND cost IS NOT NULL`,
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL`,
 		projectID,
 	).Scan(&o.TotalCost, &o.TotalCostSplit.Measured, &o.TotalCostSplit.Estimated)
 	if err != nil {
@@ -78,7 +78,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	weekAgo := time.Now().AddDate(0, 0, -7)
 	err = r.pool.QueryRow(ctx,
 		`SELECT `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`
-		 FROM tickets WHERE project_id = $1 AND cost IS NOT NULL AND updated_at >= $2`,
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL AND updated_at >= $2`,
 		projectID, weekAgo,
 	).Scan(&o.WeeklyCost, &o.WeeklyCostSplit.Measured, &o.WeeklyCostSplit.Estimated)
 	if err != nil {
@@ -87,7 +87,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 
 	// Tickets by status
 	statusRows, err := r.pool.Query(ctx,
-		`SELECT status::text, COUNT(*) FROM tickets WHERE project_id = $1 GROUP BY status ORDER BY status`,
+		`SELECT status::text, COUNT(*) FROM tickets WHERE project_id = $1 AND deleted_at IS NULL GROUP BY status ORDER BY status`,
 		projectID,
 	)
 	if err != nil {
@@ -105,7 +105,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	// Total cost by ticket type
 	totalCostRows, err := r.pool.Query(ctx,
 		`SELECT ticket_type::text, `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
-		 FROM tickets WHERE project_id = $1
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL
 		 GROUP BY ticket_type ORDER BY ticket_type`,
 		projectID,
 	)
@@ -124,7 +124,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	// Weekly cost by ticket type
 	weeklyCostRows, err := r.pool.Query(ctx,
 		`SELECT ticket_type::text, `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
-		 FROM tickets WHERE project_id = $1 AND cost IS NOT NULL AND updated_at >= $2
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL AND updated_at >= $2
 		 GROUP BY ticket_type ORDER BY ticket_type`,
 		projectID, weekAgo,
 	)
@@ -147,7 +147,7 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 	dayRows, err := r.pool.Query(ctx,
 		`SELECT updated_at::date AS day, COALESCE(SUM((cost->>'dollars')::numeric), 0)
 		 FROM tickets
-		 WHERE project_id = $1 AND cost IS NOT NULL AND updated_at >= $2
+		 WHERE project_id = $1 AND deleted_at IS NULL AND cost IS NOT NULL AND updated_at >= $2
 		 GROUP BY day`,
 		projectID, startDay,
 	)
@@ -184,7 +184,7 @@ func (r *AnalyticsRepo) GetVelocity(ctx context.Context, projectID uuid.UUID, da
 	rows, err := r.pool.Query(ctx,
 		`SELECT completed_at::date AS day, COUNT(*) AS cnt
 		 FROM tickets
-		 WHERE project_id = $1 AND status = 'done' AND completed_at >= $2
+		 WHERE project_id = $1 AND deleted_at IS NULL AND status = 'done' AND completed_at >= $2
 		 GROUP BY day ORDER BY day`,
 		projectID, since,
 	)
@@ -211,7 +211,7 @@ func (r *AnalyticsRepo) GetVelocity(ctx context.Context, projectID uuid.UUID, da
 func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT ticket_type::text, `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
-		 FROM tickets WHERE project_id = $1
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL
 		 GROUP BY ticket_type ORDER BY SUM((cost->>'dollars')::numeric) DESC NULLS LAST`,
 		projectID,
 	)
@@ -234,7 +234,7 @@ func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) 
 func (r *AnalyticsRepo) GetCostByAgent(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT COALESCE(assigned_to, 'unassigned'), `+sumDollars+`, `+sumMeasured+`, `+sumEstimated+`, COUNT(*)
-		 FROM tickets WHERE project_id = $1
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL
 		 GROUP BY assigned_to ORDER BY SUM((cost->>'dollars')::numeric) DESC NULLS LAST`,
 		projectID,
 	)
@@ -266,7 +266,7 @@ func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) 
 			MIN(completed_at) FILTER (WHERE status = 'done'),
 			MAX(completed_at) FILTER (WHERE status = 'done')
 		 FROM tickets
-		 WHERE project_id = $1 AND assigned_to IS NOT NULL
+		 WHERE project_id = $1 AND deleted_at IS NULL AND assigned_to IS NOT NULL
 		 GROUP BY assigned_to ORDER BY COUNT(*) FILTER (WHERE status != 'cancelled') DESC`,
 		projectID,
 	)
@@ -300,8 +300,8 @@ func (r *AnalyticsRepo) GetSpecProgress(ctx context.Context, projectID uuid.UUID
 			COUNT(t.id) FILTER (WHERE t.status != 'cancelled'),
 			COUNT(t.id) FILTER (WHERE t.status = 'done')
 		 FROM specs s
-		 LEFT JOIN tickets t ON t.spec_id = s.id
-		 WHERE s.project_id = $1 AND s.status IN ('approved', 'in_progress')
+		 LEFT JOIN tickets t ON t.spec_id = s.id AND t.deleted_at IS NULL
+		 WHERE s.project_id = $1 AND s.deleted_at IS NULL AND s.status IN ('approved', 'in_progress')
 		 GROUP BY s.id, s.title, s.status
 		 ORDER BY s.updated_at DESC`,
 		projectID,
@@ -330,7 +330,7 @@ func (r *AnalyticsRepo) GetAcceptanceRate(ctx context.Context, projectID uuid.UU
 		`SELECT
 			COUNT(*) FILTER (WHERE status = 'done'),
 			COUNT(*) FILTER (WHERE status = 'done' AND attempts <= 1)
-		 FROM tickets WHERE project_id = $1`,
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL`,
 		projectID,
 	).Scan(&totalDone, &firstAttempt)
 	if err != nil {
@@ -353,7 +353,7 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 			created_at, updated_at, COALESCE(started_at::text, ''), COALESCE(completed_at::text, ''),
 			COALESCE(closed_at::text, ''), COALESCE(closed_by, ''),
 			COALESCE((cost->'measured'->>'dollars')::text, '0'), COALESCE((cost->'estimated'->>'dollars')::text, '0')
-		 FROM tickets WHERE project_id = $1 ORDER BY created_at`,
+		 FROM tickets WHERE project_id = $1 AND deleted_at IS NULL ORDER BY created_at`,
 		projectID,
 	)
 	if err != nil {

@@ -232,3 +232,56 @@ func TestAnalyticsSplitCost(t *testing.T) {
 		}
 	})
 }
+
+// A deleted ticket takes no further cost, and what it had already cost is
+// left out of every total, the split included.
+func TestCostOfADeletedTicket(t *testing.T) {
+	s := newSoftDelete(t)
+	root := "/api/v1/projects/" + s.project.Slug
+	kept := s.create(t, "Kept", nil)
+	gone := s.create(t, "Gone", nil)
+	s.post(kept.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 2}).expectStatus(t, http.StatusOK)
+	s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 5}).expectStatus(t, http.StatusOK)
+	s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 7, "estimated": true}).expectStatus(t, http.StatusOK)
+	s.delete(t, gone.ID)
+
+	resp := s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 1})
+	if resp.Status != http.StatusConflict || resp.errorCode(t) != "DELETED" {
+		t.Errorf("status %d, code %q; want 409 DELETED; body: %s", resp.Status, resp.errorCode(t), resp.Body)
+	}
+	var after struct {
+		Cost *ticketCost `json:"cost"`
+	}
+	s.ts.do(http.MethodGet, s.base+"/"+gone.ID, s.project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &after)
+	if after.Cost == nil || after.Cost.Dollars != 12 {
+		t.Errorf("the refused report changed the cost: %+v", after.Cost)
+	}
+
+	var summary struct {
+		Overview struct {
+			TotalCost float64 `json:"total_cost"`
+			Split     struct {
+				Measured  float64 `json:"measured"`
+				Estimated float64 `json:"estimated"`
+			} `json:"total_cost_split"`
+		} `json:"overview"`
+		CostByType []struct {
+			Dollars   float64 `json:"dollars"`
+			Measured  float64 `json:"measured_dollars"`
+			Estimated float64 `json:"estimated_dollars"`
+		} `json:"cost_by_type"`
+	}
+	s.ts.do(http.MethodGet, root+"/analytics", s.project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &summary)
+	if o := summary.Overview; o.TotalCost != 2 || o.Split.Measured != 2 || o.Split.Estimated != 0 {
+		t.Errorf("overview = %+v, want only the kept ticket's 2 measured", o)
+	}
+	if len(summary.CostByType) != 1 || summary.CostByType[0].Dollars != 2 || summary.CostByType[0].Measured != 2 ||
+		summary.CostByType[0].Estimated != 0 {
+		t.Errorf("cost_by_type = %+v", summary.CostByType)
+	}
+
+	export := s.ts.do(http.MethodGet, root+"/analytics/export", s.project.APIKey, nil).expectStatus(t, http.StatusOK)
+	if strings.Contains(string(export.Body), "Gone") {
+		t.Errorf("the deleted ticket is in the export: %s", export.Body)
+	}
+}

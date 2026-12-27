@@ -52,6 +52,9 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	ticket, created, err := h.svc.Create(r.Context(), project.ID, req)
 	if err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
@@ -122,6 +125,9 @@ func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.svc.Link(r.Context(), project.ID, sourceID, targetID, req.LinkType); err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
@@ -160,6 +166,9 @@ func (h *TicketHandler) RemoveLink(w http.ResponseWriter, r *http.Request) {
 
 	linkType := models.TicketLinkType(chi.URLParam(r, "linkType"))
 	if err := h.svc.Unlink(r.Context(), project.ID, sourceID, targetID, linkType); err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "link not found")
 			return
@@ -261,6 +270,9 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	ticket, err := h.svc.Update(r.Context(), project.ID, ticketID, req)
 	if err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
@@ -292,6 +304,9 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 
 	actor := requestActor(r, req.AgentID)
 	if err := h.svc.Transition(r.Context(), project.ID, ticketID, req, actor); err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
@@ -302,14 +317,14 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 
 // requestActor names who is making a request, from what the request carries.
 // An agent names itself in the body, as it does when it claims a ticket.
-// Otherwise the caller is known only by how it reached the API: with a project
-// key, or from the web UI.
+// Otherwise a keyed request is named by its key (the key's agent label, or
+// its name when it has none), and a keyless one is the web UI.
 func requestActor(r *http.Request, agentID string) string {
 	if id := strings.TrimSpace(agentID); id != "" {
 		return id
 	}
-	if middleware.GetAuthMethod(r.Context()) == middleware.AuthMethodAPIKey {
-		return "api_key"
+	if key := middleware.GetAPIKey(r.Context()); key != nil {
+		return key.Actor()
 	}
 	return "web_ui"
 }
@@ -327,7 +342,14 @@ func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.Delete(r.Context(), project.ID, ticketID); err != nil {
+	// Who deleted it is kept on the record; a caller may name itself.
+	actor := requestActor(r, r.URL.Query().Get("agent_id"))
+	if len(actor) > 255 {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "agent_id must be 255 characters or fewer")
+		return
+	}
+
+	if err := h.svc.Delete(r.Context(), project.ID, ticketID, actor); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
@@ -392,6 +414,9 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 
 	ticket, err := h.svc.Claim(r.Context(), project.ID, ticketID, req)
 	if err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
 		var conflict *service.ClaimConflictError
 		if errors.As(err, &conflict) {
 			writeError(w, r, http.StatusConflict, "CONFLICT", err.Error())
@@ -424,6 +449,9 @@ func (h *TicketHandler) Complete(w http.ResponseWriter, r *http.Request) {
 
 	ticket, err := h.svc.Complete(r.Context(), project.ID, ticketID, req)
 	if err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
@@ -452,14 +480,18 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 	cost, err := h.svc.ReportCost(r.Context(), project.ID, ticketID, req)
 	if err != nil {
 		var invalid *models.InvalidCostError
-		switch {
-		case errors.As(err, &invalid):
+		if errors.As(err, &invalid) {
 			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
-		case errors.Is(err, pgx.ErrNoRows):
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
-		default:
-			writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
 		}
+		if writeDeleted(w, r, err) {
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 	// "status" is what the endpoint has always returned; "cost" is the
@@ -489,6 +521,13 @@ func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := h.svc.ReportCriterion(r.Context(), project.ID, ticketID, criterionID, req); err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -515,6 +554,13 @@ func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.svc.PostNotes(r.Context(), project.ID, ticketID, req.Notes); err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -542,6 +588,13 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 
 	entry, err := h.svc.AppendLog(r.Context(), project.ID, ticketID, req)
 	if err != nil {
+		if writeDeleted(w, r, err) {
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+			return
+		}
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
