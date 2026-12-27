@@ -23,10 +23,11 @@ const (
 	prURL    = "https://github.com/example/repo/pull/7"
 )
 
-func mergedPR() *pullRequest {
+// mergedPR is a merged pull request that names the ticket in its title.
+func mergedPR(displayID string) *pullRequest {
 	return &pullRequest{
-		Number: 7, State: "MERGED", URL: prURL, Title: "Add the thing",
-		Branch: "hdn-1-thing", MergeCommit: mergeSHA, MergedAt: "2026-12-26T10:00:00Z",
+		Number: 7, State: "MERGED", URL: prURL, Title: "feat: add the thing (" + displayID + ")",
+		Branch: "some-branch", MergeCommit: mergeSHA, MergedAt: "2026-12-26T10:00:00Z",
 	}
 }
 
@@ -127,6 +128,7 @@ type ticketState struct {
 	CompletionSummary string `json:"completion_summary"`
 	Verification      string `json:"verification"`
 	UpdatedAt         string `json:"updated_at"`
+	CompletedAt       string `json:"completed_at"`
 	ClosedAt          string `json:"closed_at"`
 	ClosedBy          string `json:"closed_by"`
 }
@@ -213,7 +215,7 @@ func (in *instance) closeLogged(id string) *logEntry {
 func TestCloseInProgressTicket(t *testing.T) {
 	in := newInstance(t)
 	tk := in.newTicket("in_progress")
-	prs := &fakePRs{pr: mergedPR()}
+	prs := &fakePRs{pr: mergedPR(tk.DisplayID)}
 	var out bytes.Buffer
 
 	if err := cmdClose(in.client, in.base, []string{tk.DisplayID, "--pr", "7"}, prs, &out); err != nil {
@@ -238,7 +240,7 @@ func TestCloseInProgressTicket(t *testing.T) {
 	if got.CommitSHA != mergeSHA || got.PullRequestURL != prURL {
 		t.Errorf("evidence = commit %q, url %q; want the merge commit and the pull request URL", got.CommitSHA, got.PullRequestURL)
 	}
-	if got.Branch != "hdn-1-thing" || !strings.Contains(got.CompletionSummary, "#7: Add the thing") || got.Verification == "" {
+	if got.Branch != "some-branch" || !strings.Contains(got.CompletionSummary, "#7: feat: add the thing") || got.Verification == "" {
 		t.Errorf("completion = branch %q, summary %q, verification %q", got.Branch, got.CompletionSummary, got.Verification)
 	}
 
@@ -254,7 +256,10 @@ func TestCloseInProgressTicket(t *testing.T) {
 func TestCloseInReviewTicketFindsThePullRequestOnTheTicket(t *testing.T) {
 	in := newInstance(t)
 	tk := in.newTicket("in_review")
-	prs := &fakePRs{pr: mergedPR()}
+	// Named by the branch this time, in lower case, as branches are.
+	pr := mergedPR("unrelated")
+	pr.Branch = strings.ToLower(tk.DisplayID) + "-thing"
+	prs := &fakePRs{pr: pr}
 	var out bytes.Buffer
 
 	// By UUID and without --pr: the URL recorded at completion is used.
@@ -272,8 +277,14 @@ func TestCloseInReviewTicketFindsThePullRequestOnTheTicket(t *testing.T) {
 	if got.Status != "done" {
 		t.Errorf("status = %s, want done", got.Status)
 	}
-	// The API has no way to rewrite the evidence of a completed ticket, so the
-	// merge commit is recorded in the log.
+	// The ticket was completed with the branch commit when the pull request
+	// was opened; the close replaces that with the merge commit.
+	if tk.CommitSHA != "feedbeef" || got.CommitSHA != mergeSHA || got.PullRequestURL != prURL || got.Branch != pr.Branch {
+		t.Errorf("evidence = commit %q (was %q), url %q, branch %q; want the merged pull request's", got.CommitSHA, tk.CommitSHA, got.PullRequestURL, got.Branch)
+	}
+	if got.CompletedAt == "" || got.CompletedAt != tk.CompletedAt {
+		t.Errorf("completed_at = %q, want it kept at %q", got.CompletedAt, tk.CompletedAt)
+	}
 	entry := in.closeLogged(tk.ID)
 	if entry == nil || entry.Metadata["commit_sha"] != mergeSHA || !strings.Contains(entry.Message, mergeSHA) {
 		t.Errorf("log entry = %+v, want one naming the merge commit", entry)
@@ -286,7 +297,7 @@ func TestCloseFallsBackToTheTicketBranch(t *testing.T) {
 	if _, err := testPool.Exec(t.Context(), `UPDATE tickets SET branch = 'hdn-9-branch' WHERE id = $1`, tk.ID); err != nil {
 		t.Fatalf("set branch: %v", err)
 	}
-	prs := &fakePRs{pr: mergedPR()}
+	prs := &fakePRs{pr: mergedPR(tk.DisplayID)}
 
 	if err := cmdClose(in.client, in.base, []string{tk.ID}, prs, io.Discard); err != nil {
 		t.Fatalf("close: %v", err)
@@ -297,35 +308,51 @@ func TestCloseFallsBackToTheTicketBranch(t *testing.T) {
 }
 
 func TestCloseRefusesAndChangesNothing(t *testing.T) {
-	open := &pullRequest{Number: 7, State: "OPEN", URL: prURL, Title: "Add the thing", Branch: "hdn-1-thing"}
-	noCommit := mergedPR()
-	noCommit.MergeCommit = ""
+	// Each case builds its pull request from the ticket's display id.
+	with := func(change func(pr *pullRequest, id string)) func(string) *fakePRs {
+		return func(id string) *fakePRs {
+			pr := mergedPR(id)
+			change(pr, id)
+			return &fakePRs{pr: pr}
+		}
+	}
+	open := with(func(pr *pullRequest, _ string) { pr.State, pr.MergeCommit = "OPEN", "" })
+	merged := with(func(*pullRequest, string) {})
 
 	cases := []struct {
 		name    string
 		status  string
 		args    []string // after the ticket id
-		prs     *fakePRs
+		prs     func(displayID string) *fakePRs
 		wantErr string
 		readsPR bool
 	}{
-		{"open pull request, ticket in progress", "in_progress", []string{"--pr=7"}, &fakePRs{pr: open}, "pull request #7 is open, not merged", true},
-		{"open pull request, ticket in review", "in_review", nil, &fakePRs{pr: open}, "pull request #7 is open, not merged", true},
-		{"closed pull request", "in_review", nil, &fakePRs{pr: &pullRequest{Number: 7, State: "CLOSED", URL: prURL}}, "is closed, not merged", true},
-		{"merged without a merge commit", "in_progress", []string{"--pr", "7"}, &fakePRs{pr: noCommit}, "no merge commit", true},
-		{"pull request cannot be read", "in_progress", []string{"--pr", "7"}, &fakePRs{err: errors.New("gh pr view 7: no pull requests found")}, "no pull requests found", true},
-		{"no pull request known", "in_progress", nil, &fakePRs{pr: mergedPR()}, "no pull request or branch recorded: pass --pr", false},
-		{"ticket already done", "done", []string{"--pr", "7"}, &fakePRs{pr: mergedPR()}, "is already done", false},
-		{"ticket not started", "ready", []string{"--pr", "7"}, &fakePRs{pr: mergedPR()}, "is ready: only a ticket that is in progress or in review", false},
+		{"open pull request, ticket in progress", "in_progress", []string{"--pr=7"}, open, "pull request #7 is open, not merged", true},
+		{"open pull request, ticket in review", "in_review", nil, open, "pull request #7 is open, not merged", true},
+		{"closed pull request", "in_review", nil, with(func(pr *pullRequest, _ string) { pr.State, pr.MergeCommit = "CLOSED", "" }), "is closed, not merged", true},
+		{"merged without a merge commit", "in_progress", []string{"--pr", "7"}, with(func(pr *pullRequest, _ string) { pr.MergeCommit = "" }), "no merge commit", true},
+		{"pull request cannot be read", "in_progress", []string{"--pr", "7"}, func(string) *fakePRs {
+			return &fakePRs{err: errors.New("gh pr view 7: no pull requests found")}
+		}, "no pull requests found", true},
+		{"pull request of another ticket", "in_review", []string{"--pr", "7"}, with(func(pr *pullRequest, _ string) {
+			pr.Title, pr.Branch = "feat: something else (OTHER-5)", "other-5-something"
+		}), "does not name", true},
+		{"pull request of a ticket whose id starts the same", "in_progress", []string{"--pr", "7"}, with(func(pr *pullRequest, id string) {
+			pr.Title, pr.Branch = "feat: longer number ("+id+"2)", strings.ToLower(id)+"2-slug"
+		}), "does not name", true},
+		{"no pull request known", "in_progress", nil, merged, "no pull request or branch recorded: pass --pr", false},
+		{"ticket already done", "done", []string{"--pr", "7"}, merged, "is already done", false},
+		{"ticket not started", "ready", []string{"--pr", "7"}, merged, "is ready: only a ticket that is in progress or in review", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			in := newInstance(t)
 			before := in.newTicket(tc.status)
 			logBefore := len(in.log(before.ID))
+			prs := tc.prs(before.DisplayID)
 			var out bytes.Buffer
 
-			err := cmdClose(in.client, in.base, append([]string{before.DisplayID}, tc.args...), tc.prs, &out)
+			err := cmdClose(in.client, in.base, append([]string{before.DisplayID}, tc.args...), prs, &out)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
 			}
@@ -335,8 +362,8 @@ func TestCloseRefusesAndChangesNothing(t *testing.T) {
 			if out.Len() != 0 {
 				t.Errorf("output = %q, want none", out.String())
 			}
-			if (len(tc.prs.refs) > 0) != tc.readsPR {
-				t.Errorf("pull request read %v, want read = %v", tc.prs.refs, tc.readsPR)
+			if (len(prs.refs) > 0) != tc.readsPR {
+				t.Errorf("pull request read %v, want read = %v", prs.refs, tc.readsPR)
 			}
 			if after := in.ticket(before.ID); after != before {
 				t.Errorf("ticket changed:\n before %+v\n after  %+v", before, after)
@@ -348,9 +375,33 @@ func TestCloseRefusesAndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestNamesTicket(t *testing.T) {
+	cases := []struct {
+		text, id string
+		want     bool
+	}{
+		{"hdn-72-hadron-close", "HDN-72", true},
+		{"feat(cli): hadron close (HDN-72)", "HDN-72", true},
+		{"fix: two things (HDN-81, HDN-82)", "HDN-82", true},
+		{"fix: two things (HDN-81, HDN-82)", "HDN-81", true},
+		{"HDN-72", "HDN-72", true},
+		{"kobe-123", "KOBE-123", true},
+		{"hdn-72-hadron-close", "HDN-7", false},
+		{"feat: close (HDN-72)", "HDN-7", false},
+		{"xhdn-72-close", "HDN-72", false},
+		{"feat: close", "HDN-72", false},
+		{"", "HDN-72", false},
+	}
+	for _, tc := range cases {
+		if got := namesTicket(tc.text, tc.id); got != tc.want {
+			t.Errorf("namesTicket(%q, %q) = %v, want %v", tc.text, tc.id, got, tc.want)
+		}
+	}
+}
+
 func TestCloseUnknownTicket(t *testing.T) {
 	in := newInstance(t)
-	prs := &fakePRs{pr: mergedPR()}
+	prs := &fakePRs{pr: mergedPR("NOPE-999")}
 	err := cmdClose(in.client, in.base, []string{"NOPE-999", "--pr", "7"}, prs, io.Discard)
 	if err == nil {
 		t.Fatal("closing a ticket that does not exist succeeded")
@@ -398,12 +449,12 @@ func fakeGH(t *testing.T, script string) string {
 func TestGHReader(t *testing.T) {
 	t.Run("merged", func(t *testing.T) {
 		dir := fakeGH(t, `echo "$@" > "${0%/*}/args"
-echo '{"number":7,"state":"MERGED","url":"`+prURL+`","title":"Add the thing","headRefName":"hdn-1-thing","mergedAt":"2026-12-26T10:00:00Z","mergeCommit":{"oid":"`+mergeSHA+`"}}'`)
+echo '{"number":7,"state":"MERGED","url":"`+prURL+`","title":"feat: add the thing (HDN-1)","headRefName":"some-branch","mergedAt":"2026-12-26T10:00:00Z","mergeCommit":{"oid":"`+mergeSHA+`"}}'`)
 		pr, err := ghReader{}.ReadPullRequest("7")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if *pr != *mergedPR() {
+		if *pr != *mergedPR("HDN-1") {
 			t.Errorf("pull request = %+v", *pr)
 		}
 		args, _ := os.ReadFile(filepath.Join(dir, "args"))
@@ -458,7 +509,8 @@ func TestRunClose(t *testing.T) {
 	t.Setenv("HADRON_API_KEY", in.apiKey)
 	t.Setenv("HADRON_PROJECT", in.slug)
 
-	fakeGH(t, `echo '{"number":7,"state":"OPEN","url":"`+prURL+`","mergeCommit":null}'`)
+	branch := strings.ToLower(tk.DisplayID) + "-thing"
+	fakeGH(t, `echo '{"number":7,"state":"OPEN","url":"`+prURL+`","headRefName":"`+branch+`","mergeCommit":null}'`)
 	if err := Run([]string{"close", tk.DisplayID, "--pr", "7"}); err == nil || !strings.Contains(err.Error(), "not merged") {
 		t.Fatalf("close on an open pull request: %v", err)
 	}
@@ -466,7 +518,7 @@ func TestRunClose(t *testing.T) {
 		t.Fatalf("status = %s after a refused close", got.Status)
 	}
 
-	fakeGH(t, `echo '{"number":7,"state":"MERGED","url":"`+prURL+`","title":"Add the thing","headRefName":"hdn-1-thing","mergeCommit":{"oid":"`+mergeSHA+`"}}'`)
+	fakeGH(t, `echo '{"number":7,"state":"MERGED","url":"`+prURL+`","title":"Add the thing","headRefName":"`+branch+`","mergeCommit":{"oid":"`+mergeSHA+`"}}'`)
 	if err := Run([]string{"close", tk.DisplayID, "--pr", "7"}); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -485,7 +537,7 @@ func TestCloseReportsAFailedWrite(t *testing.T) {
 	}{
 		{"/complete", "in_progress", "INTERNAL: boom", []string{"/complete"}},
 		{"/transition", "in_progress", "INTERNAL: boom", []string{"/complete", "/transition"}},
-		{"/log", "in_review", "HDN-1 is done, but the close was not logged", []string{"/transition", "/log"}},
+		{"/log", "in_review", "HDN-1 is done, but the close was not logged", []string{"/complete", "/transition", "/log"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.failOn, func(t *testing.T) {
@@ -507,7 +559,7 @@ func TestCloseReportsAFailedWrite(t *testing.T) {
 			defer srv.Close()
 
 			var out bytes.Buffer
-			err := cmdClose(NewClientWithConfig(srv.URL, "key"), "/api/v1/projects/p", []string{"HDN-1", "--pr", "7"}, &fakePRs{pr: mergedPR()}, &out)
+			err := cmdClose(NewClientWithConfig(srv.URL, "key"), "/api/v1/projects/p", []string{"HDN-1", "--pr", "7"}, &fakePRs{pr: mergedPR("HDN-1")}, &out)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("error = %v, want one containing %q", err, tc.wantErr)
 			}
@@ -524,5 +576,26 @@ func TestCloseReportsAFailedWrite(t *testing.T) {
 func TestShortSHA(t *testing.T) {
 	if got := shortSHA("abc"); got != "abc" {
 		t.Errorf("shortSHA(abc) = %q", got)
+	}
+}
+
+// Without a display id there is nothing to look for in the pull request.
+func TestCloseRefusesATicketWithoutADisplayID(t *testing.T) {
+	writes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writes++
+		}
+		fmt.Fprint(w, `{"data":{"id":"7d0c7c5e-0000-4000-8000-000000000001","status":"in_review"}}`)
+	}))
+	defer srv.Close()
+
+	err := cmdClose(NewClientWithConfig(srv.URL, "key"), "/api/v1/projects/p",
+		[]string{"7d0c7c5e-0000-4000-8000-000000000001", "--pr", "7"}, &fakePRs{pr: mergedPR("HDN-1")}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "has no display id") {
+		t.Errorf("error = %v", err)
+	}
+	if writes != 0 {
+		t.Errorf("%d writes after a refusal", writes)
 	}
 }

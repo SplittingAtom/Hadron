@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -71,6 +72,12 @@ func cmdClose(c *Client, base string, args []string, prs prReader, out io.Writer
 	if err != nil {
 		return err
 	}
+	if t.DisplayID == "" {
+		return fmt.Errorf("%s has no display id to look for in the pull request, so hadron close cannot tell that pull request #%d is its own: it was not changed", name, pr.Number)
+	}
+	if !namesTicket(pr.Title, t.DisplayID) && !namesTicket(pr.Branch, t.DisplayID) {
+		return fmt.Errorf("pull request #%d does not name %s in its title or branch (%q, %s): %s was not changed", pr.Number, name, pr.Title, pr.Branch, name)
+	}
 	if pr.State != "MERGED" {
 		return fmt.Errorf("pull request #%d is %s, not merged: %s was not changed", pr.Number, strings.ToLower(pr.State), name)
 	}
@@ -78,18 +85,19 @@ func cmdClose(c *Client, base string, args []string, prs prReader, out io.Writer
 		return fmt.Errorf("pull request #%d is merged but gh gave no merge commit or URL: %s was not changed", pr.Number, name)
 	}
 
+	// A ticket in progress is completed by this call. One already in review
+	// was completed earlier, usually when the pull request was opened, and the
+	// same call replaces its evidence with the merged pull request's.
 	ticketPath := base + "/tickets/" + ticketRef
-	if t.Status == "in_progress" {
-		_, err := c.Post(ticketPath+"/complete", map[string]string{
-			"summary":      fmt.Sprintf("Merged in pull request #%d: %s", pr.Number, pr.Title),
-			"branch":       pr.Branch,
-			"pr_url":       pr.URL,
-			"commit_sha":   pr.MergeCommit,
-			"verification": fmt.Sprintf("Pull request #%d is merged (read with gh pr view).", pr.Number),
-		})
-		if err != nil {
-			return err
-		}
+	_, err = c.Post(ticketPath+"/complete", map[string]string{
+		"summary":      fmt.Sprintf("Merged in pull request #%d: %s", pr.Number, pr.Title),
+		"branch":       pr.Branch,
+		"pr_url":       pr.URL,
+		"commit_sha":   pr.MergeCommit,
+		"verification": fmt.Sprintf("Pull request #%d is merged (read with gh pr view).", pr.Number),
+	})
+	if err != nil {
+		return err
 	}
 	if _, err := c.Post(ticketPath+"/transition", map[string]string{"status": "done"}); err != nil {
 		return err
@@ -141,6 +149,14 @@ func parseCloseArgs(args []string) (ticket, pr string, err error) {
 		return "", "", errors.New(closeUsage)
 	}
 	return ticket, pr, nil
+}
+
+// namesTicket reports whether text holds the ticket's display id as a whole
+// token, in any case: "hdn-72-close" and "feat: close (HDN-72)" name HDN-72,
+// and neither names HDN-7.
+func namesTicket(text, displayID string) bool {
+	re, err := regexp.Compile(`(?i)(^|[^a-z0-9])` + regexp.QuoteMeta(displayID) + `($|[^a-z0-9])`)
+	return err == nil && re.MatchString(text)
 }
 
 func shortSHA(sha string) string {
