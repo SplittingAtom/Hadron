@@ -1,0 +1,88 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/csv"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// The ticket fields review_status, tests_passed and git_issue_url were removed
+// in v0.2 (F7). No response carries them, the CSV export has no such column,
+// and a request that still sends one is served as if it had not.
+func TestRemovedTicketFields(t *testing.T) {
+	ts := newTestServer(t)
+	project := ts.newProject()
+	base := "/api/v1/projects/" + project.Slug
+	removed := []string{"review_status", "tests_passed", "git_issue_url"}
+
+	absent := func(t *testing.T, what string, body []byte) {
+		t.Helper()
+		for _, field := range removed {
+			if strings.Contains(string(body), `"`+field+`"`) {
+				t.Errorf("%s carries %s: %s", what, field, body)
+			}
+		}
+	}
+
+	// A client written for v0.1 still sends the fields. They are ignored.
+	created := ts.do(http.MethodPost, base+"/tickets", project.APIKey, map[string]any{
+		"title":         "Sent with removed fields",
+		"description":   "d",
+		"git_issue_url": "https://example.com/issues/1",
+		"review_status": "approved",
+		"tests_passed":  true,
+	}).expectStatus(t, http.StatusCreated)
+	absent(t, "create", created.Body)
+	var ticket struct {
+		ID string `json:"id"`
+	}
+	created.decodeData(t, &ticket)
+	one := base + "/tickets/" + ticket.ID
+
+	updated := ts.do(http.MethodPatch, one, project.APIKey, map[string]any{
+		"title":         "Sent with removed fields, edited",
+		"git_issue_url": "https://example.com/issues/2",
+	}).expectStatus(t, http.StatusOK)
+	absent(t, "update", updated.Body)
+	var after struct {
+		Title string `json:"title"`
+	}
+	updated.decodeData(t, &after)
+	if after.Title != "Sent with removed fields, edited" {
+		t.Errorf("title = %q: the rest of the update was not applied", after.Title)
+	}
+
+	absent(t, "get", ts.do(http.MethodGet, one, project.APIKey, nil).expectStatus(t, http.StatusOK).Body)
+	absent(t, "list", ts.do(http.MethodGet, base+"/tickets", project.APIKey, nil).expectStatus(t, http.StatusOK).Body)
+	absent(t, "search", ts.do(http.MethodGet, base+"/tickets/search?q=removed+fields", project.APIKey, nil).expectStatus(t, http.StatusOK).Body)
+
+	export := ts.do(http.MethodGet, base+"/analytics/export", project.APIKey, nil).expectStatus(t, http.StatusOK)
+	records, err := csv.NewReader(bytes.NewReader(export.Body)).ReadAll()
+	if err != nil {
+		t.Fatalf("read the CSV export: %v; body: %s", err, export.Body)
+	}
+	const want = "id,display_id,title,type,priority,effort,status,assigned_to,agent_provider," +
+		"attempts,cost_dollars,tokens_in,tokens_out,branch,pull_request_url," +
+		"created_at,updated_at,started_at,completed_at,closed_at,closed_by," +
+		"cost_dollars_measured,cost_dollars_estimated"
+	if header := strings.Join(records[0], ","); header != want {
+		t.Errorf("CSV header = %s\nwant        %s", header, want)
+	}
+	// ReadAll has already refused a row whose length differs from the header's.
+	if len(records) != 2 || records[1][2] != "Sent with removed fields, edited" || records[1][6] != "backlog" {
+		t.Errorf("CSV rows = %q", records[1:])
+	}
+
+	var columns int
+	if err := testPool.QueryRow(t.Context(),
+		`SELECT COUNT(*) FROM information_schema.columns
+		  WHERE table_schema = current_schema() AND table_name = 'tickets'
+		    AND column_name = ANY($1)`, removed).Scan(&columns); err != nil {
+		t.Fatal(err)
+	}
+	if columns != 0 {
+		t.Errorf("the tickets table still has %d of the removed columns", columns)
+	}
+}

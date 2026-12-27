@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -413,6 +414,15 @@ func TestImportV010Fixture(t *testing.T) {
 	if err := target.QueryRow(context.Background(),
 		`SELECT title FROM tickets WHERE display_id = 'FIX-1'`).Scan(&title); err != nil || title != "Parent" {
 		t.Errorf("FIX-1 = %q, %v", title, err)
+	}
+
+	// The fixture's tickets carry the three columns migration 015 removed.
+	// They are left out and reported, and nothing else is.
+	wantDropped := []string{"tickets.git_issue_url", "tickets.review_status", "tickets.tests_passed"}
+	gotDropped := append([]string(nil), result.Dropped...)
+	sort.Strings(gotDropped)
+	if strings.Join(gotDropped, " ") != strings.Join(wantDropped, " ") {
+		t.Errorf("dropped = %v, want %v", gotDropped, wantDropped)
 	}
 
 	// The fixture's keys predate key roles (migration 011). They arrive as

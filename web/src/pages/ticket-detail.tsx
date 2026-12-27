@@ -95,7 +95,6 @@ export function TicketDetailPage() {
   const [criteria, setCriteria] = useState<AcceptanceCriterion[]>([]);
   const [subProjectId, setSubProjectId] = useState<string>("");
   const [specId, setSpecId] = useState<string>("none");
-  const [gitIssueUrl, setGitIssueUrl] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
 
@@ -110,7 +109,6 @@ export function TicketDetailPage() {
     setCriteria(ticket.acceptance_criteria ?? []);
     setSubProjectId(ticket.sub_project_id ?? "");
     setSpecId(ticket.spec_id ?? "none");
-    setGitIssueUrl(ticket.git_issue_url ?? "");
     setEditing(true);
   }
 
@@ -131,7 +129,6 @@ export function TicketDetailPage() {
           ...(effort ? { effort } : {}),
           labels: labels.length > 0 ? labels : [],
           acceptance_criteria: criteria,
-          git_issue_url: gitIssueUrl || undefined,
           ...(subProjectId && subProjectId !== "none"
             ? { sub_project_id: subProjectId }
             : { sub_project_id: undefined }),
@@ -407,14 +404,6 @@ export function TicketDetailPage() {
               </Select>
             </div>
           )}
-          <div>
-            <label className="mb-1 block text-sm font-medium">Git Issue URL</label>
-            <Input
-              value={gitIssueUrl}
-              onChange={(e) => setGitIssueUrl(e.target.value)}
-              placeholder="https://github.com/org/repo/issues/123"
-            />
-          </div>
         </div>
       )}
 
@@ -643,25 +632,12 @@ export function TicketDetailPage() {
       )}
 
       {/* Git Info */}
-      {(ticket.branch || ticket.pull_request_url || ticket.git_issue_url) && (
+      {(ticket.branch || ticket.pull_request_url) && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Git</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            {ticket.git_issue_url && (
-              <div className="flex items-center gap-2">
-                <ExternalLink className="h-4 w-4 text-muted-foreground" />
-                <a
-                  href={ticket.git_issue_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  Issue
-                </a>
-              </div>
-            )}
             {ticket.branch && (
               <div className="flex items-center gap-2">
                 <GitBranch className="h-4 w-4 text-muted-foreground" />
