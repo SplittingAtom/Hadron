@@ -20,6 +20,9 @@ postgres:
     #     --from-literal=access-key-id=... --from-literal=secret-access-key=...
     backup:
       enabled: true
+      # barmanObjectStore (CloudNativePG's built-in support, removed in CloudNativePG 1.32) or
+      # plugin (the Barman Cloud plugin, installed beside the operator).
+      method: barmanObjectStore
       objectStore:
         destinationPath: s3://my-bucket/hadron
         endpointURL: https://s3.example.com
