@@ -35,25 +35,52 @@ common_args() {
 		--set ingress.host=$HOST --set ingress.tls.secretName=hadron-tls --wait --timeout 6m"
 }
 
-# call <namespace> <curl args...>: run curl in a pod inside the namespace, the way an
-# in-cluster client reaches the Service. Prints the response body.
+# start_client <namespace>: one long-lived pod per namespace from which every request of the
+# test is made, the way an in-cluster client reaches the Service. It carries none of the
+# chart's labels, so the API's NetworkPolicy admits it as it admits any pod of the namespace,
+# and it is removed with the namespace.
+CLIENT=test-client
+start_client() {
+	kubectl -n "$1" apply -f - <<'YAML' > /dev/null
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-client
+  labels: { app: test-client }
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: curl
+      image: curlimages/curl:8.10.1
+      command: ["sleep", "3600"]
+YAML
+	kubectl -n "$1" wait --for=condition=Ready "pod/$CLIENT" --timeout=180s > /dev/null || {
+		echo "the test client pod did not become ready in $1" >&2
+		kubectl -n "$1" describe pod "$CLIENT" >&2 || true
+		return 1
+	}
+}
+
+# call <namespace> <curl args...>: run curl in the namespace's client pod. Prints the response
+# body and returns curl's exit status.
 #
-# `kubectl run --rm -i` now and then returns before it has relayed the pod's output, so a
-# read that comes back empty is tried again. A request that writes (-X) is sent once.
+# The request is made with `kubectl exec`, which returns only when the command's output has
+# been read. `kubectl run --rm -i` with a pod per request did not: now and then it returned
+# before relaying the output, and a request that had succeeded looked like an empty answer.
 call() {
 	ns=$1; shift
-	try=0
-	tries=3
-	case " $* " in *" -X "*) tries=1 ;; esac
-	while [ "$try" -lt "$tries" ]; do
-		name="curl-$(date +%s%N | tail -c 9)"
-		out=$(kubectl -n "$ns" run "$name" --quiet --rm -i --restart=Never \
-			--image=curlimages/curl:8.10.1 --command -- curl -sS --max-time 20 "$@") || true
-		if [ -n "$out" ]; then
-			printf '%s' "$out"
-			return 0
-		fi
-		try=$((try + 1))
+	kubectl -n "$ns" exec "$CLIENT" -- curl -sS --max-time 20 "$@"
+}
+
+# old_pods_gone <namespace>: no API pod is terminating.
+old_pods_gone() {
+	i=0
+	while [ "$i" -lt 60 ]; do
+		leaving=$(kubectl -n "$1" get pods -l app.kubernetes.io/name=hadron,app.kubernetes.io/component=api \
+			-o jsonpath='{.items[*].metadata.deletionTimestamp}')
+		[ -z "$leaving" ] && return 0
+		i=$((i + 1)); sleep 1
 	done
 	return 1
 }
@@ -77,8 +104,11 @@ exercise() {
 	ready=$(kubectl -n "$ns" get deploy hadron -o jsonpath='{.status.readyReplicas}')
 	[ "$ready" = "2" ] || { echo "expected 2 ready replicas, got '$ready'" >&2; return 1; }
 
-	# Retried: right after a rollout the cluster's NetworkPolicy rules for the new pods can
-	# lag their readiness by a few seconds.
+	# A rollout is over for Helm while the last old pod is still terminating. That pod stops
+	# accepting connections at once, and for a second or two the node can still route the
+	# Service to it. Wait until it is gone, so the requests below reach the new pods; the first
+	# is retried as well, since the node's rules can lag the pod list.
+	old_pods_gone "$ns" || { echo "old API pods are still terminating" >&2; return 1; }
 	body=$(call "$ns" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 http://hadron/ready)
 	echo "ready: $body"
 	echo "$body" | grep -q '"status":"ready"' || return 1
@@ -116,6 +146,7 @@ exercise() {
 run_case() { # run_case <namespace> <helm values args...>
 	ns=$1; shift
 	kubectl -n "$ns" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+	start_client "$ns"
 
 	say "$ns: helm install"
 	# shellcheck disable=SC2046
@@ -123,7 +154,8 @@ run_case() { # run_case <namespace> <helm values args...>
 	exercise "$ns" SMA || { diagnose "$ns"; exit 1; }
 	no_restarts "$ns" || { diagnose "$ns"; exit 1; }
 
-	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods without downtime.
+	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods. Whether requests
+	# made during the rollout are served is not checked here.
 	say "$ns: helm upgrade"
 	# shellcheck disable=SC2046
 	helm upgrade hadron "$CHART" -n "$ns" $(common_args) "$@" \
@@ -199,6 +231,7 @@ for n in "$NS" "$RNS"; do
 	kubectl -n "$n" create secret generic hadron-backup \
 		--from-literal=access-key-id="$S3_KEY" --from-literal=secret-access-key="$S3_SECRET"
 	kubectl -n "$n" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+	start_client "$n"
 done
 kubectl -n "$NS" apply -f - <<'YAML'
 apiVersion: apps/v1
@@ -295,7 +328,7 @@ helm install hadron "$CHART" -n "$RNS" $(common_args) --set postgres.mode=cnpg \
 
 # The restored instance serves the ticket written before the backup, to the original key.
 body=$(call "$RNS" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 \
-	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1")
+	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1") || true
 echo "$body" | grep -q '"title":"Smoke ticket"' \
 	|| { echo "restored instance did not return the ticket: $body" >&2; diagnose "$RNS"; exit 1; }
 echo "restore: the restored instance serves the source's ticket to the source's API key"
