@@ -34,6 +34,7 @@ type Schema struct {
 	Nullable             bool               `json:"nullable,omitempty"`
 	AllOf                []*Schema          `json:"allOf,omitempty"`
 	OneOf                []*Schema          `json:"oneOf,omitempty"`
+	AnyOf                []*Schema          `json:"anyOf,omitempty"`
 	Properties           map[string]*Schema `json:"properties,omitempty"`
 	Required             []string           `json:"required,omitempty"`
 	Items                *Schema            `json:"items,omitempty"`
@@ -79,6 +80,10 @@ type Reflector struct {
 	// see into. The function is handed the schema of the struct's fields and
 	// returns the schema of what the type really accepts.
 	Custom map[reflect.Type]func(fields *Schema) *Schema
+	// Variants gives the schema of a type whose value is one of several
+	// structs, such as an object whose fields depend on a field beside it:
+	// the type's schema is anyOf the schemas of the structs listed.
+	Variants map[reflect.Type][]reflect.Type
 	// Problems are things the reflector could not represent faithfully. The
 	// document is still built; a test fails when there are any.
 	Problems []string
@@ -127,6 +132,13 @@ func (r *Reflector) schema(t reflect.Type, input bool) *Schema {
 	}
 	if t.Implements(enumeratedType) && t.Kind() == reflect.String {
 		return r.enum(t)
+	}
+	if variants := r.Variants[t]; len(variants) > 0 {
+		anyOf := &Schema{}
+		for _, variant := range variants {
+			anyOf.AnyOf = append(anyOf.AnyOf, r.schema(variant, input))
+		}
+		return anyOf
 	}
 
 	switch t.Kind() {

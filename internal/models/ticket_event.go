@@ -47,16 +47,26 @@ var EventSources = []EventSource{EventSourceCoordinator, EventSourceGitHubSync}
 
 // TicketEvent is one milestone event on a ticket.
 type TicketEvent struct {
-	ID         uuid.UUID      `json:"id"`
-	TicketID   uuid.UUID      `json:"ticket_id"`
-	LaneID     *uuid.UUID     `json:"lane_id,omitempty"`
-	WaveID     *uuid.UUID     `json:"wave_id,omitempty"`
-	RunID      *uuid.UUID     `json:"run_id,omitempty"`
-	Type       EventType      `json:"type"`
-	OccurredAt time.Time      `json:"occurred_at"`
-	Source     EventSource    `json:"source"`
-	Data       map[string]any `json:"data"`
-	CreatedAt  time.Time      `json:"created_at"`
+	ID         uuid.UUID   `json:"id"`
+	TicketID   uuid.UUID   `json:"ticket_id"`
+	LaneID     *uuid.UUID  `json:"lane_id,omitempty"`
+	WaveID     *uuid.UUID  `json:"wave_id,omitempty"`
+	RunID      *uuid.UUID  `json:"run_id,omitempty"`
+	Type       EventType   `json:"type"`
+	OccurredAt time.Time   `json:"occurred_at"`
+	Source     EventSource `json:"source"`
+	Data       EventData   `json:"data"`
+	CreatedAt  time.Time   `json:"created_at"`
+
+	// QueueRound places a merge_queued or merge_dropped event in the
+	// ticket's history of queueing and dropping, for DedupeKey. The
+	// repository fills it in when it stores the event:
+	//
+	//   - for merge_queued, the number of the ticket's merge_dropped events
+	//     that occurred at or before it;
+	//   - for merge_dropped, the number of the ticket's merge_queued events
+	//     that occurred at or before it.
+	QueueRound int `json:"-"`
 }
 
 // DedupeKey says what makes an event the same event as another of its type on
@@ -64,16 +74,34 @@ type TicketEvent struct {
 // report it and it is stored once. Empty means the event is never a
 // duplicate.
 //
-//   - pr_opened, merge_queued and merged are the same event when they name
-//     the same pull request: "pr:41".
+//   - pr_opened and merged are the same event when they name the same pull
+//     request: "pr:41".
+//   - merge_queued is the same event when it names the same pull request and
+//     the pull request has not been dropped from the queue in between:
+//     "pr:41", and "pr:41:requeue:1" after one merge_dropped. Queueing a pull
+//     request again after a drop is a new event.
+//   - merge_dropped is the same event when no merge_queued came in between:
+//     "queue:2" is the drop that followed the second queueing. A drop
+//     reported for a ticket with no merge_queued event has no key.
 //   - ci is the same event when it names the same attempt: "attempt:2".
 //   - Every other type, and an event that does not carry the field, has no
 //     key and is always stored.
 func (e TicketEvent) DedupeKey() string {
 	switch e.Type {
-	case EventTypePROpened, EventTypeMergeQueued, EventTypeMerged:
+	case EventTypePROpened, EventTypeMerged:
 		if n, ok := wholeNumber(e.Data["pr_number"]); ok {
 			return "pr:" + n
+		}
+	case EventTypeMergeQueued:
+		if n, ok := wholeNumber(e.Data["pr_number"]); ok {
+			if e.QueueRound > 0 {
+				return "pr:" + n + ":requeue:" + strconv.Itoa(e.QueueRound)
+			}
+			return "pr:" + n
+		}
+	case EventTypeMergeDropped:
+		if e.QueueRound > 0 {
+			return "queue:" + strconv.Itoa(e.QueueRound)
 		}
 	case EventTypeCI:
 		if n, ok := wholeNumber(e.Data["attempt"]); ok {

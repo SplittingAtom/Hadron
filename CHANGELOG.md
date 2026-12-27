@@ -53,6 +53,13 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 - **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
   `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
   drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.
+- **Milestone events on tickets** (HDN-14, requirement R3). `POST /tickets/{id}/events` records
+  a pipeline stage: `pr_opened`, `ci`, `review`, `fix_round`, `merge_queued`, `merge_dropped`,
+  `merged`, `flaky_test` or `deployed`, each with its own `data` fields, checked. An event takes
+  its lane and wave from the ticket's wave, shows in the ticket's log and the activity feed as a
+  `milestone` entry, counts as a heartbeat for the lane, and never changes the ticket's status.
+  The same event reported twice, by the coordinator and by a GitHub sync, is stored once: the
+  second report answers 200 with the first event. `GET /tickets/{id}/events` lists them.
 
 - **Dependencies can be added and removed after a ticket is created** (HDN-70, requirement R5).
   `POST` and `DELETE /projects/{slug}/tickets/{id}/dependencies` take
