@@ -247,10 +247,12 @@ func TestEventAfterItsWaveClosedKeepsTheWave(t *testing.T) {
 	// The Lanes section shows the current wave's tickets, and a late event
 	// on a ticket of a closed wave changes none of its lines. That ticket is
 	// named once, as unfinished work its closed wave left behind (HDN-101).
+	// The coordinator's line does change: it says what the lane's last
+	// write was, and the late events are that now.
 	plain := func(s string) string {
 		lines := strings.Split(s, "\n")
 		for i, line := range lines {
-			if strings.HasPrefix(line, "### ") {
+			if strings.HasPrefix(line, "### ") || strings.HasPrefix(line, "Coordinator: ") {
 				lines[i], _, _ = strings.Cut(line, " (")
 			}
 		}
@@ -419,7 +421,7 @@ func TestIgniteCountsOfOneAreSingular(t *testing.T) {
 	briefing := f.briefing(t)
 	wantLines(t, section(briefing, "Lanes"),
 		"Wave "+wave.DisplayID+` "only", active. 1 ticket, in order:`,
-		"Running: 1 run (agent cap 3)",
+		runsHeading(1, 3),
 	)
 	wantLines(t, section(briefing, "Active specs"), `- "A spec of one ticket" (approved) — 0/1 ticket done`)
 
@@ -430,7 +432,7 @@ func TestIgniteCountsOfOneAreSingular(t *testing.T) {
 	briefing = f.briefing(t)
 	wantLines(t, section(briefing, "Lanes"),
 		"Wave "+wave.DisplayID+` "only", active. 2 tickets, in order:`,
-		"Running: 2 runs (agent cap 3)",
+		runsHeading(2, 3),
 	)
 	wantLines(t, section(briefing, "Active specs"), `- "A spec of one ticket" (approved) — 0/2 tickets done`)
 }

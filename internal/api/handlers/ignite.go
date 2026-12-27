@@ -30,5 +30,13 @@ func (h *IgniteHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to build briefing")
 		return
 	}
+	// format=text (or markdown) is the briefing alone, as the reference
+	// documents answer when they are not asked for JSON. As there, format is
+	// not checked: any other value gets the default, which here is JSON.
+	if format := r.URL.Query().Get("format"); format == "text" || format == "markdown" {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Write([]byte(content))
+		return
+	}
 	writeJSON(w, r, http.StatusOK, models.Briefing{Content: content})
 }

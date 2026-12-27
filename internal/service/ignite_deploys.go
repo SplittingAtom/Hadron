@@ -25,18 +25,32 @@ func (s *IgniteService) lastDeploys(ctx context.Context, waveIDs []uuid.UUID) (m
 	return s.deployRepo.LatestByWaves(ctx, waveIDs)
 }
 
-// deployLine is the last deploy of each open wave of a lane on one line, with
-// its status and age: "" when no open wave was ever deployed. A deploy that
-// failed or was rolled back is written in capitals with the wave's status,
-// since the wave did not move, and with the start of its notes.
+// igniteClosedWaveDeploys is how long after a wave closed its last deploy is
+// still on the Last deploys line: a wave closed a moment ago is what a fresh
+// session is most likely to be asked about.
+const igniteClosedWaveDeploys = 24 * time.Hour
+
+// deployLine is the last deploy of each open wave of a lane, and of each wave
+// closed within igniteClosedWaveDeploys, on one line, with its status and
+// age: "" when none of those waves was ever deployed. A closed wave says when
+// it closed. A deploy that failed or was rolled back is written in capitals
+// with the wave's status, since the wave did not move, and with the start of
+// its notes.
 func (lb *laneBriefing) deployLine(waves []models.Wave, now time.Time) string {
 	var parts []string
 	for _, w := range waves {
 		d, ok := lb.lastDeploy[w.ID]
-		if !ok || !waveOpen(w.Status) {
+		if !ok {
 			continue
 		}
 		what := w.DisplayID
+		switch {
+		case waveOpen(w.Status):
+		case w.Status == models.WaveStatusClosed && w.ClosedAt != nil && now.Sub(*w.ClosedAt) <= igniteClosedWaveDeploys:
+			what += fmt.Sprintf(" (closed %s ago)", waited(now, *w.ClosedAt))
+		default:
+			continue
+		}
 		if d.Version != "" {
 			what += " " + oneLine(d.Version, igniteTitleLength)
 		}
@@ -62,5 +76,5 @@ func (lb *laneBriefing) deployLine(waves []models.Wave, now time.Time) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "Last deploys: " + strings.Join(parts, "; ")
+	return "Last deploys (open waves, and waves closed in the last 24h): " + strings.Join(parts, "; ")
 }

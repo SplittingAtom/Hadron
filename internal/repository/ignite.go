@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
@@ -47,11 +49,13 @@ type BlockedTicket struct {
 	BlockerRefs []string
 }
 
-// ListBlockedReady returns ready tickets that are waiting on unfinished blockers.
-func (r *TicketRepo) ListBlockedReady(ctx context.Context, projectID uuid.UUID, limit int) ([]BlockedTicket, error) {
+// ListBlockedReady returns ready tickets that are waiting on unfinished
+// blockers, the oldest first, up to limit, and how many there are in all.
+func (r *TicketRepo) ListBlockedReady(ctx context.Context, projectID uuid.UUID, limit int) ([]BlockedTicket, int, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT t.id, COALESCE(t.display_id, ''), t.title,
-			array_agg(COALESCE(blocker.display_id, LEFT(blocker.id::text, 8)) ORDER BY blocker.created_at)
+			array_agg(COALESCE(blocker.display_id, LEFT(blocker.id::text, 8)) ORDER BY blocker.created_at),
+			COUNT(*) OVER ()
 		 FROM tickets t
 		 JOIN ticket_dependencies d ON d.blocked_id = t.id
 		 JOIN tickets blocker ON blocker.id = d.blocker_id AND `+openBlocker+`
@@ -62,17 +66,101 @@ func (r *TicketRepo) ListBlockedReady(ctx context.Context, projectID uuid.UUID, 
 		projectID, limit,
 	)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
 	var blocked []BlockedTicket
+	total := 0
 	for rows.Next() {
 		var b BlockedTicket
-		if err := rows.Scan(&b.ID, &b.DisplayID, &b.Title, &b.BlockerRefs); err != nil {
-			return nil, err
+		if err := rows.Scan(&b.ID, &b.DisplayID, &b.Title, &b.BlockerRefs, &total); err != nil {
+			return nil, 0, err
 		}
 		blocked = append(blocked, b)
 	}
-	return blocked, rows.Err()
+	return blocked, total, rows.Err()
+}
+
+// LatestLogEntries returns the newest entry of each lane's log, by lane, in
+// one query: its time, kind and message. A lane with an empty log has none.
+func (r *LaneRepo) LatestLogEntries(ctx context.Context, laneIDs []uuid.UUID) (map[uuid.UUID]models.LaneLogEntry, error) {
+	latest := map[uuid.UUID]models.LaneLogEntry{}
+	if len(laneIDs) == 0 {
+		return latest, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT DISTINCT ON (lane_id) id, lane_id, at, kind, message
+		   FROM lane_log WHERE lane_id = ANY($1)
+		  ORDER BY lane_id, at DESC, id`, laneIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e models.LaneLogEntry
+		if err := rows.Scan(&e.ID, &e.LaneID, &e.At, &e.Kind, &e.Message); err != nil {
+			return nil, err
+		}
+		latest[e.LaneID] = e
+	}
+	return latest, rows.Err()
+}
+
+// RunSigns is what the server last heard of a run, each part nil when there
+// is none: the newest milestone event that carries the run's id, the newest
+// entry of its ticket's log written since the run started (whoever wrote
+// it: a log entry names no run), and the run's last update when it has been
+// updated since it was created.
+type RunSigns struct {
+	Event     *models.TicketEvent
+	EventAt   *time.Time
+	LogType   string
+	LogAt     *time.Time
+	UpdatedAt *time.Time
+}
+
+// LastSigns reads the RunSigns of each of the runs, by run, in one query. An
+// event counts from when the server stored it, not from when it says it
+// happened.
+func (r *AgentRunRepo) LastSigns(ctx context.Context, runIDs []uuid.UUID) (map[uuid.UUID]RunSigns, error) {
+	signs := map[uuid.UUID]RunSigns{}
+	if len(runIDs) == 0 {
+		return signs, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT r.id, e.type, e.data, e.created_at, COALESCE(l.event_type, ''), l.timestamp,
+		        CASE WHEN r.updated_at > r.created_at THEN r.updated_at END
+		   FROM agent_runs r
+		   LEFT JOIN LATERAL (
+		        SELECT type, data, created_at FROM ticket_events
+		         WHERE run_id = r.id ORDER BY created_at DESC LIMIT 1) e ON TRUE
+		   LEFT JOIN LATERAL (
+		        SELECT event_type, timestamp FROM execution_log
+		         WHERE ticket_id = r.ticket_id AND timestamp >= r.started_at
+		         ORDER BY timestamp DESC LIMIT 1) l ON TRUE
+		  WHERE r.id = ANY($1)`, runIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			id        uuid.UUID
+			s         RunSigns
+			eventType *string
+			data      []byte
+		)
+		if err := rows.Scan(&id, &eventType, &data, &s.EventAt, &s.LogType, &s.LogAt, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if eventType != nil {
+			s.Event = &models.TicketEvent{Type: models.EventType(*eventType)}
+			if err := json.Unmarshal(data, &s.Event.Data); err != nil {
+				return nil, fmt.Errorf("event data of run %s: %w", id, err)
+			}
+		}
+		signs[id] = s
+	}
+	return signs, rows.Err()
 }

@@ -486,7 +486,7 @@ func (s *LaneService) UpdateWave(ctx context.Context, projectID uuid.UUID, wave 
 }
 
 // TransitionWave moves a wave along its status flow (planned, active, merged,
-// deployed, closed; cancelled from planned or active) and records the move in
+// deployed, closed; cancelled from planned or active; a move the work does not bear out is refused, naming what is in the way) and records the move in
 // the lane log. A wave moves only when its work bears the move out, and is
 // cancelled only with a reason: the rules are in transition_rules.go.
 func (s *LaneService) TransitionWave(ctx context.Context, projectID uuid.UUID, wave *models.Wave, req models.TransitionWaveRequest, actor string) (*models.Wave, error) {

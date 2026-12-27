@@ -101,6 +101,16 @@ type laneBriefing struct {
 	// project's submitted gates, longest wait first; see ignite_gates.go.
 	gates    map[uuid.UUID]models.Gate
 	awaiting []models.Gate
+	// lastLog is the newest entry of each lane's log, which says what the
+	// lane's last write was when the two carry the same time; signs what the
+	// server last heard of each running run; and blockedBy the unfinished
+	// blockers of the ready tickets that have any. See ignite_resume.go.
+	lastLog   map[uuid.UUID]models.LaneLogEntry
+	signs     map[uuid.UUID]repository.RunSigns
+	blockedBy map[uuid.UUID][]string
+	// mergedMeansDone is the project's setting: a merged event closes its
+	// ticket.
+	mergedMeansDone bool
 }
 
 // active says whether the project has an active lane.
@@ -115,14 +125,16 @@ func (lb *laneBriefing) mark(ticketID uuid.UUID) string {
 }
 
 // loadLanes reads the active lanes with everything the briefing says about
-// them. It makes nine queries however many lanes are active: lanes, their
+// them. It makes eleven queries however many lanes are active: lanes, their
 // waves, the waves' tickets, the waves' last deploys, those tickets' latest
 // events, latest deployed events and latest pr_opened events, the running
-// runs, and the decisions answered since the lanes' next lines were set. A
+// runs and the last signs of life of those, the newest entry of each lane's
+// log, and the decisions answered since the lanes' next lines were set. A
 // project with no active lane costs one.
 func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, agent string) (*laneBriefing, error) {
 	lb := &laneBriefing{base: "/api/v1/projects/" + project.Slug, agent: agent, recent: s.heartbeatRecent(project),
-		marks: map[uuid.UUID]string{}, inOpenWave: map[uuid.UUID]int{},
+		mergedMeansDone: project.Settings.ClosesOnMerge(),
+		marks:           map[uuid.UUID]string{}, inOpenWave: map[uuid.UUID]int{},
 		ticketRuns: map[uuid.UUID][]repository.LaneRun{}, laneOf: map[uuid.UUID]uuid.UUID{}, decided: map[uuid.UUID][]models.Decision{}}
 	if s.laneRepo == nil {
 		return lb, nil
@@ -191,11 +203,19 @@ func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, 
 		return nil, fmt.Errorf("list running runs: %w", err)
 	}
 	lb.runs = map[uuid.UUID][]repository.LaneRun{}
-	for _, r := range running {
+	runIDs := make([]uuid.UUID, len(running))
+	for i, r := range running {
+		runIDs[i] = r.ID
 		lb.runs[*r.LaneID] = append(lb.runs[*r.LaneID], r)
 		if r.TicketID != nil {
 			lb.ticketRuns[*r.TicketID] = append(lb.ticketRuns[*r.TicketID], r)
 		}
+	}
+	if lb.signs, err = s.runRepo.LastSigns(ctx, runIDs); err != nil {
+		return nil, fmt.Errorf("last signs of the running runs: %w", err)
+	}
+	if lb.lastLog, err = s.laneRepo.LatestLogEntries(ctx, laneIDs); err != nil {
+		return nil, fmt.Errorf("latest lane log entries: %w", err)
 	}
 	if err := s.loadDecided(ctx, project, lb); err != nil {
 		return nil, err
@@ -296,8 +316,10 @@ func (lb *laneBriefing) pullRequest(ticketID uuid.UUID, withURL bool) string {
 // it is (its waves, the tickets of those being worked on with their stage,
 // latest milestone, deploy, pull request and run, and every unfinished ticket
 // of the others), who is
-// working (the running runs), what to do next and what was decided since
-// that was said, and the addresses and commands to read and write it with.
+// working (the running runs, each with the last sign of life the server has
+// of it), what to do next and what was decided since that was said, and the
+// addresses and commands to read and write it with. The section closes with
+// the coordinator's write calls, once for all the lanes.
 //
 // It writes nothing for a project with no active lane. A ticket's stage is
 // derived here, as models.DeriveStage does for a ticket read, from what
@@ -310,10 +332,12 @@ func (lb *laneBriefing) writeLanes(b *strings.Builder, open []models.Decision, n
 	for i := range lb.lanes {
 		lb.writeLane(b, &lb.lanes[i], open, now)
 	}
+	lb.writeCalls(b)
 	// What the section names and does not spell out is one read away, with
 	// {id} a ticket's display id.
 	fmt.Fprintf(b, "Read a ticket: GET %[1]s/tickets/{id} (hadron ticket {id}); its log: GET %[1]s/tickets/{id}/log; its milestone events: GET %[1]s/tickets/{id}/events (hadron event {id}); decisions about it: GET %[1]s/decisions?ticket_id={id} (hadron decision ls --ticket={id}).\n", lb.base)
-	b.WriteString("(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools.)\n")
+	b.WriteString("(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools. " +
+		"Every call with every field: GET /api/v1/agent-api, section \"Coordinating a lane\".)\n")
 }
 
 // unfinishedIn counts the tickets of a wave that are neither done nor
@@ -437,6 +461,12 @@ func deployOf(e models.TicketEvent, now time.Time) string {
 // merged tickets only and says how many tickets are not merged yet, so that
 // a deploy of part of the wave does not read as a deploy of all of it. The
 // merged tickets with no deploy are named, up to igniteListLimit.
+//
+// A wave that has a deploy record says "deployed", and which deploy and when
+// is on the Last deploys line. One that has none says its tickets carry a
+// deployed event, and which event came last: nobody recorded a deploy of
+// that wave, the events were posted by hand or written for another wave's
+// deploy.
 func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef, now time.Time) string {
 	merged, deployed, unmerged := 0, 0, 0
 	var last *models.TicketEvent
@@ -461,7 +491,16 @@ func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef
 	if merged == 0 {
 		return ""
 	}
-	line := fmt.Sprintf("%d of %s deployed", deployed, counted(merged, "merged ticket"))
+	_, recorded := lb.lastDeploy[waveID]
+	verb := "deployed"
+	switch {
+	case recorded || deployed == 0:
+	case merged == 1:
+		verb = "carries a deployed event"
+	default:
+		verb = "carry a deployed event"
+	}
+	line := fmt.Sprintf("%d of %s %s", deployed, counted(merged, "merged ticket"), verb)
 	var detail []string
 	if deployed > 0 && deployed < merged {
 		if merged-deployed > len(missing) {
@@ -469,10 +508,8 @@ func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef
 		}
 		detail = append(detail, "not "+strings.Join(missing, ", "))
 	}
-	// Which deploy and when is on the Last deploys line for a wave that has
-	// a deploy record; without one the latest deployed event says it here.
-	if _, recorded := lb.lastDeploy[waveID]; last != nil && !recorded {
-		detail = append(detail, "last "+deployOf(*last, now))
+	if last != nil && !recorded {
+		detail = append(detail, "last "+deployOf(*last, now), "the wave has no deploy record")
 	}
 	if len(detail) > 0 {
 		line += " (" + strings.Join(detail, "; ") + ")"
@@ -481,39 +518,6 @@ func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef
 		line += fmt.Sprintf(", %d not merged yet", unmerged)
 	}
 	return line
-}
-
-// coordinatorLine says who coordinates the lane and whether the session
-// asking would be taking the lane over or walking in on someone. It has only
-// the heartbeat to go on: any write to the lane sets it.
-func (lb *laneBriefing) coordinatorLine(l *models.Lane, now time.Time) string {
-	who := "Coordinator: none named"
-	if l.Coordinator != "" {
-		who = "Coordinator: " + l.Coordinator
-	}
-	asking := "you gave no ?agent="
-	if lb.agent != "" {
-		asking = "you asked as " + lb.agent
-	}
-	mine := l.Coordinator != "" && l.Coordinator == lb.agent
-	limit := int(lb.recent.Minutes())
-	takeOver := fmt.Sprintf("To take it over, name yourself (PATCH %s/lanes/%s {\"coordinator\":\"<your id>\"}; hadron lane edit %s --coordinator=<your id>).",
-		lb.base, l.DisplayID, l.DisplayID)
-	switch {
-	case l.LastHeartbeatAt == nil && mine:
-		return who + " (you), no heartbeat yet. This lane is yours to carry on."
-	case l.LastHeartbeatAt == nil:
-		return fmt.Sprintf("%s, no heartbeat yet; %s. Nobody appears to be working on it. %s", who, asking, takeOver)
-	}
-	beat := fmt.Sprintf("last heartbeat %s ago", waited(now, *l.LastHeartbeatAt))
-	switch {
-	case mine:
-		return fmt.Sprintf("%s (you), %s. This lane is yours to carry on.", who, beat)
-	case now.Sub(*l.LastHeartbeatAt) <= lb.recent:
-		return fmt.Sprintf("%s, %s; %s. Another coordinator appears to be live (a heartbeat within %d min): confirm with the owner before writing to this lane.",
-			who, beat, asking, limit)
-	}
-	return fmt.Sprintf("%s, %s; %s. No coordinator appears to be live (no heartbeat for over %d min). %s", who, beat, asking, limit, takeOver)
 }
 
 // goalText is a lane's goal, or its next line, on one line: whole up to
@@ -628,14 +632,16 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 				fmt.Fprintf(b, "(%d more: GET %s)\n", len(refs)-i, laneAddr)
 				break
 			}
-			state := string(t.Status)
+			// Status and stage share words (in_review is both), so each is
+			// labelled.
+			state := "status " + string(t.Status)
 			milestone := "no milestone yet"
 			stage, event := lb.stageOf(t, waiting)
 			if event != nil {
 				milestone = fmt.Sprintf("%s, %s ago", describeEvent(*event), waited(now, event.OccurredAt))
 			}
 			if stage != "" {
-				state += ", " + string(stage)
+				state += ", stage " + string(stage)
 			}
 			// Whether merged work is deployed, from its deployed events: the
 			// milestone already says so when the deploy is the latest event.
@@ -654,6 +660,9 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 				}
 				if run := lb.runMark(t.TicketID, now); run != "" {
 					milestone += "; " + run
+				}
+				if blockers := lb.blockedBy[t.TicketID]; len(blockers) > 0 {
+					milestone += "; blocked by " + strings.Join(blockers, ", ")
 				}
 			}
 			fmt.Fprintf(b, "- %s [%s] %s: %s\n", waveTicketName(t), state, oneLine(t.Title, igniteTitleLength), milestone)
@@ -678,7 +687,11 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 				more++
 				continue
 			}
-			names = append(names, fmt.Sprintf("%s [%s]", waveTicketName(t), t.Status))
+			state := string(t.Status)
+			if blockers := lb.blockedBy[t.TicketID]; len(blockers) > 0 {
+				state += ", blocked by " + strings.Join(blockers, ", ")
+			}
+			names = append(names, fmt.Sprintf("%s [%s]", waveTicketName(t), state))
 		}
 		if len(names) == 0 {
 			continue
@@ -696,7 +709,7 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 	if len(runs) == 0 {
 		fmt.Fprintf(b, "Running: no runs (agent cap %d)\n", l.AgentCap)
 	} else {
-		fmt.Fprintf(b, "Running: %s (agent cap %d)\n", counted(len(runs), "run"), l.AgentCap)
+		fmt.Fprintf(b, "Running: %s (agent cap %d). %s\n", counted(len(runs), "run"), l.AgentCap, lastSignLegend)
 	}
 	for i, r := range runs {
 		if i == igniteLaneRuns {
@@ -723,10 +736,7 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 				line += ", " + pr
 			}
 		}
-		fmt.Fprintf(b, "- %s, run %s\n", line, r.ID)
-	}
-	if len(runs) > 0 {
-		fmt.Fprintf(b, "End a run that is over or whose agent is gone: POST %s/runs/{run}/end {\"status\":\"succeeded\"} (hadron run end {run} succeeded; or failed, abandoned).\n", lb.base)
+		fmt.Fprintf(b, "- %s, %s, run %s\n", line, lb.lastSign(r, now), r.ID)
 	}
 
 	if l.Next == "" {
