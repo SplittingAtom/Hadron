@@ -155,8 +155,10 @@ type CreateTicketRequest struct {
 	TargetBranch       string                `json:"target_branch,omitempty"`
 	Repository         string                `json:"repository,omitempty"`
 	// Status is backlog (the default) or ready. Every later status is
-	// reached by a claim or a transition.
-	Status         TicketStatus        `json:"status,omitempty" doc:"backlog (when left out) or ready. Every later status is reached by a claim or a transition."`
+	// reached by a claim or a transition. The service refuses any other
+	// value and names those two, so the decoder's check of the whole enum
+	// is switched off.
+	Status         TicketStatus        `json:"status,omitempty" enum:"-" doc:"backlog (when left out) or ready. Every later status is reached by a claim or a transition."`
 	Blocks         []string            `json:"blocks,omitempty"`
 	BlockedBy      []string            `json:"blocked_by,omitempty"`
 	Links          []LinkTicketRequest `json:"links,omitempty"`
@@ -166,7 +168,7 @@ type CreateTicketRequest struct {
 type UpdateTicketRequest struct {
 	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty"`
 	// SpecID moves the ticket to another spec of the same project.
-	SpecID *uuid.UUID `json:"spec_id,omitempty" openapi:"nullable" doc:"A spec of this project to move the ticket to, or null to take it out of its spec."`
+	SpecID *uuid.UUID `json:"spec_id,omitempty" openapi:"nullable" expect:"the UUID of a spec, or null to take the ticket out of its spec" doc:"A spec of this project to move the ticket to, or null to take it out of its spec."`
 	// DetachSpec takes the ticket out of its spec. The handler sets it when
 	// the body carries "spec_id": null; leaving spec_id out changes nothing.
 	DetachSpec         bool                  `json:"-"`

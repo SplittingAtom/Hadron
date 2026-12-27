@@ -27,8 +27,7 @@ func (h *SubProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.CreateSubProjectRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -40,7 +39,7 @@ func (h *SubProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.Create(r.Context(), project.ID, sp); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 
@@ -80,7 +79,7 @@ func (h *SubProjectHandler) Get(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "sub-project not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to get sub-project")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, sp)
@@ -95,8 +94,7 @@ func (h *SubProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	subSlug := chi.URLParam(r, "subSlug")
 	var req models.UpdateSubProjectRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -106,7 +104,7 @@ func (h *SubProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "sub-project not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to update sub-project")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, sp)
@@ -125,7 +123,7 @@ func (h *SubProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "sub-project not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to delete sub-project")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

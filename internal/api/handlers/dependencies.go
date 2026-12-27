@@ -1,9 +1,7 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
@@ -26,22 +24,26 @@ func writeBlocked(w http.ResponseWriter, r *http.Request, err error) bool {
 }
 
 // dependencyRequest reads the tickets a dependency request names. They come
-// in the JSON body, and for a DELETE may also come as the query parameters
+// in the JSON body, which gets the checks every body gets (see decodeBody).
+// A DELETE may leave the body out and name them as the query parameters
 // blocked_by and blocks, comma-separated, because not every client sends a
 // body with DELETE.
 func dependencyRequest(r *http.Request) (models.DependencyRequest, error) {
 	var req models.DependencyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	_, err := parseBody(r, &req, nil)
+	if r.Method != http.MethodDelete {
 		return req, err
 	}
-	if r.Method == http.MethodDelete {
-		q := r.URL.Query()
-		for _, list := range q["blocked_by"] {
-			req.BlockedBy = append(req.BlockedBy, strings.Split(list, ",")...)
-		}
-		for _, list := range q["blocks"] {
-			req.Blocks = append(req.Blocks, strings.Split(list, ",")...)
-		}
+	var refusal *fieldError
+	if errors.As(err, &refusal) && !refusal.EmptyBody {
+		return req, err
+	}
+	q := r.URL.Query()
+	for _, list := range q["blocked_by"] {
+		req.BlockedBy = append(req.BlockedBy, strings.Split(list, ",")...)
+	}
+	for _, list := range q["blocks"] {
+		req.Blocks = append(req.Blocks, strings.Split(list, ",")...)
 	}
 	return req, nil
 }
@@ -66,7 +68,7 @@ func (h *TicketHandler) changeDependencies(w http.ResponseWriter, r *http.Reques
 
 	req, err := dependencyRequest(r)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body: send {\"blocked_by\": [\"HDN-12\"], \"blocks\": [\"HDN-14\"]}, either or both")
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error()+"; send {\"blocked_by\": [\"HDN-12\"], \"blocks\": [\"HDN-14\"]}, either or both")
 		return
 	}
 
@@ -83,7 +85,7 @@ func (h *TicketHandler) changeDependencies(w http.ResponseWriter, r *http.Reques
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	default:
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to change dependencies")
 	}
 }
 

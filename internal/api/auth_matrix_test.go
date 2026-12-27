@@ -11,9 +11,10 @@ import (
 )
 
 type route struct {
-	method string
-	path   string // with path parameters filled in
-	group  string // first path segment after the project, or "global"
+	method  string
+	pattern string // as the router spells it, without a trailing slash
+	path    string // with path parameters filled in
+	group   string // first path segment after the project, or "global"
 }
 
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)
@@ -42,7 +43,7 @@ func allRoutes(t *testing.T, slug, ticketID string) []route {
 			path = strings.ReplaceAll(path, "{ticketID}", ticketID)
 			// Any other id: a UUID that matches nothing.
 			path = pathParam.ReplaceAllString(path, "00000000-0000-4000-8000-000000000000")
-			routes = append(routes, route{method: method, path: path, group: group})
+			routes = append(routes, route{method: method, pattern: pattern, path: path, group: group})
 			return nil
 		})
 	if err != nil {
@@ -196,7 +197,7 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"sub-projects", http.MethodPost, base + "/sub-projects", func() map[string]any {
 			s := unique("sub")
-			return map[string]any{"name": s, "slug": s, "code": uniqueCode()}
+			return map[string]any{"name": s, "slug": s}
 		}},
 		{"specs", http.MethodPost, base + "/specs", func() map[string]any {
 			return map[string]any{"title": "Matrix spec", "description": "d", "author": "matrix"}

@@ -67,8 +67,7 @@ curl -X POST http://localhost:18881/api/v1/projects/my-project/specs \
       {"id": "ac-2", "description": "GitHub OAuth login works end-to-end"},
       {"id": "ac-3", "description": "Session persists after browser restart"}
     ],
-    "author": "your-name",
-    "status": "draft"
+    "author": "your-name"
   }'
 ` + "```" + `
 

@@ -33,8 +33,7 @@ func (h *MemoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.CreateMemoryRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 	req.Body = strings.TrimSpace(req.Body)

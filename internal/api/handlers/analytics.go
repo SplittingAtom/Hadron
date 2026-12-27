@@ -33,7 +33,7 @@ func (h *AnalyticsHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 
 	summary, err := h.svc.GetSummary(r.Context(), project.ID, days)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to build the analytics summary")
 		return
 	}
 
@@ -49,7 +49,7 @@ func (h *AnalyticsHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.svc.ExportCSV(r.Context(), project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to export tickets")
 		return
 	}
 

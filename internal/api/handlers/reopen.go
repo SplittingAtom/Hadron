@@ -26,8 +26,7 @@ func (h *TicketHandler) Reopen(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.ReopenTicketRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body: send {\"reason\": \"why the ticket is open again\"}")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -40,7 +39,7 @@ func (h *TicketHandler) Reopen(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, ticket)

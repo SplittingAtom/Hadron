@@ -123,6 +123,8 @@ type Param struct {
 	List bool
 	// Enum lists the values of a parameter whose type is a plain string.
 	Enum []string
+	// Min and Max bound an integer parameter. Max is 0 for no bounds.
+	Min, Max int
 }
 
 // Media is a response body that is not the JSON envelope.
@@ -344,6 +346,10 @@ func parameter(r *Reflector, p Param, in string) *Parameter {
 	}
 	if len(p.Enum) > 0 {
 		schema = &Schema{Type: "string", Enum: p.Enum}
+	}
+	if p.Max > 0 {
+		lowest, highest := p.Min, p.Max
+		schema = &Schema{Type: "integer", Minimum: &lowest, Maximum: &highest}
 	}
 	out := &Parameter{Name: p.Name, In: in, Description: p.Description, Required: p.Required, Schema: schema}
 	if p.List {

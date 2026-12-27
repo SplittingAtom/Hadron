@@ -33,5 +33,5 @@ type SuggestionWithProject struct {
 // UpdateSuggestionStatusRequest is the body of PATCH /suggestions. Status is
 // open, accepted or dismissed.
 type UpdateSuggestionStatusRequest struct {
-	Status string `json:"status" openapi:"required"`
+	Status SuggestionStatus `json:"status" openapi:"required"`
 }

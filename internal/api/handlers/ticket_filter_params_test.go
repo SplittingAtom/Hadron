@@ -5,42 +5,43 @@ import (
 	"net/url"
 	"reflect"
 	"testing"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
-	"github.com/splittingatom/hadron/internal/openapi"
 )
 
-// sampleValue returns a value the parameter accepts.
-func sampleValue(t *testing.T, p openapi.Param) string {
-	t.Helper()
-	switch {
-	case len(p.Enum) > 0:
-		return p.Enum[0]
-	case p.Type == nil:
-		return "sample"
-	case p.Type == reflect.TypeOf(uuid.UUID{}):
-		return "11111111-1111-4111-8111-111111111111"
-	case p.Type == reflect.TypeOf(time.Time{}):
-		return "2026-01-31T09:00:00Z"
-	}
-	if enum, ok := reflect.Zero(p.Type).Interface().(openapi.Enumerated); ok {
-		return enum.EnumValues()[0]
-	}
-	t.Fatalf("no sample value for parameter %s of type %s", p.Name, p.Type)
-	return ""
+// filterSamples holds a value the parser accepts for each ticket filter that
+// does not take any string.
+var filterSamples = map[string]string{
+	"status":         string(models.TicketStatuses[0]),
+	"type":           string(models.TicketTypes[0]),
+	"ticket_type":    string(models.TicketTypes[0]),
+	"priority":       string(models.Priorities[0]),
+	"spec_id":        "11111111-1111-4111-8111-111111111111",
+	"sub_project_id": "11111111-1111-4111-8111-111111111111",
+	"created_after":  "2026-01-31T09:00:00Z",
+	"created_before": "2026-01-31T09:00:00Z",
+	"closed_after":   "2026-01-31T09:00:00Z",
+	"closed_before":  "2026-01-31T09:00:00Z",
+	"updated_after":  "2026-01-31T09:00:00Z",
+	"sort":           ticketSortColumns()[0],
+	"order":          "asc",
 }
 
-// TestTicketFilterParamsMatchTheParser holds the declared parameter list to
-// parseTicketFilter in both directions: each declared parameter is read (it
-// changes the filter), and the declared parameters together reach every
-// field of the filter, so a filter added to the parser and not to the list
-// fails here.
-func TestTicketFilterParamsMatchTheParser(t *testing.T) {
+// TestTicketFilterParamsReachTheWholeFilter holds ticketFilterParams, the
+// list the server enforces and the OpenAPI document is built from, to
+// parseTicketFilter: each parameter that is not deferred is accepted, and
+// together they reach every field of the filter, so a filter added to the
+// parser and not to the list fails here.
+func TestTicketFilterParamsReachTheWholeFilter(t *testing.T) {
 	all := url.Values{}
-	for _, p := range TicketFilterParams {
-		value := sampleValue(t, p)
+	for _, p := range ticketFilterParams {
+		if DeferredTicketFilter(p.Name) {
+			continue
+		}
+		value, ok := filterSamples[p.Name]
+		if !ok {
+			value = "sample"
+		}
 		all.Set(p.Name, value)
 
 		one := url.Values{p.Name: {value}}
@@ -65,15 +66,7 @@ func TestTicketFilterParamsMatchTheParser(t *testing.T) {
 		}
 	}
 
-	// A filter the parser refuses is not declared.
-	for _, deferred := range deferredTicketFilters {
-		for _, p := range TicketFilterParams {
-			if p.Name == deferred[0] {
-				t.Errorf("%s is declared and the parser refuses it", p.Name)
-			}
-		}
-	}
-	if len(PaginationQuery) != 2 {
-		t.Errorf("pagination parameters = %v", PaginationQuery)
+	if DeferredTicketFilter("status") || !DeferredTicketFilter(deferredTicketFilters[0][0]) {
+		t.Error("DeferredTicketFilter does not tell a deferred filter from a working one")
 	}
 }

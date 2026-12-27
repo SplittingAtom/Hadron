@@ -252,10 +252,18 @@ func TestCloseFields(t *testing.T) {
 				t.Fatalf("closed_at %v, closed_by %q", was.ClosedAt, was.ClosedBy)
 			}
 
-			// closed_at and closed_by in a PATCH are not fields a client can set.
+			// closed_at and closed_by in a PATCH are not fields a client can
+			// set: a body that carries one is refused whole.
+			for _, field := range []string{"closed_at", "closed_by"} {
+				resp := l.ts.do(http.MethodPatch, l.base+"/"+id, l.project.APIKey, map[string]any{
+					"title": "Not applied", field: "2001-01-01T00:00:00Z",
+				}).expectStatus(t, http.StatusBadRequest)
+				if msg := resp.errorMessage(t); !strings.HasPrefix(msg, field+": unknown field") {
+					t.Errorf("%s: message = %q", field, msg)
+				}
+			}
 			l.ts.do(http.MethodPatch, l.base+"/"+id, l.project.APIKey, map[string]any{
 				"title": "Edited after closing", "priority": "low", "labels": []string{"late"},
-				"closed_at": "2001-01-01T00:00:00Z", "closed_by": "someone-else",
 			}).expectStatus(t, http.StatusOK)
 			l.post(t, id, "notes", map[string]any{"notes": "a late note"}).expectStatus(t, http.StatusOK)
 			l.post(t, id, "cost", map[string]any{"tokens_in": 1, "tokens_out": 2, "dollars": 0.5}).expectStatus(t, http.StatusOK)

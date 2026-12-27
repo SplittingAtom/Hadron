@@ -625,3 +625,21 @@ func TestBuildOptionalBodyAndCustom(t *testing.T) {
 		t.Errorf("not valid:\n%s", strings.Join(problems, "\n"))
 	}
 }
+
+func TestParameterWithARange(t *testing.T) {
+	doc, _ := Build(testConfig(), []Operation{{
+		Method: "GET", Path: "/api/v1/things", ID: "listThings", Summary: "s", Success: 200,
+		Query: []Param{{Name: "per_page", Min: 1, Max: 200}},
+	}})
+	schema := doc.Paths["/api/v1/things"]["get"].Parameters[0].Schema
+	if schema.Type != "integer" || *schema.Minimum != 1 || *schema.Maximum != 200 {
+		t.Errorf("schema = %+v", schema)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"minimum":1,"maximum":200`) {
+		t.Errorf("the range is not in the JSON: %s", raw)
+	}
+}

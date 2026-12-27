@@ -66,7 +66,7 @@ func (b *BulkCloseTicket) UnmarshalJSON(data []byte) error {
 	dec.DisallowUnknownFields()
 	var e entry
 	if err := dec.Decode(&e); err != nil {
-		return fmt.Errorf("tickets: expected a ticket reference or {ticket, summary, branch, pr_url, commit_sha, verification}: %w", err)
+		return fmt.Errorf("expected a ticket reference or {ticket, summary, branch, pr_url, commit_sha, verification}: %w", err)
 	}
 	*b = BulkCloseTicket(e)
 	return nil

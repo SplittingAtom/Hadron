@@ -28,6 +28,8 @@ type Schema struct {
 	Description          string             `json:"description,omitempty"`
 	Type                 string             `json:"type,omitempty"`
 	Format               string             `json:"format,omitempty"`
+	Minimum              *int               `json:"minimum,omitempty"`
+	Maximum              *int               `json:"maximum,omitempty"`
 	Enum                 []string           `json:"enum,omitempty"`
 	Nullable             bool               `json:"nullable,omitempty"`
 	AllOf                []*Schema          `json:"allOf,omitempty"`

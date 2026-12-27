@@ -80,10 +80,15 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	// the first request for it.
 	openAPI := handlers.NewOpenAPIHandler(func() ([]byte, error) { return documentJSON(r) })
 
+	root := r
 	r.Route("/api/v1", func(r chi.Router) {
 		// A credential sent in a header the server does not read is an error,
 		// not a keyless request.
 		r.Use(middleware.RejectUnrecognisedAuth)
+
+		// A query parameter the route does not take is an error, not noise;
+		// see handlers.QueryParams.
+		r.Use(handlers.StrictQuery(root))
 
 		// Global reads (no key required)
 		r.Get("/version", cfg.VersionHandler.Get)

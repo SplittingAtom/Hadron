@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
@@ -76,11 +77,103 @@ var (
 
 const bulkAnswer = "The answer is 200 with one result per ticket, also when some or all were refused: a refusal on one ticket does not stop or undo the others, so read failed and the results. A request that is wrong as a whole is 400 and changes nothing."
 
+// The query parameters a route accepts are handlers.QueryParams, the table
+// the server enforces: a name that is not there is refused with 400. That
+// table gives the document each parameter's name, the range of an integer and
+// the values of an enum. A Query list in routeDocs only describes those
+// parameters (what one means, and a type the table does not hold: a UUID, a
+// time, a comma-separated list); queryOf fails the build of the document when
+// the two disagree about which parameters a route has.
+
+// pageQuery describes the parameters of a paginated list.
+var pageQuery = []openapi.Param{
+	{Name: "page", Description: "The page to return. 1 when left out."},
+	{Name: "per_page", Description: "Items per page. 50 when left out."},
+}
+
+// ignoredPageQuery describes page and per_page where the server takes them
+// and they change nothing.
+var ignoredPageQuery = []openapi.Param{
+	{Name: "page", Description: "Accepted, so that the query string of GET /tickets can be sent as it is. It does not change a count."},
+	{Name: "per_page", Description: "Accepted, as page is. It does not change a count."},
+}
+
 // withPagination returns params followed by page and per_page, in a slice of
 // its own.
 func withPagination(params ...openapi.Param) []openapi.Param {
-	out := make([]openapi.Param, 0, len(params)+len(handlers.PaginationQuery))
-	return append(append(out, params...), handlers.PaginationQuery...)
+	out := make([]openapi.Param, 0, len(params)+len(pageQuery))
+	return append(append(out, params...), pageQuery...)
+}
+
+// ticketFilterQuery describes the parameters handlers.parseTicketFilter
+// reads, for GET /tickets, /tickets/count and /tickets/summary.
+var ticketFilterQuery = []openapi.Param{
+	{Name: "status", Type: typeOf[models.TicketStatus](), List: true, Description: "Tickets in any of these statuses."},
+	{Name: "type", Type: typeOf[models.TicketType](), List: true, Description: "Tickets of any of these types."},
+	{Name: "ticket_type", Type: typeOf[models.TicketType](), List: true, Description: "Another name for type."},
+	{Name: "priority", Type: typeOf[models.Priority](), List: true, Description: "Tickets of any of these priorities."},
+	{Name: "spec_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this spec."},
+	{Name: "sub_project_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this sub-project."},
+	{Name: "assigned_to", Description: "Tickets assigned to exactly this agent."},
+	{Name: "label", List: true, Description: "Tickets carrying every one of these labels."},
+	{Name: "search", Description: "A plain substring of the title, the display id or the description."},
+	{Name: "q", Description: "Free text, matched the way /tickets/search matches it. The list is not ranked by score."},
+	{Name: "created_after", Type: typeOf[time.Time](), Description: "Created at or after this time. A time is an RFC 3339 timestamp or a date (2026-01-31, midnight UTC)."},
+	{Name: "created_before", Type: typeOf[time.Time](), Description: "Created before this time."},
+	{Name: "closed_after", Type: typeOf[time.Time](), Description: "Closed (done or cancelled) at or after this time."},
+	{Name: "closed_before", Type: typeOf[time.Time](), Description: "Closed before this time."},
+	{Name: "updated_after", Type: typeOf[time.Time](), Description: "Updated at or after this time."},
+	{Name: "sort", Enum: ticketSortColumns(), Description: "The column to sort by; created_at when left out. Tickets without the sorted timestamp come last."},
+	{Name: "order", Enum: []string{"asc", "desc"}, Description: "desc when left out."},
+}
+
+// ticketSortColumns lists the columns GET /tickets can sort by.
+func ticketSortColumns() []string {
+	columns := make([]string, 0, len(models.TicketSortColumns))
+	for c := range models.TicketSortColumns {
+		columns = append(columns, c)
+	}
+	sort.Strings(columns)
+	return columns
+}
+
+// queryOf returns the query parameters of a route: the ones the server
+// accepts, each with the description routeDocs gives it. It also returns
+// what is wrong: an accepted parameter with no description, and a described
+// parameter the server refuses.
+func queryOf(key string, described []openapi.Param) ([]openapi.Param, []string) {
+	var out []openapi.Param
+	var problems []string
+	accepted := map[string]bool{}
+	for _, allowed := range handlers.QueryParams[key] {
+		if handlers.DeferredTicketFilter(allowed.Name) {
+			continue
+		}
+		accepted[allowed.Name] = true
+		param := openapi.Param{Name: allowed.Name}
+		found := false
+		for _, d := range described {
+			if d.Name == allowed.Name {
+				param, found = d, true
+			}
+		}
+		if !found {
+			problems = append(problems, fmt.Sprintf("%s accepts the query parameter %s, which its entry in routeDocs does not describe", key, allowed.Name))
+		}
+		if allowed.Max > 0 {
+			param.Type, param.Min, param.Max = nil, allowed.Min, allowed.Max
+		}
+		if allowed.Enum != nil {
+			param.Type = reflect.TypeOf(allowed.Enum)
+		}
+		out = append(out, param)
+	}
+	for _, d := range described {
+		if !accepted[d.Name] {
+			problems = append(problems, fmt.Sprintf("routeDocs describes the query parameter %s of %s, which the server refuses", d.Name, key))
+		}
+	}
+	return out, problems
 }
 
 // routeDocs is keyed by method and route pattern, as the router has them.
@@ -110,7 +203,7 @@ var routeDocs = map[string]routeDoc{
 	"GET " + apiPrefix + "/activity": {
 		Summary: "Recent agent activity across projects",
 		Query: []openapi.Param{
-			{Name: "limit", Type: typeOf[int](), Description: "How many events and tickets to return, 1 to 200. 50 when left out."},
+			{Name: "limit", Description: "How many events and tickets to return. 50 when left out."},
 			{Name: "projects", List: true, Description: "Only these project slugs. Left out, every project."},
 		},
 		Data: typeOf[models.ActivityFeed](),
@@ -199,7 +292,7 @@ var routeDocs = map[string]routeDoc{
 	"GET " + projectPath + "/specs": {
 		Summary: "List specs",
 		Query: withPagination(
-			openapi.Param{Name: "status", Type: typeOf[models.SpecStatus](), Description: "Only specs in this status."},
+			openapi.Param{Name: "status", Description: "Only specs in this status."},
 		),
 		Data: typeOf[models.Spec](), Page: true,
 	},
@@ -243,7 +336,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"GET " + projectPath + "/memories": {
 		Summary: "List memories, newest first",
-		Query:   []openapi.Param{{Name: "limit", Type: typeOf[int](), Description: "How many to return, 1 to 200. 50 when left out."}},
+		Query:   []openapi.Param{{Name: "limit", Description: "How many to return. 50 when left out."}},
 		Data:    typeOf[[]models.ProjectMemory](),
 	},
 	"DELETE " + projectPath + "/memories/{memoryID}": {
@@ -253,7 +346,7 @@ var routeDocs = map[string]routeDoc{
 	// Analytics.
 	"GET " + projectPath + "/analytics": {
 		Summary: "Counts, velocity, cost and agent figures for the project",
-		Query:   []openapi.Param{{Name: "days", Type: typeOf[int](), Description: "The window for velocity, 1 to 365 days. 30 when left out."}},
+		Query:   []openapi.Param{{Name: "days", Description: "The window for velocity, in days. 30 when left out."}},
 		Data:    typeOf[models.AnalyticsSummary](),
 	},
 	"GET " + projectPath + "/analytics/export": {
@@ -265,7 +358,7 @@ var routeDocs = map[string]routeDoc{
 	"GET " + apiPrefix + "/suggestions": {
 		Summary: "List suggestions across projects",
 		Query: withPagination(
-			openapi.Param{Name: "status", Enum: []string{"open", "accepted", "dismissed"}, Description: "Only suggestions in this status."},
+			openapi.Param{Name: "status", Description: "Only suggestions in this status."},
 		),
 		Data: typeOf[models.SuggestionWithProject](), Page: true,
 	},
@@ -294,25 +387,25 @@ var routeDocs = map[string]routeDoc{
 	"GET " + projectPath + "/tickets": {
 		Summary:     "List tickets",
 		Description: "Filters combine with AND. Deleted tickets are never listed.",
-		Query:       withPagination(handlers.TicketFilterParams...),
+		Query:       withPagination(ticketFilterQuery...),
 		Data:        ticketType, Page: true,
 	},
 	"GET " + projectPath + "/tickets/count": {
 		Summary: "Count the tickets a filter selects",
-		Query:   handlers.TicketFilterParams,
+		Query:   append(append([]openapi.Param{}, ticketFilterQuery...), ignoredPageQuery...),
 		Data:    typeOf[models.TicketCount](),
 	},
 	"GET " + projectPath + "/tickets/summary": {
 		Summary: "Count the tickets a filter selects, by status and by label",
-		Query:   handlers.TicketFilterParams,
+		Query:   append(append([]openapi.Param{}, ticketFilterQuery...), ignoredPageQuery...),
 		Data:    typeOf[models.TicketSummary](),
 	},
 	"GET " + projectPath + "/tickets/next": {
 		Summary:     "The next ready ticket, highest priority first",
 		Description: "Blocked tickets are skipped. 404 when the queue is empty.",
 		Query: []openapi.Param{
-			{Name: "type", Type: typeOf[models.TicketType](), Description: "Only a ticket of this type."},
-			{Name: "priority", Type: typeOf[models.Priority](), Description: "Only a ticket of this priority."},
+			{Name: "type", Description: "Only a ticket of this type."},
+			{Name: "priority", Description: "Only a ticket of this priority."},
 		},
 		Data:   ticketType,
 		Errors: []int{http.StatusNotFound},
@@ -322,7 +415,7 @@ var routeDocs = map[string]routeDoc{
 		Description: "A score of 0.5 or more usually means the work already exists.",
 		Query: []openapi.Param{
 			{Name: "q", Required: true, Description: "The text to match against titles and descriptions."},
-			{Name: "limit", Type: typeOf[int](), Description: "How many results, at most 50. 10 when left out."},
+			{Name: "limit", Description: "How many results. 10 when left out."},
 		},
 		Data: typeOf[models.TicketSearchResponse](),
 	},
@@ -621,14 +714,11 @@ func tagOf(pattern string) string {
 
 // errorStatuses are the error statuses a route answers with because of its
 // shape, plus the ones its entry adds. Every route can be refused for a
-// credential in the wrong header (401). One with input can be refused for it
-// (400). One under a project can be asked with another project's key (403)
-// or for a project that does not exist (404).
+// credential in the wrong header (401) and for a query parameter it does not
+// take (400, from handlers.StrictQuery). One under a project can be asked
+// with another project's key (403) or for a project that does not exist (404).
 func errorStatuses(rt Route, doc routeDoc) []int {
-	statuses := map[int]bool{http.StatusUnauthorized: true}
-	if doc.Body != nil || len(doc.Query) > 0 || strings.Contains(rt.Pattern, "{") {
-		statuses[http.StatusBadRequest] = true
-	}
+	statuses := map[int]bool{http.StatusUnauthorized: true, http.StatusBadRequest: true}
 	if strings.Contains(rt.Pattern, "{") {
 		statuses[http.StatusNotFound] = true
 	}
@@ -669,6 +759,10 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 				status = http.StatusNoContent
 			}
 		}
+		query, wrong := queryOf(rt.Key(), doc.Query)
+		if documented {
+			problems = append(problems, wrong...)
+		}
 		operations = append(operations, openapi.Operation{
 			Method:       rt.Method,
 			Path:         rt.Pattern,
@@ -677,7 +771,7 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 			Description:  doc.Description,
 			Tag:          tagOf(rt.Pattern),
 			Access:       rt.Access,
-			Query:        doc.Query,
+			Query:        query,
 			Headers:      doc.Headers,
 			Body:         doc.Body,
 			OptionalBody: doc.OptionalBody,

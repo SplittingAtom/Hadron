@@ -330,6 +330,18 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 
 A ticket without that evidence, or in any other status, is refused on its own and left as it was. Evidence already on the ticket does not count: send the merged pull request's. Hadron cannot read the pull request, so it does not check that it is merged or that it is the ticket's: close only what you have seen merged (` + "`" + `hadron close` + "`" + ` checks both with ` + "`" + `gh` + "`" + `). The close is recorded as a single one is: ` + "`" + `closed_by` + "`" + ` is ` + "`" + `agent_id` + "`" + `, or else the key's name, and the ticket's log gains the completion and the close.
 
+## Errors and strict inputs
+
+An error is ` + "`" + `{"error": {"code", "message"}}` + "`" + `. A request the server cannot accept is 400 ` + "`" + `BAD_REQUEST` + "`" + `, and the message starts with the field or parameter at fault and says what it expects:
+
+- A body field of the wrong shape: ` + "`" + `acceptance_criteria[0]: expected {id, description, passed?}, got a string` + "`" + ` (a question mark marks a field that may be left out).
+- A value outside an enum lists the valid ones: ` + "`" + `priority: "urgent" is not a valid priority; valid values are critical, high, medium, low` + "`" + `.
+- A body field or query parameter the endpoint does not take is refused, not ignored, and the message lists the ones it takes: ` + "`" + `colour: unknown field; accepted fields are ...` + "`" + `. Names are case-sensitive.
+- ` + "`" + `per_page` + "`" + ` is 1 to 200 and ` + "`" + `page` + "`" + ` starts at 1; a value outside a range is refused, not replaced by a default.
+- A body that is empty, not JSON (the message gives the line and column) or more than one JSON value is refused. ` + "`" + `null` + "`" + ` for a field is the same as leaving it out, except ` + "`" + `spec_id` + "`" + ` in a PATCH.
+
+Fix what the message names and send the request again; nothing was written.
+
 ## Status flow
 
 ` + "```" + `

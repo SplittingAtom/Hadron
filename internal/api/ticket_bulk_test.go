@@ -201,10 +201,10 @@ func TestBulkTransition(t *testing.T) {
 			{"an empty list", map[string]any{"status": "ready", "tickets": []string{}}, "tickets: expected a list"},
 			{"too many tickets", map[string]any{"status": "ready", "tickets": tooMany}, "at most 100 tickets in one request, got 101"},
 			{"no status", map[string]any{"tickets": []string{id}}, "status: expected one of backlog, ready"},
-			{"an unknown status", map[string]any{"status": "reopened", "tickets": []string{id}}, `got "reopened"`},
-			{"an unknown field", map[string]any{"status": "ready", "ticket": []string{id}}, `unknown field "ticket"`},
-			{"a list that is not strings", map[string]any{"status": "ready", "tickets": []int{1}}, "invalid request body"},
-			{"a body that is not an object", []string{id}, "invalid request body"},
+			{"an unknown status", map[string]any{"status": "reopened", "tickets": []string{id}}, `status: "reopened" is not a valid ticket status; valid values are backlog, ready, `},
+			{"an unknown field", map[string]any{"status": "ready", "ticket": []string{id}}, "ticket: unknown field; accepted fields are tickets, status, reason, agent_id"},
+			{"a list that is not strings", map[string]any{"status": "ready", "tickets": []int{1}}, "tickets[0]: expected a string, got a number"},
+			{"a body that is not an object", []string{id}, "the request body: expected a JSON object {tickets, status, reason?, agent_id?}, got a list"},
 			{"an agent_id too long to record", map[string]any{"status": "ready", "tickets": []string{id}, "agent_id": strings.Repeat("a", 256)}, "agent_id must be 255 characters or fewer"},
 		}
 		for _, tc := range cases {
@@ -363,7 +363,7 @@ func TestBulkLabel(t *testing.T) {
 			{"an empty label to remove", map[string]any{"tickets": []string{id}, "remove": []string{""}}, "remove[0]: expected a label"},
 			{"a label too long", map[string]any{"tickets": []string{id}, "add": []string{strings.Repeat("x", 256)}}, "add[0]: a label is 255 characters or fewer"},
 			{"a label both added and removed", map[string]any{"tickets": []string{id}, "add": []string{"a", "b"}, "remove": []string{"b"}}, `add[1]: "b" is also in remove`},
-			{"the field of PATCH", map[string]any{"tickets": []string{id}, "labels": []string{"x"}}, `unknown field "labels"`},
+			{"the field of PATCH", map[string]any{"tickets": []string{id}, "labels": []string{"x"}}, "labels: unknown field; accepted fields are tickets, add, remove"},
 		}
 		for _, tc := range cases {
 			if msg := l.refused(t, "label", tc.body); !strings.Contains(msg, tc.want) {
@@ -462,7 +462,7 @@ func TestBulkLink(t *testing.T) {
 			{"no tickets", map[string]any{"ticket_id": target, "link_type": "related"}, "tickets: expected a list"},
 			{"no target", map[string]any{"tickets": []string{a}, "link_type": "related"}, "ticket_id: expected the display id or UUID"},
 			{"no link type", map[string]any{"tickets": []string{a}, "ticket_id": target}, "link_type: expected duplicates, supersedes or related"},
-			{"an unknown link type", map[string]any{"tickets": []string{a}, "ticket_id": target, "link_type": "blocks"}, `got "blocks"`},
+			{"an unknown link type", map[string]any{"tickets": []string{a}, "ticket_id": target, "link_type": "blocks"}, `link_type: "blocks" is not a valid link type; valid values are duplicates, supersedes, related`},
 		}
 		for _, tc := range cases {
 			if msg := l.refused(t, "link", tc.body); !strings.Contains(msg, tc.want) {
@@ -634,9 +634,9 @@ func TestBulkClose(t *testing.T) {
 			want string
 		}{
 			{"no tickets", map[string]any{"summary": "done", "commit_sha": "c", "pr_url": pr}, "tickets: expected a list"},
-			{"an entry that is neither a reference nor an object", map[string]any{"tickets": []any{7}}, "tickets: expected a ticket reference or {ticket, summary"},
-			{"an unknown field in an entry", map[string]any{"tickets": []any{map[string]any{"ticket": id, "pr": pr}}}, `unknown field "pr"`},
-			{"an unknown field", map[string]any{"tickets": []string{id}, "pull_request_url": pr}, `unknown field "pull_request_url"`},
+			{"an entry that is neither a reference nor an object", map[string]any{"tickets": []any{7}}, "tickets[0]: expected a ticket reference or {ticket, summary"},
+			{"an unknown field in an entry", map[string]any{"tickets": []any{map[string]any{"ticket": id, "pr": pr}}}, `tickets[0]: expected a ticket reference or {ticket, summary, branch, pr_url, commit_sha, verification}: json: unknown field "pr"`},
+			{"an unknown field", map[string]any{"tickets": []string{id}, "pull_request_url": pr}, "pull_request_url: unknown field; accepted fields are tickets, summary, branch, pr_url, commit_sha, verification, agent_id"},
 			{"an agent_id too long to record", map[string]any{"tickets": []string{id}, "summary": "done", "commit_sha": "c", "pr_url": pr, "agent_id": strings.Repeat("a", 256)}, "agent_id must be 255 characters or fewer"},
 		}
 		for _, tc := range cases {

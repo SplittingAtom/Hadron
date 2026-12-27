@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/splittingatom/hadron/internal/models"
-	"github.com/splittingatom/hadron/internal/openapi"
 )
 
 // deferredTicketFilters are filters the v0.2 spec names whose data does not
@@ -24,31 +23,30 @@ var deferredTicketFilters = [][2]string{
 	{"lane", "lanes and waves"},
 }
 
+// DeferredTicketFilter reports whether name is a ticket filter that is
+// accepted only to be refused with its own message. The OpenAPI document
+// leaves those out.
+func DeferredTicketFilter(name string) bool {
+	for _, deferred := range deferredTicketFilters {
+		if deferred[0] == name {
+			return true
+		}
+	}
+	return false
+}
+
 const maxTicketQuery = 500
 
-// TicketFilterParams are the query parameters parseTicketFilter reads. The
-// OpenAPI document lists them for GET /tickets, /tickets/count and
-// /tickets/summary, and a test holds the list to the parser: every parameter
-// here changes the filter, and together they reach every field of it.
-var TicketFilterParams = []openapi.Param{
-	{Name: "status", Type: openapi.TypeOf[models.TicketStatus](), List: true, Description: "Tickets in any of these statuses."},
-	{Name: "type", Type: openapi.TypeOf[models.TicketType](), List: true, Description: "Tickets of any of these types."},
-	{Name: "ticket_type", Type: openapi.TypeOf[models.TicketType](), List: true, Description: "Another name for type."},
-	{Name: "priority", Type: openapi.TypeOf[models.Priority](), List: true, Description: "Tickets of any of these priorities."},
-	{Name: "spec_id", Type: openapi.TypeOf[uuid.UUID](), Description: "Tickets of this spec."},
-	{Name: "sub_project_id", Type: openapi.TypeOf[uuid.UUID](), Description: "Tickets of this sub-project."},
-	{Name: "assigned_to", Description: "Tickets assigned to exactly this agent."},
-	{Name: "label", List: true, Description: "Tickets carrying every one of these labels."},
-	{Name: "search", Description: "A plain substring of the title, the display id or the description."},
-	{Name: "q", Description: "Free text, matched the way /tickets/search matches it. The list is not ranked by score."},
-	{Name: "created_after", Type: openapi.TypeOf[time.Time](), Description: "Created at or after this time. A time is an RFC 3339 timestamp or a date (2026-01-31, midnight UTC)."},
-	{Name: "created_before", Type: openapi.TypeOf[time.Time](), Description: "Created before this time."},
-	{Name: "closed_after", Type: openapi.TypeOf[time.Time](), Description: "Closed (done or cancelled) at or after this time."},
-	{Name: "closed_before", Type: openapi.TypeOf[time.Time](), Description: "Closed before this time."},
-	{Name: "updated_after", Type: openapi.TypeOf[time.Time](), Description: "Updated at or after this time."},
-	{Name: "sort", Enum: ticketSortColumns(), Description: "The column to sort by; created_at when left out. Tickets without the sorted timestamp come last."},
-	{Name: "order", Enum: []string{"asc", "desc"}, Description: "desc when left out."},
-}
+// ticketFilterParams are the query parameters parseTicketFilter reads. A name
+// that is not here never reaches it: StrictQuery refuses the request. The
+// deferred filters are listed so that they get their own answer.
+var ticketFilterParams = params(
+	"status", "type", "ticket_type", "priority", "spec_id", "sub_project_id", "assigned_to",
+	"label", "search", "q",
+	"created_after", "created_before", "closed_after", "closed_before", "updated_after",
+	"sort", "order",
+	"stage", "wave", "lane",
+)
 
 // ticketSortColumns lists the columns GET /tickets can sort by, in
 // alphabetical order.
