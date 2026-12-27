@@ -123,6 +123,25 @@ type WaveTicketRef struct {
 	// Position is the ticket's rank in the wave, from 1.
 	Position int       `json:"position"`
 	AddedAt  time.Time `json:"added_at"`
+	// Stage, LastEvent and PullRequest say where the ticket stands in the
+	// pipeline. GET /lanes/{id} fills them; the answers that carry one wave
+	// leave them out.
+	Stage       Stage              `json:"stage,omitempty" doc:"Only in GET /lanes/{id}: where the ticket stands in the pipeline, as a ticket read gives it. Absent for a ticket that is not in progress and has no milestone events."`
+	LastEvent   *WaveTicketEvent   `json:"last_event,omitempty" doc:"Only in GET /lanes/{id}: the ticket's latest milestone event, the one its stage is read from. A flaky_test event is not a milestone. Absent for a ticket with none."`
+	PullRequest *WaveTicketPullRef `json:"pull_request,omitempty" doc:"Only in GET /lanes/{id}: the ticket's pull request, from its latest pr_opened event. Absent for a ticket with none."`
+}
+
+// WaveTicketEvent is a ticket's latest milestone event as a wave lists it.
+type WaveTicketEvent struct {
+	Type       EventType `json:"type"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Data       EventData `json:"data"`
+}
+
+// WaveTicketPullRef is a ticket's pull request as a wave lists it.
+type WaveTicketPullRef struct {
+	Number int    `json:"number"`
+	URL    string `json:"url,omitempty"`
 }
 
 // WaveDetail is a wave with its tickets in rank order.

@@ -1,0 +1,7 @@
+{
+  "title": "Lanes have a page",
+  "summary": "The new Lanes tab shows each lane's progress, waves, running agents against the cap, gate and next step. Open a lane for its plan, runs, log, deploys, gate checklist and decisions.",
+  "area": "Lanes",
+  "link": "/docs/lanes",
+  "icon": "board"
+}

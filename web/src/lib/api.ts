@@ -38,6 +38,13 @@ import type {
   TicketTransitionRequest,
   TicketUpdateRequest,
   ExecutionLogEntry,
+  AgentRun,
+  Lane,
+  LaneDetail,
+  LaneListParams,
+  LaneLogEntry,
+  LaneLogParams,
+  RunListParams,
   AnalyticsSummary,
   ActivityFeed,
 } from "./types";
@@ -330,6 +337,28 @@ export const decisions = {
       method: "POST",
       body: json<DecisionAnswerRequest>(data),
     }),
+};
+
+// Lanes: read only. A lane is named by its display id (HDN-L2) or its UUID.
+export const lanes = {
+  // Every lane the filter selects, in the order they were created.
+  listAll: (slug: string, params?: LaneListParams) =>
+    requestAll<Lane>(`/projects/${slug}/lanes`, params),
+  // The lane with its waves and their tickets, its gates and its deploys.
+  get: (slug: string, laneId: string) =>
+    request<LaneDetail>(`/projects/${slug}/lanes/${encodeURIComponent(laneId)}`),
+  // One page of the lane log, newest first.
+  log: (slug: string, laneId: string, params?: LaneLogParams) =>
+    requestPaginated<LaneLogEntry>(
+      `/projects/${slug}/lanes/${encodeURIComponent(laneId)}/log${queryString(params)}`,
+    ),
+};
+
+// Agent runs: read only.
+export const runs = {
+  // Every run the filter selects, the latest started first.
+  listAll: (slug: string, params?: RunListParams) =>
+    requestAll<AgentRun>(`/projects/${slug}/runs`, params),
 };
 
 // Analytics

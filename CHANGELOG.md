@@ -360,6 +360,23 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     `transition` (`{"from":"in_review","to":"done"}`). `hadron event` prints it.
   - With the setting off, which is the default, no event changes a ticket's status. A wrong
     close is undone with the owner-only reopen.
+- **The web UI has a Lanes page and a page for each lane** (HDN-29). Both only read, and ask
+  again every 15 seconds while their tab is visible.
+  - **Lanes** (a tab of the project) lists the lanes, active first, then at a gate, then
+    planned; closed and abandoned lanes are behind a button that counts them. Each lane shows
+    its status, goal, coordinator and heartbeat age, tickets done, running agents against the
+    cap, its gate's state, its open decisions, its waves as a strip and its `next`. The stale
+    flag of a lane and the overdue flag of a run are shown when the server sends them.
+  - **A lane's page** (`/projects/{slug}/lanes/{id}`, by display id) has tabs, named in the
+    address (`?tab=runs`): Plan (waves in order with their tickets and deploy records), Runs
+    (running first, then ended with outcome and cost), Log (paged, under the pinned `next`),
+    Gate (checklist, round, submission, the owner's decision; read only) and Decisions.
+  - `GET /lanes/{id}` now gives each ticket of a wave its `stage`, its `last_event` (`type`,
+    `occurred_at`, `data`: the latest milestone event, the one the stage is read from) and its
+    `pull_request` (`number`, `url`, from the latest `pr_opened` event), each left out when
+    there is none. The answers that carry one wave do not have them.
+  - The in-app docs have a Lanes page that says what a lane, wave, run, gate and deploy record
+    are, and a decision about a lane on the Decisions page links to the lane.
 
 ### Changed
 

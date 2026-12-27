@@ -10,8 +10,7 @@ import { useDecisions } from "@/hooks/use-decisions";
 import { useSpecs } from "@/hooks/use-specs";
 import type { Decision, Spec } from "@/lib/types";
 
-// What a decision is about, as a link to its page. Lanes have no page yet, so
-// a lane is named by its display id.
+// What a decision is about, as a link to its page.
 function Target({ slug, decision, specs }: { slug: string; decision: Decision; specs: Spec[] }) {
   if (decision.ticket_id) {
     const name = decision.ticket_display_id || decision.ticket_id.slice(0, 8);
@@ -32,10 +31,11 @@ function Target({ slug, decision, specs }: { slug: string; decision: Decision; s
       </Link>
     );
   }
+  const lane = decision.lane_display_id || decision.lane_id;
   return (
-    <span className="font-mono text-xs text-muted-foreground">
+    <Link to={`/projects/${slug}/lanes/${lane}?tab=decisions`} className="font-mono text-xs text-primary hover:underline">
       Lane {decision.lane_display_id || decision.lane_id?.slice(0, 8)}
-    </span>
+    </Link>
   );
 }
 

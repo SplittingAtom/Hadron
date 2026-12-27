@@ -459,10 +459,11 @@ describe("the project's decisions page", () => {
     expect(within(await card("CR-4")).getByRole("link", { name: "HDN-1" }).getAttribute("href")).toBe("/projects/p/tickets/HDN-1");
     const specLink = await within(await card("SP-1")).findByRole("link", { name: "Spec: Exports" });
     expect(specLink.getAttribute("href")).toBe(`/projects/p/specs/${SPEC}`);
-    // Lanes have no page yet: the lane is named, not linked.
+    // A decision about a lane links to the lane's page, on its Decisions tab.
     const lane = await card("LN-1");
-    expect(within(lane).getByText("Lane HDN-L2")).toBeTruthy();
-    expect(within(lane).queryByRole("link")).toBeNull();
+    expect(within(lane).getByRole("link", { name: "Lane HDN-L2" }).getAttribute("href")).toBe(
+      "/projects/p/lanes/HDN-L2?tab=decisions",
+    );
 
     const made = screen.getByText("Decided (2)").closest("[data-slot=card]") as HTMLElement;
     expect(within(made).getAllByRole("article")).toHaveLength(2);
