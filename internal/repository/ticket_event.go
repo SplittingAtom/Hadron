@@ -203,15 +203,23 @@ func (r *TicketEventRepo) Latest(ctx context.Context, ticketID uuid.UUID) (*mode
 }
 
 // LatestByTickets is Latest for many tickets in one query, for a list. A
-// ticket without events is absent from the map.
-func (r *TicketEventRepo) LatestByTickets(ctx context.Context, ticketIDs []uuid.UUID) (map[uuid.UUID]models.TicketEvent, error) {
+// ticket without events is absent from the map. With except, events of those
+// types are passed over, so the map holds each ticket's latest event of any
+// other type: the derived stage leaves out the types that do not move a
+// ticket.
+func (r *TicketEventRepo) LatestByTickets(ctx context.Context, ticketIDs []uuid.UUID, except ...models.EventType) (map[uuid.UUID]models.TicketEvent, error) {
 	latest := map[uuid.UUID]models.TicketEvent{}
 	if len(ticketIDs) == 0 {
 		return latest, nil
 	}
+	skip := make([]string, len(except))
+	for i, t := range except {
+		skip[i] = string(t)
+	}
 	rows, err := r.pool.Query(ctx,
 		`SELECT DISTINCT ON (ticket_id) `+ticketEventColumns+` FROM ticket_events
-		  WHERE ticket_id = ANY($1) ORDER BY ticket_id, `+latestEventOrder, ticketIDs)
+		  WHERE ticket_id = ANY($1) AND type <> ALL($2::text[])
+		  ORDER BY ticket_id, `+latestEventOrder, ticketIDs, skip)
 	if err != nil {
 		return nil, err
 	}

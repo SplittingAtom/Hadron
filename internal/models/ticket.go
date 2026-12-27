@@ -104,6 +104,10 @@ type Ticket struct {
 	Attempts   int        `json:"attempts"`
 	Cost       *AgentCost `json:"cost,omitempty"`
 
+	// Stage is where the ticket stands in the pipeline. It is derived when
+	// the ticket is read and cannot be set; see DeriveStage.
+	Stage Stage `json:"stage,omitempty" doc:"Where the ticket stands in the pipeline, read off its latest milestone event: building, in_ci, in_review, in_merge_queue, merged or deployed; waiting_on_owner while it has an open decision. Read-only. Absent for a ticket that is not in progress and has no milestone events."`
+
 	CriteriaResults []CriterionResult `json:"criteria_results,omitempty"`
 	Reviewer        string            `json:"reviewer,omitempty"`
 	ReviewNotes     string            `json:"review_notes,omitempty"`
@@ -290,6 +294,8 @@ type TicketFilter struct {
 	UpdatedAfter  *time.Time
 	Sort          string
 	Order         string
+	// Stage selects tickets whose derived stage is any of these.
+	Stage []Stage
 	// Lane selects the tickets held by any wave of a lane, and Wave the
 	// tickets held by one wave, whatever the wave's status. A lane or wave
 	// that does not exist selects nothing.

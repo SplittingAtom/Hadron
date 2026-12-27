@@ -115,6 +115,7 @@ var ticketFilterQuery = []openapi.Param{
 	{Name: "type", Type: typeOf[models.TicketType](), List: true, Description: "Tickets of any of these types."},
 	{Name: "ticket_type", Type: typeOf[models.TicketType](), List: true, Description: "Another name for type."},
 	{Name: "priority", Type: typeOf[models.Priority](), List: true, Description: "Tickets of any of these priorities."},
+	{Name: "stage", Type: typeOf[models.Stage](), List: true, Description: "Tickets in any of these stages. The stage is derived from a ticket's latest milestone event and its open decisions; a ticket with no stage matches none."},
 	{Name: "spec_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this spec."},
 	{Name: "sub_project_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this sub-project."},
 	{Name: "assigned_to", Description: "Tickets assigned to exactly this agent."},
@@ -142,14 +143,6 @@ func ticketSortColumns() []string {
 	return columns
 }
 
-// deferredParam reports whether a query parameter a route declares is one it
-// refuses as not available yet. Those are the ticket filters that wait for
-// lanes and waves, on the ticket lists and only there: GET /runs takes lane
-// and wave.
-func deferredParam(key, name string) bool {
-	return strings.HasPrefix(key, "GET "+projectPath+"/tickets") && handlers.DeferredTicketFilter(name)
-}
-
 // queryOf returns the query parameters of a route: the ones the server
 // accepts, each with the description routeDocs gives it. It also returns
 // what is wrong: an accepted parameter with no description, and a described
@@ -159,9 +152,6 @@ func queryOf(key string, described []openapi.Param) ([]openapi.Param, []string) 
 	var problems []string
 	accepted := map[string]bool{}
 	for _, allowed := range handlers.QueryParams[key] {
-		if deferredParam(key, allowed.Name) {
-			continue
-		}
 		accepted[allowed.Name] = true
 		param := openapi.Param{Name: allowed.Name}
 		found := false

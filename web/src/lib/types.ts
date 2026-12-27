@@ -161,6 +161,17 @@ export interface TicketReference {
   deleted?: boolean;
 }
 
+// The pipeline stages, in order, and waiting_on_owner, which a ticket shows
+// while it has an open decision.
+export type TicketStage =
+  | "building"
+  | "in_ci"
+  | "in_review"
+  | "in_merge_queue"
+  | "merged"
+  | "deployed"
+  | "waiting_on_owner";
+
 export interface Ticket {
   id: string;
   display_id?: string;
@@ -180,6 +191,9 @@ export interface Ticket {
   target_branch?: string;
   repository?: string;
   status: TicketStatus;
+  // Where the ticket stands in the pipeline. Derived by the server from the
+  // latest milestone event and open decisions; never sent in a request.
+  stage?: TicketStage;
   assigned_to?: string;
   agent_provider?: string;
   started_at?: string;

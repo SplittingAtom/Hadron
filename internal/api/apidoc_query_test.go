@@ -13,7 +13,7 @@ import (
 
 // TestOpenAPIQueryParametersAreTheOnesTheServerAccepts: the query parameters
 // of every operation in the document are the ones handlers.QueryParams lets
-// through for its route, less the ticket filters that are only ever refused.
+// through for its route.
 // A range or an enum in that table is the parameter's schema.
 func TestOpenAPIQueryParametersAreTheOnesTheServerAccepts(t *testing.T) {
 	router := BuildRouter(nil, nil)
@@ -26,9 +26,7 @@ func TestOpenAPIQueryParametersAreTheOnesTheServerAccepts(t *testing.T) {
 	for _, rt := range Routes(router) {
 		var want []string
 		for _, allowed := range handlers.QueryParams[rt.Key()] {
-			if !deferredParam(rt.Key(), allowed.Name) {
-				want = append(want, allowed.Name)
-			}
+			want = append(want, allowed.Name)
 		}
 		op := doc.Paths[rt.Pattern][strings.ToLower(rt.Method)]
 		var got []string

@@ -13,31 +13,10 @@ import (
 	"github.com/splittingatom/hadron/internal/models"
 )
 
-// deferredTicketFilters are filters the v0.2 spec names whose data does not
-// exist yet, with the feature each one waits for. They are refused rather than
-// ignored: an ignored filter returns every ticket, which reads as a wrong
-// answer instead of a missing feature.
-var deferredTicketFilters = [][2]string{
-	{"stage", "pipeline stages"},
-}
-
-// DeferredTicketFilter reports whether name is a ticket filter that is
-// accepted only to be refused with its own message. The OpenAPI document
-// leaves those out.
-func DeferredTicketFilter(name string) bool {
-	for _, deferred := range deferredTicketFilters {
-		if deferred[0] == name {
-			return true
-		}
-	}
-	return false
-}
-
 const maxTicketQuery = 500
 
 // ticketFilterParams are the query parameters parseTicketFilter reads. A name
-// that is not here never reaches it: StrictQuery refuses the request. The
-// deferred filters are listed so that they get their own answer.
+// that is not here never reaches it: StrictQuery refuses the request.
 var ticketFilterParams = params(
 	"status", "type", "ticket_type", "priority", "spec_id", "sub_project_id", "assigned_to",
 	"label", "search", "q",
@@ -65,12 +44,6 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 	q := r.URL.Query()
 	filter := models.TicketFilter{}
 
-	for _, deferred := range deferredTicketFilters {
-		if q.Has(deferred[0]) {
-			return filter, fmt.Errorf("%s: this filter is not available yet; it arrives with %s", deferred[0], deferred[1])
-		}
-	}
-
 	var err error
 	if filter.Status, err = enumList(q, "status", models.TicketStatuses); err != nil {
 		return filter, err
@@ -85,6 +58,9 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 		filter.TicketType = append(filter.TicketType, types...)
 	}
 	if filter.Priority, err = enumList(q, "priority", models.Priorities); err != nil {
+		return filter, err
+	}
+	if filter.Stage, err = enumList(q, "stage", models.Stages); err != nil {
 		return filter, err
 	}
 	if filter.SpecID, err = uuidParam(q, "spec_id"); err != nil {
