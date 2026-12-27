@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { useTickets, useCreateTicket, useTransitionTicket } from "@/hooks/use-tickets";
+import {
+  useAllTickets,
+  useCreateTicket,
+  useTicketSummary,
+  useTransitionTicket,
+} from "@/hooks/use-tickets";
+import { allTicketStatuses, statusLabel } from "@/lib/ticket-status";
 import { useSpecs } from "@/hooks/use-specs";
 import { useSubProjects } from "@/hooks/use-sub-projects";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,12 +45,19 @@ const columns: Array<{ status: TicketStatus; label: string }> = [
   { status: "done", label: "Done" },
 ];
 
+// The board reads every ticket in a status that has a column, however many
+// there are, and asks the server only to count the rest.
+const boardStatuses = columns.map((c) => c.status);
+const boardFilter = { status: boardStatuses.join(",") };
+const statusesWithoutColumn = allTicketStatuses.filter((s) => !boardStatuses.includes(s));
+
 const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
 const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 
 export function BoardPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { data: allTickets, isLoading, error, refetch } = useTickets(slug!);
+  const { data: allTickets, isLoading, error, refetch } = useAllTickets(slug!, boardFilter);
+  const { data: summary } = useTicketSummary(slug!);
   const { data: specList } = useSpecs(slug!);
   const { data: subProjectList } = useSubProjects(slug!);
   const transitionMutation = useTransitionTicket();
@@ -67,9 +80,11 @@ export function BoardPage() {
     return ticketList.filter((t) => t.status === status);
   }
 
-  // Cancelled tickets are closed and have no column: the board shows work
-  // that is to be done or was done.
-  const cancelledCount = ticketsInColumn("cancelled").length;
+  // Blocked, changes-requested and cancelled tickets have no column. They
+  // are not left out silently: the board says how many there are of each.
+  const withoutColumn = statusesWithoutColumn
+    .map((status) => ({ status, count: summary?.by_status?.[status] ?? 0 }))
+    .filter((s) => s.count > 0);
 
   function handleDrop(ticketId: string, newStatus: TicketStatus) {
     transitionMutation.mutate({ slug: slug!, ticketId, status: newStatus });
@@ -212,9 +227,10 @@ export function BoardPage() {
         </Dialog>
       </div>
 
-      {cancelledCount > 0 && (
-        <p className="text-sm text-muted-foreground">
-          {cancelledCount} cancelled {cancelledCount === 1 ? "ticket is" : "tickets are"} not shown.
+      {withoutColumn.length > 0 && (
+        <p role="note" className="text-sm text-muted-foreground">
+          Not shown, because the board has no column for them:{" "}
+          {withoutColumn.map((s) => `${s.count} ${statusLabel(s.status)}`).join(", ")}.
         </p>
       )}
 
@@ -225,7 +241,7 @@ export function BoardPage() {
         </p>
       )}
 
-      {ticketList.length === 0 ? (
+      {ticketList.length === 0 && withoutColumn.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center">
             <p className="text-muted-foreground">No tickets yet. Click "New Ticket" to create one.</p>

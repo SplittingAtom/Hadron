@@ -165,7 +165,12 @@ type CreateTicketRequest struct {
 }
 
 type UpdateTicketRequest struct {
-	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty"`
+	// SubProjectID moves the ticket to another sub-project.
+	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty" expect:"the UUID of a sub-project, or null to take the ticket out of its sub-project"`
+	// DetachSubProject takes the ticket out of its sub-project. The handler
+	// sets it when the body carries "sub_project_id": null; leaving
+	// sub_project_id out changes nothing.
+	DetachSubProject bool `json:"-"`
 	// SpecID moves the ticket to another spec of the same project.
 	SpecID *uuid.UUID `json:"spec_id,omitempty" expect:"the UUID of a spec, or null to take the ticket out of its spec"`
 	// DetachSpec takes the ticket out of its spec. The handler sets it when

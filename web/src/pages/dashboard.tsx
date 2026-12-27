@@ -49,7 +49,16 @@ import {
   Plus,
 } from "lucide-react";
 import { allTicketStatuses, openTicketStatuses } from "@/lib/ticket-status";
-import type { TicketType, PriorityLevel, SubProject, CostBreakdown, StatusCount, DailyCostPoint } from "@/lib/types";
+import type {
+  TicketType,
+  PriorityLevel,
+  SubProject,
+  CostBreakdown,
+  StatusCount,
+  DailyCostPoint,
+  TicketCreateRequest,
+  TicketListParams,
+} from "@/lib/types";
 
 const PER_PAGE = 25;
 
@@ -77,14 +86,14 @@ export function DashboardPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
-  const [newType, setNewType] = useState<string>("feature");
-  const [newPriority, setNewPriority] = useState<string>("medium");
+  const [newType, setNewType] = useState<TicketType>("feature");
+  const [newPriority, setNewPriority] = useState<PriorityLevel>("medium");
   const [newSpecId, setNewSpecId] = useState<string>("none");
   const [newSubProjectId, setNewSubProjectId] = useState<string>("none");
   const createMutation = useCreateTicket();
 
   const params = useMemo(() => {
-    const p: Record<string, string> = {
+    const p: TicketListParams = {
       page: String(page),
       per_page: String(PER_PAGE),
       sort: "updated_at",
@@ -117,7 +126,7 @@ export function DashboardPage() {
   }
 
   function handleCreateTicket() {
-    const data: Record<string, unknown> = {
+    const data: TicketCreateRequest = {
       title: newTitle,
       description: newDescription,
       ticket_type: newType,
@@ -282,7 +291,7 @@ export function DashboardPage() {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <p className="mb-1 text-sm font-medium">Type</p>
-                      <Select value={newType} onValueChange={setNewType}>
+                      <Select value={newType} onValueChange={(v) => setNewType(v as TicketType)}>
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
@@ -295,7 +304,7 @@ export function DashboardPage() {
                     </div>
                     <div>
                       <p className="mb-1 text-sm font-medium">Priority</p>
-                      <Select value={newPriority} onValueChange={setNewPriority}>
+                      <Select value={newPriority} onValueChange={(v) => setNewPriority(v as PriorityLevel)}>
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>

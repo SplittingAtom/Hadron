@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from "react-router-dom";
 import { useSpecs, useCreateSpec } from "@/hooks/use-specs";
 import { useAllTickets } from "@/hooks/use-tickets";
 import { TicketStatusStrip } from "@/components/shared/ticket-status-strip";
-import type { Ticket } from "@/lib/types";
+import type { SpecStatus, Ticket } from "@/lib/types";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/shared/loading";
@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Plus, FileText } from "lucide-react";
 
-const statusOptions: Array<{ value: string; label: string }> = [
+const statusOptions: Array<{ value: SpecStatus | "all"; label: string }> = [
   { value: "all", label: "All Statuses" },
   { value: "draft", label: "Draft" },
   { value: "review", label: "Review" },
@@ -39,7 +39,7 @@ const statusOptions: Array<{ value: string; label: string }> = [
 export function SpecListPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<SpecStatus | "all">("all");
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data: specList, isLoading, error, refetch } = useSpecs(slug!, params);
   const { data: allTickets } = useAllTickets(slug!);
@@ -100,7 +100,7 @@ export function SpecListPage() {
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold">Specifications</h2>
         <div className="flex gap-2">
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as SpecStatus | "all")}>
             <SelectTrigger className="w-40">
               <SelectValue />
             </SelectTrigger>

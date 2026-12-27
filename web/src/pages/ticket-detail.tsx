@@ -73,8 +73,6 @@ const linkLabels: Record<TicketLink["type"], { out: string; in: string }> = {
 const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
 const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 const efforts: EffortLevel[] = ["trivial", "small", "medium", "large", "epic"];
-// The specs a ticket can be moved to: as many as one page of the list holds.
-const specListParams = { per_page: "200" };
 
 export function TicketDetailPage() {
   const { slug, ticketId } = useParams<{ slug: string; ticketId: string }>();
@@ -85,7 +83,7 @@ export function TicketDetailPage() {
   const transitionMutation = useTransitionTicket();
   const deleteMutation = useDeleteTicket();
   const { data: subProjectList } = useSubProjects(slug!);
-  const { data: specList } = useSpecs(slug!, specListParams);
+  const { data: specList } = useSpecs(slug!);
 
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
@@ -95,7 +93,7 @@ export function TicketDetailPage() {
   const [effort, setEffort] = useState<EffortLevel | "">("");
   const [labelsText, setLabelsText] = useState("");
   const [criteria, setCriteria] = useState<AcceptanceCriterion[]>([]);
-  const [subProjectId, setSubProjectId] = useState<string>("");
+  const [subProjectId, setSubProjectId] = useState<string>("none");
   const [specId, setSpecId] = useState<string>("none");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -109,8 +107,10 @@ export function TicketDetailPage() {
     setEffort(ticket.effort ?? "");
     setLabelsText(ticket.labels?.join(", ") ?? "");
     setCriteria(ticket.acceptance_criteria ?? []);
-    setSubProjectId(ticket.sub_project_id ?? "");
+    setSubProjectId(ticket.sub_project_id ?? "none");
     setSpecId(ticket.spec_id ?? "none");
+    // A refusal from an earlier save does not belong to a reopened form.
+    updateMutation.reset();
     setEditing(true);
   }
 
@@ -131,11 +131,11 @@ export function TicketDetailPage() {
           ...(effort ? { effort } : {}),
           labels: labels.length > 0 ? labels : [],
           acceptance_criteria: criteria,
-          ...(subProjectId && subProjectId !== "none"
-            ? { sub_project_id: subProjectId }
-            : { sub_project_id: undefined }),
-          // The spec is sent only when it was changed; null takes the ticket
-          // out of its spec.
+          // The sub-project and the spec are each sent only when changed;
+          // null takes the ticket out of the one it is in.
+          ...(subProjectId !== (ticket?.sub_project_id ?? "none")
+            ? { sub_project_id: subProjectId === "none" ? null : subProjectId }
+            : {}),
           ...(specId !== (ticket?.spec_id ?? "none")
             ? { spec_id: specId === "none" ? null : specId }
             : {}),
@@ -317,6 +317,12 @@ export function TicketDetailPage() {
         </div>
       </div>
 
+      {/* A save the server refused: the form stays open with what was typed. */}
+      {editing && updateMutation.error && (
+        <p role="alert" className="text-sm text-status-error">
+          {updateMutation.error.message}
+        </p>
+      )}
       {!cancelOpen && transitionMutation.error && (
         <p role="alert" className="text-sm text-status-error">
           {transitionMutation.error.message}
@@ -397,8 +403,8 @@ export function TicketDetailPage() {
           {subProjectList && subProjectList.length > 0 && (
             <div>
               <label className="mb-1 block text-sm font-medium">Sub-Project</label>
-              <Select value={subProjectId || "none"} onValueChange={setSubProjectId}>
-                <SelectTrigger>
+              <Select value={subProjectId} onValueChange={setSubProjectId}>
+                <SelectTrigger aria-label="Sub-project">
                   <SelectValue placeholder="No sub-project" />
                 </SelectTrigger>
                 <SelectContent>
@@ -421,7 +427,7 @@ export function TicketDetailPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">No spec</SelectItem>
-                  {/* A spec that is deleted, or past the page, is not in the list. */}
+                  {/* A spec that was deleted is not in the list. */}
                   {ticket.spec_id && !specList.some((sp) => sp.id === ticket.spec_id) && (
                     <SelectItem value={ticket.spec_id}>Current spec</SelectItem>
                   )}

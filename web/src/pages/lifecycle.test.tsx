@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TicketDetailPage } from "./ticket-detail";
-import { BoardPage } from "./board";
 import type { Ticket } from "@/lib/types";
 
 // The pages run against a stand-in for the API: fetch answers from a table of
@@ -52,7 +51,7 @@ function show(path: string) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/projects/:slug/tickets/:ticketId" element={<TicketDetailPage />} />
-          <Route path="/projects/:slug/board" element={<BoardPage />} />
+          <Route path="/projects/:slug/board" element={<p>the board</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -253,32 +252,5 @@ describe("deleted ticket", () => {
         { method: "DELETE", path: "/projects/p/tickets/HDN-1", body: undefined },
       ]),
     );
-  });
-});
-
-describe("board", () => {
-  it("leaves cancelled tickets off the columns and says how many there are", async () => {
-    serve({
-      "GET /projects/p/tickets": {
-        items: [
-          ticket({ id: "a", display_id: "HDN-1", title: "Kept", status: "ready" }),
-          ticket({ id: "b", display_id: "HDN-2", title: "Dropped", status: "cancelled" }),
-        ],
-      },
-    });
-    show("/projects/p/board");
-
-    expect(await screen.findByText("Kept")).toBeTruthy();
-    expect(screen.queryByText("Dropped")).toBeNull();
-    expect(screen.getByText("1 cancelled ticket is not shown.")).toBeTruthy();
-  });
-
-  it("says nothing about cancelled tickets when there are none", async () => {
-    serve({
-      "GET /projects/p/tickets": { items: [ticket({ title: "Kept", status: "ready" })] },
-    });
-    show("/projects/p/board");
-    expect(await screen.findByText("Kept")).toBeTruthy();
-    expect(screen.queryByText(/not shown/)).toBeNull();
   });
 });

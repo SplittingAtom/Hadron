@@ -1,26 +1,45 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { tickets } from "@/lib/api";
 import type { PaginatedData } from "@/lib/api";
-import type { Ticket, TicketUpdate } from "@/lib/types";
+import type {
+  Ticket,
+  TicketCreateRequest,
+  TicketFilterParams,
+  TicketListParams,
+  TicketStatus,
+  TicketUpdateRequest,
+} from "@/lib/types";
 
-export function useTickets(slug: string, params?: Record<string, string>) {
+// One page of tickets: 50 unless params.per_page says otherwise. For a page
+// that shows a fixed number of tickets; use useAllTickets for a whole set.
+export function useTickets(slug: string, params?: TicketListParams) {
   return useQuery({
-    queryKey: ["tickets", slug, params],
+    queryKey: ["tickets", slug, "page", params],
     queryFn: () => tickets.list(slug, params),
     enabled: !!slug,
   });
 }
 
-// Every ticket of the project, however many pages that takes.
-export function useAllTickets(slug: string) {
+// Every ticket the filters select, or every ticket of the project without
+// filters, however many pages that takes.
+export function useAllTickets(slug: string, params?: TicketFilterParams) {
   return useQuery({
-    queryKey: ["tickets", slug, "all"],
-    queryFn: () => tickets.listAll(slug),
+    queryKey: ["tickets", slug, "all", params],
+    queryFn: () => tickets.listAll(slug, params),
     enabled: !!slug,
   });
 }
 
-export function useTicketsPaginated(slug: string, params?: Record<string, string>) {
+// How many tickets the filters select, by status and by label.
+export function useTicketSummary(slug: string, params?: TicketFilterParams) {
+  return useQuery({
+    queryKey: ["tickets", slug, "summary", params],
+    queryFn: () => tickets.summary(slug, params),
+    enabled: !!slug,
+  });
+}
+
+export function useTicketsPaginated(slug: string, params?: TicketListParams) {
   return useQuery<PaginatedData<Ticket>>({
     queryKey: ["tickets-paginated", slug, params],
     queryFn: () => tickets.listPaginated(slug, params),
@@ -48,7 +67,7 @@ export function useTicketLog(slug: string, ticketId: string) {
 export function useCreateTicket() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ slug, data }: { slug: string; data: Partial<Ticket> }) =>
+    mutationFn: ({ slug, data }: { slug: string; data: TicketCreateRequest }) =>
       tickets.create(slug, data),
     onSuccess: (_d, vars) =>
       qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
@@ -65,7 +84,7 @@ export function useUpdateTicket() {
     }: {
       slug: string;
       ticketId: string;
-      data: TicketUpdate;
+      data: TicketUpdateRequest;
     }) => tickets.update(slug, ticketId, data),
     onSuccess: (_d, vars) =>
       qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
@@ -83,7 +102,7 @@ export function useTransitionTicket() {
     }: {
       slug: string;
       ticketId: string;
-      status: string;
+      status: TicketStatus;
       reason?: string;
     }) => tickets.transition(slug, ticketId, status, reason),
     onSuccess: (_d, vars) =>
