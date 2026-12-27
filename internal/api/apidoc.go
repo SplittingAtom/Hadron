@@ -42,6 +42,7 @@ const (
 	decisionPath = projectPath + "/decisions/{decisionID}"
 	lanePath     = projectPath + "/lanes/{laneID}"
 	wavePath     = projectPath + "/waves/{waveID}"
+	gatePath     = projectPath + "/gates/{gateID}"
 )
 
 // routeDoc is what the document says about one route beyond what the router
@@ -331,7 +332,7 @@ var routeDocs = map[string]routeDoc{
 	// Briefing and memories.
 	"GET " + projectPath + "/ignite": {
 		Summary: "The session briefing, as Markdown in data.content",
-		Description: "Project memories, the active lanes, the open decisions, the caller's work in progress, the ready queue, blocked work and recent completions. " +
+		Description: "Project memories, the active lanes, the gates awaiting the owner, the open decisions, the caller's work in progress, the ready queue, blocked work and recent completions. " +
 			"The Lanes section has, for each active lane, its goal, its waves, the current wave's tickets with the status, stage and latest milestone of each, the running runs, next and the minutes since the last heartbeat; a project with no active lane has no such section. " +
 			"The Open decisions section lists the questions nobody has answered, with what each is about, its options and how long it has waited; it is left out when there are none.",
 		Query: []openapi.Param{{Name: "agent", Description: "The agent asking, so the briefing can show its own work in progress."}},
@@ -396,7 +397,7 @@ var routeDocs = map[string]routeDoc{
 	// Lanes and waves.
 	"POST " + projectPath + "/lanes": {
 		Summary:     "Create a lane: a planned stretch of work made of waves",
-		Description: "The lane starts planned, with the project's next lane number: its display id is <CODE>-L<n>. The project needs a code.",
+		Description: "The lane starts planned, with the project's next lane number: its display id is <CODE>-L<n>. The project needs a code. requires_gate_id names a gate of another lane that the owner must approve before this lane may start.",
 		Body:        typeOf[models.CreateLaneRequest](),
 		Data:        typeOf[models.Lane](), Status: http.StatusCreated,
 	},
@@ -409,21 +410,23 @@ var routeDocs = map[string]routeDoc{
 		Data: typeOf[models.Lane](), Page: true,
 	},
 	"GET " + lanePath: {
-		Summary:     "A lane with its waves, each with its tickets in rank order, its deploy history and its current next",
-		Description: "Deleted tickets are left out of a wave's tickets. deploys is every deploy of the lane's waves, newest first, failed ones included.",
+		Summary:     "A lane with its waves, each with its tickets in rank order, its gates, its deploy history and its current next",
+		Description: "Deleted tickets are left out of a wave's tickets. gates are the lane's gates, each with its checklist, and requires_gate is the gate that must be approved before the lane may start. deploys is every deploy of the lane's waves, newest first, failed ones included.",
 		Data:        typeOf[models.LaneDetail](),
 	},
 	"PATCH " + lanePath: {
-		Summary:     "Change a lane's name, goal, spec, agent cap or coordinator",
-		Description: "Only the fields sent change. spec_id null takes the lane out of its spec. The status is changed by a transition and next by POST /lanes/{id}/next.",
-		Body:        typeOf[models.UpdateLaneRequest](),
-		Data:        typeOf[models.Lane](),
+		Summary: "Change a lane's name, goal, spec, agent cap, coordinator or required gate",
+		Description: "Only the fields sent change. spec_id null takes the lane out of its spec. The status is changed by a transition and next by POST /lanes/{id}/next. " +
+			"requires_gate_id names a gate of another lane that must be approved before this lane may start, and null lifts the requirement; it changes only while the lane is planned, and a gate whose lane waits on this lane's gate is refused.",
+		Body: typeOf[models.UpdateLaneRequest](),
+		Data: typeOf[models.Lane](),
 	},
 	"POST " + lanePath + "/transition": {
 		Summary: "Move a lane to another status",
 		Description: "planned -> active -> at_gate -> closed; active may also close, at_gate may return to active, and any of the three may be abandoned. closed and abandoned are final. " +
 			"A move the flow does not allow is 400, naming the statuses the lane can move to. " +
-			"A lane is closed or abandoned only when each of its waves is closed or cancelled: 400 names the waves that are not. The move is written to the lane log as an entry of kind status.",
+			"A lane is closed or abandoned only when each of its waves is closed or cancelled: 400 names the waves that are not. The move is written to the lane log as an entry of kind status. " +
+			"A planned lane that requires a gate starts only once that gate is approved: 400 names the gate. While the lane's own gate is submitted the lane is not moved by hand: 400 names the gate, and the owner's decision or POST /gates/{id}/withdraw moves it.",
 		Body: typeOf[models.TransitionLaneRequest](),
 		Data: typeOf[models.Lane](),
 	},
@@ -457,6 +460,66 @@ var routeDocs = map[string]routeDoc{
 		Description: "The wave starts planned and empty, with the lane's next seq: its display id is <CODE>-L<n>-W<m>. Send {} for a wave without a name. A closed or abandoned lane is refused.",
 		Body:        typeOf[models.CreateWaveRequest](),
 		Data:        typeOf[models.WaveDetail](), Status: http.StatusCreated,
+	},
+	"POST " + lanePath + "/gates": {
+		Summary: "Open a gate on a lane: where the lane ends, for the owner to approve",
+		Description: "The gate starts open, with no items, and the lane's next gate number: its display id is <CODE>-L<n>-G<m>. A lane has one gate at a time: 409 LANE_HAS_GATE names the one it has. A closed or abandoned lane is refused. " +
+			"Writes a note to the lane log.",
+		Body: typeOf[models.CreateGateRequest](),
+		Data: typeOf[models.GateDetail](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + lanePath + "/gates": {
+		Summary: "A lane's gates in seq order, each with its checklist",
+		Data:    typeOf[[]models.GateDetail](),
+	},
+	"GET " + gatePath: {
+		Summary:     "A gate with its checklist and the lanes that wait on it",
+		Description: "items are in the order they were added. open_items counts the ones that are neither done nor waived. unblocks lists the lanes whose requires_gate_id is this gate. On a gate submitted again after a rejection, decided_by, decided_at and decision_notes are still the rejection's.",
+		Data:        typeOf[models.GateDetail](),
+	},
+	"POST " + gatePath + "/items": {
+		Summary: "Add an item to a gate's checklist",
+		Description: "Any key may add one, to an open or a rejected gate: an item says what must be done, checked or decided before the owner is asked. The item starts open. kind decision is free text and is not tied to a decision record. " +
+			"A submitted or approved gate is 409 GATE_NOT_EDITABLE. Writes a note to the lane log.",
+		Body: typeOf[models.AddGateItemRequest](),
+		Data: typeOf[models.GateItem](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"PATCH " + projectPath + "/gate-items/{itemID}": {
+		Summary: "Mark a checklist item done, waive it with a note, reopen it or correct it",
+		Description: "The request needs at least one of state, text and kind. state done or waived records who resolved the item and when; waived needs waive_note; open reopens a resolved item. " +
+			"An item of a submitted or approved gate is 409 GATE_NOT_EDITABLE. A waived and a reopened item are written to the lane log, the waive note as the entry's reason.",
+		Body:   typeOf[models.UpdateGateItemRequest](),
+		Data:   typeOf[models.GateItem](),
+		Errors: []int{http.StatusConflict},
+	},
+	"POST " + gatePath + "/submit": {
+		Summary: "Submit a gate: ask the owner to decide",
+		Description: "Refused with 400 while an item is open, naming the open items; while a wave of the lane is neither closed nor cancelled or an agent run of the lane has not ended, naming them; and when the lane is not active. " +
+			"The gate becomes submitted, its round goes up by one and the lane moves to at_gate. A rejected gate is submitted again the same way: it is the same gate, next round. " +
+			"A gate that is already submitted, or approved, is 409 GATE_NOT_EDITABLE. Writes an entry of kind status to the lane log.",
+		Body:   typeOf[models.SubmitGateRequest](),
+		Data:   typeOf[models.GateDetail](),
+		Errors: []int{http.StatusConflict},
+	},
+	"POST " + gatePath + "/withdraw": {
+		Summary: "Take a submission back before the owner has decided",
+		Description: "The gate returns to open (to rejected, if it was rejected before), its round goes down by one and the lane returns to active, so that the checklist or the evidence can be changed. Send {} for no reason. " +
+			"A gate that is not submitted is 409 GATE_NOT_SUBMITTED. Writes an entry of kind status to the lane log.",
+		Body:   typeOf[models.WithdrawGateRequest](),
+		Data:   typeOf[models.GateDetail](),
+		Errors: []int{http.StatusConflict},
+	},
+	"POST " + gatePath + "/decide": {
+		Summary: "Approve or reject a submitted gate (owner key only)",
+		Description: "Takes an owner key of the project. An agent key and the web UI are refused with 403 OWNER_KEY_REQUIRED. decided_by is the key, and decided_at the time. " +
+			"approve closes the lane and is final; it is refused with 400 while the lane has a wave that is neither closed nor cancelled or an agent run that has not ended. " +
+			"reject needs notes and returns the lane to active; the gate can then be changed and submitted again. " +
+			"A gate that is not submitted is 409 GATE_NOT_SUBMITTED. Writes an entry of kind status to the lane log, with the notes as its reason.",
+		Body:   typeOf[models.DecideGateRequest](),
+		Data:   typeOf[models.GateDetail](),
+		Errors: []int{http.StatusConflict},
 	},
 	"PATCH " + wavePath: {
 		Summary: "Rename a wave",
@@ -826,6 +889,8 @@ var pathParams = map[string]string{
 	"decisionID":  "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
 	"laneID":      "A lane of the project: its display id, such as HDN-L3, or its UUID.",
 	"waveID":      "A wave of the project: its display id, such as HDN-L3-W2, or its UUID.",
+	"gateID":      "A gate of the project: its display id, such as HDN-L3-G1, or its UUID.",
+	"itemID":      "The UUID of a gate's checklist item, as GET /gates/{id} lists it.",
 }
 
 // errorCodes are the values of error.code. A test reads the handlers and the
@@ -853,6 +918,9 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "DEPLOY_RUNNING", Status: http.StatusConflict, Meaning: "The wave already has a running deploy to this environment. The message names it; finish it first."},
 	{Code: "DEPLOY_NOT_RUNNING", Status: http.StatusConflict, Meaning: "The wave named in place of a deploy has no running deploy to finish."},
 	{Code: "DEPLOY_FINISHED", Status: http.StatusConflict, Meaning: "The deploy has finished with another status. A deploy is finished once; only a succeeded one can still be marked rolled_back."},
+	{Code: "LANE_HAS_GATE", Status: http.StatusConflict, Meaning: "The lane already has a gate that is not approved. A lane has one gate at a time; the message names it."},
+	{Code: "GATE_NOT_EDITABLE", Status: http.StatusConflict, Meaning: "The gate is submitted or approved: it takes no new item, no item change and no submission. A submitted gate can be withdrawn."},
+	{Code: "GATE_NOT_SUBMITTED", Status: http.StatusConflict, Meaning: "The gate is not submitted, so it cannot be decided or withdrawn. Of two decisions sent at once, the second gets this."},
 	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
 	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
 	{Code: "DECISION_SUPERSEDED", Status: http.StatusConflict, Meaning: "The decision record has been replaced by a newer one and cannot be changed."},

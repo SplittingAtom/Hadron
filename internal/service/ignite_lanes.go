@@ -85,6 +85,10 @@ type laneBriefing struct {
 	// lane, each with its place in the plan: lanes in number order, their
 	// waves in order, a wave's tickets in rank order, counted from 1.
 	inOpenWave map[uuid.UUID]int
+	// gates holds each lane's open or rejected gate, and awaiting the
+	// project's submitted gates, longest wait first; see ignite_gates.go.
+	gates    map[uuid.UUID]models.Gate
+	awaiting []models.Gate
 }
 
 // active says whether the project has an active lane.
@@ -555,6 +559,7 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 	if len(keys) > 0 {
 		fmt.Fprintf(b, "Waiting on open decisions: %s (below)\n", strings.Join(keys, ", "))
 	}
+	lb.writeLaneGate(b, l, now)
 
 	fmt.Fprintf(b, "Read the plan: GET %s (hadron lane show %s). Its history: GET %s/log (hadron lane log %s).\n",
 		laneAddr, l.DisplayID, laneAddr, l.DisplayID)

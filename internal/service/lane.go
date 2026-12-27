@@ -23,7 +23,9 @@ type LaneService struct {
 	log       *repository.LaneLogRepo
 	tickets   *repository.TicketRepo
 	decisions *repository.DecisionRepo
-	deploys   *repository.DeployRepo
+	// gates is set by WithGates; see lane_gates.go.
+	gates   *repository.GateRepo
+	deploys *repository.DeployRepo
 }
 
 // WithDeploys gives a lane's detail its deploy history.
@@ -144,12 +146,22 @@ func (s *LaneService) CreateLane(ctx context.Context, projectID uuid.UUID, req m
 	}
 
 	lane := &models.Lane{Name: name, Goal: req.Goal, SpecID: req.SpecID, Coordinator: coordinator}
+	if strings.TrimSpace(req.RequiresGateID) != "" {
+		gate, err := s.requiredGate(ctx, projectID, nil, req.RequiresGateID)
+		if err != nil {
+			return nil, err
+		}
+		lane.RequiresGateID = &gate.ID
+	}
 	if req.AgentCap != nil {
 		lane.AgentCap = *req.AgentCap
 	}
 	if err := s.lanes.Create(ctx, projectID, lane); err != nil {
 		if errors.Is(err, repository.ErrProjectCodeRequired) {
 			return nil, fmt.Errorf("this project has no code, and lane display ids are built from it: set one with PATCH on the project first")
+		}
+		if errors.Is(err, repository.ErrRequiredGateInvalid) {
+			return nil, &InvalidFieldError{Field: requiredGateField, Message: "expected a gate of another lane of this project"}
 		}
 		return nil, err
 	}
@@ -188,6 +200,9 @@ func (s *LaneService) LaneDetail(ctx context.Context, lane *models.Lane) (*model
 			return nil, err
 		}
 	}
+	if err := s.laneGates(ctx, lane, detail); err != nil {
+		return nil, err
+	}
 	return detail, nil
 }
 
@@ -223,7 +238,26 @@ func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req mod
 	if err := s.checkSpec(ctx, lane.ProjectID, req.SpecID); err != nil {
 		return nil, err
 	}
-	return s.lanes.Update(ctx, lane.ProjectID, lane.ID, update)
+	// The required gate is checked before anything is written, and set after
+	// the other fields.
+	var required *models.Gate
+	if req.RequiresGateID != nil || req.ClearRequiredGate {
+		if err := checkRequiredGateChange(lane); err != nil {
+			return nil, err
+		}
+	}
+	if req.RequiresGateID != nil {
+		gate, err := s.requiredGate(ctx, lane.ProjectID, lane, *req.RequiresGateID)
+		if err != nil {
+			return nil, err
+		}
+		required = gate
+	}
+	updated, err := s.lanes.Update(ctx, lane.ProjectID, lane.ID, update)
+	if err != nil || (required == nil && !req.ClearRequiredGate) {
+		return updated, err
+	}
+	return s.setRequiredGate(ctx, lane, required)
 }
 
 // withActor returns the metadata of a server-written log entry: the fields
@@ -253,6 +287,13 @@ func (s *LaneService) TransitionLane(ctx context.Context, lane *models.Lane, req
 			lane.Status, req.Status, lane.Status, joinValues(valid))
 	}
 
+	// A lane that requires a gate starts once the owner has approved it.
+	if req.Status == models.LaneStatusActive && lane.Status == models.LaneStatusPlanned {
+		if err := s.checkRequiredGateApproved(ctx, lane); err != nil {
+			return nil, err
+		}
+	}
+
 	if req.Status.IsClosed() {
 		waves, err := s.waves.ListByLane(ctx, lane.ID)
 		if err != nil {
@@ -280,6 +321,10 @@ func (s *LaneService) TransitionLane(ctx context.Context, lane *models.Lane, req
 	moved, err := s.lanes.Transition(ctx, lane.ProjectID, lane.ID, lane.Status, req.Status, entry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("lane %s left %s while this request was being handled; read it and try again", lane.DisplayID, lane.Status)
+	}
+	var submitted *repository.GateSubmittedError
+	if errors.As(err, &submitted) {
+		return nil, gateSubmittedRefusal(lane, submitted.Gate)
 	}
 	return moved, err
 }

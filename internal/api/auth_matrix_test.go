@@ -82,7 +82,7 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	}
 	// Guard against the walk silently finding nothing.
-	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "decisions", "lanes", "waves", "tickets", "analytics", "ignite"} {
+	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "decisions", "lanes", "waves", "gates", "gate-items", "tickets", "analytics", "ignite"} {
 		if !groups[want] {
 			t.Fatalf("route walk found no %q routes; groups: %v", want, groups)
 		}
@@ -195,6 +195,16 @@ func TestAuthMatrix(t *testing.T) {
 		 RETURNING id::text`, project.ID).Scan(&matrixDeploy); err != nil {
 		t.Fatalf("insert a deploy: %v", err)
 	}
+	var matrixGate struct {
+		DisplayID string `json:"display_id"`
+	}
+	ts.do(http.MethodPost, base+"/lanes/"+matrixLane.DisplayID+"/gates", project.APIKey, map[string]any{"title": "Auth matrix gate"}).
+		expectStatus(t, http.StatusCreated).decodeData(t, &matrixGate)
+	var matrixItem struct {
+		ID string `json:"id"`
+	}
+	ts.do(http.MethodPost, base+"/gates/"+matrixGate.DisplayID+"/items", project.APIKey, map[string]any{"text": "Auth matrix item"}).
+		expectStatus(t, http.StatusCreated).decodeData(t, &matrixItem)
 	representative := []struct {
 		group, method, path string
 		body                func() map[string]any
@@ -239,6 +249,12 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"waves", http.MethodPatch, base + "/waves/" + matrixWave.DisplayID, func() map[string]any {
 			return map[string]any{"name": "Renamed by the auth matrix"}
+		}},
+		{"gates", http.MethodPost, base + "/gates/" + matrixGate.DisplayID + "/items", func() map[string]any {
+			return map[string]any{"text": "added by the auth matrix"}
+		}},
+		{"gate-items", http.MethodPatch, base + "/gate-items/" + matrixItem.ID, func() map[string]any {
+			return map[string]any{"state": "done"}
 		}},
 		{"tickets", http.MethodPost, base + "/tickets", func() map[string]any {
 			return map[string]any{"title": "Matrix ticket", "description": "d"}
@@ -305,11 +321,25 @@ func TestAuthMatrix(t *testing.T) {
 		ts.do(http.MethodPost, base+"/tickets/"+closed+"/transition", project.APIKey,
 			map[string]any{"status": "cancelled", "reason": "to be reopened"}).expectStatus(t, http.StatusOK)
 
+		// A gate that awaits the owner, on a lane of its own.
+		var gateLane, gate struct {
+			DisplayID string `json:"display_id"`
+		}
+		ts.do(http.MethodPost, base+"/lanes", project.APIKey, map[string]any{"name": "Auth matrix gated lane"}).
+			expectStatus(t, http.StatusCreated).decodeData(t, &gateLane)
+		ts.do(http.MethodPost, base+"/lanes/"+gateLane.DisplayID+"/transition", project.APIKey, map[string]any{"status": "active"}).
+			expectStatus(t, http.StatusOK)
+		ts.do(http.MethodPost, base+"/lanes/"+gateLane.DisplayID+"/gates", project.APIKey, map[string]any{"title": "Owner-only gate"}).
+			expectStatus(t, http.StatusCreated).decodeData(t, &gate)
+		ts.do(http.MethodPost, base+"/gates/"+gate.DisplayID+"/submit", project.APIKey, map[string]any{"evidence": "see the matrix"}).
+			expectStatus(t, http.StatusOK)
+
 		ownerOnly := []struct {
 			method, path string
 			body         map[string]any
 		}{
 			{http.MethodPost, base + "/tickets/" + closed + "/reopen", map[string]any{"reason": "reopened by the auth matrix"}},
+			{http.MethodPost, base + "/gates/" + gate.DisplayID + "/decide", map[string]any{"decision": "approve"}},
 		}
 		for _, rt := range ownerOnly {
 			expectOwnerKeyRequired(t, ts.do(rt.method, rt.path, project.APIKey, rt.body))

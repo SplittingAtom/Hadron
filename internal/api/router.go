@@ -32,6 +32,7 @@ type RouterConfig struct {
 	LaneHandler       *handlers.LaneHandler
 	WaveHandler       *handlers.WaveHandler
 	DeployHandler     *handlers.DeployHandler
+	GateHandler       *handlers.GateHandler
 	OnboardingHandler *handlers.OnboardingHandler
 	AgentAPIHandler   *handlers.AgentAPIHandler
 	SuggestionHandler *handlers.SuggestionHandler
@@ -188,6 +189,8 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/{laneID}/log", cfg.LaneHandler.AppendLog)
 				r.Post("/{laneID}/waves", cfg.WaveHandler.Create)
 				r.Get("/{laneID}/deploys", cfg.DeployHandler.ListByLane)
+				r.Post("/{laneID}/gates", cfg.GateHandler.Create)
+				r.Get("/{laneID}/gates", cfg.GateHandler.ListForLane)
 			})
 			r.Route("/waves", func(r chi.Router) {
 				r.Patch("/{waveID}", cfg.WaveHandler.Update)
@@ -202,6 +205,18 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/{deployID}", cfg.DeployHandler.Get)
 				r.Post("/{deployID}/finish", cfg.DeployHandler.Finish)
 			})
+
+			// Lane gates and their checklists. A gate is named by its UUID
+			// or its display id (HDN-L3-G1), an item by its UUID. Agents
+			// open, fill and submit a gate; deciding takes an owner key.
+			r.Route("/gates", func(r chi.Router) {
+				r.Get("/{gateID}", cfg.GateHandler.Get)
+				r.Post("/{gateID}/items", cfg.GateHandler.AddItem)
+				r.Post("/{gateID}/submit", cfg.GateHandler.Submit)
+				r.Post("/{gateID}/withdraw", cfg.GateHandler.Withdraw)
+				r.With(middleware.RequireOwnerKey).Post("/{gateID}/decide", cfg.GateHandler.Decide)
+			})
+			r.Patch("/gate-items/{itemID}", cfg.GateHandler.UpdateItem)
 
 			// Analytics
 			r.Route("/analytics", func(r chi.Router) {

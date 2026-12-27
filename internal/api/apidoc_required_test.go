@@ -53,6 +53,17 @@ func bodySamples() map[string]bodySample {
 		}
 		return wave
 	}
+	// gate opens a gate on a new active lane and returns its path, the gate
+	// open or submitted.
+	gate := func(ts *testServer, p testProject, status string) string {
+		lane := created(ts, p, "/lanes", map[string]any{"name": "A lane with a gate"}, "id")
+		ts.do(http.MethodPost, base(p)+"/lanes/"+lane+"/transition", p.APIKey, map[string]any{"status": "active"}).expectStatus(ts.t, http.StatusOK)
+		path := base(p) + "/gates/" + created(ts, p, "/lanes/"+lane+"/gates", map[string]any{"title": "A gate"}, "id")
+		if status == "submitted" {
+			ts.do(http.MethodPost, path+"/submit", p.APIKey, map[string]any{"evidence": "e"}).expectStatus(ts.t, http.StatusOK)
+		}
+		return path
+	}
 	specBody := map[string]any{"title": "A spec", "description": "d", "author": "sampler", "goals": []string{"g"}}
 
 	return map[string]bodySample{
@@ -127,6 +138,27 @@ func bodySamples() map[string]bodySample {
 			deploy := created(ts, p, "/waves/"+mergedWave(ts, p)+"/deploys", map[string]any{"environment": "production"}, "id")
 			return base(p) + "/deploys/" + deploy + "/finish", map[string]any{
 				"status": "succeeded", "browser_passed": 3, "browser_failed": 0, "notes": "n", "version": "v1", "commit_sha": "abc1234", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/lanes/{laneID}/gates": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/lanes/" + created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id") + "/gates",
+				map[string]any{"title": "A gate", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/gates/{gateID}/items": func(ts *testServer, p testProject) (string, map[string]any) {
+			return gate(ts, p, "open") + "/items",
+				map[string]any{"text": "An item", "kind": "deploy_step", "source_ticket": ts.newTicket(p, "The source of an item"), "agent_id": "sampler"}
+		},
+		"PATCH /api/v1/projects/{slug}/gate-items/{itemID}": func(ts *testServer, p testProject) (string, map[string]any) {
+			item := created(ts, p, strings.TrimPrefix(gate(ts, p, "open"), base(p))+"/items", map[string]any{"text": "An item"}, "id")
+			return base(p) + "/gate-items/" + item, map[string]any{"state": "done", "text": "Reworded", "kind": "check", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/gates/{gateID}/submit": func(ts *testServer, p testProject) (string, map[string]any) {
+			return gate(ts, p, "open") + "/submit", map[string]any{"evidence": "## Evidence", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/gates/{gateID}/withdraw": func(ts *testServer, p testProject) (string, map[string]any) {
+			return gate(ts, p, "submitted") + "/withdraw", map[string]any{"reason": "one more item", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/gates/{gateID}/decide": func(ts *testServer, p testProject) (string, map[string]any) {
+			return gate(ts, p, "submitted") + "/decide", map[string]any{"decision": "approve", "notes": "good"}
 		},
 		"POST /api/v1/projects/{slug}/memories": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/memories", map[string]any{"body": "a fact", "author": "sampler"}
@@ -237,6 +269,7 @@ var oneOfThese = map[string][]string{
 	"DELETE /api/v1/projects/{slug}/tickets/{ticketID}/dependencies": {"blocked_by", "blocks"},
 	"POST /api/v1/projects/{slug}/tickets/bulk/label":                {"add", "remove"},
 	"POST /api/v1/projects/{slug}/tickets/{ticketID}/log":            {"message", "metadata"},
+	"PATCH /api/v1/projects/{slug}/gate-items/{itemID}":              {"state", "text", "kind"},
 	// Exactly one of them, which the server checks and the description says.
 	"POST /api/v1/projects/{slug}/decisions": {"ticket_id", "spec_id", "lane_id"},
 }

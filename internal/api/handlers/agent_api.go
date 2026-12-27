@@ -29,7 +29,7 @@ zero tool-schema overhead: fetch this document only when you need it.
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Milestone events and Stage, Decisions, Errors and strict inputs, Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Milestone events and Stage, Decisions, Lane gates, Errors and strict inputs, Status flow
 - Rules
 
 ## Setup
@@ -484,7 +484,7 @@ That briefing was asked for as ` + "`" + `?agent=coord-1` + "`" + `, the lane's 
 
 ### What Hadron checks, and what it leaves to you
 
-- **Lane statuses.** planned -> active -> at_gate -> closed. An active lane may close without stopping at a gate, a lane at its gate may go back to active, and any lane that is not closed can be abandoned. closed and abandoned are final. Closing or abandoning is refused (400, naming the waves) while a wave is neither closed nor cancelled.
+- **Lane statuses.** planned -> active -> at_gate -> closed. An active lane may close without stopping at a gate, a lane at its gate may go back to active, and any lane that is not closed can be abandoned. closed and abandoned are final. Closing or abandoning is refused (400, naming the waves) while a wave is neither closed nor cancelled. A lane with a gate is moved to at_gate by submitting the gate and out of it by the owner's decision; see "Lane gates".
 - **Wave statuses.** planned -> active -> merged -> deployed -> closed. merged may go straight to closed, and a planned or active wave can be cancelled. closed and cancelled are final, and such a wave's tickets can no longer be changed. A move outside these is 400 and names the statuses allowed.
 - **A ticket is in one open wave at a time.** Putting it in another moves it. It stays listed in a wave that closed.
 - **Not checked.** Hadron does not start, merge or deploy anything, and it does not hold a lane to its own record: a wave can be started in a lane that is not active, moved to merged while its tickets are not, and closed with runs still running. Move a wave when you have seen the work done, and end your runs.
@@ -498,7 +498,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 
 | Endpoint | Body / params | Notes |
 |---|---|---|
-| GET /ignite?agent= | — | Briefing Markdown in data.content. With an active lane it has a Lanes section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
+| GET /ignite?agent= | — | Briefing Markdown in data.content. With an active lane it has a Lanes section, with a submitted gate a Gates awaiting the owner section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?stage= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
@@ -535,11 +535,11 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /decisions | ?q= ?status= ?key= ?ticket_id= ?spec_id= ?lane_id= ?page= ?per_page= | Newest first. q searches key, question, options, chosen and note. status: open, decided, superseded |
 | GET /decisions/{id} | — | One decision by key or UUID, with history: the records it replaced |
 | POST /decisions/{id}/answer | {chosen*, decided_by*, note, decided_at, supersede, agent_id} | Record the answer. 409 DECISION_ANSWERED if it has one, unless supersede is true |
-| POST /lanes | {name*, goal, spec_id, agent_cap, coordinator} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is 2 when left out |
+| POST /lanes | {name*, goal, spec_id, agent_cap, coordinator, requires_gate_id} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is 2 when left out. requires_gate_id: a gate of another lane (CAT-L1-G1 or its UUID) that must be approved before this lane starts |
 | GET /lanes | ?status= ?page= ?per_page= | Lanes in number order, without their waves. status: planned, active, at_gate, closed, abandoned (comma-separated) |
-| GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, its current next, and deploys: every deploy of its waves, newest first |
-| PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator} | Only the fields sent change. spec_id null takes the lane out of its spec |
-| POST /lanes/{id}/transition | {status*, reason, agent_id} | planned -> active -> at_gate -> closed, or abandoned. 400 naming the allowed statuses otherwise. Closing or abandoning needs every wave closed or cancelled |
+| GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, its current next, its gates with their checklists, requires_gate: the gate it waits on, and deploys: every deploy of its waves, newest first |
+| PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator, requires_gate_id} | Only the fields sent change. spec_id null takes the lane out of its spec. requires_gate_id changes only while the lane is planned; null lifts the requirement |
+| POST /lanes/{id}/transition | {status*, reason, agent_id} | planned -> active -> at_gate -> closed, or abandoned. 400 naming the allowed statuses otherwise. Closing or abandoning needs every wave closed or cancelled. Starting a lane that requires a gate is 400 naming the gate until it is approved. While the lane's own gate is submitted, any move by hand is 400 naming the gate |
 | POST /lanes/{id}/next | {next*, agent_id} | What the coordinator will do next. The earlier values stay in the lane log as entries of kind next |
 | POST /lanes/{id}/heartbeat | — | No body. Says the coordinator is alive; every other write on the lane or its waves does too |
 | POST /lanes/{id}/log | {kind, message*, reason, wave, decision_id, metadata, agent_id} | kind: note (default), plan_change (needs reason) or decision (needs decision_id, a decision's key or UUID) |
@@ -553,6 +553,14 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /deploys/{uuid} | — | One deploy, with wave_status and deployed_tickets: the tickets that hold its deployed event |
 | GET /waves/{id}/deploys | ?status= ?page= ?per_page= | The wave's deploys, newest first. status: running, succeeded, failed, rolled_back (comma-separated) |
 | GET /lanes/{id}/deploys | ?status= ?page= ?per_page= | The deploys of the lane's waves, newest first: the lane's deploy history, also in GET /lanes/{id} as deploys |
+| POST /lanes/{id}/gates | {title*, agent_id} | Open the lane's gate: 201 with the gate, status open, no items; display id CODE-Ln-Gm. One gate per lane at a time: 409 LANE_HAS_GATE names the one it has |
+| GET /lanes/{id}/gates | — | The lane's gates, each with its items |
+| GET /gates/{id} | — | The gate with its items in the order added, open_items, round, evidence, the last decision, and unblocks: the lanes that wait on it |
+| POST /gates/{id}/items | {text*, kind, source_ticket, agent_id} | Add an open checklist item; 201 with the item. kind: check (default), decision, deploy_step. source_ticket: the ticket it came from, by display id or UUID. 409 GATE_NOT_EDITABLE once the gate is submitted or approved |
+| PATCH /gate-items/{uuid} | {state, waive_note, text, kind, agent_id} | state: done, waived (needs waive_note) or open (reopen). At least one of state, text, kind. 409 GATE_NOT_EDITABLE once the gate is submitted or approved |
+| POST /gates/{id}/submit | {evidence*, agent_id} | Ask the owner to decide. evidence is Markdown. 400 naming the open items, the waves not closed or cancelled and the runs still running; the lane must be active. The gate becomes submitted and the lane at_gate |
+| POST /gates/{id}/withdraw | {reason, agent_id} | Take a submission back before the owner decides: the gate returns to open (or rejected) and the lane to active. 409 GATE_NOT_SUBMITTED otherwise |
+| POST /gates/{id}/decide | {decision*, notes} | Owner key only: you do not call this. decision: approve (closes the lane) or reject (needs notes; the lane returns to active). 403 OWNER_KEY_REQUIRED for an agent key or no key |
 | POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane, and a ticket without a wave puts it in the ticket's open wave and that wave's lane. They must agree: a wave that is not the lane's, a ticket that is not one of the wave's tickets (a closed wave may be named), or a lane that is not the lane of the ticket's open wave is 400 naming the field. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
 | PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
 | POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
@@ -597,7 +605,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 
 ## The briefing
 
-` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. Sections with nothing in them are left out. In order: project notes; Lanes; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
+` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. Sections with nothing in them are left out. In order: project notes; Lanes; Gates awaiting the owner; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
 
 **Lanes** is there when the project has an active lane, and a coordinator can resume a lane from it. For each active lane, in number order:
 
@@ -612,6 +620,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 - ` + "`" + `Running:` + "`" + ` the lane's runs that have not ended, with the agent cap, and for each its role, model, ticket and minutes running. At most 10 are shown;
 - ` + "`" + `Next:` + "`" + ` the lane's ` + "`" + `next` + "`" + ` and when it was said;
 - ` + "`" + `Waiting on open decisions:` + "`" + ` the keys of the unanswered decisions about the lane;
+- the lane's gate, when it has one that is not approved: an open gate with how many of its items are open, and a rejected gate with who rejected it, how long ago, and the owner's notes whole, which are what to act on before submitting the same gate again;
 - the addresses and the CLI commands that read the lane and its log, set ` + "`" + `next` + "`" + ` and send a heartbeat, with the project and the lane filled in.
 
 **Deployed or not.** Hadron keeps no deploy records yet, so this is read from ` + "`" + `deployed` + "`" + ` events. A ticket's work counts as merged when the ticket is done, or its latest milestone is ` + "`" + `merged` + "`" + ` or ` + "`" + `deployed` + "`" + `. In the current wave such a ticket ends ` + "`" + `; not deployed` + "`" + ` when it has no ` + "`" + `deployed` + "`" + ` event, and otherwise shows the event's ` + "`" + `deploy_id` + "`" + ` and age. A wave says ` + "`" + `not deployed` + "`" + `, ` + "`" + `1 of 2 merged tickets deployed (not CAT-8)` + "`" + `, or the latest ` + "`" + `deploy_id` + "`" + ` and age when all its merged tickets have the event. So ` + "`" + `not deployed` + "`" + ` means nobody recorded a deploy, which is what a "deploy" step in ` + "`" + `next` + "`" + ` is checked against.
@@ -621,6 +630,8 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 **With an active lane the rest of the briefing changes too.** A ticket in a wave of an active lane is marked ` + "`" + `(lane CAT-L1, wave CAT-L1-W2)` + "`" + ` in In progress, Ready now, Blocked, Recently closed and In review. Ready now opens by saying that what to do next is the lane's ` + "`" + `Next:` + "`" + ` line, then lists up to five ready tickets of the lanes' open waves in the order of the plan (a planned or merged wave's too; ` + "`" + `GET /tickets/next` + "`" + ` still ranks only an active wave's first), up to five outside any lane, labelled as not the lane's next step, and the ready tickets labelled ` + "`" + `gate` + "`" + ` apart, as the owner's to approve and not work to claim. The workflow reminders give each call as REST, CLI and MCP tool, and say that lanes, waves, runs, events and decisions have no MCP tools.
 
 A lane that is planned, at its gate, closed or abandoned is not listed, and a project with no active lane gets the briefing it would get without lanes.
+
+**Gates awaiting the owner** lists the gates that are ` + "`" + `submitted` + "`" + `, the one that has waited longest first, up to 10: the gate's display id, its lane, its title, who submitted it, the round and how long it has waited. Their lanes are ` + "`" + `at_gate` + "`" + ` and so not in Lanes. Only the owner decides a gate, with an owner key: the section is there so that a session knows what is waiting and does not work around it. See "Lane gates".
 
 **Open decisions** lists up to 10 unanswered decisions, oldest first: the key, what it is about (a ticket, a lane or a spec), the question, the options, who asked and how long it has waited. An open question is not decided: do not act on a guess.
 
@@ -852,6 +863,40 @@ curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, hi
 - **On a lane.** Asking, answering or superseding a decision about a lane writes an entry of kind ` + "`" + `decision` + "`" + ` to that lane's log, with ` + "`" + `decision_id` + "`" + ` naming the record, in the same transaction as the decision, and counts as a heartbeat of the lane. You do not need to post one yourself; ` + "`" + `POST /lanes/{id}/log` + "`" + ` still takes a ` + "`" + `decision` + "`" + ` entry, for a decision about a ticket or a spec that matters to the lane.
 - **In a ticket's brief.** ` + "`" + `GET /tickets/{id}` + "`" + ` carries ` + "`" + `decisions` + "`" + `: every current decision, open and decided, about the ticket, about its spec, or about a lane that has the ticket in a wave that was not cancelled, oldest first. Each is the whole record plus ` + "`" + `about` + "`" + `: ` + "`" + `ticket` + "`" + `, ` + "`" + `spec` + "`" + ` or ` + "`" + `lane` + "`" + `. Read the ticket before starting it and you have every decision that bears on it; nobody has to paste them. The lists of tickets do not carry them.
 - **In the briefing.** ` + "`" + `ignite` + "`" + ` lists the open decisions of the project.
+
+## Lane gates
+
+A gate is where a lane ends when the owner has to approve it: the lane's agents open the gate, fill its checklist, and submit it with evidence; the owner approves or rejects it. Approving closes the lane. A lane has one gate at a time, and its display id is the lane's with ` + "`" + `-G1` + "`" + ` (CAT-L1-G1).
+
+` + "```" + `bash
+# Open the gate on the lane. It starts open, with no items.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/gates" -d '{"title": "Rate limits are ready to ship", "agent_id": "coord-1"}'
+
+# Any agent adds what the gate must not pass without, as it finds it.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/gates/CAT-L1-G1/items" -d '{"text": "Load test at 200 requests a second", "kind": "check", "source_ticket": "CAT-7", "agent_id": "agent-2"}'
+
+# The items, with the id each is changed by.
+curl -s -H "$AUTH" "$BASE/gates/CAT-L1-G1" | jq -r '.data.items[] | "\(.id) \(.state) \(.kind): \(.text)"'
+
+# Resolve each item: done, or waived with the reason.
+curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/gate-items/$ITEM" -d '{"state": "done", "agent_id": "agent-2"}'
+curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/gate-items/$ITEM2" -d '{"state": "waived", "waive_note": "Staging has no mail server; checked by hand", "agent_id": "coord-1"}'
+
+# Submit, with what the owner should look at. The lane moves to at_gate.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/gates/CAT-L1-G1/submit" -d '{"evidence": "## Rate limits\n- Pull requests 41 and 42 merged\n- Load test: 0 errors at 200 rps", "agent_id": "coord-1"}'
+` + "```" + `
+
+- **Items.** An item is ` + "`" + `open` + "`" + `, ` + "`" + `done` + "`" + ` or ` + "`" + `waived` + "`" + `. Waiving needs ` + "`" + `waive_note` + "`" + `, which is kept on the item and in the lane log. ` + "`" + `kind` + "`" + ` is ` + "`" + `check` + "`" + `, ` + "`" + `decision` + "`" + ` or ` + "`" + `deploy_step` + "`" + `; a ` + "`" + `decision` + "`" + ` item is free text and is not tied to a decision record, so mark it done when the decision is answered. Items are added and changed only while the gate is ` + "`" + `open` + "`" + ` or ` + "`" + `rejected` + "`" + `: 409 ` + "`" + `GATE_NOT_EDITABLE` + "`" + ` otherwise.
+- **Submitting** is refused with 400 while any item is open, and the message lists the open items with their ids. It is also refused while a wave of the lane is neither closed nor cancelled or an agent run of the lane is still running, naming each: approving closes the lane, so the owner is not asked to approve unfinished work. The lane must be active.
+- **While the gate is submitted** it waits for the owner: ` + "`" + `ignite` + "`" + ` lists it under "Gates awaiting the owner" with how long it has waited. Its items do not change, and the lane cannot be moved by hand: ` + "`" + `POST /lanes/{id}/transition` + "`" + ` is 400 naming the gate. To change something, ` + "`" + `POST /gates/{id}/withdraw` + "`" + ` takes the submission back: the gate returns to ` + "`" + `open` + "`" + ` (or ` + "`" + `rejected` + "`" + `) and the lane to ` + "`" + `active` + "`" + `.
+- **Deciding is the owner's.** ` + "`" + `POST /gates/{id}/decide` + "`" + ` takes an owner key; an agent key and a request with no key get 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `. A coordinator never holds an owner key and never decides its own gate. ` + "`" + `approve` + "`" + ` sets the gate to ` + "`" + `approved` + "`" + ` and the lane to ` + "`" + `closed` + "`" + `; both are final. ` + "`" + `reject` + "`" + ` needs notes, sets the gate to ` + "`" + `rejected` + "`" + ` and returns the lane to ` + "`" + `active` + "`" + `: read ` + "`" + `decision_notes` + "`" + ` on the gate (the briefing shows them), reopen or add items, do the work and submit the same gate again. ` + "`" + `round` + "`" + ` counts the submissions.
+- **A lane that waits on a gate.** ` + "`" + `requires_gate_id` + "`" + ` on a lane (in ` + "`" + `POST /lanes` + "`" + ` or ` + "`" + `PATCH /lanes/{id}` + "`" + `, by display id or UUID; ` + "`" + `null` + "`" + ` lifts it) names a gate of another lane. Starting the lane is 400 naming the gate until the owner has approved it. The gate must be another lane's, in the same project, and two lanes cannot wait on each other.
+- **The lane log** has a ` + "`" + `note` + "`" + ` entry for a gate opened and an item added, waived or reopened, and a ` + "`" + `status` + "`" + ` entry for each submission, withdrawal and decision, with the owner's notes as its reason. Every gate write is a heartbeat of the lane.
 
 ## Errors and strict inputs
 

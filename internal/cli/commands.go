@@ -75,6 +75,8 @@ func Run(args []string) error {
 		return cmdLane(client, base, args[1:], os.Stdout)
 	case "wave":
 		return cmdWave(client, base, args[1:], os.Stdout)
+	case "gate":
+		return cmdGate(client, base, args[1:], os.Stdout)
 	case "run":
 		return cmdRun(client, base, args[1:], os.Stdout)
 	case "deploy":
@@ -127,11 +129,12 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
                                     warning, decision, queue_drop or flake
 
 Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its UUID):
-  lane new "name" [--goal=G] [--spec=UUID] [--cap=N] [--coordinator=ID]
+  lane new "name" [--goal=G] [--spec=UUID] [--cap=N] [--coordinator=ID] [--requires=GATE]
   lane ls [--status=S]              List lanes
   lane show <lane>                  A lane with its waves and their tickets in rank order
-  lane edit <lane> [--name=N] [--goal=G] [--spec=UUID|none] [--cap=N] [--coordinator=ID]
-                                    Change a lane; --cap needs an owner key
+  lane edit <lane> [--name=N] [--goal=G] [--spec=UUID|none] [--cap=N] [--coordinator=ID] [--requires=GATE|none]
+                                    Change a lane; --cap needs an owner key. --requires names the
+                                    gate that must be approved before the lane starts
   lane start <lane>                 planned -> active
   lane next <lane> "text"           Say what the coordinator does next
   lane log <lane> [--kind=note|plan_change|decision] [--reason=R] [--wave=W] [--decision=KEY] "message"
@@ -151,6 +154,17 @@ Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its U
             [--notes=N] [--env=E]   succeeded moves a merged wave to deployed and writes its tickets' deployed events
   deploy ls <lane|wave> [--status=S]
   deploy show <deploy>
+  gate new <lane> "title"           Open the lane's gate (a gate is CODE-Ln-Gm)
+  gate show <gate>                  A gate with its checklist, its last decision and its evidence
+  gate item add <gate> [--kind=check|decision|deploy_step] [--ticket=T] "text"
+  gate item done|reopen <gate> <item>
+  gate item waive <gate> <item> --note="why"
+                                    An item is its number in 'gate show', or its UUID
+  gate submit <gate> (--evidence="markdown" | --evidence-file=PATH)
+                                    Ask the owner to decide; refused while an item is open
+  gate withdraw <gate> [--reason=R] Take a submission back before the owner decides
+                                    Deciding a gate (approve or reject) needs an owner key and is
+                                    done by the owner: there is no command for it
   run start [<ticket>] [--lane=L] [--wave=W] [--role=R] [--model=M] [--label=L] [--branch=B]
             [--worktree=P] [--resumed-from=RUN] [--parent=RUN] [--measured]
                                     Record the launch of a sub-agent; prints the run's id

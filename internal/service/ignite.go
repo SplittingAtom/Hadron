@@ -27,6 +27,8 @@ type IgniteService struct {
 	eventRepo    *repository.TicketEventRepo
 	decisionRepo *repository.DecisionRepo
 	deployRepo   *repository.DeployRepo
+	// Set by WithGates; see ignite_gates.go.
+	gateRepo *repository.GateRepo
 }
 
 func NewIgniteService(ticketRepo *repository.TicketRepo, analyticsRepo *repository.AnalyticsRepo, memoryRepo *repository.MemoryRepo) *IgniteService {
@@ -75,7 +77,11 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	if err != nil {
 		return "", err
 	}
+	if err := s.loadGates(ctx, project, lanes); err != nil {
+		return "", err
+	}
 	lanes.writeLanes(&b, openDecisions, now)
+	lanes.writeAwaitingGates(&b, now)
 	writeOpenDecisions(&b, lanes.base, openDecisions, now)
 
 	// In-progress work, the agent's own first.
