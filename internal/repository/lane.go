@@ -550,7 +550,8 @@ func (r *LaneRepo) SetNext(ctx context.Context, projectID, id uuid.UUID, next st
 
 // Transition is SetStatus with the lane log entry that records the move and
 // the heartbeat, all or nothing. It returns pgx.ErrNoRows when the lane is
-// not in from.
+// not in from, and a GateSubmittedError when the lane has a submitted gate:
+// only the owner's decision, or withdrawing the gate, moves such a lane.
 func (r *LaneRepo) Transition(ctx context.Context, projectID, id uuid.UUID, from, to models.LaneStatus, entry *models.LaneLogEntry) (*models.Lane, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		var updated uuid.UUID
@@ -564,6 +565,11 @@ func (r *LaneRepo) Transition(ctx context.Context, projectID, id uuid.UUID, from
 			  RETURNING id`,
 			projectID, id, string(from), string(to),
 		).Scan(&updated); err != nil {
+			return err
+		}
+		// The update holds the lane's row lock, so this reads the gate as
+		// it will be when the move commits.
+		if err := refuseSubmittedGateTx(ctx, tx, id); err != nil {
 			return err
 		}
 		return appendLaneLogTx(ctx, tx, entry)

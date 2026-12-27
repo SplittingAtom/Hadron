@@ -9,10 +9,10 @@ import (
 )
 
 const laneUsage = `usage: hadron lane <command>
-  new "name" [--goal="..."] [--spec=<spec-uuid>] [--cap=N] [--coordinator=<agent-id>]
+  new "name" [--goal="..."] [--spec=<spec-uuid>] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>]
   ls [--status=planned,active,at_gate,closed,abandoned] [--page=N]
   show <lane>
-  edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--cap=N] [--coordinator=<agent-id>]
+  edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>|none]
   start <lane> [--reason="..."]
   next <lane> "what the coordinator does next"
   log <lane> [--kind=note|plan_change|decision] [--reason="..."] [--wave=<wave>] [--decision=<key>] "message"
@@ -31,6 +31,10 @@ type laneView struct {
 	Coordinator     string     `json:"coordinator"`
 	LastHeartbeatAt *time.Time `json:"last_heartbeat_at"`
 	Waves           []waveView `json:"waves"`
+	// Gates and RequiresGate are present only in the answer to GET
+	// /lanes/{id}: the lane's own gates, and the gate it waits on.
+	Gates        []gateView `json:"gates"`
+	RequiresGate *gateView  `json:"requires_gate"`
 }
 
 type laneLogView struct {
@@ -68,17 +72,18 @@ func cmdLane(c *Client, base string, args []string, out io.Writer) error {
 }
 
 func laneNew(c *Client, base string, args []string, out io.Writer) error {
-	a, err := parseArgs(args, []string{"goal", "spec", "cap", "coordinator"}, nil)
+	a, err := parseArgs(args, []string{"goal", "spec", "cap", "coordinator", "requires"}, nil)
 	if err != nil {
 		return err
 	}
 	if len(a.pos) == 0 {
-		return errors.New(`usage: hadron lane new "name" [--goal="..."] [--spec=<spec-uuid>] [--cap=N] [--coordinator=<agent-id>]`)
+		return errors.New(`usage: hadron lane new "name" [--goal="..."] [--spec=<spec-uuid>] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>]`)
 	}
 	body := map[string]any{"name": strings.Join(a.pos, " ")}
 	a.setString(body, "goal", "goal")
 	a.setString(body, "spec", "spec_id")
 	a.setString(body, "coordinator", "coordinator")
+	a.setString(body, "requires", "requires_gate_id")
 	if err := a.setInt(body, "cap", "agent_cap"); err != nil {
 		return err
 	}
@@ -159,6 +164,13 @@ func printLane(out io.Writer, lane *laneView) {
 	if lane.LastHeartbeatAt != nil {
 		fmt.Fprintf(out, "heartbeat: %s\n", clock(*lane.LastHeartbeatAt))
 	}
+	if gate := lane.RequiresGate; gate != nil {
+		fmt.Fprintf(out, "requires: gate %s (%s): %s\n", gate.DisplayID, gate.Status, oneLine(gate.Title))
+	}
+	for i := range lane.Gates {
+		gate := &lane.Gates[i]
+		fmt.Fprintf(out, "gate %s %s (round %d, %s): %s\n", gate.DisplayID, gate.Status, gate.Round, itemCount(gate), oneLine(gate.Title))
+	}
 	if len(lane.Waves) == 0 {
 		fmt.Fprintln(out, "no waves")
 	}
@@ -171,8 +183,8 @@ func printLane(out io.Writer, lane *laneView) {
 }
 
 func laneEdit(c *Client, base string, args []string, out io.Writer) error {
-	const usage = `usage: hadron lane edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--cap=N] [--coordinator=<agent-id>]`
-	a, err := parseArgs(args, []string{"name", "goal", "spec", "cap", "coordinator"}, nil)
+	const usage = `usage: hadron lane edit <lane> [--name="..."] [--goal="..."] [--spec=<spec-uuid>|none] [--cap=N] [--coordinator=<agent-id>] [--requires=<gate>|none]`
+	a, err := parseArgs(args, []string{"name", "goal", "spec", "cap", "coordinator", "requires"}, nil)
 	if err != nil {
 		return err
 	}
@@ -187,6 +199,12 @@ func laneEdit(c *Client, base string, args []string, out io.Writer) error {
 		body["spec_id"] = spec
 		if spec == "none" {
 			body["spec_id"] = nil
+		}
+	}
+	if gate, ok := a.value("requires"); ok {
+		body["requires_gate_id"] = gate
+		if gate == "none" {
+			body["requires_gate_id"] = nil
 		}
 	}
 	if err := a.setInt(body, "cap", "agent_cap"); err != nil {

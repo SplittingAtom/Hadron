@@ -1,0 +1,441 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/repository"
+)
+
+// GateService holds the rules of lane gates: what a gate and its checklist
+// take, when a gate may be submitted, and what the owner's decision needs.
+//
+// A gate is where a lane ends. Agents open it, fill its checklist and submit
+// it with evidence; the owner approves it, which closes the lane, or rejects
+// it, which returns the lane to active. Whether a caller is the owner is not
+// decided here: the decide route is mounted behind the owner-key guard.
+//
+// The repository writes the lane log entry of a submission, a withdrawal and
+// a decision in the transaction of the change. This service writes the
+// entries for the rest (a gate opened, an item added, waived or reopened),
+// and every gate write sets the lane's heartbeat.
+type GateService struct {
+	lanes *LaneService
+	gates *repository.GateRepo
+	waves *repository.WaveRepo
+	runs  *repository.AgentRunRepo
+	log   *repository.LaneLogRepo
+}
+
+func NewGateService(lanes *LaneService, gates *repository.GateRepo, waves *repository.WaveRepo, runs *repository.AgentRunRepo, log *repository.LaneLogRepo) *GateService {
+	return &GateService{lanes: lanes, gates: gates, waves: waves, runs: runs, log: log}
+}
+
+// Why a gate refuses a write because of the state it is in. Handlers answer
+// 409 with the code.
+const (
+	GateRefusalLaneHasGate  = "LANE_HAS_GATE"
+	GateRefusalNotEditable  = "GATE_NOT_EDITABLE"
+	GateRefusalNotSubmitted = "GATE_NOT_SUBMITTED"
+)
+
+// GateStateError reports that a gate, or its lane, is not in a state that
+// allows the request: the lane has a gate already, the gate is with the owner
+// or approved and takes no change, or it is not submitted and cannot be
+// decided or withdrawn. Of two requests that race, the one that loses gets
+// one of these.
+type GateStateError struct {
+	// Refusal is one of the GateRefusal constants.
+	Refusal string
+	Message string
+}
+
+func (e *GateStateError) Error() string { return e.Message }
+
+const maxGateTitle = 255
+
+// ResolveGate finds a gate of the project by its UUID or its display id, or
+// gives pgx.ErrNoRows.
+func (s *GateService) ResolveGate(ctx context.Context, projectID uuid.UUID, raw string) (*models.Gate, error) {
+	return s.lanes.ResolveGate(ctx, projectID, raw)
+}
+
+// Detail returns a gate with its checklist and the lanes that wait on it.
+func (s *GateService) Detail(ctx context.Context, gate *models.Gate) (*models.GateDetail, error) {
+	details, err := s.lanes.gateDetails(ctx, []models.Gate{*gate})
+	if err != nil {
+		return nil, err
+	}
+	return &details[0], nil
+}
+
+// read returns the gate as it is now, with its checklist.
+func (s *GateService) read(ctx context.Context, projectID, gateID uuid.UUID) (*models.GateDetail, error) {
+	gate, err := s.gates.GetByID(ctx, projectID, gateID)
+	if err != nil {
+		return nil, err
+	}
+	return s.Detail(ctx, gate)
+}
+
+// LaneGates returns a lane's gates in seq order, each with its checklist.
+func (s *GateService) LaneGates(ctx context.Context, lane *models.Lane) ([]models.GateDetail, error) {
+	gates, err := s.gates.ListByLane(ctx, lane.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.lanes.gateDetails(ctx, gates)
+}
+
+// note writes a server-made entry about a gate to its lane's log.
+func (s *GateService) note(ctx context.Context, gate *models.Gate, event, message, reason, actor string, fields map[string]any) error {
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields["event"] = event
+	fields["gate"] = gate.DisplayID
+	fields["gate_id"] = gate.ID.String()
+	return s.log.AppendTouching(ctx, &models.LaneLogEntry{
+		LaneID:   gate.LaneID,
+		Kind:     models.LaneLogKindNote,
+		Message:  message,
+		Reason:   reason,
+		Metadata: withActor(actor, fields),
+	})
+}
+
+// notEditable words the refusal of a change to a gate that is with the owner
+// or approved.
+func notEditable(gate *models.Gate, what string) error {
+	why := "it is with the owner: the checklist and the evidence are what the owner is deciding on. Withdraw it with POST /gates/{id}/withdraw to change it"
+	if gate.Status == models.GateStatusApproved {
+		why = "an approved gate is final"
+	}
+	return &GateStateError{Refusal: GateRefusalNotEditable,
+		Message: fmt.Sprintf("gate %s is %s and %s: %s", gate.DisplayID, gate.Status, what, why)}
+}
+
+// Create opens a gate on a lane. A lane has one gate at a time, and a closed
+// or abandoned lane takes none.
+func (s *GateService) Create(ctx context.Context, lane *models.Lane, req models.CreateGateRequest, actor string) (*models.GateDetail, error) {
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		return nil, &InvalidFieldError{Field: "title", Message: "a gate needs a title: what the owner is asked to approve"}
+	}
+	if len(title) > maxGateTitle {
+		return nil, &InvalidFieldError{Field: "title", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxGateTitle, len(title))}
+	}
+	if len(actor) > maxLaneName {
+		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	}
+
+	gate := &models.Gate{Title: title, CreatedBy: actor}
+	err := s.gates.Create(ctx, lane.ProjectID, lane.ID, gate)
+	switch {
+	case errors.Is(err, repository.ErrLaneClosed):
+		return nil, fmt.Errorf("lane %s is closed or abandoned: a finished lane takes no gate", lane.DisplayID)
+	case errors.Is(err, repository.ErrLaneHasGate):
+		message := fmt.Sprintf("lane %s already has a gate", lane.DisplayID)
+		if existing, listErr := s.gates.ListByLane(ctx, lane.ID); listErr == nil {
+			for _, g := range existing {
+				if g.Status != models.GateStatusApproved {
+					message = fmt.Sprintf("lane %s already has gate %s (%s): a lane has one gate at a time; add items to that one", lane.DisplayID, g.DisplayID, g.Status)
+				}
+			}
+		}
+		return nil, &GateStateError{Refusal: GateRefusalLaneHasGate, Message: message}
+	case err != nil:
+		return nil, err
+	}
+	if err := s.note(ctx, gate, "gate_created", fmt.Sprintf("Gate %s opened: %s", gate.DisplayID, gate.Title), "", actor, nil); err != nil {
+		return nil, err
+	}
+	return s.Detail(ctx, gate)
+}
+
+// AddItem adds an open item to the checklist of an open or rejected gate.
+// Any agent may: an item says what a ticket found that the gate must not
+// pass without.
+func (s *GateService) AddItem(ctx context.Context, gate *models.Gate, req models.AddGateItemRequest, actor string) (*models.GateItem, error) {
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		return nil, &InvalidFieldError{Field: "text", Message: "an item needs a text: what has to be true, done or decided"}
+	}
+	if len(actor) > maxLaneName {
+		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	}
+	item := &models.GateItem{Text: text, Kind: req.Kind, CreatedBy: actor}
+	if strings.TrimSpace(req.SourceTicket) != "" {
+		ticket, err := s.lanes.ticketRef(ctx, gate.ProjectID, "source_ticket", req.SourceTicket)
+		if err != nil {
+			return nil, err
+		}
+		item.SourceTicketID = &ticket.ID
+	}
+
+	err := s.gates.AddItem(ctx, gate.ProjectID, gate.ID, item)
+	switch {
+	case errors.Is(err, repository.ErrGateNotEditable):
+		return nil, notEditable(s.current(ctx, gate), "takes no new item")
+	case errors.Is(err, repository.ErrGateItemSourceTicket):
+		return nil, &InvalidFieldError{Field: "source_ticket", Message: "no ticket " + strings.TrimSpace(req.SourceTicket)}
+	case err != nil:
+		return nil, err
+	}
+
+	fields := map[string]any{"item_id": item.ID.String(), "kind": string(item.Kind)}
+	if item.SourceTicketDisplayID != "" {
+		fields["ticket"] = item.SourceTicketDisplayID
+	}
+	message := fmt.Sprintf("Gate %s: item added (%s): %s", gate.DisplayID, item.Kind, item.Text)
+	if err := s.note(ctx, gate, "gate_item_added", message, "", actor, fields); err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+// current reads the gate again, for a refusal that names the status a racing
+// request left it in. The gate as the caller had it is the fallback.
+func (s *GateService) current(ctx context.Context, gate *models.Gate) *models.Gate {
+	if now, err := s.gates.GetByID(ctx, gate.ProjectID, gate.ID); err == nil {
+		return now
+	}
+	return gate
+}
+
+// UpdateItem changes a checklist item: marks it done, waives it with a note,
+// reopens it, or corrects its text or kind. An item of a submitted or
+// approved gate does not change.
+func (s *GateService) UpdateItem(ctx context.Context, projectID, itemID uuid.UUID, req models.UpdateGateItemRequest, actor string) (*models.GateItem, error) {
+	item, err := s.gates.GetItem(ctx, projectID, itemID)
+	if err != nil {
+		return nil, err
+	}
+	gate, err := s.gates.GetByID(ctx, projectID, item.GateID)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.State == nil && req.Text == nil && req.Kind == nil {
+		return nil, fmt.Errorf("nothing to change: send state (done, waived or open), text or kind")
+	}
+	update := repository.GateItemUpdate{State: req.State, Kind: req.Kind, ResolvedBy: actor}
+	if req.Text != nil {
+		text := strings.TrimSpace(*req.Text)
+		if text == "" {
+			return nil, &InvalidFieldError{Field: "text", Message: "an item needs a text"}
+		}
+		update.Text = &text
+	}
+	note := strings.TrimSpace(req.WaiveNote)
+	waiving := req.State != nil && *req.State == models.GateItemStateWaived
+	switch {
+	case waiving && note == "":
+		return nil, &InvalidFieldError{Field: "waive_note", Message: "a waived item needs a note: say why the gate may pass without it"}
+	case !waiving && note != "":
+		return nil, &InvalidFieldError{Field: "waive_note", Message: "a note goes with state waived, and this request does not waive the item"}
+	}
+	update.WaiveNote = note
+	if len(actor) > maxLaneName {
+		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	}
+
+	updated, err := s.gates.UpdateItem(ctx, projectID, itemID, update)
+	switch {
+	case errors.Is(err, repository.ErrGateNotEditable):
+		return nil, notEditable(s.current(ctx, gate), "its items do not change")
+	case errors.Is(err, repository.ErrWaiveNoteRequired):
+		return nil, &InvalidFieldError{Field: "waive_note", Message: "a waived item needs a note: say why the gate may pass without it"}
+	case err != nil:
+		return nil, err
+	}
+
+	// The log keeps the changes a reader of the lane has to know about: an
+	// item the gate passed without, and one that was resolved and is open
+	// again. Done is on the item itself.
+	fields := map[string]any{"item_id": updated.ID.String(), "kind": string(updated.Kind)}
+	switch {
+	case waiving:
+		err = s.note(ctx, gate, "gate_item_waived", fmt.Sprintf("Gate %s: item waived: %s", gate.DisplayID, updated.Text), note, actor, fields)
+	case req.State != nil && *req.State == models.GateItemStateOpen && item.State != models.GateItemStateOpen:
+		fields["from"] = string(item.State)
+		err = s.note(ctx, gate, "gate_item_reopened", fmt.Sprintf("Gate %s: item reopened (was %s): %s", gate.DisplayID, item.State, updated.Text), "", actor, fields)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+// openItems lists the gate's items that are neither done nor waived, each
+// with its place in the checklist and its id.
+func (s *GateService) openItems(ctx context.Context, gate *models.Gate) ([]string, error) {
+	items, err := s.gates.ListItems(ctx, gate.ID)
+	if err != nil {
+		return nil, err
+	}
+	var open []string
+	for i, item := range items {
+		if item.State == models.GateItemStateOpen {
+			open = append(open, fmt.Sprintf("%d. %q (%s, id %s)", i+1, item.Text, item.Kind, item.ID))
+		}
+	}
+	return open, nil
+}
+
+func itemsOpenError(gate *models.Gate, open []string) error {
+	noun := "items"
+	if len(open) == 1 {
+		noun = "item"
+	}
+	return fmt.Errorf("gate %s has %d open %s: %s; mark each done or waive it with a note (PATCH /gate-items/{id}) before submitting",
+		gate.DisplayID, len(open), noun, strings.Join(open, "; "))
+}
+
+// unfinished lists what in the gate's lane is still going on: the waves that
+// are neither closed nor cancelled, and the agent runs that have not ended.
+// Approving a gate closes its lane, and a lane does not close over either.
+func (s *GateService) unfinished(ctx context.Context, gate *models.Gate) ([]string, error) {
+	waves, err := s.waves.ListByLane(ctx, gate.LaneID)
+	if err != nil {
+		return nil, err
+	}
+	var open []string
+	for _, w := range waves {
+		if !w.Status.IsClosed() {
+			open = append(open, fmt.Sprintf("wave %s (%s)", w.DisplayID, w.Status))
+		}
+	}
+	runs, err := s.runs.ListRunningInLanes(ctx, gate.ProjectID, []uuid.UUID{gate.LaneID})
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		name := fmt.Sprintf("run %s (%s", run.ID, run.Role)
+		if run.TicketDisplayID != "" {
+			name += ", " + run.TicketDisplayID
+		}
+		open = append(open, name+", running)")
+	}
+	return open, nil
+}
+
+// Submit asks the owner to decide. The gate needs evidence, a checklist with
+// no open item, and a lane with nothing left running: approving closes the
+// lane, so the owner is not asked while a wave is open or a run has not
+// ended. The lane moves to at_gate.
+func (s *GateService) Submit(ctx context.Context, gate *models.Gate, req models.SubmitGateRequest, actor string) (*models.GateDetail, error) {
+	evidence := strings.TrimSpace(req.Evidence)
+	if evidence == "" {
+		return nil, &InvalidFieldError{Field: "evidence", Message: "a gate is submitted with evidence: Markdown that says what the owner should look at to decide"}
+	}
+	if len(actor) > maxLaneName {
+		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	}
+	if !gate.Status.Editable() {
+		return nil, notEditable(gate, "cannot be submitted")
+	}
+	open, err := s.openItems(ctx, gate)
+	if err != nil {
+		return nil, err
+	}
+	if len(open) > 0 {
+		return nil, itemsOpenError(gate, open)
+	}
+	unfinished, err := s.unfinished(ctx, gate)
+	if err != nil {
+		return nil, err
+	}
+	if len(unfinished) > 0 {
+		return nil, fmt.Errorf("gate %s cannot be submitted while lane %s has unfinished work: %s; approving the gate closes the lane, "+
+			"so close or cancel each wave and end each run first", gate.DisplayID, gate.LaneDisplayID, strings.Join(unfinished, ", "))
+	}
+
+	_, err = s.gates.Submit(ctx, gate.ProjectID, gate.ID, evidence, actor)
+	switch {
+	case errors.Is(err, repository.ErrGateNotEditable):
+		return nil, notEditable(s.current(ctx, gate), "cannot be submitted")
+	case errors.Is(err, repository.ErrGateItemsOpen):
+		// An item was added while this request was being handled.
+		if open, err = s.openItems(ctx, gate); err != nil {
+			return nil, err
+		}
+		return nil, itemsOpenError(gate, open)
+	case errors.Is(err, repository.ErrLaneNotActive):
+		return nil, fmt.Errorf("gate %s cannot be submitted: its lane %s is not active; a gate is submitted from an active lane (start a planned lane with POST /lanes/{id}/transition)",
+			gate.DisplayID, gate.LaneDisplayID)
+	case err != nil:
+		return nil, err
+	}
+	return s.read(ctx, gate.ProjectID, gate.ID)
+}
+
+// notSubmitted words the refusal of a decision or a withdrawal of a gate
+// that is not with the owner.
+func notSubmitted(gate *models.Gate, what string) error {
+	return &GateStateError{Refusal: GateRefusalNotSubmitted,
+		Message: fmt.Sprintf("gate %s is %s: only a submitted gate is %s", gate.DisplayID, gate.Status, what)}
+}
+
+// Withdraw takes a submission back before the owner has decided, so that the
+// checklist or the evidence can be changed. The gate returns to open, or to
+// rejected if it was rejected before, and the lane to active.
+func (s *GateService) Withdraw(ctx context.Context, gate *models.Gate, req models.WithdrawGateRequest, actor string) (*models.GateDetail, error) {
+	if len(actor) > maxLaneName {
+		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	}
+	_, err := s.gates.Withdraw(ctx, gate.ProjectID, gate.ID, actor, strings.TrimSpace(req.Reason))
+	switch {
+	case errors.Is(err, repository.ErrGateNotSubmitted):
+		return nil, notSubmitted(s.current(ctx, gate), "withdrawn")
+	case err != nil:
+		return nil, err
+	}
+	return s.read(ctx, gate.ProjectID, gate.ID)
+}
+
+// Decide records the owner's decision on a submitted gate. The caller must
+// already have established that the request carries an owner key; decidedBy
+// is that key.
+//
+// Approving closes the gate's lane, and is refused while the lane has work
+// that started after the gate was submitted. Rejecting returns the lane to
+// active and needs notes: they are what the coordinator reads to know what
+// to change, and the reason of the lane log entry.
+func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.DecideGateRequest, decidedBy string) (*models.GateDetail, error) {
+	approve := req.Decision == models.GateDecisionApprove
+	notes := strings.TrimSpace(req.Notes)
+	switch {
+	case req.Decision == "":
+		return nil, &InvalidFieldError{Field: "decision", Message: models.EnumMessage(req.Decision, "")}
+	case !approve && notes == "":
+		return nil, &InvalidFieldError{Field: "notes", Message: "a rejection needs notes: say what has to change before the gate is submitted again"}
+	case gate.Status != models.GateStatusSubmitted:
+		return nil, notSubmitted(gate, "decided")
+	}
+	if approve {
+		unfinished, err := s.unfinished(ctx, gate)
+		if err != nil {
+			return nil, err
+		}
+		if len(unfinished) > 0 {
+			return nil, fmt.Errorf("gate %s cannot be approved while lane %s has unfinished work: %s; approving closes the lane. "+
+				"Reject the gate with notes, or have the coordinator finish that work", gate.DisplayID, gate.LaneDisplayID, strings.Join(unfinished, ", "))
+		}
+	}
+
+	_, err := s.gates.Decide(ctx, gate.ProjectID, gate.ID, approve, decidedBy, notes)
+	switch {
+	case errors.Is(err, repository.ErrGateNotSubmitted):
+		return nil, notSubmitted(s.current(ctx, gate), "decided")
+	case errors.Is(err, repository.ErrLaneNotAtGate):
+		return nil, fmt.Errorf("gate %s cannot be decided: its lane %s is not at its gate", gate.DisplayID, gate.LaneDisplayID)
+	case err != nil:
+		return nil, err
+	}
+	return s.read(ctx, gate.ProjectID, gate.ID)
+}

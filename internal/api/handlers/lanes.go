@@ -125,7 +125,7 @@ func (h *LaneHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// "spec_id": null takes the lane out of its spec; leaving spec_id out
-	// leaves the spec alone. The decoded request cannot tell the two apart,
+	// leaves the spec alone. The same goes for requires_gate_id. The decoded request cannot tell the two apart,
 	// so the fields the body carried are read as well.
 	var req models.UpdateLaneRequest
 	sent, ok := decodeBodyFields(w, r, &req, map[string]string{
@@ -137,6 +137,9 @@ func (h *LaneHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if raw, carried := sent["spec_id"]; carried && string(raw) == "null" {
 		req.DetachSpec = true
+	}
+	if raw, carried := sent[requiresGateField]; carried && string(raw) == "null" {
+		req.ClearRequiredGate = true
 	}
 
 	lane := h.lane(w, r, project)
