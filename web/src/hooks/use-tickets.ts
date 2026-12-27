@@ -91,3 +91,29 @@ export function useDeleteTicket() {
       qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
   });
 }
+
+// Adds (add: true) or removes a dependency between ticketId and other, which
+// is a display id or a UUID.
+export function useChangeDependency() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      slug,
+      ticketId,
+      direction,
+      other,
+      add,
+    }: {
+      slug: string;
+      ticketId: string;
+      direction: "blocked_by" | "blocks";
+      other: string;
+      add: boolean;
+    }) =>
+      add
+        ? tickets.addDependency(slug, ticketId, direction, other)
+        : tickets.removeDependency(slug, ticketId, direction, other),
+    onSuccess: (_d, vars) =>
+      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+  });
+}

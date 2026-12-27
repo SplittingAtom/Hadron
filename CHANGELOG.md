@@ -8,6 +8,34 @@ changes in a release is its merged pull requests.
 Earlier v0.2 changes are described in the merged pull requests; this section starts with the
 change below.
 
+### Added
+
+- **Dependencies can be added and removed after a ticket is created** (HDN-70, requirement R5).
+  `POST` and `DELETE /projects/{slug}/tickets/{id}/dependencies` take
+  `{"blocked_by": [...], "blocks": [...]}`, display ids or UUIDs; `DELETE` also takes them as
+  query parameters. A ticket read by id carries `dependencies`, which describes both
+  directions with display id, title, status and whether the dependency still blocks.
+  `blocks` and `blocked_by` are unchanged. `hadron block` and `hadron unblock` do the same.
+- **A done or cancelled ticket can be reopened, with an owner key only** (HDN-57, requirement
+  R12). `POST /projects/{slug}/tickets/{id}/reopen` with `{"reason": "..."}` returns it to
+  `ready`; the reason is required. An agent key and a request with no key, the web UI
+  included, get 403 `OWNER_KEY_REQUIRED`. `transition` and `PATCH` still do not reopen.
+  - The reopen clears `closed_at`, `closed_by`, `completed_at`, `assigned_to` and
+    `agent_provider`, and writes a `reopened` log entry holding the reason and the values it
+    cleared. Completion evidence, criteria results, cost and notes are kept.
+  - `hadron reopen <id> --reason="..."` does the same; `HADRON_API_KEY` must be an owner key.
+
+### Changed
+
+- **A ticket with an unfinished blocker cannot be moved to `in_progress`** (HDN-70).
+  `POST /tickets/{id}/transition` now refuses it, as `claim` already did, so the board does
+  too. Moves between `backlog`, `ready` and `assigned` are not affected.
+- **The refusal for a blocked ticket has the error code `BLOCKED`**, from `claim` and from
+  `transition`. `claim` answered `BAD_REQUEST` before; the status (400) and the message, which
+  names the blockers, are the same.
+- **`POST /tickets` refuses a new ticket that would close a dependency cycle** through
+  existing tickets (400, naming `blocks[i]`).
+
 ### Removed
 
 - **Ticket fields `review_status`, `tests_passed` and `git_issue_url`** (HDN-61, requirement F7
@@ -24,14 +52,3 @@ change below.
     type. Rolling it back puts them back empty. `hadron project import` still accepts an
     export from an older schema and reports the three columns as not imported.
   - A review's verdict is to be recorded by the `review` event, which arrives later in v0.2.
-
-### Added: owner-only reopen
-
-- **A done or cancelled ticket can be reopened, with an owner key only** (HDN-57, requirement
-  R12). `POST /projects/{slug}/tickets/{id}/reopen` with `{"reason": "..."}` returns it to
-  `ready`; the reason is required. An agent key and a request with no key, the web UI
-  included, get 403 `OWNER_KEY_REQUIRED`. `transition` and `PATCH` still do not reopen.
-  - The reopen clears `closed_at`, `closed_by`, `completed_at`, `assigned_to` and
-    `agent_provider`, and writes a `reopened` log entry holding the reason and the values it
-    cleared. Completion evidence, criteria results, cost and notes are kept.
-  - `hadron reopen <id> --reason="..."` does the same; `HADRON_API_KEY` must be an owner key.

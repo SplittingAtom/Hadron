@@ -289,3 +289,26 @@ func TestReopenRefusals(t *testing.T) {
 		r.reopen("00000000-0000-4000-8000-000000000000", r.owner, map[string]any{"reason": "x"}).expectStatus(t, http.StatusNotFound)
 	})
 }
+
+// TestBulkTransitionDoesNotReopen: the bulk transition applies the single
+// transition's rules, so it is no way around the reopen endpoint, for an
+// owner key as little as for an agent key.
+func TestBulkTransitionDoesNotReopen(t *testing.T) {
+	r := newReopening(t)
+	done := r.ticketIn(t, "done")
+
+	for name, key := range map[string]string{"agent key": r.project.APIKey, "owner key": r.owner} {
+		var out struct {
+			Succeeded int `json:"succeeded"`
+			Failed    int `json:"failed"`
+		}
+		r.ts.do(http.MethodPost, r.base+"/bulk/transition", key, map[string]any{"tickets": []string{done}, "status": "ready"}).
+			expectStatus(t, http.StatusOK).decodeData(t, &out)
+		if out.Succeeded != 0 || out.Failed != 1 {
+			t.Errorf("%s: bulk transition of a done ticket to ready: %+v, want it refused", name, out)
+		}
+		if got := r.read(t, done); got.Status != "done" {
+			t.Errorf("%s: the ticket is %s after the refused bulk transition", name, got.Status)
+		}
+	}
+}
