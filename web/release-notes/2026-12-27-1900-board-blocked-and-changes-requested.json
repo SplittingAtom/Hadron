@@ -1,0 +1,6 @@
+{
+  "title": "Board shows Blocked and Changes requested; Done shows the last 14 days",
+  "summary": "The board has columns for blocked and changes-requested tickets and scrolls sideways. Done lists tickets closed in the last 14 days and links to the older ones on the dashboard. A refused drag now says why.",
+  "area": "Board",
+  "icon": "board"
+}
