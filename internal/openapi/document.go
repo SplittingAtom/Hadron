@@ -145,7 +145,9 @@ type Operation struct {
 	Query       []Param
 	Headers     []Param
 	// Body is the struct the request body is decoded into, or nil.
-	Body reflect.Type
+	// OptionalBody says the request may come without one.
+	Body         reflect.Type
+	OptionalBody bool
 	// Success is the status of a successful call. AlsoSuccess are further
 	// success statuses with the same body.
 	Success     int
@@ -180,6 +182,8 @@ type Config struct {
 	ErrorCodes []ErrorCode
 	// PathParams describes path parameters by name.
 	PathParams map[string]string
+	// Custom is handed to the reflector: see Reflector.Custom.
+	Custom map[reflect.Type]func(fields *Schema) *Schema
 }
 
 const errorResponse = "Error"
@@ -195,6 +199,7 @@ func TypeOf[T any]() reflect.Type {
 // ask what it could not represent.
 func Build(cfg Config, operations []Operation) (*Document, *Reflector) {
 	r := NewReflector()
+	r.Custom = cfg.Custom
 	doc := &Document{
 		OpenAPI: Version,
 		Info:    Info{Title: cfg.Title, Description: cfg.Description, Version: cfg.Version, Commit: cfg.Commit},
@@ -256,7 +261,7 @@ func Build(cfg Config, operations []Operation) (*Document, *Reflector) {
 
 		if op.Body != nil {
 			object.RequestBody = &RequestBody{
-				Required: true,
+				Required: !op.OptionalBody,
 				Content:  map[string]*MediaType{"application/json": {Schema: r.Request(op.Body)}},
 			}
 		}

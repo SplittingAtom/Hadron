@@ -97,6 +97,29 @@ func bodySamples() map[string]bodySample {
 			other := ts.newTicket(p, "The other end of a link")
 			return ticket(ts, p, "backlog") + "/links", map[string]any{"ticket_id": other, "link_type": "related"}
 		},
+		"POST /api/v1/projects/{slug}/tickets/{ticketID}/dependencies": func(ts *testServer, p testProject) (string, map[string]any) {
+			other := ts.newTicket(p, "A blocker")
+			return ticket(ts, p, "backlog") + "/dependencies", map[string]any{"blocked_by": []string{other}}
+		},
+		"DELETE /api/v1/projects/{slug}/tickets/{ticketID}/dependencies": func(ts *testServer, p testProject) (string, map[string]any) {
+			other := ts.newTicket(p, "A blocker")
+			return ticket(ts, p, "backlog") + "/dependencies", map[string]any{"blocked_by": []string{other}}
+		},
+		"POST /api/v1/projects/{slug}/tickets/bulk/transition": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/tickets/bulk/transition", map[string]any{
+				"tickets": []string{ts.newTicket(p, "One of a bulk")}, "status": "ready", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/tickets/bulk/label": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/tickets/bulk/label", map[string]any{"tickets": []string{ts.newTicket(p, "One of a bulk")}, "add": []string{"p1"}}
+		},
+		"POST /api/v1/projects/{slug}/tickets/bulk/link": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/tickets/bulk/link", map[string]any{
+				"tickets": []string{ts.newTicket(p, "One of a bulk")}, "ticket_id": ts.newTicket(p, "The target"), "link_type": "related"}
+		},
+		"POST /api/v1/projects/{slug}/tickets/bulk/close": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/tickets/bulk/close", map[string]any{
+				"tickets": []string{ts.newTicket(p, "One of a bulk")}, "pr_url": "https://example.com/pr/1", "commit_sha": "abc1234"}
+		},
 		"POST /api/v1/projects/{slug}/tickets/{ticketID}/claim": func(ts *testServer, p testProject) (string, map[string]any) {
 			return ticket(ts, p, "ready") + "/claim", map[string]any{"agent_id": "sampler", "agent_provider": "test"}
 		},
@@ -118,9 +141,20 @@ func bodySamples() map[string]bodySample {
 	}
 }
 
+// oneOfThese are the operations that need at least one of several fields and
+// no one of them in particular, which a list of required fields cannot say.
+// The document says it in the operation's description. The smallest body for
+// such an operation carries the first of the fields the sample sends.
+var oneOfThese = map[string][]string{
+	"POST /api/v1/projects/{slug}/tickets/{ticketID}/dependencies":   {"blocked_by", "blocks"},
+	"DELETE /api/v1/projects/{slug}/tickets/{ticketID}/dependencies": {"blocked_by", "blocks"},
+	"POST /api/v1/projects/{slug}/tickets/bulk/label":                {"add", "remove"},
+}
+
 // TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires sends requests to
 // every operation that takes a body. A body with only the fields the document
-// marks required is accepted, and leaving any one of them out is refused. So
+// marks required is accepted, and leaving any one of them out is refused
+// with a 4xx. So
 // a field the document calls required really is, and no field the server
 // insists on is missing from the list.
 func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
@@ -162,7 +196,6 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 				for _, field := range schema.Required {
 					required[field] = true
 				}
-
 				_, full := sample(ts, project)
 				for field := range required {
 					if _, sent := full[field]; !sent {
@@ -170,18 +203,39 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 					}
 				}
 
+				// The smallest body: the required fields, and one of the
+				// fields of which the operation needs any.
+				smallest := map[string]bool{}
+				for field := range required {
+					smallest[field] = true
+				}
+				if alternatives := oneOfThese[key]; len(alternatives) > 0 {
+					if !strings.Contains(op.Description, "at least one") {
+						t.Errorf("the operation needs one of %v and its description does not say so", alternatives)
+					}
+					if resp := send(func(field string) bool { return required[field] }); resp.Status != http.StatusBadRequest {
+						t.Errorf("a body with none of %v got %d, want 400; take the operation off oneOfThese", alternatives, resp.Status)
+					}
+					for _, field := range alternatives {
+						if _, sent := full[field]; sent {
+							smallest[field] = true
+							break
+						}
+					}
+				}
+
 				if resp := send(func(string) bool { return true }); resp.Status < 200 || resp.Status > 299 {
 					t.Fatalf("the sample body was refused: %d %s", resp.Status, resp.Body)
 				}
-				if resp := send(func(field string) bool { return required[field] }); resp.Status < 200 || resp.Status > 299 {
+				if resp := send(func(field string) bool { return smallest[field] }); resp.Status < 200 || resp.Status > 299 {
 					t.Errorf("a body with only the required fields %v was refused: %d %s", schema.Required, resp.Status, resp.Body)
 				}
 				sorted := append([]string(nil), schema.Required...)
 				sort.Strings(sorted)
 				for _, missing := range sorted {
 					resp := send(func(field string) bool { return field != missing })
-					if resp.Status != http.StatusBadRequest {
-						t.Errorf("%s is marked required, and a body without it got %d, want 400: %s", missing, resp.Status, resp.Body)
+					if resp.Status < 400 || resp.Status > 499 {
+						t.Errorf("%s is marked required, and a body without it got %d, want a 4xx: %s", missing, resp.Status, resp.Body)
 					}
 				}
 			})

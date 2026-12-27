@@ -31,6 +31,7 @@ type Schema struct {
 	Enum                 []string           `json:"enum,omitempty"`
 	Nullable             bool               `json:"nullable,omitempty"`
 	AllOf                []*Schema          `json:"allOf,omitempty"`
+	OneOf                []*Schema          `json:"oneOf,omitempty"`
 	Properties           map[string]*Schema `json:"properties,omitempty"`
 	Required             []string           `json:"required,omitempty"`
 	Items                *Schema            `json:"items,omitempty"`
@@ -46,10 +47,12 @@ type Enumerated interface {
 const schemaRefPrefix = "#/components/schemas/"
 
 var (
-	timeType       = reflect.TypeOf(time.Time{})
-	uuidType       = reflect.TypeOf(uuid.UUID{})
-	rawMessageType = reflect.TypeOf(json.RawMessage{})
-	enumeratedType = reflect.TypeOf((*Enumerated)(nil)).Elem()
+	timeType        = reflect.TypeOf(time.Time{})
+	uuidType        = reflect.TypeOf(uuid.UUID{})
+	rawMessageType  = reflect.TypeOf(json.RawMessage{})
+	enumeratedType  = reflect.TypeOf((*Enumerated)(nil)).Elem()
+	marshalerType   = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	unmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
 )
 
 // Reflector turns Go types into schemas. Every named struct and every enum
@@ -63,10 +66,17 @@ var (
 //
 //	Title string `json:"title" openapi:"required"`
 //
-// A `doc` tag becomes the field's description.
+// On an embedded struct, `openapi:"optional"` says that none of the fields it
+// brings is required here, whatever their own tags say. A `doc` tag becomes
+// the field's description.
 type Reflector struct {
 	schemas map[string]*Schema
 	owners  map[string]reflect.Type
+	// Custom gives the schema of a struct that reads or writes its own JSON
+	// (it has an UnmarshalJSON or a MarshalJSON), which reflection cannot
+	// see into. The function is handed the schema of the struct's fields and
+	// returns the schema of what the type really accepts.
+	Custom map[reflect.Type]func(fields *Schema) *Schema
 	// Problems are things the reflector could not represent faithfully. The
 	// document is still built; a test fails when there are any.
 	Problems []string
@@ -176,6 +186,14 @@ func (r *Reflector) structSchema(t reflect.Type, input bool) *Schema {
 		// itself ends in a reference.
 		r.schemas[name] = object
 		r.fill(object, t, input)
+		ownJSON := t.Implements(marshalerType) || reflect.PointerTo(t).Implements(marshalerType) ||
+			reflect.PointerTo(t).Implements(unmarshalerType)
+		switch custom := r.Custom[t]; {
+		case custom != nil:
+			r.schemas[name] = custom(object)
+		case ownJSON:
+			r.problem("%s reads or writes its own JSON, so its fields are not its schema; give it one in Custom", t)
+		}
 	}
 	return &Schema{Ref: schemaRefPrefix + name}
 }
@@ -199,14 +217,16 @@ func (r *Reflector) claim(name string, t reflect.Type) bool {
 func (r *Reflector) fill(object *Schema, t reflect.Type, input bool) {
 	object.Properties = map[string]*Schema{}
 	required := map[string]bool{}
-	r.collect(object.Properties, required, t, input)
+	r.collect(object.Properties, required, t, input, false)
 	for name := range required {
 		object.Required = append(object.Required, name)
 	}
 	sort.Strings(object.Required)
 }
 
-func (r *Reflector) collect(properties map[string]*Schema, required map[string]bool, t reflect.Type, input bool) {
+// collect reads the fields of t. With optional set, t is embedded in a struct
+// that says its fields are not required there.
+func (r *Reflector) collect(properties map[string]*Schema, required map[string]bool, t reflect.Type, input, optional bool) {
 	// Embedded structs first, so that a field of the embedding struct with
 	// the same name wins, as it does in encoding/json.
 	for pass := 0; pass < 2; pass++ {
@@ -219,7 +239,8 @@ func (r *Reflector) collect(properties map[string]*Schema, required map[string]b
 				continue
 			}
 			if embedded {
-				r.collect(properties, required, indirect(field.Type), input)
+				r.collect(properties, required, indirect(field.Type), input,
+					optional || hasOption(field.Tag.Get("openapi"), "optional"))
 				continue
 			}
 			if !field.IsExported() || name == "-" {
@@ -243,7 +264,7 @@ func (r *Reflector) collect(properties map[string]*Schema, required map[string]b
 			}
 			properties[name] = decorate(schema, nullable, field.Tag.Get("doc"))
 			delete(required, name)
-			if isRequired {
+			if isRequired && !optional {
 				required[name] = true
 			}
 		}

@@ -534,3 +534,94 @@ func TestCheck(t *testing.T) {
 		t.Errorf("a document with nothing in it: %v", problems)
 	}
 }
+
+// entry reads its own JSON: a name alone, or an object.
+type entry struct {
+	Name string `json:"name" openapi:"required"`
+	evidence
+}
+
+func (e *entry) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &e.Name)
+}
+
+type evidence struct {
+	Summary string `json:"summary" openapi:"required"`
+	Commit  string `json:"commit,omitempty"`
+}
+
+type batchRequest struct {
+	Entries  []entry `json:"entries" openapi:"required"`
+	evidence `openapi:"optional"`
+}
+
+func TestReflectorCustomAndOptionalEmbed(t *testing.T) {
+	// Without a schema of its own, a type with its own JSON is reported.
+	plain := NewReflector()
+	plain.Request(TypeOf[batchRequest]())
+	if len(plain.Problems) != 1 || !strings.Contains(plain.Problems[0], "openapi.entry reads or writes its own JSON") {
+		t.Errorf("problems = %v", plain.Problems)
+	}
+
+	r := NewReflector()
+	r.Custom = map[reflect.Type]func(*Schema) *Schema{
+		TypeOf[entry](): func(fields *Schema) *Schema {
+			return &Schema{OneOf: []*Schema{{Type: "string"}, fields}}
+		},
+	}
+	r.Request(TypeOf[batchRequest]())
+	if len(r.Problems) != 0 {
+		t.Fatalf("problems = %v", r.Problems)
+	}
+
+	batch := r.Schemas()["OpenapibatchRequest"]
+	// summary is required where evidence is defined, and not where it is
+	// embedded as optional.
+	if strings.Join(batch.Required, ",") != "entries" || batch.Properties["summary"] == nil || batch.Properties["commit"] == nil {
+		t.Errorf("batch = %+v", batch)
+	}
+	custom := r.Schemas()["OpenapientryInput"]
+	if len(custom.OneOf) != 2 || custom.OneOf[0].Type != "string" || strings.Join(custom.OneOf[1].Required, ",") != "name,summary" {
+		t.Errorf("entry = %+v", custom)
+	}
+
+	doc := &Document{Components: Components{Schemas: r.Schemas()}}
+	schema := &Schema{Ref: "#/components/schemas/OpenapibatchRequest"}
+	for name, c := range map[string]struct {
+		entries any
+		ok      bool
+	}{
+		"a name":          {[]any{"one"}, true},
+		"an object":       {[]any{map[string]any{"name": "one", "summary": "s"}}, true},
+		"both":            {[]any{"one", map[string]any{"name": "two", "summary": "s", "commit": "abc"}}, true},
+		"a number":        {[]any{1.0}, false},
+		"a partial entry": {[]any{map[string]any{"name": "one"}}, false},
+		"null":            {[]any{nil}, false},
+	} {
+		problems := doc.Conforms(schema, map[string]any{"entries": c.entries})
+		if (len(problems) == 0) != c.ok {
+			t.Errorf("%s: problems = %v, want ok = %v", name, problems, c.ok)
+		}
+	}
+}
+
+func TestBuildOptionalBodyAndCustom(t *testing.T) {
+	cfg := testConfig()
+	cfg.Custom = map[reflect.Type]func(*Schema) *Schema{
+		TypeOf[entry](): func(fields *Schema) *Schema { return &Schema{OneOf: []*Schema{{Type: "string"}, fields}} },
+	}
+	doc, r := Build(cfg, []Operation{
+		{Method: "DELETE", Path: "/api/v1/batch", Access: AccessWrite, Body: TypeOf[batchRequest](), OptionalBody: true, Success: 200, Data: TypeOf[part]()},
+		{Method: "POST", Path: "/api/v1/batch", Access: AccessWrite, Body: TypeOf[batchRequest](), Success: 200, Data: TypeOf[part]()},
+	})
+	if len(r.Problems) != 0 {
+		t.Fatalf("problems = %v", r.Problems)
+	}
+	if doc.Paths["/api/v1/batch"]["delete"].RequestBody.Required || !doc.Paths["/api/v1/batch"]["post"].RequestBody.Required {
+		t.Error("an optional body is required, or a required one optional")
+	}
+	raw, _ := json.Marshal(doc)
+	if problems := Check(raw); len(problems) != 0 {
+		t.Errorf("not valid:\n%s", strings.Join(problems, "\n"))
+	}
+}

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const closeUsage = "usage: hadron close <ticket-id> [--pr <number|url>]"
+const closeUsage = "usage: hadron close <ticket-id>... [--pr <number|url>]"
 
 // closeTicket is the part of a ticket that `hadron close` reads.
 type closeTicket struct {
@@ -20,7 +20,35 @@ type closeTicket struct {
 	PullRequestURL string `json:"pull_request_url"`
 }
 
-// cmdClose closes a ticket from its merged pull request: it completes the
+// cmdClose closes one or more tickets, each from its merged pull request.
+//
+// With several tickets each is closed on its own, under every check a single
+// close makes: with --pr, the one pull request must name each ticket it
+// closes. A ticket that is refused does not stop the others; it is reported,
+// and the command fails once all have been tried.
+func cmdClose(c *Client, base string, args []string, prs prReader, out io.Writer) error {
+	tickets, prRef, err := parseCloseArgs(args)
+	if err != nil {
+		return err
+	}
+	if len(tickets) == 1 {
+		return closeOne(c, base, tickets[0], prRef, prs, out)
+	}
+
+	failed := 0
+	for _, ticket := range tickets {
+		if err := closeOne(c, base, ticket, prRef, prs, out); err != nil {
+			failed++
+			fmt.Fprintf(out, "%s not closed: %v\n", ticket, err)
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d tickets were not closed", failed, len(tickets))
+	}
+	return nil
+}
+
+// closeOne closes a ticket from its merged pull request: it completes the
 // ticket with the merge commit and the pull request URL as evidence, moves it
 // to done and logs the close.
 //
@@ -29,12 +57,7 @@ type closeTicket struct {
 // nothing. The writes that follow are separate API calls. If one fails after
 // an earlier one succeeded the ticket is left in review, and running the
 // command again finishes the close.
-func cmdClose(c *Client, base string, args []string, prs prReader, out io.Writer) error {
-	ticketRef, prRef, err := parseCloseArgs(args)
-	if err != nil {
-		return err
-	}
-
+func closeOne(c *Client, base, ticketRef, prRef string, prs prReader, out io.Writer) error {
 	data, err := c.Get(base + "/tickets/" + ticketRef)
 	if err != nil {
 		return err
@@ -120,35 +143,38 @@ func cmdClose(c *Client, base string, args []string, prs prReader, out io.Writer
 	return nil
 }
 
-// parseCloseArgs reads `<ticket> [--pr <n>]`. The flag is accepted as
-// `--pr <n>` and `--pr=<n>`, before or after the ticket.
-func parseCloseArgs(args []string) (ticket, pr string, err error) {
+// parseCloseArgs reads `<ticket>... [--pr <n>]`. The flag is accepted as
+// `--pr <n>` and `--pr=<n>`, before, between or after the tickets. A ticket
+// named twice is closed once.
+func parseCloseArgs(args []string) (tickets []string, pr string, err error) {
+	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--pr":
 			i++
 			if i >= len(args) || args[i] == "" {
-				return "", "", errors.New(closeUsage)
+				return nil, "", errors.New(closeUsage)
 			}
 			pr = args[i]
 		case strings.HasPrefix(arg, "--pr="):
 			pr = strings.TrimPrefix(arg, "--pr=")
 			if pr == "" {
-				return "", "", errors.New(closeUsage)
+				return nil, "", errors.New(closeUsage)
 			}
 		case strings.HasPrefix(arg, "-"):
-			return "", "", fmt.Errorf("unknown flag %s; %s", arg, closeUsage)
-		case ticket == "":
-			ticket = arg
-		default:
-			return "", "", errors.New(closeUsage)
+			return nil, "", fmt.Errorf("unknown flag %s; %s", arg, closeUsage)
+		case arg == "":
+			return nil, "", errors.New(closeUsage)
+		case !seen[strings.ToUpper(arg)]:
+			seen[strings.ToUpper(arg)] = true
+			tickets = append(tickets, arg)
 		}
 	}
-	if ticket == "" {
-		return "", "", errors.New(closeUsage)
+	if len(tickets) == 0 {
+		return nil, "", errors.New(closeUsage)
 	}
-	return ticket, pr, nil
+	return tickets, pr, nil
 }
 
 // namesTicket reports whether text holds the ticket's display id as a whole

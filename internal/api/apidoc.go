@@ -46,7 +46,9 @@ type routeDoc struct {
 	Summary     string
 	Description string
 	// Body is the struct the handler decodes the request body into.
-	Body reflect.Type
+	// OptionalBody says the handler also accepts a request without one.
+	Body         reflect.Type
+	OptionalBody bool
 	// Data is what the handler writes under "data". With Page it is one item
 	// of a paginated list. A route with neither Data nor Media answers 204.
 	Data reflect.Type
@@ -71,6 +73,8 @@ var (
 	formatQuery   = openapi.Param{Name: "format", Enum: []string{"json"}, Description: "json returns the document in the JSON envelope, as data.content, instead of as Markdown."}
 	actorQuery    = openapi.Param{Name: "agent_id", Description: "Who is deleting it, kept on the record as deleted_by. The key's agent label or name when left out."}
 )
+
+const bulkAnswer = "The answer is 200 with one result per ticket, also when some or all were refused: a refusal on one ticket does not stop or undo the others, so read failed and the results. A request that is wrong as a whole is 400 and changes nothing."
 
 // withPagination returns params followed by page and per_page, in a slice of
 // its own.
@@ -356,6 +360,49 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Remove a link",
 		Errors:  []int{http.StatusConflict},
 	},
+	"POST " + ticketPath + "/dependencies": {
+		Summary:     "Add dependencies: tickets this one waits on, and tickets that wait on it",
+		Description: "Name at least one ticket in blocked_by or blocks. One transaction: every dependency is added, or none. A cycle is refused.",
+		Body:        typeOf[models.DependencyRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
+	"DELETE " + ticketPath + "/dependencies": {
+		Summary:     "Remove dependencies",
+		Description: "The tickets are named in the body, as for the POST, or in the query, for a client that sends no body with DELETE. Name at least one.",
+		Query: []openapi.Param{
+			{Name: "blocked_by", List: true, Description: "Tickets this one no longer waits on: display ids or UUIDs."},
+			{Name: "blocks", List: true, Description: "Tickets that no longer wait on this one."},
+		},
+		Body: typeOf[models.DependencyRequest](), OptionalBody: true,
+		Data:   ticketType,
+		Errors: []int{http.StatusConflict},
+	},
+	"POST " + projectPath + "/tickets/bulk/transition": {
+		Summary:     "Move up to 100 tickets to one status",
+		Description: bulkAnswer,
+		Body:        typeOf[models.BulkTransitionRequest](),
+		Data:        typeOf[models.BulkResponse](),
+	},
+	"POST " + projectPath + "/tickets/bulk/label": {
+		Summary:     "Add labels to, and remove labels from, up to 100 tickets",
+		Description: "Name at least one label, in add or remove. A ticket's other labels stay. " + bulkAnswer,
+		Body:        typeOf[models.BulkLabelRequest](),
+		Data:        typeOf[models.BulkResponse](),
+	},
+	"POST " + projectPath + "/tickets/bulk/link": {
+		Summary:     "Link up to 100 tickets to one ticket",
+		Description: "An unknown ticket_id is 404 and a deleted one 409, for the whole request. " + bulkAnswer,
+		Body:        typeOf[models.BulkLinkRequest](),
+		Data:        typeOf[models.BulkResponse](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + projectPath + "/tickets/bulk/close": {
+		Summary:     "Close up to 100 tickets with completion evidence: in_progress or in_review becomes done",
+		Description: "Every ticket needs commit_sha and pr_url, and a summary if it is still in_progress. Evidence in the body applies to every ticket; a ticket listed as an object carries its own, which wins field by field. " + bulkAnswer,
+		Body:        typeOf[models.BulkCloseRequest](),
+		Data:        typeOf[models.BulkResponse](),
+	},
 	"POST " + ticketPath + "/claim": {
 		Summary:     "Claim a ticket: ready, assigned or changes_requested becomes in_progress",
 		Description: "409 CONFLICT names the holder when another agent has it; 400 when it is blocked or not claimable.",
@@ -404,6 +451,19 @@ var routeDocs = map[string]routeDoc{
 	},
 }
 
+// customSchemas are the structs that read their own JSON, with what they
+// accept.
+var customSchemas = map[reflect.Type]func(fields *openapi.Schema) *openapi.Schema{
+	// An entry of a bulk close is a ticket reference alone, or an object with
+	// the reference and that ticket's own evidence.
+	typeOf[models.BulkCloseTicket](): func(fields *openapi.Schema) *openapi.Schema {
+		return &openapi.Schema{OneOf: []*openapi.Schema{
+			{Type: "string", Description: "A ticket: its display id or its UUID."},
+			fields,
+		}}
+	},
+}
+
 // pathParams describes the path parameters by the name the router gives them.
 var pathParams = map[string]string{
 	"slug":        "The project's slug.",
@@ -427,6 +487,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "FORBIDDEN", Status: http.StatusForbidden, Meaning: "The key belongs to another project."},
 	{Code: middleware.OwnerKeyRequiredCode, Status: http.StatusForbidden, Meaning: "The action takes an owner key of the project."},
 	{Code: "NOT_FOUND", Status: http.StatusNotFound, Meaning: "No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket."},
+	{Code: "BLOCKED", Status: http.StatusBadRequest, Meaning: "The ticket cannot start: it has unfinished blockers. The message names them and their statuses."},
 	{Code: "CONFLICT", Status: http.StatusConflict, Meaning: "Another agent holds the ticket. The message names it."},
 	{Code: "DELETED", Status: http.StatusConflict, Meaning: "The record, or one the request names, was deleted and cannot be changed or used."},
 	{Code: "DUPLICATE_PROJECT_SLUG", Status: http.StatusConflict, Meaning: "Another project has this slug."},
@@ -602,22 +663,23 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 			}
 		}
 		operations = append(operations, openapi.Operation{
-			Method:      rt.Method,
-			Path:        rt.Pattern,
-			ID:          operationID(rt.Handler),
-			Summary:     doc.Summary,
-			Description: doc.Description,
-			Tag:         tagOf(rt.Pattern),
-			Access:      rt.Access,
-			Query:       doc.Query,
-			Headers:     doc.Headers,
-			Body:        doc.Body,
-			Success:     status,
-			AlsoSuccess: doc.AlsoSuccess,
-			Data:        doc.Data,
-			Paginated:   doc.Page,
-			Media:       doc.Media,
-			Errors:      errorStatuses(rt, doc),
+			Method:       rt.Method,
+			Path:         rt.Pattern,
+			ID:           operationID(rt.Handler),
+			Summary:      doc.Summary,
+			Description:  doc.Description,
+			Tag:          tagOf(rt.Pattern),
+			Access:       rt.Access,
+			Query:        doc.Query,
+			Headers:      doc.Headers,
+			Body:         doc.Body,
+			OptionalBody: doc.OptionalBody,
+			Success:      status,
+			AlsoSuccess:  doc.AlsoSuccess,
+			Data:         doc.Data,
+			Paginated:    doc.Page,
+			Media:        doc.Media,
+			Errors:       errorStatuses(rt, doc),
 		})
 	}
 	for key := range routeDocs {
@@ -643,6 +705,7 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 		Pagination: typeOf[models.PaginationMeta](),
 		ErrorCodes: errorCodes,
 		PathParams: pathParams,
+		Custom:     customSchemas,
 	}, operations)
 
 	problems = append(problems, reflector.Problems...)

@@ -420,14 +420,16 @@ func TestParseCloseArgs(t *testing.T) {
 		{[]string{"HDN-1", "--pr", "12"}, "HDN-1", "12"},
 		{[]string{"--pr=12", "HDN-1"}, "HDN-1", "12"},
 		{[]string{"HDN-1", "--pr", prURL}, "HDN-1", prURL},
+		{[]string{"HDN-1", "HDN-2", "--pr", "12"}, "HDN-1 HDN-2", "12"},
+		{[]string{"HDN-1", "--pr=12", "HDN-2", "hdn-1"}, "HDN-1 HDN-2", "12"},
 	}
 	for _, tc := range good {
-		ticket, pr, err := parseCloseArgs(tc.args)
-		if err != nil || ticket != tc.ticket || pr != tc.pr {
-			t.Errorf("parseCloseArgs(%v) = %q, %q, %v", tc.args, ticket, pr, err)
+		tickets, pr, err := parseCloseArgs(tc.args)
+		if err != nil || strings.Join(tickets, " ") != tc.ticket || pr != tc.pr {
+			t.Errorf("parseCloseArgs(%v) = %q, %q, %v", tc.args, tickets, pr, err)
 		}
 	}
-	bad := [][]string{nil, {"--pr", "12"}, {"HDN-1", "--pr"}, {"HDN-1", "--pr="}, {"HDN-1", "--pr", ""}, {"HDN-1", "HDN-2"}, {"HDN-1", "--force"}}
+	bad := [][]string{nil, {"--pr", "12"}, {"HDN-1", "--pr"}, {"HDN-1", "--pr="}, {"HDN-1", "--pr", ""}, {"HDN-1", ""}, {"HDN-1", "--force"}}
 	for _, args := range bad {
 		if _, _, err := parseCloseArgs(args); err == nil {
 			t.Errorf("parseCloseArgs(%v) succeeded", args)
@@ -597,5 +599,58 @@ func TestCloseRefusesATicketWithoutADisplayID(t *testing.T) {
 	}
 	if writes != 0 {
 		t.Errorf("%d writes after a refusal", writes)
+	}
+}
+
+// TestCloseSeveralTickets: one pull request closes the tickets it names, and
+// a ticket it does not name, or that cannot be closed, is left alone without
+// stopping the others.
+func TestCloseSeveralTickets(t *testing.T) {
+	in := newInstance(t)
+	a, b := in.newTicket("in_progress"), in.newTicket("in_review")
+	unnamed := in.newTicket("in_progress")
+	backlog := in.newTicket("backlog")
+
+	pr := mergedPR(a.DisplayID)
+	pr.Title = fmt.Sprintf("feat: two things (%s, %s, %s)", a.DisplayID, b.DisplayID, backlog.DisplayID)
+	prs := &fakePRs{pr: pr}
+
+	var out bytes.Buffer
+	err := cmdClose(in.client, in.base, []string{a.DisplayID, unnamed.DisplayID, backlog.DisplayID, b.DisplayID, "--pr", "7"}, prs, &out)
+	if err == nil || err.Error() != "2 of 4 tickets were not closed" {
+		t.Fatalf("err = %v, want 2 of 4 not closed; output: %s", err, out.String())
+	}
+	for _, tk := range []ticketState{a, b} {
+		got := in.ticket(tk.ID)
+		if got.Status != "done" || got.CommitSHA != mergeSHA || in.closeLogged(tk.ID) == nil {
+			t.Errorf("%s = %+v, want done with the merge commit and a logged close", tk.DisplayID, got)
+		}
+		if !strings.Contains(out.String(), tk.DisplayID+" done (PR #7") {
+			t.Errorf("output does not report %s closed: %s", tk.DisplayID, out.String())
+		}
+	}
+	if got := in.ticket(unnamed.ID); got.Status != "in_progress" || got.CommitSHA != "" {
+		t.Errorf("ticket the pull request does not name = %+v, want it untouched", got)
+	}
+	if got := in.ticket(backlog.ID); got.Status != "backlog" {
+		t.Errorf("backlog ticket is %s, want it untouched", got.Status)
+	}
+	for _, want := range []string{
+		unnamed.DisplayID + " not closed: pull request #7 does not name " + unnamed.DisplayID,
+		backlog.DisplayID + " not closed: " + backlog.DisplayID + " is backlog",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output does not contain %q: %s", want, out.String())
+		}
+	}
+
+	// All closed: no error.
+	c, d := in.newTicket("in_progress"), in.newTicket("in_progress")
+	pr.Title = fmt.Sprintf("fix: more (%s) (%s)", c.DisplayID, d.DisplayID)
+	if err := cmdClose(in.client, in.base, []string{c.DisplayID, d.DisplayID, "--pr", "7"}, prs, io.Discard); err != nil {
+		t.Fatalf("close two: %v", err)
+	}
+	if in.ticket(c.ID).Status != "done" || in.ticket(d.ID).Status != "done" {
+		t.Error("the two tickets were not both closed")
 	}
 }

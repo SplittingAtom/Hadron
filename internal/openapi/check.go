@@ -110,9 +110,19 @@ func (d *Document) conforms(s *Schema, value any, at string, problems *[]string)
 		return
 	}
 	if value == nil {
-		if !s.Nullable && (s.Type != "" || len(s.Enum) > 0) {
+		if !s.Nullable && (s.Type != "" || len(s.Enum) > 0 || len(s.OneOf) > 0) {
 			report("null where the schema is not nullable")
 		}
+		return
+	}
+
+	if len(s.OneOf) > 0 {
+		for _, alternative := range s.OneOf {
+			if len(d.Conforms(alternative, value)) == 0 {
+				return
+			}
+		}
+		report("the value is none of the %d alternatives of the schema", len(s.OneOf))
 		return
 	}
 

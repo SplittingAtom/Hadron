@@ -122,6 +122,21 @@ export interface TicketLink {
   deleted?: boolean;
 }
 
+// One dependency, seen from the ticket it is listed on: "blocked_by" means the
+// other ticket must be finished first, "blocks" means the other ticket waits
+// on this one.
+export interface TicketDependency {
+  direction: "blocked_by" | "blocks";
+  ticket_id: string;
+  display_id?: string;
+  title: string;
+  status: TicketStatus;
+  // True while the dependency holds the blocked ticket up.
+  blocking: boolean;
+  // True when the ticket at the other end has been deleted.
+  deleted?: boolean;
+}
+
 // A ticket that a text names by its display id, such as HDN-12. The server
 // works these out when the text is read.
 export interface TicketReference {
@@ -170,6 +185,7 @@ export interface Ticket {
   review_notes?: string;
   blocks?: string[];
   blocked_by?: string[];
+  dependencies?: TicketDependency[];
   links?: TicketLink[];
   // Tickets named in the description, notes and evidence. Read by id only.
   references?: TicketReference[];

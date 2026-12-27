@@ -166,6 +166,13 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/search", cfg.TicketHandler.Search)
 				r.Get("/count", cfg.TicketHandler.Count)
 				r.Get("/summary", cfg.TicketHandler.Summary)
+
+				// Bulk operations: a list of tickets in, a result per ticket out.
+				r.Post("/bulk/transition", cfg.TicketHandler.BulkTransition)
+				r.Post("/bulk/label", cfg.TicketHandler.BulkLabel)
+				r.Post("/bulk/link", cfg.TicketHandler.BulkLink)
+				r.Post("/bulk/close", cfg.TicketHandler.BulkClose)
+
 				r.Get("/{ticketID}", cfg.TicketHandler.Get)
 				r.Patch("/{ticketID}", cfg.TicketHandler.Update)
 				r.Post("/{ticketID}/transition", cfg.TicketHandler.Transition)
@@ -174,6 +181,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				// Typed links (duplicates, supersedes, related)
 				r.Post("/{ticketID}/links", cfg.TicketHandler.AddLink)
 				r.Delete("/{ticketID}/links/{linkType}/{targetID}", cfg.TicketHandler.RemoveLink)
+
+				// Dependencies (blocks, blocked_by)
+				r.Post("/{ticketID}/dependencies", cfg.TicketHandler.AddDependencies)
+				r.Delete("/{ticketID}/dependencies", cfg.TicketHandler.RemoveDependencies)
 
 				// Agent endpoints
 				r.Post("/{ticketID}/claim", cfg.TicketHandler.Claim)

@@ -37,7 +37,7 @@ func TestEnumValues(t *testing.T) {
 			}
 		}
 	}
-	for _, link := range TicketLinkTypes {
+	for _, link := range LinkTypes {
 		if !link.Valid() {
 			t.Errorf("link type %q is listed and not valid", link)
 		}

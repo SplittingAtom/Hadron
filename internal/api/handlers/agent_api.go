@@ -128,9 +128,11 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
-| GET /tickets/{id} | — | Full detail incl. criteria, links, evidence, and references (see "Ticket references" below) |
-| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
-| POST /tickets/{id}/transition | {status*, reason, agent_id} | See status flow below. reason is required to cancel; agent_id names who made the change |
+| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
+| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
+| POST /tickets/{id}/transition | {status*, reason, agent_id} | See status flow below. reason is required to cancel; agent_id names who made the change. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
+| POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
+| DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
 | GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
@@ -139,6 +141,10 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/{id}/cost | {tokens_in, tokens_out, dollars, model, estimated} | Numbers, not strings, zero or more; one left out counts as zero. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
+| POST /tickets/bulk/transition | {tickets*, status*, reason, agent_id} | See "Bulk operations" below |
+| POST /tickets/bulk/label | {tickets*, add, remove} | Adds and removes labels; the other labels stay |
+| POST /tickets/bulk/link | {tickets*, ticket_id*, link_type*} | Links every listed ticket to ticket_id |
+| POST /tickets/bulk/close | {tickets*, summary, branch, pr_url, commit_sha, verification, agent_id} | in_progress or in_review -> done, with evidence: every ticket needs pr_url and commit_sha, here or on its own entry, or that ticket is refused in its result |
 | GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*, author} | Max 4000 chars, one fact each |
@@ -180,6 +186,32 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
 | POST /api/v1/suggestions | {project_slug*, body*, author} | File a suggestion against a project |
 | PATCH /api/v1/suggestions | ?id= {status*} | Set a suggestion's status |
+## Dependencies
+
+A dependency says one ticket must be finished before another can start. It is stored once and shows on both tickets: the blocker lists the other under ` + "`" + `blocks` + "`" + `, the blocked ticket lists the blocker under ` + "`" + `blocked_by` + "`" + `.
+
+` + "```" + `bash
+# CAT-9 cannot start until CAT-7 is finished. Either call makes the same dependency.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-9/dependencies" -d '{"blocked_by": ["CAT-7"]}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/dependencies" -d '{"blocks": ["CAT-9"]}'
+
+# What a ticket waits on, and what waits on it.
+curl -s -H "$AUTH" "$BASE/tickets/CAT-9" \
+  | jq '.data.dependencies[] | {direction, display_id, status, blocking}'
+
+# Remove it. The body form of the POST works too.
+curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
+` + "```" + `
+
+- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display IDs or UUIDs; send either or both. A request is one transaction: every dependency in it is added (or removed), or none is. Both calls answer with the ticket.
+- **On the ticket.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of UUIDs, as before. ` + "`" + `dependencies` + "`" + ` describes the same tickets: ` + "`" + `{direction: "blocked_by" | "blocks", ticket_id, display_id, title, status, blocking, deleted}` + "`" + `. ` + "`" + `blocking` + "`" + ` is true while that dependency holds the blocked ticket up. A list (` + "`" + `GET /tickets` + "`" + `) does not carry dependencies; read the ticket.
+- **What blocks.** A blocker holds a ticket up until it is ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + `. A deleted blocker does not block. The dependency stays on both tickets afterwards, with ` + "`" + `blocking: false` + "`" + `.
+- **What a blocked ticket cannot do.** It cannot be started: ` + "`" + `next` + "`" + ` skips it, and ` + "`" + `claim` + "`" + ` and a transition to ` + "`" + `in_progress` + "`" + ` answer 400 ` + "`" + `BLOCKED` + "`" + ` with a message naming the unfinished blockers and their statuses. It can still move between ` + "`" + `backlog` + "`" + `, ` + "`" + `ready` + "`" + ` and ` + "`" + `assigned` + "`" + `, and be cancelled. A ticket already in progress when it gains a blocker carries on.
+- **Refused.** A ticket depending on itself, and a dependency that would close a cycle (A waits on B, B waits on A, directly or through other tickets): 400. A ticket named in the request that is unknown or in another project: 400 as well. Each of these messages starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. A deleted ticket at either end: 409 ` + "`" + `DELETED` + "`" + `. The ticket in the path that does not exist: 404. The same rules apply to ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `.
+- **Repeats are safe.** Adding a dependency that exists, or removing one that does not, answers 200 and changes nothing.
+- **Removing.** The other end may be deleted, so a stale dependency can always be taken off. Each change is written to the log of both tickets.
 
 ## Creating a ticket
 
@@ -221,7 +253,7 @@ One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criter
 | links[].link_type | duplicates, supersedes, related. The link goes from the new ticket to the one named |
 | idempotency_key | Or the ` + "`" + `Idempotency-Key` + "`" + ` header, which wins. Sending the same key again returns the ticket it created, with 200, and writes nothing |
 
-The create is all or nothing. A ticket named in ` + "`" + `parent_ticket_id` + "`" + `, ` + "`" + `blocked_by` + "`" + `, ` + "`" + `blocks` + "`" + ` or ` + "`" + `links` + "`" + ` that does not exist in this project is 400, and a deleted one is 409 ` + "`" + `DELETED` + "`" + `; the message starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. So is a ticket listed in both ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + `. After any error no ticket, link or dependency exists and no display id was used, so fix the body and send it again, with the same idempotency key if it had one.
+The create is all or nothing. A ticket named in ` + "`" + `parent_ticket_id` + "`" + `, ` + "`" + `blocked_by` + "`" + `, ` + "`" + `blocks` + "`" + ` or ` + "`" + `links` + "`" + ` that does not exist in this project is 400, and a deleted one is 409 ` + "`" + `DELETED` + "`" + `; the message starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. So is a ticket listed in both ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + `. So is a new ticket that would close a cycle: one that blocks a ticket which already blocks, directly or through others, a ticket it is blocked by. After any error no ticket, link or dependency exists and no display id was used, so fix the body and send it again, with the same idempotency key if it had one.
 
 Placing a ticket in a wave (` + "`" + `wave` + "`" + `, ` + "`" + `wave_id` + "`" + `, ` + "`" + `wave_position` + "`" + `, ` + "`" + `lane` + "`" + `, ` + "`" + `lane_id` + "`" + `) is not available yet and is refused with 400 rather than ignored.
 
@@ -255,6 +287,47 @@ Write another ticket's display id, such as ` + "`" + `CAT-12` + "`" + `, in a de
 A deleted ticket is listed with ` + "`" + `"deleted": true` + "`" + `. The web UI shows each reference as a link to that ticket. The text itself is returned as it was written, and nothing is stored: a reference is not a typed link (` + "`" + `POST /tickets/{id}/links` + "`" + `).
 
 A reference is the display id in capitals as a whole word: ` + "`" + `CAT-7` + "`" + ` is not found inside ` + "`" + `CAT-72` + "`" + `, ` + "`" + `XCAT-7` + "`" + ` or ` + "`" + `cat-7` + "`" + `, nor inside a URL. Only tickets of this project resolve. A name with no ticket behind it is left out of the list and stays plain text. At most 50 different references are resolved per text. Lists and the other endpoints that return a ticket do not carry ` + "`" + `references` + "`" + `.
+
+## Bulk operations
+
+Four endpoints change up to 100 tickets in one call. Each takes ` + "`" + `tickets` + "`" + `, a list of display ids and UUIDs, and applies the single-ticket operation to each ticket in turn, under the same rules.
+
+` + "```" + `bash
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/bulk/transition" -d '{"tickets": ["CAT-7", "CAT-8", "CAT-9"], "status": "ready"}'
+` + "```" + `
+
+The answer is 200 with one result per ticket, in the order of the request, even when some or all of them were refused. A refusal on one ticket does not stop or undo the others, so read ` + "`" + `failed` + "`" + ` and the results, not the status code:
+
+` + "```" + `json
+{"data": {"succeeded": 2, "failed": 1, "results": [
+  {"ref": "CAT-7", "ticket_id": "<uuid>", "display_id": "CAT-7", "ok": true, "status": "ready"},
+  {"ref": "CAT-8", "ticket_id": "<uuid>", "display_id": "CAT-8", "ok": false,
+   "error": {"code": "BAD_REQUEST", "message": "invalid transition from done to ready: a done ticket is closed"}},
+  {"ref": "CAT-9", "ticket_id": "<uuid>", "display_id": "CAT-9", "ok": true, "status": "ready"}
+]}}
+` + "```" + `
+
+` + "`" + `ref` + "`" + ` is the ticket as you sent it. ` + "`" + `error` + "`" + ` holds the code and message the single-ticket endpoint gives: ` + "`" + `NOT_FOUND` + "`" + ` for a ticket this project does not have, ` + "`" + `DELETED` + "`" + ` for a deleted one, ` + "`" + `BAD_REQUEST` + "`" + ` for anything the rules refuse. A ticket listed twice (by display id, UUID or both) is handled once and has one result. A request that is wrong as a whole is 400 and changes nothing: no tickets, more than 100, an unknown field, or a value no ticket could accept.
+
+| Endpoint | What it does to each ticket |
+|---|---|
+| POST /tickets/bulk/transition | ` + "`" + `{"tickets": [..], "status": "ready"}` + "`" + `. The same as ` + "`" + `POST /tickets/{id}/transition` + "`" + `: only the moves in the status flow, ` + "`" + `reason` + "`" + ` required for ` + "`" + `cancelled` + "`" + `, ` + "`" + `agent_id` + "`" + ` recorded as ` + "`" + `closed_by` + "`" + `. A done or cancelled ticket stays closed |
+| POST /tickets/bulk/label | ` + "`" + `{"tickets": [..], "add": ["p1"], "remove": ["stale"]}` + "`" + `. Adds the labels the ticket lacks and removes the ones it has; its other labels stay, unlike ` + "`" + `PATCH` + "`" + `, which replaces the list. Safe to send twice, and safe beside another label edit. The result carries the ticket's ` + "`" + `labels` + "`" + ` afterwards |
+| POST /tickets/bulk/link | ` + "`" + `{"tickets": [..], "ticket_id": "CAT-1", "link_type": "related"}` + "`" + `. Each listed ticket gets a link of that type to ` + "`" + `ticket_id` + "`" + `, as ` + "`" + `POST /tickets/{id}/links` + "`" + ` does. An unknown ` + "`" + `ticket_id` + "`" + ` is 404 and a deleted one 409 for the whole request |
+| POST /tickets/bulk/close | Takes a ticket that is in_progress or in_review to done with completion evidence, as ` + "`" + `hadron close` + "`" + ` does for one ticket |
+
+Closing in bulk needs evidence for every ticket: ` + "`" + `commit_sha` + "`" + ` (the merge commit) and ` + "`" + `pr_url` + "`" + ` (the pull request, as a URL), and a ` + "`" + `summary` + "`" + ` for a ticket still in_progress. ` + "`" + `branch` + "`" + ` and ` + "`" + `verification` + "`" + ` are optional. Evidence in the body applies to every ticket; a ticket listed as an object carries its own, which wins field by field:
+
+` + "```" + `bash
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/bulk/close" \
+  -d '{"tickets": ["CAT-7", {"ticket": "CAT-8", "summary": "Added the retry; see the pull request"}],
+       "summary": "Merged in pull request #12", "pr_url": "https://github.com/example/app/pull/12",
+       "commit_sha": "abc1234", "agent_id": "my-agent"}'
+` + "```" + `
+
+A ticket without that evidence, or in any other status, is refused on its own and left as it was. Evidence already on the ticket does not count: send the merged pull request's. Hadron cannot read the pull request, so it does not check that it is merged or that it is the ticket's: close only what you have seen merged (` + "`" + `hadron close` + "`" + ` checks both with ` + "`" + `gh` + "`" + `). The close is recorded as a single one is: ` + "`" + `closed_by` + "`" + ` is ` + "`" + `agent_id` + "`" + `, or else the key's name, and the ticket's log gains the completion and the close.
 
 ## Status flow
 

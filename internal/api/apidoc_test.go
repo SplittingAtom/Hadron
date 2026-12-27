@@ -352,9 +352,29 @@ func handlerSource(t *testing.T, dir string) []*ast.File {
 
 // decodedInto returns the models structs a handler method decodes a request
 // body into: the type of every variable whose address it passes to a decode
-// call. Raw JSON and maps, which a handler reads to look at field names, are
-// not request structs and are left out.
-func decodedInto(fn *ast.FuncDecl) []string {
+// call, in the method itself or in what it calls of the handlers package: a
+// package function, or another method of its own receiver (funcs has both,
+// keyed "name" and "Receiver.name"). Raw JSON and maps, which a handler reads to look at
+// field names, are not request structs and are left out.
+func decodedInto(fn *ast.FuncDecl, funcs map[string]*ast.FuncDecl) []string {
+	var found []string
+	visited := map[*ast.FuncDecl]bool{}
+	var visit func(fn *ast.FuncDecl)
+	visit = func(fn *ast.FuncDecl) {
+		if fn == nil || visited[fn] {
+			return
+		}
+		visited[fn] = true
+		found = append(found, decodedDirectly(fn, func(callee string) { visit(funcs[callee]) })...)
+	}
+	visit(fn)
+	sort.Strings(found)
+	return dedupe(found)
+}
+
+// decodedDirectly is decodedInto for one function body. It reports the name
+// of every function or method the body calls to called.
+func decodedDirectly(fn *ast.FuncDecl, called func(name string)) []string {
 	declared := map[string]string{}
 	var found []string
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
@@ -382,6 +402,14 @@ func decodedInto(fn *ast.FuncDecl) []string {
 					found = append(found, sel.Sel.Name)
 				}
 			}
+			switch fun := node.Fun.(type) {
+			case *ast.Ident:
+				called(fun.Name)
+			case *ast.SelectorExpr:
+				if x, ok := fun.X.(*ast.Ident); ok && x.Name == receiverName(fn) {
+					called(receiverType(fn) + "." + fun.Sel.Name)
+				}
+			}
 			if !strings.HasPrefix(strings.ToLower(name), "decode") && name != "Unmarshal" {
 				return true
 			}
@@ -397,8 +425,30 @@ func decodedInto(fn *ast.FuncDecl) []string {
 		}
 		return true
 	})
-	sort.Strings(found)
-	return dedupe(found)
+	return found
+}
+
+// receiverName and receiverType are the "h" and the "TicketHandler" of
+// func (h *TicketHandler); both are empty for a function.
+func receiverName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) != 1 || len(fn.Recv.List[0].Names) != 1 {
+		return ""
+	}
+	return fn.Recv.List[0].Names[0].Name
+}
+
+func receiverType(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) != 1 {
+		return ""
+	}
+	receiver := fn.Recv.List[0].Type
+	if star, ok := receiver.(*ast.StarExpr); ok {
+		receiver = star.X
+	}
+	if ident, ok := receiver.(*ast.Ident); ok {
+		return ident.Name
+	}
+	return ""
 }
 
 func dedupe(sorted []string) []string {
@@ -416,31 +466,29 @@ func dedupe(sorted []string) []string {
 // document's request schema for its route is that struct, and a handler that
 // decodes nothing has no request body in the document.
 func TestOpenAPIRequestBodyIsTheStructTheHandlerDecodes(t *testing.T) {
-	methods := map[string]*ast.FuncDecl{}
+	funcs := map[string]*ast.FuncDecl{}
 	for _, file := range handlerSource(t, "handlers") {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 || fn.Body == nil {
+			if !ok || fn.Body == nil {
 				continue
 			}
-			receiver := fn.Recv.List[0].Type
-			if star, ok := receiver.(*ast.StarExpr); ok {
-				receiver = star.X
-			}
-			if ident, ok := receiver.(*ast.Ident); ok {
-				methods[ident.Name+"."+fn.Name.Name] = fn
+			if receiver := receiverType(fn); receiver != "" {
+				funcs[receiver+"."+fn.Name.Name] = fn
+			} else if fn.Recv == nil {
+				funcs[fn.Name.Name] = fn
 			}
 		}
 	}
 
 	withBody := 0
 	for _, rt := range api.Routes(api.BuildRouter(nil, nil)) {
-		fn := methods[rt.Handler]
+		fn := funcs[rt.Handler]
 		if fn == nil {
 			t.Errorf("%s: handler %q was not found in the handlers' source", rt.Key(), rt.Handler)
 			continue
 		}
-		decoded := decodedInto(fn)
+		decoded := decodedInto(fn, funcs)
 		if len(decoded) > 1 {
 			t.Errorf("%s: %s decodes into %v; the document can name one request struct", rt.Key(), rt.Handler, decoded)
 			continue
@@ -677,7 +725,9 @@ func TestAgentAPIReferenceMatchesTheDocument(t *testing.T) {
 }
 
 var (
-	fieldListPattern  = regexp.MustCompile(`\{([^{}]*)\}`)
+	// {title*, description}: bare field names. A JSON example in a table has
+	// quotes and is not a field list, and neither is a parameter in a path.
+	fieldListPattern  = regexp.MustCompile(`(?:^|[^/\w])\{(\s*[a-z_]+\*?(?:\s*,\s*[a-z_]+\*?)*\s*)\}`)
 	queryParamPattern = regexp.MustCompile(`\?([a-z_]+)=`)
 )
 
