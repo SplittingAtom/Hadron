@@ -497,6 +497,13 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	// A claim always has a holder: the agent_id sent, or else the key's
+	// agent label or name, as for every other write.
+	req.AgentID = requestActor(r, req.AgentID)
+	if len(req.AgentID) > 255 {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "agent_id must be 255 characters or fewer")
+		return
+	}
 
 	ticket, err := h.svc.Claim(r.Context(), project.ID, ticketID, req)
 	if err != nil {
@@ -673,7 +680,7 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 	entry, err := h.svc.AppendLog(r.Context(), project.ID, ticketID, req)
 	if err != nil {
 		var invalidKind *models.InvalidLogKindError
-		if errors.As(err, &invalidKind) {
+		if errors.As(err, &invalidKind) || errors.Is(err, service.ErrEmptyLogEntry) {
 			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 			return
 		}

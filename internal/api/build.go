@@ -58,7 +58,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		SpecSvc:           specSvc,
 		TicketSvc:         ticketSvc,
 		ProjectHandler:    handlers.NewProjectHandler(projectSvc),
-		SubProjectHandler: handlers.NewSubProjectHandler(subProjectRepo),
+		SubProjectHandler: handlers.NewSubProjectHandler(service.NewSubProjectService(subProjectRepo), subProjectRepo),
 		SpecHandler:       handlers.NewSpecHandler(specSvc, ticketSvc),
 		TicketHandler:     handlers.NewTicketHandler(ticketSvc).WithDecisions(decisionSvc),
 		AnalyticsHandler:  handlers.NewAnalyticsHandler(analyticsSvc),
