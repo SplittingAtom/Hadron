@@ -23,6 +23,7 @@ var filterSamples = map[string]string{
 	"closed_after":   "2026-01-31T09:00:00Z",
 	"closed_before":  "2026-01-31T09:00:00Z",
 	"updated_after":  "2026-01-31T09:00:00Z",
+	"stage":          "in_ci,merged",
 	"sort":           ticketSortColumns()[0],
 	"order":          "asc",
 	"lane":           "HDN-L3",
@@ -31,15 +32,12 @@ var filterSamples = map[string]string{
 
 // TestTicketFilterParamsReachTheWholeFilter holds ticketFilterParams, the
 // list the server enforces and the OpenAPI document is built from, to
-// parseTicketFilter: each parameter that is not deferred is accepted, and
+// parseTicketFilter: each parameter is accepted, and
 // together they reach every field of the filter, so a filter added to the
 // parser and not to the list fails here.
 func TestTicketFilterParamsReachTheWholeFilter(t *testing.T) {
 	all := url.Values{}
 	for _, p := range ticketFilterParams {
-		if DeferredTicketFilter(p.Name) {
-			continue
-		}
 		value, ok := filterSamples[p.Name]
 		if !ok {
 			value = "sample"
@@ -66,9 +64,5 @@ func TestTicketFilterParamsReachTheWholeFilter(t *testing.T) {
 		if value.Field(i).IsZero() {
 			t.Errorf("no declared parameter sets TicketFilter.%s", value.Type().Field(i).Name)
 		}
-	}
-
-	if DeferredTicketFilter("status") || !DeferredTicketFilter(deferredTicketFilters[0][0]) {
-		t.Error("DeferredTicketFilter does not tell a deferred filter from a working one")
 	}
 }

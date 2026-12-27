@@ -27,7 +27,6 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `POST /tickets/{id}/complete` on a ticket already `in_review` updates its evidence.
 - **Ticket list filters and sorting** (HDN-65): `label`, `q`, `created_after`,
   `created_before`, `closed_after`, `closed_before`, `updated_after`, `sort` and `order`.
-  `stage` is refused as not available yet.
 - **`GET /tickets/count` and `GET /tickets/summary`** (HDN-66) take the list's filters and
   return a count, or `total`, `by_status` and `by_label`, in one call.
 - **`POST /tickets` sets up a whole ticket in one call** (HDN-64): `status` (`backlog` or
@@ -87,6 +86,14 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `milestone` entry, counts as a heartbeat for the lane, and never changes the ticket's status.
   The same event reported twice, by the coordinator and by a GitHub sync, is stored once: the
   second report answers 200 with the first event. `GET /tickets/{id}/events` lists them.
+- **A read-only `stage` on every ticket** (HDN-75, requirement R3): where it stands in the
+  pipeline, derived each time the ticket is read from its latest milestone event: `building`,
+  `in_ci`, `in_review`, `in_merge_queue`, `merged` or `deployed`, and `waiting_on_owner` while
+  the ticket has an open decision. A `flaky_test` event does not move it. A ticket with no
+  events is `building` while `in_progress` and otherwise has no stage. Nobody sets it: `stage`
+  in a create or a `PATCH` is refused as an unknown field. `GET /tickets`, `/tickets/count`
+  and `/tickets/summary` take `stage=` (comma-separated), and the board cards and the ticket
+  page show it.
 
 - **Dependencies can be added and removed after a ticket is created** (HDN-70, requirement R5).
   `POST` and `DELETE /projects/{slug}/tickets/{id}/dependencies` take
