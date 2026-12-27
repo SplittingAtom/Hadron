@@ -1,6 +1,6 @@
 {
   "title": "The board no longer stops at 50 tickets",
-  "summary": "The board, the lists and the spec and sub-project pickers now hold everything in the project instead of the first 50.",
+  "summary": "The board and the lists no longer stop at the first 50 tickets, and the spec and sub-project pickers hold every spec and sub-project.",
   "area": "Board",
   "icon": "board"
 }
