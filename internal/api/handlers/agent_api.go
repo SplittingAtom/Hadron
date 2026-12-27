@@ -332,6 +332,110 @@ curl -s -H "$AUTH" "$BASE/lanes/CAT-L1/log?kind=plan_change,status,decision,cap_
 curl -s -H "$AUTH" "$BASE/runs?lane=CAT-L1" | jq -r '.data.items[] | "\(.role) \(.status) \(.duration_seconds)s $\(.dollars)"'
 ` + "```" + `
 
+### The same lane with the CLI
+
+` + "`" + `hadron` + "`" + ` has a command for each call above, with the same ` + "`" + `HADRON_*` + "`" + ` variables. Each prints one line, shown here as the comment under the command, and an error prints the API's message and exits non-zero. A lane is named ` + "`" + `CAT-L1` + "`" + `, a wave ` + "`" + `CAT-L1-W1` + "`" + ` and a run by the UUID that ` + "`" + `run start` + "`" + ` prints second on its line.
+
+` + "```" + `bash
+# 1. Plan the lane and its waves. wave set sends the whole wave and needs --reason.
+hadron lane new "Auth hardening" --goal="Rate limits and session expiry shipped" --cap=2 --coordinator=coord-1
+# lane CAT-L1 created (planned, cap 2): Auth hardening
+hadron wave plan CAT-L1 "Rate limits" --tickets=CAT-7,CAT-8 --reason="Both change the limiter and neither waits on the other"
+# wave CAT-L1-W1 planned "Rate limits": 2 tickets (CAT-7, CAT-8)
+hadron wave plan CAT-L1 "Session expiry"
+# wave CAT-L1-W2 planned "Session expiry": 0 tickets
+hadron wave set CAT-L1-W2 CAT-9 --reason="Needs the limiter from wave 1"
+# wave CAT-L1-W2 set: 1 ticket (CAT-9)
+
+# 2. Start the lane, then its first wave.
+hadron lane start CAT-L1
+# lane CAT-L1 active
+hadron wave start CAT-L1-W1
+# wave CAT-L1-W1 active
+
+# 3. A run for each sub-agent. Name the wave; --measured is "estimated": false.
+RUN=$(hadron run start CAT-7 --wave=CAT-L1-W1 --role=implementer --model=claude-sonnet-4-5 --label=impl-1 --worktree=../wt/cat-7 --branch=cat-7-rate-limit --measured | awk 'NR==1 {print $2}')
+# run 7f3a52c1-0d4e-4b7a-9c1f-2e6d8a9b0c11 started (CAT-7, implementer, claude-sonnet-4-5): lane CAT-L1 1/2 agents
+RUN2=$(hadron run start CAT-8 --wave=CAT-L1-W1 --label=impl-2 | awk 'NR==1 {print $2}')
+# run 1b9e4d77-5a20-4c3f-8e6b-7d1c2f3a4b55 started (CAT-8, implementer): lane CAT-L1 2/2 agents
+
+# 4. Milestones. Each value is typed by the event's own fields: pr_number is a number, commit_sha a string.
+hadron event CAT-7 pr_opened pr_number=41 pr_url=https://github.com/example/app/pull/41 branch=cat-7-rate-limit --run=$RUN
+# CAT-7 pr_opened recorded: pr_number=41 pr_url=https://github.com/example/app/pull/41 branch=cat-7-rate-limit
+hadron event CAT-7 ci result=pass minutes=7 attempt=1
+# CAT-7 ci recorded: result=pass minutes=7 attempt=1
+
+# The reviewer is the third run of a lane capped at 2: the warning is a second line.
+REVIEW=$(hadron run start CAT-7 --wave=CAT-L1-W1 --role=reviewer --model=claude-opus-4-5 --label=review-1 | awk 'NR==1 {print $2}')
+# run 3c8d6e90-2f1a-4b5c-9d7e-0a1b2c3d4e66 started (CAT-7, reviewer, claude-opus-4-5): lane CAT-L1 3/2 agents
+# warning: lane CAT-L1 already had 2 running of its agent cap of 2; this run makes 3
+hadron event CAT-7 review verdict=approved run_id=$REVIEW fix_now=0 follow_up=1 dropped=2
+# CAT-7 review recorded: run_id=3c8d6e90-2f1a-4b5c-9d7e-0a1b2c3d4e66 verdict=approved fix_now=0 follow_up=1 dropped=2
+hadron run end $REVIEW succeeded --outcome="Approved; one follow-up filed" --tokens-in=90000 --tokens-out=4000 --dollars=0.35
+# run 3c8d6e90-2f1a-4b5c-9d7e-0a1b2c3d4e66 succeeded (CAT-7, reviewer, claude-opus-4-5) after 6m: 90000 tokens in, 4000 out, $0.35 estimated
+hadron event CAT-7 merge_queued pr_number=41
+# CAT-7 merge_queued recorded: pr_number=41
+hadron event CAT-7 merged pr_number=41 commit_sha=abc1234
+# CAT-7 merged recorded: pr_number=41 commit_sha=abc1234
+
+# 5. Usage so far, then the end of the run.
+hadron run update $RUN --tokens-in=120000 --tokens-out=8000 --dollars=0.61
+# run 7f3a52c1-0d4e-4b7a-9c1f-2e6d8a9b0c11 updated (CAT-7, implementer, claude-sonnet-4-5), running: 120000 tokens in, 8000 out, $0.61 measured
+hadron run end $RUN succeeded --outcome="Pull request 41 merged" --tokens-in=310000 --tokens-out=21000 --dollars=1.42 --measured
+# run 7f3a52c1-0d4e-4b7a-9c1f-2e6d8a9b0c11 succeeded (CAT-7, implementer, claude-sonnet-4-5) after 48m: 310000 tokens in, 21000 out, $1.42 measured
+
+# 6. Next, heartbeat, a note.
+hadron lane next CAT-L1 "Wait for CI on pull request 42 (CAT-8), then queue it"
+# lane CAT-L1 next: Wait for CI on pull request 42 (CAT-8), then queue it
+hadron hb CAT-L1
+# lane CAT-L1 heartbeat 2026-01-31T09:00:00Z
+hadron lane log CAT-L1 --wave=CAT-L1-W1 "CI queue is slow today: 20 minutes a run"
+# lane CAT-L1 log: note recorded
+
+# 7. Ask the owner, record the answer, tie it to the lane.
+hadron decision ask CR-4 "Limit per account or per address?" --ticket=CAT-8 --option=account --option=address
+# decision CR-4 asked (CAT-8): Limit per account or per address? [account | address]
+hadron decision ls --status=open
+# CR-4       open       CAT-8      Limit per account or per address? [account | address]
+hadron decision answer CR-4 account --by=owner --note="Offices share an address"
+# decision CR-4 decided: account (by owner)
+hadron lane log CAT-L1 --kind=decision --decision=CR-4 --wave=CAT-L1-W1 "Rate limit is per account"
+# lane CAT-L1 log: decision recorded
+
+# 8. The wave is merged; close it and start the next.
+hadron run end $RUN2 succeeded --outcome="Pull request 42 merged"
+# run 1b9e4d77-5a20-4c3f-8e6b-7d1c2f3a4b55 succeeded (CAT-8, implementer) after 55m: 0 tokens in, 0 out, $0.00 estimated
+hadron wave merged CAT-L1-W1 --reason="Pull requests 41 and 42 are on main"
+# wave CAT-L1-W1 merged
+hadron event CAT-7 deployed deploy_id=deploy-17
+# CAT-7 deployed recorded: deploy_id=deploy-17
+hadron wave close CAT-L1-W1
+# wave CAT-L1-W1 closed
+hadron wave start CAT-L1-W2
+# wave CAT-L1-W2 active
+
+# 9. Close the lane, and read its record.
+hadron wave cancel CAT-L1-W2 --reason="Session expiry moved to the next lane"
+# wave CAT-L1-W2 cancelled
+hadron lane close CAT-L1 --reason="Rate limits shipped"
+# lane CAT-L1 closed
+hadron lane show CAT-L1
+# lane CAT-L1 closed (cap 2, coordinator coord-1): Auth hardening
+# goal: Rate limits and session expiry shipped
+# next: Wait for CI on pull request 42 (CAT-8), then queue it
+# heartbeat: 2026-01-31T09:55:00Z
+# wave CAT-L1-W1 closed "Rate limits": 2 tickets
+#    1  CAT-7     done         Rate-limit the login endpoint
+#    2  CAT-8     done         Rate-limit the password reset
+# wave CAT-L1-W2 cancelled "Session expiry": 1 ticket
+#    1  CAT-9     ready        Expire idle sessions
+` + "```" + `
+
+- The CLI has no command for a wave's ` + "`" + `deployed` + "`" + ` status: ` + "`" + `wave close` + "`" + ` takes a merged wave straight to closed. Use the transition call for a wave that is deployed.
+- Sub-agents claim and complete with ` + "`" + `hadron claim` + "`" + ` and ` + "`" + `hadron done` + "`" + ` as in the work loop, and ` + "`" + `hadron close CAT-7 --pr 41` + "`" + ` closes a ticket from its merged pull request (it reads the pull request with ` + "`" + `gh` + "`" + `). ` + "`" + `hadron ticket CAT-7` + "`" + ` prints the ticket with its ` + "`" + `stage` + "`" + `.
+- To read: ` + "`" + `hadron lane ls` + "`" + `, ` + "`" + `hadron lane log CAT-L1` + "`" + ` (no message), ` + "`" + `hadron run ls --status=running --lane=CAT-L1` + "`" + `, ` + "`" + `hadron event CAT-7` + "`" + ` (no type), ` + "`" + `hadron decision ls` + "`" + `. Every command and flag is in ` + "`" + `hadron` + "`" + ` with no arguments.
+
+
 ### Resuming in a fresh session
 
 A coordinator that starts with an empty context finds the lane again from Hadron, not from its own notes:
@@ -353,7 +457,7 @@ Read ` + "`" + `next` + "`" + ` first: it is what the last session meant to do. 
 - **Wave statuses.** planned -> active -> merged -> deployed -> closed. merged may go straight to closed, and a planned or active wave can be cancelled. closed and cancelled are final, and such a wave's tickets can no longer be changed. A move outside these is 400 and names the statuses allowed.
 - **A ticket is in one open wave at a time.** Putting it in another moves it. It stays listed in a wave that closed.
 - **Not checked.** Hadron does not start, merge or deploy anything, and it does not hold a lane to its own record: a wave can be started in a lane that is not active, moved to merged while its tickets are not, and closed with runs still running. Move a wave when you have seen the work done, and end your runs.
-- **The agent cap warns and never refuses.** Any key can change it with ` + "`" + `PATCH /lanes/{id}` + "`" + `.
+- **The agent cap warns and never refuses.** It is the owner's limit on how many runs the lane has going: treat the warning as a reason to wait, and leave the cap to the owner.
 - **Heartbeat.** ` + "`" + `last_heartbeat_at` + "`" + ` on the lane is the last write that touched it: a change to the lane or one of its waves, a log entry, ` + "`" + `next` + "`" + `, a run of the lane starting, changing or ending, an event on a ticket of one of its open waves, or ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + `.
 - **The lane log** is written by Hadron for ` + "`" + `plan_change` + "`" + ` (wave tickets), ` + "`" + `next` + "`" + `, ` + "`" + `status` + "`" + ` (every lane and wave transition, with its reason) and ` + "`" + `cap_exceeded` + "`" + `. You add ` + "`" + `note` + "`" + `, ` + "`" + `plan_change` + "`" + ` and ` + "`" + `decision` + "`" + ` entries with ` + "`" + `POST /lanes/{id}/log` + "`" + `.
 
@@ -416,7 +520,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
 | PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
 | POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
-| GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one |
+| GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one. Every run answer, here and from the three calls above, also names its lane, wave and ticket by display id: lane_display_id, wave_display_id, ticket_display_id, beside the UUIDs |
 
 ## Everything else
 

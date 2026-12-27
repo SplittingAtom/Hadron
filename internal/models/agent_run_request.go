@@ -90,6 +90,13 @@ type EndRunRequest struct {
 // AgentRunView is a run as the API returns it.
 type AgentRunView struct {
 	AgentRun
+	// LaneDisplayID, WaveDisplayID and TicketDisplayID name the run's lane,
+	// wave and ticket the way a person does (HDN-L3, HDN-L3-W2, HDN-12).
+	// Each is left out when the run has no such record, and the ticket's when
+	// the ticket has no display id.
+	LaneDisplayID   string `json:"lane_display_id,omitempty"`
+	WaveDisplayID   string `json:"wave_display_id,omitempty"`
+	TicketDisplayID string `json:"ticket_display_id,omitempty"`
 	// DurationSeconds is how long the run has been running, or how long it
 	// ran when it has ended.
 	DurationSeconds int64 `json:"duration_seconds"`

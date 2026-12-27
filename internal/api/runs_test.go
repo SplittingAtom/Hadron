@@ -764,3 +764,53 @@ func TestRunStartAtTheAgentCap(t *testing.T) {
 		t.Errorf("cap_exceeded entries = %d, want 1", len(capEntries(t)))
 	}
 }
+
+// A run's answers name its lane, wave and ticket by display id as well as by
+// UUID, so a client can print them without reading each record.
+func TestRunDisplayIDs(t *testing.T) {
+	f := newRunFixture(t)
+	lane := f.lane(t, 5)
+	wave := f.wave(t, lane)
+	ticket := f.ts.newTicket(f.project, "A ticket with a run")
+	ticketName := f.ts.ticketDisplayID(f.project, ticket)
+
+	check := func(what string, run models.AgentRunView) {
+		t.Helper()
+		if run.LaneDisplayID != lane.DisplayID || run.WaveDisplayID != wave.DisplayID || run.TicketDisplayID != ticketName {
+			t.Errorf("%s: lane %q, wave %q, ticket %q; want %s, %s, %s", what,
+				run.LaneDisplayID, run.WaveDisplayID, run.TicketDisplayID, lane.DisplayID, wave.DisplayID, ticketName)
+		}
+	}
+	started := f.start(t, map[string]any{"wave": wave.ID.String(), "ticket": ticket})
+	check("start", started)
+
+	var patched models.AgentRunView
+	f.patch("/runs/"+started.ID.String(), map[string]any{"label": "named"}).expectStatus(t, http.StatusOK).decodeData(t, &patched)
+	check("update", patched)
+	check("end", f.end(t, started.ID, map[string]any{"status": "succeeded"}))
+
+	loose := f.start(t, map[string]any{"label": "no lane"})
+	if loose.LaneDisplayID != "" || loose.WaveDisplayID != "" || loose.TicketDisplayID != "" {
+		t.Errorf("a run with no lane, wave or ticket names some: %+v", loose)
+	}
+
+	runs, _ := f.list(t, "")
+	if len(runs) != 2 {
+		t.Fatalf("listed %d runs, want 2", len(runs))
+	}
+	for _, run := range runs {
+		if run.ID == started.ID {
+			check("list", run)
+		} else if run.LaneDisplayID != "" || run.TicketDisplayID != "" {
+			t.Errorf("list: the run with no lane names one: %+v", run)
+		}
+	}
+
+	// The raw answer carries the three fields by these names.
+	raw := f.get("/runs?ticket="+ticketName).expectStatus(t, http.StatusOK)
+	for _, field := range []string{`"lane_display_id":"` + lane.DisplayID + `"`, `"wave_display_id":"` + wave.DisplayID + `"`, `"ticket_display_id":"` + ticketName + `"`} {
+		if !strings.Contains(string(raw.Body), field) {
+			t.Errorf("GET /runs has no %s in %s", field, raw.Body)
+		}
+	}
+}
