@@ -119,10 +119,12 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
-| GET /tickets/{id} | — | Full detail incl. criteria, links, evidence |
-| POST /tickets | {title*, description*, ticket_type, priority, spec_id, acceptance_criteria, effort, labels} + Idempotency-Key header | 201 created / 200 idempotent replay |
-| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
-| POST /tickets/{id}/transition | {status*} | See status flow below |
+| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence |
+| POST /tickets | {title*, description*, ticket_type, priority, spec_id, acceptance_criteria, effort, labels, blocks, blocked_by} + Idempotency-Key header | 201 created / 200 idempotent replay. blocks and blocked_by take ticket UUIDs |
+| POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
+| POST /tickets/{id}/transition | {status*} | See status flow below. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
+| POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
+| DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, message*, metadata} | event_type: started, progress, thought, error, completed |
 | GET /tickets/{id}/log | — | Newest first, paginated |
@@ -135,6 +137,33 @@ Bodies shown are complete; fields marked * are required.
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*} | Max 4000 chars, one fact each |
 | GET /memories | — | List project memories |
+
+## Dependencies
+
+A dependency says one ticket must be finished before another can start. It is stored once and shows on both tickets: the blocker lists the other under ` + "`" + `blocks` + "`" + `, the blocked ticket lists the blocker under ` + "`" + `blocked_by` + "`" + `.
+
+` + "```" + `bash
+# CAT-9 cannot start until CAT-7 is finished. Either call makes the same dependency.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-9/dependencies" -d '{"blocked_by": ["CAT-7"]}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/dependencies" -d '{"blocks": ["CAT-9"]}'
+
+# What a ticket waits on, and what waits on it.
+curl -s -H "$AUTH" "$BASE/tickets/CAT-9" \
+  | jq '.data.dependencies[] | {direction, display_id, status, blocking}'
+
+# Remove it. The body form of the POST works too.
+curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
+` + "```" + `
+
+- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display IDs or UUIDs; send either or both. Several in one request are added together or not at all. Both calls answer with the ticket.
+- **On the ticket.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of UUIDs, as before. ` + "`" + `dependencies` + "`" + ` describes the same tickets: ` + "`" + `{direction: "blocked_by" | "blocks", ticket_id, display_id, title, status, blocking, deleted}` + "`" + `. ` + "`" + `blocking` + "`" + ` is true while that dependency holds the blocked ticket up. A list (` + "`" + `GET /tickets` + "`" + `) does not carry dependencies; read the ticket.
+- **What blocks.** A blocker holds a ticket up until it is ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + `. A deleted blocker does not block. The dependency stays on both tickets afterwards, with ` + "`" + `blocking: false` + "`" + `.
+- **What a blocked ticket cannot do.** It cannot be started: ` + "`" + `next` + "`" + ` skips it, and ` + "`" + `claim` + "`" + ` and a transition to ` + "`" + `in_progress` + "`" + ` answer 400 ` + "`" + `BLOCKED` + "`" + ` with a message naming the unfinished blockers and their statuses. It can still move between ` + "`" + `backlog` + "`" + `, ` + "`" + `ready` + "`" + ` and ` + "`" + `assigned` + "`" + `, and be cancelled. A ticket already in progress when it gains a blocker carries on.
+- **Refused.** A ticket depending on itself, and a dependency that would close a cycle (A waits on B, B waits on A, directly or through other tickets): 400. A ticket in another project or an unknown one: 404. A deleted ticket at either end: 409 ` + "`" + `DELETED` + "`" + `. The same rules apply to ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `, which answers 400 and creates nothing.
+- **Repeats are safe.** Adding a dependency that exists, or removing one that does not, answers 200 and changes nothing.
+- **Removing.** The other end may be deleted, so a stale dependency can always be taken off. Each change is written to the log of both tickets.
 
 ## Listing tickets
 

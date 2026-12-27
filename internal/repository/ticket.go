@@ -279,6 +279,7 @@ func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID)
 	// Load dependencies and typed links
 	t.Blocks, _ = r.getBlocks(ctx, ticketID)
 	t.BlockedBy, _ = r.getBlockedBy(ctx, ticketID)
+	t.Dependencies, _ = r.getDependencies(ctx, ticketID)
 	t.Links, _ = r.getLinks(ctx, ticketID)
 
 	return t, nil
@@ -714,14 +715,16 @@ func (r *TicketRepo) UpdateNotes(ctx context.Context, projectID, ticketID uuid.U
 	return err
 }
 
-// noOpenBlockersClause excludes tickets that depend on unfinished work. A
-// blocker that is closed, done or cancelled, no longer holds anything up, and
-// neither does one that was deleted.
+// openBlocker is the one rule for whether a ticket, joined as "blocker",
+// still holds up the tickets that depend on it: it is not closed (done or
+// cancelled) and it has not been deleted. Every check of a dependency uses it.
+const openBlocker = `blocker.status NOT IN ('done', 'cancelled') AND blocker.deleted_at IS NULL`
+
+// noOpenBlockersClause excludes tickets that depend on unfinished work.
 const noOpenBlockersClause = `NOT EXISTS (
 		SELECT 1 FROM ticket_dependencies d
 		JOIN tickets blocker ON blocker.id = d.blocker_id
-		WHERE d.blocked_id = tickets.id AND blocker.status NOT IN ('done', 'cancelled')
-		  AND blocker.deleted_at IS NULL
+		WHERE d.blocked_id = tickets.id AND ` + openBlocker + `
 	)`
 
 func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, ticketType *models.TicketType, priority *models.Priority) (*models.Ticket, error) {
@@ -806,20 +809,48 @@ func (r *TicketRepo) SpecDeleted(ctx context.Context, projectID, specID uuid.UUI
 
 // Dependency management
 
-func (r *TicketRepo) AddDependency(ctx context.Context, blockerID, blockedID uuid.UUID) error {
-	_, err := r.pool.Exec(ctx,
+// AddDependency records that blocker must be finished before blocked can
+// start. It reports whether this call added it; a dependency that is already
+// there is left alone.
+func (r *TicketRepo) AddDependency(ctx context.Context, blockerID, blockedID uuid.UUID) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
 		`INSERT INTO ticket_dependencies (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
 		blockerID, blockedID,
 	)
-	return err
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
-func (r *TicketRepo) RemoveDependency(ctx context.Context, blockerID, blockedID uuid.UUID) error {
-	_, err := r.pool.Exec(ctx,
+// RemoveDependency removes a dependency and reports whether there was one.
+func (r *TicketRepo) RemoveDependency(ctx context.Context, blockerID, blockedID uuid.UUID) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
 		`DELETE FROM ticket_dependencies WHERE blocker_id = $1 AND blocked_id = $2`,
 		blockerID, blockedID,
 	)
-	return err
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// DependencyPathExists reports whether toID is reachable from fromID by
+// following dependencies from blocker to blocked: whether fromID blocks toID,
+// directly or through other tickets. Every dependency counts, whatever the
+// state of the tickets on the way.
+func (r *TicketRepo) DependencyPathExists(ctx context.Context, fromID, toID uuid.UUID) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx,
+		`WITH RECURSIVE reach(id) AS (
+			SELECT blocked_id FROM ticket_dependencies WHERE blocker_id = $1
+			UNION
+			SELECT d.blocked_id FROM ticket_dependencies d JOIN reach ON d.blocker_id = reach.id
+		 )
+		 SELECT EXISTS (SELECT 1 FROM reach WHERE id = $2)`,
+		fromID, toID,
+	).Scan(&exists)
+	return exists, err
 }
 
 // OpenBlocker identifies an unfinished ticket that blocks another.
@@ -833,10 +864,11 @@ type OpenBlocker struct {
 // deleted blocker is not one of them.
 func (r *TicketRepo) GetOpenBlockers(ctx context.Context, ticketID uuid.UUID) ([]OpenBlocker, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT b.id, COALESCE(b.display_id, ''), b.status
+		`SELECT blocker.id, COALESCE(blocker.display_id, ''), blocker.status
 		 FROM ticket_dependencies d
-		 JOIN tickets b ON b.id = d.blocker_id
-		 WHERE d.blocked_id = $1 AND b.status NOT IN ('done', 'cancelled') AND b.deleted_at IS NULL`,
+		 JOIN tickets blocker ON blocker.id = d.blocker_id
+		 WHERE d.blocked_id = $1 AND `+openBlocker+`
+		 ORDER BY blocker.created_at, blocker.id`,
 		ticketID,
 	)
 	if err != nil {
@@ -853,6 +885,42 @@ func (r *TicketRepo) GetOpenBlockers(ctx context.Context, ticketID uuid.UUID) ([
 		blockers = append(blockers, b)
 	}
 	return blockers, rows.Err()
+}
+
+// getDependencies returns a ticket's dependencies in both directions, each
+// described from the ticket's side. A dependency on a deleted ticket is kept
+// and marked as such.
+func (r *TicketRepo) getDependencies(ctx context.Context, ticketID uuid.UUID) ([]models.TicketDependency, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT 'blocked_by' AS direction, blocker.id, COALESCE(blocker.display_id, ''), blocker.title, blocker.status,
+			(`+openBlocker+`) AS blocking, blocker.deleted_at IS NOT NULL, blocker.created_at
+		 FROM ticket_dependencies d JOIN tickets blocker ON blocker.id = d.blocker_id
+		 WHERE d.blocked_id = $1
+		 UNION ALL
+		 SELECT 'blocks', other.id, COALESCE(other.display_id, ''), other.title, other.status,
+			(`+openBlocker+`), other.deleted_at IS NOT NULL, other.created_at
+		 FROM ticket_dependencies d
+		 JOIN tickets blocker ON blocker.id = d.blocker_id
+		 JOIN tickets other ON other.id = d.blocked_id
+		 WHERE d.blocker_id = $1
+		 ORDER BY 1, 8, 2`,
+		ticketID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var deps []models.TicketDependency
+	for rows.Next() {
+		var d models.TicketDependency
+		var createdAt time.Time
+		if err := rows.Scan(&d.Direction, &d.TicketID, &d.DisplayID, &d.Title, &d.Status, &d.Blocking, &d.Deleted, &createdAt); err != nil {
+			return nil, err
+		}
+		deps = append(deps, d)
+	}
+	return deps, rows.Err()
 }
 
 // Typed links (duplicates, supersedes, related)

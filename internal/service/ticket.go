@@ -76,6 +76,10 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		}
 	}
 
+	if err := s.checkNewTicketDependencies(ctx, projectID, req.Blocks, req.BlockedBy); err != nil {
+		return nil, false, err
+	}
+
 	// Generate display_id (e.g. "CAT-1") if project has a code. The number
 	// comes from a counter on the project that only goes up, so a number is
 	// never given out twice, whatever happens to the ticket that had it.
@@ -123,12 +127,12 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		return nil, false, err
 	}
 
-	// Create dependencies
+	// Create dependencies; they were checked before the ticket was made.
 	for _, blockedID := range req.Blocks {
-		_ = s.repo.AddDependency(ctx, t.ID, blockedID)
+		_, _ = s.repo.AddDependency(ctx, t.ID, blockedID)
 	}
 	for _, blockerID := range req.BlockedBy {
-		_ = s.repo.AddDependency(ctx, blockerID, t.ID)
+		_, _ = s.repo.AddDependency(ctx, blockerID, t.ID)
 	}
 
 	created, err := s.repo.GetByID(ctx, projectID, t.ID)
@@ -272,6 +276,14 @@ func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid
 		return fmt.Errorf("invalid transition from %s to %s", t.Status, req.Status)
 	}
 
+	// Moving to in_progress starts the work, by whatever route: a ticket with
+	// unfinished blockers cannot be started.
+	if req.Status == models.TicketStatusInProgress {
+		if err := s.startable(ctx, ticketID); err != nil {
+			return err
+		}
+	}
+
 	reason := strings.TrimSpace(req.Reason)
 	if req.Status == models.TicketStatusCancelled && reason == "" {
 		return fmt.Errorf("reason is required to cancel a ticket: say why the work will not be done")
@@ -343,20 +355,8 @@ func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID
 	}
 
 	// A ticket with unfinished blockers cannot be worked on yet.
-	blockers, err := s.repo.GetOpenBlockers(ctx, ticketID)
-	if err != nil {
+	if err := s.startable(ctx, ticketID); err != nil {
 		return nil, err
-	}
-	if len(blockers) > 0 {
-		refs := make([]string, len(blockers))
-		for i, b := range blockers {
-			ref := b.DisplayID
-			if ref == "" {
-				ref = b.ID.String()
-			}
-			refs[i] = fmt.Sprintf("%s (%s)", ref, b.Status)
-		}
-		return nil, fmt.Errorf("ticket is blocked by unfinished work: %s — complete the blockers first", strings.Join(refs, ", "))
 	}
 
 	claimed, err := s.repo.Claim(ctx, projectID, ticketID, req.AgentID, req.AgentProvider)

@@ -51,10 +51,10 @@ type BlockedTicket struct {
 func (r *TicketRepo) ListBlockedReady(ctx context.Context, projectID uuid.UUID, limit int) ([]BlockedTicket, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT t.id, COALESCE(t.display_id, ''), t.title,
-			array_agg(COALESCE(b.display_id, LEFT(b.id::text, 8)) ORDER BY b.created_at)
+			array_agg(COALESCE(blocker.display_id, LEFT(blocker.id::text, 8)) ORDER BY blocker.created_at)
 		 FROM tickets t
 		 JOIN ticket_dependencies d ON d.blocked_id = t.id
-		 JOIN tickets b ON b.id = d.blocker_id AND b.status NOT IN ('done', 'cancelled') AND b.deleted_at IS NULL
+		 JOIN tickets blocker ON blocker.id = d.blocker_id AND `+openBlocker+`
 		 WHERE t.project_id = $1 AND t.status = 'ready' AND t.deleted_at IS NULL
 		 GROUP BY t.id, t.display_id, t.title
 		 ORDER BY MIN(t.created_at)

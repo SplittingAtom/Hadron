@@ -199,6 +199,17 @@ export const tickets = {
       method: "POST",
       body: JSON.stringify(reason ? { status, reason } : { status }),
     }),
+  // other is a display id or a UUID; the server answers with the ticket.
+  addDependency: (slug: string, ticketId: string, direction: "blocked_by" | "blocks", other: string) =>
+    request<Ticket>(`/projects/${slug}/tickets/${ticketId}/dependencies`, {
+      method: "POST",
+      body: JSON.stringify({ [direction]: [other] }),
+    }),
+  removeDependency: (slug: string, ticketId: string, direction: "blocked_by" | "blocks", other: string) =>
+    request<Ticket>(
+      `/projects/${slug}/tickets/${ticketId}/dependencies?${direction}=${encodeURIComponent(other)}`,
+      { method: "DELETE" },
+    ),
   next: (slug: string) =>
     request<Ticket>(`/projects/${slug}/tickets/next`),
   claim: (slug: string, ticketId: string, agent: string) =>
