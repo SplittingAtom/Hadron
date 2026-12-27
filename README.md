@@ -135,9 +135,10 @@ Hadron assumes a trusted network. These rules govern the API:
 - **Owner-only actions need an owner key.** The role is `agent` unless the request
   asks for `owner`. Only an owner key of the project can create, rotate or revoke an
   owner key; an agent key, and the web UI, which sends no key, get 403 with code
-  `OWNER_KEY_REQUIRED`. Agent keys are managed as before, by any key of the project
-  or the web UI. A project's first owner key is created on the server: see
-  [Owner keys](#owner-keys).
+  `OWNER_KEY_REQUIRED`. Reopening a `done` or `cancelled` ticket
+  (`POST /tickets/{id}/reopen`, or `hadron reopen`) is owner-only too. Agent keys
+  are managed as before, by any key of the project or the web UI. A project's first
+  owner key is created on the server: see [Owner keys](#owner-keys).
 - **Reads need no key.** Without one, the project comes from the URL slug. Set
   `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
   sends no key, so its project pages stop working in that mode.

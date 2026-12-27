@@ -624,6 +624,25 @@ func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.
 	return tag.RowsAffected() == 1, nil
 }
 
+// Reopen returns a closed ticket to ready and reports whether this call did
+// it. The status it is expected to be in is part of the UPDATE, as in
+// UpdateStatus. It clears what said the ticket was closed and who held it:
+// closed_at, closed_by, completed_at and the assignment. It is the only
+// statement that clears closed_at and closed_by. The evidence, the criteria
+// results, the cost, the notes and the attempt count are kept.
+func (r *TicketRepo) Reopen(ctx context.Context, projectID, ticketID uuid.UUID, from models.TicketStatus) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET status='ready', closed_at=NULL, closed_by=NULL, completed_at=NULL,
+			assigned_to=NULL, agent_provider=NULL
+		 WHERE id=$1 AND project_id=$2 AND status=$3 AND status IN ('done', 'cancelled') AND deleted_at IS NULL`,
+		ticketID, projectID, string(from),
+	)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // Claim moves a claimable ticket to in_progress for the given agent. The
 // expected status is part of the UPDATE, so of several simultaneous claims
 // exactly one changes the row. It reports whether this call was that one.

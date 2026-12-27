@@ -164,6 +164,9 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/{ticketID}/transition", cfg.TicketHandler.Transition)
 				r.Delete("/{ticketID}", cfg.TicketHandler.Delete)
 
+				// Reopening a done or cancelled ticket takes an owner key.
+				r.With(middleware.RequireOwnerKey).Post("/{ticketID}/reopen", cfg.TicketHandler.Reopen)
+
 				// Typed links (duplicates, supersedes, related)
 				r.Post("/{ticketID}/links", cfg.TicketHandler.AddLink)
 				r.Delete("/{ticketID}/links/{linkType}/{targetID}", cfg.TicketHandler.RemoveLink)

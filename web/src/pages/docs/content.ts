@@ -189,6 +189,8 @@ backlog → ready → assigned → in_progress → in_review → done
 
 **Done** and **Cancelled** are closed and final. Entering either records \`closed_at\` and \`closed_by\`, which later edits do not change. A cancelled ticket no longer blocks the tickets that depend on it.
 
+A closed ticket can be **reopened**, which returns it to **Ready**, and only with an owner API key: \`POST /tickets/{id}/reopen\` with a reason, or \`hadron reopen HDN-1 --reason="..."\`. An agent key is refused, and so is the web UI, which sends no key. The reason is logged with the \`closed_at\` and \`closed_by\` the ticket had; both are then cleared, along with the assignment, so the ticket can be claimed again. The completion evidence and criteria results of the earlier attempt are kept.
+
 ### Deleting
 
 Deleting a ticket or a spec hides it: it leaves the lists, search, the board, the queue and the counts. The record is kept and can still be read by its id or link, where it shows \`deleted_at\` and \`deleted_by\`. A deleted record cannot be changed (the API answers \`409 DELETED\`), a deleted ticket no longer blocks the tickets that depend on it, and its display id is never given to another ticket. To close work that will not be done, cancel the ticket instead: a cancelled ticket stays visible.
@@ -483,6 +485,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron criterion HDN-1 ac-1 pass\` | Report criterion result |
 | \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N\` | Report cost |
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
+| \`hadron reopen HDN-1 --reason="..."\` | Return a done or cancelled ticket to ready (owner key only) |
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron remember "..."\` | Store project memory |

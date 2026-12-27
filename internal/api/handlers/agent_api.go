@@ -129,6 +129,7 @@ Bodies shown are complete; fields marked * are required.
 | POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
 | POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model} | Numbers, not strings |
+| POST /tickets/{id}/reopen | {reason*, agent_id} | Owner key only. done/cancelled -> ready. 403 OWNER_KEY_REQUIRED for an agent key or no key |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
 | GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
@@ -167,6 +168,8 @@ Agents pick up ` + "`" + `ready` + "`" + ` tickets only; humans promote backlog 
 
 Any open ticket can be cancelled: ` + "`" + `POST /tickets/{id}/transition` + "`" + ` with ` + "`" + `{"status":"cancelled","reason":"why","agent_id":"you"}` + "`" + `. The reason is required.
 ` + "`" + `done` + "`" + ` and ` + "`" + `cancelled` + "`" + ` are closed and final; entering either sets ` + "`" + `closed_at` + "`" + ` and ` + "`" + `closed_by` + "`" + `. A cancelled blocker no longer blocks.
+
+The one way back is a reopen, and it takes an owner key: ` + "`" + `POST /tickets/{id}/reopen` + "`" + ` with ` + "`" + `{"reason":"why","agent_id":"who"}` + "`" + ` returns a ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + ` ticket to ` + "`" + `ready` + "`" + `. The reason is required. An agent key, and a request with no key, get 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `; ` + "`" + `transition` + "`" + ` and ` + "`" + `PATCH` + "`" + ` do not reopen for any key. A reopen clears ` + "`" + `closed_at` + "`" + `, ` + "`" + `closed_by` + "`" + `, ` + "`" + `completed_at` + "`" + ` and the assignment, and writes a ` + "`" + `reopened` + "`" + ` log entry holding the reason and the values it cleared. The completion evidence, criteria results, cost, notes and attempt count stay as the record of the earlier attempt; the next ` + "`" + `complete` + "`" + ` replaces the evidence. The ticket is ordinary ready work again, and blocks again whatever waits on it. A deleted ticket cannot be reopened.
 
 Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{uuid}` + "`" + `) hides a record from lists, search, next and ignite. It can still be read by id, where it carries ` + "`" + `deleted_at` + "`" + `; any change to it is 409 ` + "`" + `DELETED` + "`" + `. Its display id is never reused, and a deleted blocker no longer blocks. To drop work, cancel it rather than delete it.
 

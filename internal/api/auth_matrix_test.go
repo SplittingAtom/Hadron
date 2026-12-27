@@ -215,6 +215,31 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	}
 
+	// Owner-only writes: the project's agent key and the web UI are both let
+	// in by the rules above and then refused for want of an owner key.
+	t.Run("an owner-only write is 403 without an owner key and passes with one", func(t *testing.T) {
+		owner := ts.newOwnerKey(project, "matrix-owner")
+		closed := ts.newTicket(project, "Auth matrix closed ticket")
+		ts.do(http.MethodPost, base+"/tickets/"+closed+"/transition", project.APIKey,
+			map[string]any{"status": "cancelled", "reason": "to be reopened"}).expectStatus(t, http.StatusOK)
+
+		ownerOnly := []struct {
+			method, path string
+			body         map[string]any
+		}{
+			{http.MethodPost, base + "/tickets/" + closed + "/reopen", map[string]any{"reason": "reopened by the auth matrix"}},
+		}
+		for _, rt := range ownerOnly {
+			expectOwnerKeyRequired(t, ts.do(rt.method, rt.path, project.APIKey, rt.body))
+			expectOwnerKeyRequired(t, ts.doWithHeaders(rt.method, rt.path, "", rt.body, ts.browserHeaders()))
+			ts.do(rt.method, rt.path, "", rt.body).expectStatus(t, http.StatusUnauthorized)
+			withOwner := ts.do(rt.method, rt.path, owner, rt.body)
+			if withOwner.Status < 200 || withOwner.Status > 299 {
+				t.Errorf("%s %s with an owner key: status = %d, want 2xx; body: %s", rt.method, rt.path, withOwner.Status, withOwner.Body)
+			}
+		}
+	})
+
 	t.Run("a global write with an invalid key is 401", func(t *testing.T) {
 		ts.do(http.MethodPost, "/api/v1/suggestions", "hdn_proj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_zz",
 			map[string]any{"project_slug": project.Slug, "body": "x"}).expectStatus(t, http.StatusUnauthorized)
