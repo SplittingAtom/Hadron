@@ -616,6 +616,26 @@ func (r *TicketRepo) Complete(ctx context.Context, projectID, ticketID uuid.UUID
 	return err
 }
 
+// UpdateEvidence replaces the completion evidence of a ticket in review with
+// the fields of req that are set; an empty field keeps the stored value. It
+// reports false, changing nothing, when the ticket is not in review.
+func (r *TicketRepo) UpdateEvidence(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE tickets SET
+			completion_summary = COALESCE(NULLIF($1, ''), completion_summary),
+			commit_sha         = COALESCE(NULLIF($2, ''), commit_sha),
+			verification       = COALESCE(NULLIF($3, ''), verification),
+			branch             = COALESCE(NULLIF($4, ''), branch),
+			pull_request_url   = COALESCE(NULLIF($5, ''), pull_request_url)
+		 WHERE id=$6 AND project_id=$7 AND status='in_review'`,
+		req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID,
+	)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (r *TicketRepo) UpdateCost(ctx context.Context, projectID, ticketID uuid.UUID, cost models.AgentCost) error {
 	costJSON, _ := json.Marshal(cost)
 	_, err := r.pool.Exec(ctx,

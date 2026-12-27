@@ -69,7 +69,8 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/tickets/CAT-7/criteria/ac-1" -d '{"passed": true, "notes": "verified via go test"}'
 
 # 6. Complete with evidence (status -> in_review). summary is REQUIRED;
-#    ticket must be in_progress.
+#    ticket must be in_progress. Called again while in_review it replaces
+#    the evidence fields you send and leaves the status alone.
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/tickets/CAT-7/complete" \
   -d '{"summary": "Added OAuth provider; files X,Y; chose Z because...",
