@@ -391,3 +391,10 @@ func (r *LaneLogRepo) ListByLane(ctx context.Context, laneID uuid.UUID, kinds []
 	}
 	return entries, total, nil
 }
+
+// Touch records a heartbeat on the lane: last_heartbeat_at becomes now.
+func (r *LaneRepo) Touch(ctx context.Context, projectID, laneID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE lanes SET last_heartbeat_at = NOW() WHERE project_id = $1 AND id = $2`, projectID, laneID)
+	return err
+}

@@ -104,6 +104,9 @@ var QueryParams = map[string][]QueryParam{
 	// A DELETE may name the dependencies to remove here, not in a body.
 	"DELETE " + projectRoute + "/tickets/{ticketID}/dependencies": params("blocked_by", "blocks"),
 	"GET " + projectRoute + "/tickets/{ticketID}/log":             join(params("kind"), pageParams),
+
+	"GET " + projectRoute + "/runs": join(
+		[]QueryParam{enumParam("status", models.RunStatus("")), param("lane"), param("wave"), param("ticket")}, pageParams),
 }
 
 // maxSearchLimit is the most results GET /tickets/search returns.

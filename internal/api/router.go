@@ -34,6 +34,7 @@ type RouterConfig struct {
 	ActivityHandler   *handlers.ActivityHandler
 	VersionHandler    *handlers.VersionHandler
 	ReadyHandler      *handlers.ReadyHandler
+	RunHandler        *handlers.RunHandler
 	StaticFS          fs.FS // Embedded React SPA (nil in dev mode)
 }
 
@@ -204,6 +205,15 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				// Execution log
 				r.Get("/{ticketID}/log", cfg.TicketHandler.GetLog)
 				r.Post("/{ticketID}/log", cfg.TicketHandler.AppendLog)
+			})
+
+			// Agent runs: one record per launch of a sub-agent. Ending a run
+			// brings its ticket's cost up to date.
+			r.Route("/runs", func(r chi.Router) {
+				r.Post("/", cfg.RunHandler.Start)
+				r.Get("/", cfg.RunHandler.List)
+				r.Patch("/{runID}", cfg.RunHandler.Update)
+				r.Post("/{runID}/end", cfg.RunHandler.End)
 			})
 		})
 	})
