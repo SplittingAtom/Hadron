@@ -319,6 +319,20 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   left. `migrate status` and `--dry-run` take no lock. Each migration is now applied and
   recorded in one transaction. **`migrate` must reach PostgreSQL directly or through a pooler
   in session mode**: the lock is a session lock and does not work through transaction pooling.
+- **The ticket page offers the moves the server allows** (HDN-100). The web UI's table of
+  status moves was written by hand and had three wrong: it offered ready to backlog, which
+  the server refuses, and left out blocked to ready and changes_requested to ready, which it
+  allows. The table is now `web/src/lib/ticket-transitions.json`, written from
+  `models.ValidTicketTransitions`, and a Go test fails when the two differ. No endpoint,
+  status or transition changed.
+  - For a contributor: the web tests' stand-in server (`web/src/test/strict-server.ts`) now
+    reads the routes, query parameters and body fields the server accepts from
+    `web/src/test/server-routes.json`, generated from the OpenAPI document and held to it by a
+    Go test. It had not known the `stage`, `lane` and `wave` ticket filters, `wave` and
+    `wave_position` on `POST /tickets`, or the lane, wave, run, event, memory and bulk routes.
+    After a change to a route, a query parameter, a request struct or the transitions,
+    `HADRON_UPDATE_WEB=1 go test ./internal/models ./internal/api -run TestWeb` writes both
+    files again.
 
 ### Removed
 
