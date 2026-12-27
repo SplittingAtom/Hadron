@@ -73,6 +73,18 @@ call() {
 	kubectl -n "$ns" exec "$CLIENT" -- curl -sS --max-time 20 "$@"
 }
 
+# old_pods_gone <namespace>: no API pod is terminating.
+old_pods_gone() {
+	i=0
+	while [ "$i" -lt 60 ]; do
+		leaving=$(kubectl -n "$1" get pods -l app.kubernetes.io/name=hadron,app.kubernetes.io/component=api \
+			-o jsonpath='{.items[*].metadata.deletionTimestamp}')
+		[ -z "$leaving" ] && return 0
+		i=$((i + 1)); sleep 1
+	done
+	return 1
+}
+
 # no_restarts <namespace>: no Hadron container has restarted. A pod that starts before its
 # database is reachable must wait for it, not exit.
 no_restarts() {
@@ -92,23 +104,11 @@ exercise() {
 	ready=$(kubectl -n "$ns" get deploy hadron -o jsonpath='{.status.readyReplicas}')
 	[ "$ready" = "2" ] || { echo "expected 2 ready replicas, got '$ready'" >&2; return 1; }
 
-	# TEMPORARY (HDN-82 investigation): what is reachable right after a rollout.
-	i=0
-	while [ "$i" -lt 12 ]; do
-		echo "probe $i $(date +%T.%N)"
-		kubectl -n "$ns" get endpointslices -l kubernetes.io/service-name=hadron \
-			-o jsonpath='{range .items[*].endpoints[*]}  ep {.addresses[0]} ready={.conditions.ready} terminating={.conditions.terminating}{"\n"}{end}' || true
-		kubectl -n "$ns" get pods -l app.kubernetes.io/component=api \
-			-o jsonpath='{range .items[*]}  pod {.metadata.name} {.status.podIP} deleting={.metadata.deletionTimestamp}{"\n"}{end}' || true
-		echo "  service: $(call "$ns" -o /dev/null -w '%{http_code}' --connect-timeout 2 http://hadron/ready 2>&1 || true)"
-		for ip in $(kubectl -n "$ns" get pods -l app.kubernetes.io/component=api -o jsonpath='{.items[*].status.podIP}'); do
-			echo "  direct $ip: $(call "$ns" -o /dev/null -w '%{http_code}' --connect-timeout 2 "http://$ip:18881/ready" 2>&1 || true)"
-		done
-		i=$((i + 1))
-	done
-
-	# Retried: right after a rollout the cluster's NetworkPolicy rules for the new pods can
-	# lag their readiness by a few seconds.
+	# A rollout is over for Helm while the last old pod is still terminating. That pod stops
+	# accepting connections at once, and for a second or two the node can still route the
+	# Service to it. Wait until it is gone, so the requests below reach the new pods; the first
+	# is retried as well, since the node's rules can lag the pod list.
+	old_pods_gone "$ns" || { echo "old API pods are still terminating" >&2; return 1; }
 	body=$(call "$ns" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 http://hadron/ready)
 	echo "ready: $body"
 	echo "$body" | grep -q '"status":"ready"' || return 1
@@ -154,7 +154,8 @@ run_case() { # run_case <namespace> <helm values args...>
 	exercise "$ns" SMA || { diagnose "$ns"; exit 1; }
 	no_restarts "$ns" || { diagnose "$ns"; exit 1; }
 
-	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods without downtime.
+	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods. Whether requests
+	# made during the rollout are served is not checked here.
 	say "$ns: helm upgrade"
 	# shellcheck disable=SC2046
 	helm upgrade hadron "$CHART" -n "$ns" $(common_args) "$@" \
