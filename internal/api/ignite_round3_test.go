@@ -109,6 +109,7 @@ func TestIgniteWriteCallsRun(t *testing.T) {
 	var ran []string
 	deploy := ""
 	var closedLate waveView
+	planned := ""
 	for _, call := range calls {
 		var body struct {
 			Type   string `json:"type"`
@@ -130,6 +131,9 @@ func TestIgniteWriteCallsRun(t *testing.T) {
 			run = f.runs[0]
 		case strings.HasSuffix(call.address, "/bulk/close"):
 			ticket = f.ignite.DisplayID
+		case strings.HasSuffix(call.address, "/waves/{wave}/tickets"):
+			// The wave the call before added, and a ticket in no wave yet.
+			wave, ticket = planned, f.outside.DisplayID
 		case strings.HasSuffix(call.address, "/deploys"):
 			wave = toMerge.DisplayID // merged by the call before
 		case strings.HasSuffix(call.address, "/transition"):
@@ -141,8 +145,11 @@ func TestIgniteWriteCallsRun(t *testing.T) {
 				wave = closedLate.DisplayID
 			}
 		}
-		fill := strings.NewReplacer("{ticket}", ticket, "{run}", run, "{wave}", wave, "{deploy}", deploy, "<your id>", "fresh-2")
+		fill := strings.NewReplacer("{ticket}", ticket, "{run}", run, "{wave}", wave, "{lane}", f.lane.DisplayID, "{deploy}", deploy, "<your id>", "fresh-2")
 		data := f.send(t, call, fill)
+		if strings.HasSuffix(call.address, "/lanes/{lane}/waves") {
+			planned, _ = data["display_id"].(string)
+		}
 		if strings.HasSuffix(call.address, "/deploys") {
 			deploy, _ = data["id"].(string)
 		}
@@ -163,7 +170,9 @@ func TestIgniteWriteCallsRun(t *testing.T) {
 		// it, say what comes next, heartbeat.
 		"PATCH /lanes/{laneID}", "POST /waves/{waveID}/transition closed", "POST /lanes/{laneID}/next", "POST /lanes/{laneID}/heartbeat",
 		// The write calls, once for the section.
-		"POST /tickets/{ticketID}/events", "POST /runs", "POST /runs/{runID}/end succeeded",
+		"POST /tickets/{ticketID}/events", "POST /tickets/{ticketID}/log",
+		"POST /lanes/{laneID}/waves", "PUT /waves/{waveID}/tickets",
+		"POST /runs", "POST /runs/{runID}/end succeeded",
 		"POST /waves/{waveID}/transition active", "POST /waves/{waveID}/transition merged",
 		"POST /waves/{waveID}/transition closed", "POST /waves/{waveID}/transition cancelled",
 		"POST /waves/{waveID}/deploys", "POST /deploys/{deployID}/finish succeeded",
@@ -176,6 +185,29 @@ func TestIgniteWriteCallsRun(t *testing.T) {
 	// Each call did what its line says.
 	var lane laneView
 	f.do(http.MethodGet, "/lanes/"+f.lane.DisplayID, nil).expectStatus(t, http.StatusOK).decodeData(t, &lane)
+	// The wave the Plan line added holds the ticket its second call put there,
+	// and the log call left its entry on the ticket.
+	var added waveView
+	for _, w := range lane.Waves {
+		if w.DisplayID == planned {
+			added = w
+		}
+	}
+	if planned == "" || added.Name != "..." || added.order() != f.outside.DisplayID {
+		t.Errorf("the wave the briefing's calls planned (%q): %+v", planned, added)
+	}
+	var logged []struct {
+		EventType string `json:"event_type"`
+		Message   string `json:"message"`
+	}
+	f.do(http.MethodGet, "/tickets/"+f.deploys.DisplayID+"/log", nil).expectStatus(t, http.StatusOK).decodeItems(t, &logged)
+	found := false
+	for _, e := range logged {
+		found = found || (e.EventType == "progress" && e.Message == "...")
+	}
+	if !found {
+		t.Errorf("the ticket has no log entry from the briefing's call: %+v", logged)
+	}
 	if lane.Coordinator != "fresh-2" || lane.Next != "..." {
 		t.Errorf("after the lane's calls: coordinator %q, next %q", lane.Coordinator, lane.Next)
 	}

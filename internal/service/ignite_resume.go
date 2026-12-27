@@ -42,6 +42,12 @@ func (lb *laneBriefing) lastWrite(l *models.Lane) string {
 //
 // Taking over is PATCH /lanes/{id} with the new coordinator. A heartbeat has
 // no body and names nobody, so it never changes who coordinates.
+//
+// A stale lane (models.Lane.Stale: active, and not written to within the
+// project's lane_stale_minutes, or never) says STALE, and what to do about
+// it: whoever is not its coordinator confirms with the owner and then takes
+// it over, and its own coordinator is told that any write clears it. A lane
+// that is not stale has none of that wording.
 func (lb *laneBriefing) coordinatorLine(l *models.Lane, now time.Time) string {
 	who := "Coordinator: none named"
 	if l.Coordinator != "" {
@@ -57,20 +63,55 @@ func (lb *laneBriefing) coordinatorLine(l *models.Lane, now time.Time) string {
 		"a heartbeat names nobody and never changes the coordinator.", lb.base, l.DisplayID, l.DisplayID)
 	switch {
 	case l.LastHeartbeatAt == nil && mine:
-		return who + " (you), no write to the lane yet. This lane is yours to carry on."
+		return who + " (you), no write to the lane yet. STALE until its first write, which any write to the lane is. This lane is yours to carry on."
 	case l.LastHeartbeatAt == nil:
-		return fmt.Sprintf("%s, no write to the lane yet; %s. Nobody appears to be working on it. To take it over: %s", who, asking, takeOver)
+		return fmt.Sprintf("%s, no write to the lane yet; %s. STALE: the lane is active and nobody has written to it. "+
+			"Confirm with the owner, then take it over: %s", who, asking, takeOver)
 	}
 	wrote := fmt.Sprintf("last write to the lane %s ago (%s)", waited(now, *l.LastHeartbeatAt), lb.lastWrite(l))
 	switch {
+	case mine && l.Stale:
+		return fmt.Sprintf("%s (you), %s. STALE: no write for over %d min, so the lane shows as stale to everyone else until its next write, which any write to it is. "+
+			"This lane is yours to carry on.", who, wrote, limit)
 	case mine:
 		return fmt.Sprintf("%s (you), %s. This lane is yours to carry on.", who, wrote)
-	case now.Sub(*l.LastHeartbeatAt) <= lb.recent:
+	case !l.Stale:
 		return fmt.Sprintf("%s, %s; %s. Any write to a lane is its heartbeat, so a coordinator was here within %d min and may be gone: "+
 			"confirm with the owner before writing to this lane, then take it over: %s", who, wrote, asking, limit, takeOver)
 	}
-	return fmt.Sprintf("%s, %s; %s. No coordinator appears to be live (no write for over %d min). To take it over: %s", who, wrote, asking, limit, takeOver)
+	return fmt.Sprintf("%s, %s; %s. STALE: no write for over %d min (the project's lane_stale_minutes), so no coordinator counts as live. "+
+		"Confirm with the owner, then take it over: %s", who, wrote, asking, limit, takeOver)
 }
+
+// overdueBy is how long a running run has run past what the project allows
+// its role (run_overdue_minutes), and 0 for a run that is not overdue. It is
+// models.AgentRun.IsOverdue with the amount.
+func (lb *laneBriefing) overdueBy(r *models.AgentRun, now time.Time) time.Duration {
+	after, set := lb.overdue[r.Role]
+	if !set {
+		return 0
+	}
+	if late := now.Sub(r.StartedAt) - after; late > 0 {
+		return late
+	}
+	return 0
+}
+
+// overdueIn counts the overdue runs among a lane's running runs.
+func (lb *laneBriefing) overdueIn(runs []repository.LaneRun, now time.Time) int {
+	n := 0
+	for i := range runs {
+		if lb.overdueBy(&runs[i].AgentRun, now) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// overdueLegend follows lastSignLegend when a lane has an overdue run, and
+// says what to do about one.
+const overdueLegend = "An OVERDUE run has run longer than the project allows its role (run_overdue_minutes): " +
+	"its last sign says whether it is still at work, and one whose agent is gone is ended as abandoned (End a run, below)."
 
 // lastSignLegend follows the count of a lane's running runs and says what
 // "last sign" on each run's line is made of.
@@ -131,10 +172,15 @@ var eventDataFields = func() string {
 // TestBriefingCommandsRun for the commands).
 func (lb *laneBriefing) writeCalls(b *strings.Builder) {
 	base := lb.base
-	b.WriteString("Write calls (REST | CLI); {ticket} and {wave} are display ids, {run} a run's id from its line, {deploy} the id a deploy's start answers with, or its wave; other values are examples:\n")
+	b.WriteString("Write calls (REST | CLI); {ticket}, {wave} and {lane} are display ids, {run} a run's id from its line, {deploy} the id a deploy's start answers with, or its wave; other values are examples:\n")
 	fmt.Fprintf(b, "- Milestone event (run_id optional; types and data, * required: %s; a deploy record writes deployed itself): "+
 		"POST %s/tickets/{ticket}/events {\"type\":\"merged\",\"data\":{\"pr_number\":65,\"commit_sha\":\"abc1234\"},\"run_id\":\"{run}\"} | "+
 		"hadron event {ticket} merged pr_number=65 commit_sha=abc1234 --run={run}\n", eventDataFields, base)
+	fmt.Fprintf(b, "- Ticket log entry (event_type is any word; what a sub-agent reports, or a note on the ticket): "+
+		"POST %s/tickets/{ticket}/log {\"event_type\":\"progress\",\"message\":\"...\"} | hadron log {ticket} \"...\"\n", base)
+	fmt.Fprintf(b, "- Plan (a new wave goes to the end of the lane; a wave's tickets are set all at once, in rank order, so send the ones it keeps too, and a ticket is in one open wave at a time): "+
+		"POST %s/lanes/{lane}/waves {\"name\":\"...\"} | hadron wave plan {lane} \"...\"; "+
+		"PUT %s/waves/{wave}/tickets {\"tickets\":[\"{ticket}\"],\"reason\":\"...\"} | hadron wave set {wave} {ticket} --reason=...\n", base, base)
 	fmt.Fprintf(b, "- Start a run (it counts against the agent cap; keep the id it answers with): "+
 		"POST %s/runs {\"ticket\":\"{ticket}\",\"role\":\"implementer\",\"model\":\"...\",\"label\":\"...\"} | "+
 		"hadron run start {ticket} --role=implementer --model=... --label=...\n", base)
@@ -194,7 +240,7 @@ func (lb *laneBriefing) writeBlockedWithLanes(b *strings.Builder, blocked []repo
 		}
 		line := fmt.Sprintf("%s %s — blocked by %s%s", ref, t.Title, strings.Join(t.BlockerRefs, ", "), lb.mark(t.ID))
 		// Blocked, and worked on all the same: the run says by whom.
-		if run := lb.runMark(t.ID, now); run != "" {
+		if run := lb.runMark(t.ID, true, now); run != "" {
 			line += "; " + run
 		}
 		fmt.Fprintf(b, "- %s\n", line)

@@ -54,9 +54,13 @@ func TestIgniteGates(t *testing.T) {
 	if lanes, gates, ready := strings.Index(briefing, "\n## Lanes"), strings.Index(briefing, "\n## "+heading), strings.Index(briefing, "\n## Ready now"); lanes < 0 || gates < lanes || (ready >= 0 && ready < gates) {
 		t.Errorf("sections out of order: Lanes at %d, gates at %d, Ready now at %d", lanes, gates, ready)
 	}
-	// A lane at its gate is not an active lane, and the open gate is not awaiting anyone.
-	if lanes := section(briefing, "Lanes"); strings.Contains(lanes, first.DisplayID+" ") || strings.Contains(awaiting, openGate.DisplayID) {
-		t.Errorf("a lane at its gate is in Lanes, or an open gate awaits the owner:\n%s\n%s", lanes, awaiting)
+	// A lane at its gate is in Lanes as one that waits, not as an active
+	// lane (TestIgniteLaneAtItsGate has its lines), and the open gate is not
+	// awaiting anyone.
+	lanes := section(briefing, "Lanes")
+	wantLines(t, lanes, "## Lanes (1 active, 2 at the gate)", "### "+first.DisplayID+" First to the gate (at_gate)")
+	if strings.Contains(lanes, first.DisplayID+" First to the gate (active") || strings.Contains(awaiting, openGate.DisplayID) {
+		t.Errorf("a lane at its gate is an active lane, or an open gate awaits the owner:\n%s\n%s", lanes, awaiting)
 	}
 
 	// Rejected: no longer awaiting the owner, and the notes are under the
@@ -71,8 +75,8 @@ func TestIgniteGates(t *testing.T) {
 	}
 	rejectedAddr := f.base + "/gates/" + firstGate.DisplayID
 	wantLines(t, section(briefing, "Lanes"),
-		"### "+first.DisplayID+" First to the gate (active)",
-		"Gate "+firstGate.DisplayID+" was rejected by owner 7 min ago (round 1). The owner's notes: The limit is per key. It has to be per account.",
+		"### "+first.DisplayID+" First to the gate (active, gate REJECTED)",
+		"GATE REJECTED: "+firstGate.DisplayID+", by owner 7 min ago (round 1). The owner asks: The limit is per key. It has to be per account.",
 		"Do what the notes ask, then submit the same gate again: GET "+rejectedAddr+" (hadron gate show "+firstGate.DisplayID+"); POST "+rejectedAddr+
 			`/submit {"evidence":"..."} (hadron gate submit `+firstGate.DisplayID+` --evidence="...").`)
 

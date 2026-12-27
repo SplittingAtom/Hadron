@@ -60,12 +60,17 @@ func (f *laneFixture) writeCalls(closesOnMerge bool) []string {
 		closes = "; merged_means_done is on here, so a merged event has already closed its ticket"
 	}
 	return []string{
-		"Write calls (REST | CLI); {ticket} and {wave} are display ids, {run} a run's id from its line, {deploy} the id a deploy's start answers with, or its wave; other values are examples:",
+		"Write calls (REST | CLI); {ticket}, {wave} and {lane} are display ids, {run} a run's id from its line, {deploy} the id a deploy's start answers with, or its wave; other values are examples:",
 		"- Milestone event (run_id optional; types and data, * required: pr_opened pr_number* pr_url* branch; ci result* minutes attempt pr_number; " +
 			"review run_id verdict* fix_now follow_up dropped; fix_round round* reason pr_number; merge_queued pr_number*; merge_dropped reason*; merged pr_number* commit_sha*; " +
 			"flaky_test test* ticket; deployed deploy_id* environment version commit_sha; a deploy record writes deployed itself): " +
 			"POST " + f.base + `/tickets/{ticket}/events {"type":"merged","data":{"pr_number":65,"commit_sha":"abc1234"},"run_id":"{run}"} | ` +
 			"hadron event {ticket} merged pr_number=65 commit_sha=abc1234 --run={run}",
+		"- Ticket log entry (event_type is any word; what a sub-agent reports, or a note on the ticket): " +
+			"POST " + f.base + `/tickets/{ticket}/log {"event_type":"progress","message":"..."} | hadron log {ticket} "..."`,
+		"- Plan (a new wave goes to the end of the lane; a wave's tickets are set all at once, in rank order, so send the ones it keeps too, and a ticket is in one open wave at a time): " +
+			"POST " + f.base + `/lanes/{lane}/waves {"name":"..."} | hadron wave plan {lane} "..."; ` +
+			"PUT " + f.base + `/waves/{wave}/tickets {"tickets":["{ticket}"],"reason":"..."} | hadron wave set {wave} {ticket} --reason=...`,
 		"- Start a run (it counts against the agent cap; keep the id it answers with): " +
 			"POST " + f.base + `/runs {"ticket":"{ticket}","role":"implementer","model":"...","label":"..."} | ` +
 			"hadron run start {ticket} --role=implementer --model=... --label=...",
@@ -102,6 +107,19 @@ func noRunIDs(briefing string) string { return runID.ReplaceAllString(briefing, 
 
 const lanesFooter = "(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools. " +
 	`Every call with every field: GET /api/v1/agent-api, section "Coordinating a lane".)`
+
+// staleElsewhere closes the Coordinator line of a lane nobody has written to
+// for longer than the stale window, asked about by a session that is not its
+// coordinator.
+func (f *laneFixture) staleElsewhere(lane string) string {
+	return "STALE: no write for over 30 min (the project's lane_stale_minutes), so no coordinator counts as live. " +
+		"Confirm with the owner, then take it over: " + f.takeOver(lane)
+}
+
+// neverWritten is the same for an active lane that was never written to.
+func (f *laneFixture) neverWritten(lane string) string {
+	return "STALE: the lane is active and nobody has written to it. Confirm with the owner, then take it over: " + f.takeOver(lane)
+}
 
 // takeOver is how the Coordinator line says a lane is taken over.
 func (f *laneFixture) takeOver(lane string) string {
@@ -225,7 +243,7 @@ func TestIgniteLanesSection(t *testing.T) {
 		"### " + lane.DisplayID + " Lanes in the briefing (active)",
 		"Coordinator: coord-1, last write to the lane 13 min ago (it set Next); you asked as tester. " + f.liveElsewhere(lane.DisplayID),
 		"Goal: A coordinator resumes from ignite alone.",
-		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active, 0/3 done, 0 of 1 merged ticket deployed, 2 not merged yet; " + later.DisplayID + " planned, 0/1 done",
+		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active, 0/3 done, 0 of 1 merged ticket carries a deployed event, 2 not merged yet; " + later.DisplayID + " planned, 0/1 done",
 		"Wave " + current.DisplayID + ` "REST", active. 3 tickets, in order:`,
 		"- " + merged.DisplayID + " [status ready, stage merged] Merged ticket: merged #41, 0 min ago; not deployed",
 		"- " + inCI.DisplayID + " [status in_progress, stage building] Ticket in CI: ci fail, 7 min ago; PR #42 https://example.com/pr/42; running: implementer (first try), 42 min",
@@ -274,7 +292,10 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 		t.Errorf("a lane without a goal or decisions has lines for them:\n%s", lanes)
 	}
 	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NULL WHERE id = $1`, second.ID)
-	wantLines(t, f.briefing(t), "Coordinator: none named, no write to the lane yet; you asked as tester. Nobody appears to be working on it. To take it over: "+f.takeOver(second.DisplayID))
+	wantLines(t, f.briefing(t),
+		"## Lanes (2 active; 1 STALE)",
+		"### "+second.DisplayID+" Second lane (active, STALE)",
+		"Coordinator: none named, no write to the lane yet; you asked as tester. "+f.neverWritten(second.DisplayID))
 
 	// With no active wave, the first planned wave is where the lane is.
 	w1 := f.wave(t, lane.DisplayID, "")
@@ -384,14 +405,12 @@ func TestIgniteWithoutActiveLanesIsUnchanged(t *testing.T) {
 		t.Fatalf("the briefing of a project without lanes or decisions mentions them:\n%s", before)
 	}
 
-	// Lanes in every status but active, with waves, tickets and a run.
+	// Lanes in every status but active and at_gate, with waves, tickets and
+	// a run. (A lane at its gate is shown: TestIgniteLaneAtItsGate.)
 	planned := f.lane(t, "Planned")
 	wave := f.wave(t, planned.DisplayID, "W")
 	f.setTickets(t, wave.DisplayID, "plan", inWave.DisplayID)
 	f.run(t, map[string]any{"lane": planned.DisplayID, "ticket": inWave.DisplayID})
-	atGate := f.lane(t, "At its gate")
-	f.moveLane(t, atGate.DisplayID, "active")
-	f.moveLane(t, atGate.DisplayID, "at_gate")
 	closed := f.lane(t, "Closed")
 	f.moveLane(t, closed.DisplayID, "active")
 	f.moveLane(t, closed.DisplayID, "closed")
@@ -459,9 +478,9 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	// Heading, lane, coordinator, goal, waves, current wave and 6 tickets,
 	// the other waves' unfinished tickets (a heading and two waves), running
 	// and 6 runs, next, decisions, two lines of the lane's addresses, the
-	// seven lines of the write calls, the tickets' addresses, the footer.
-	if len(lines) != 35 {
-		t.Errorf("the Lanes section has %d lines, want 35:\n%s", len(lines), lanes)
+	// nine lines of the write calls, the tickets' addresses, the footer.
+	if len(lines) != 37 {
+		t.Errorf("the Lanes section has %d lines, want 37:\n%s", len(lines), lanes)
 	}
 	if len(lines) >= 40 {
 		t.Errorf("the Lanes section has %d lines, want fewer than 40", len(lines))
@@ -490,10 +509,10 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 		runsHeading(12, 3),
 		"(2 more: GET "+f.base+"/runs?status=running&lane="+lane.DisplayID+")",
 	)
-	// 12 tickets and 10 runs, each with its pointer to the rest, and the 23
+	// 12 tickets and 10 runs, each with its pointer to the rest, and the 25
 	// lines a lane has whatever its size.
-	if n := len(strings.Split(lanes, "\n")); n != 47 {
-		t.Errorf("the Lanes section of an oversized lane has %d lines, want 47:\n%s", n, lanes)
+	if n := len(strings.Split(lanes, "\n")); n != 49 {
+		t.Errorf("the Lanes section of an oversized lane has %d lines, want 49:\n%s", n, lanes)
 	}
 	if !strings.Contains(lanes, " [status backlog] "+strings.Repeat("A long title ", 12)+"A lo...: no milestone yet\n") {
 		t.Errorf("a long title is not cut:\n%s", lanes)

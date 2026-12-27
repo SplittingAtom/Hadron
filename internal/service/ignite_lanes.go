@@ -70,10 +70,17 @@ func waveOpen(status models.WaveStatus) bool {
 // laneBriefing is what the briefing knows about the project's active lanes.
 // It is nil-safe: a project with no active lane has an empty one.
 type laneBriefing struct {
-	base     string // the project's address, "/api/v1/projects/<slug>"
-	agent    string
-	recent   time.Duration
-	lanes    []models.Lane
+	base   string // the project's address, "/api/v1/projects/<slug>"
+	agent  string
+	recent time.Duration
+	lanes  []models.Lane
+	// atGate holds the lanes whose gate is with the owner. They are shown
+	// after the active ones, compactly, and do not make the briefing a
+	// lane's: active() is about the active lanes alone.
+	atGate []models.Lane
+	// overdue is how long a run of each role may run before it is overdue:
+	// the project's run_overdue_minutes.
+	overdue  map[models.RunRole]time.Duration
 	waves    map[uuid.UUID][]models.Wave
 	tickets  map[uuid.UUID][]models.WaveTicketRef // by wave
 	latest   map[uuid.UUID]models.TicketEvent     // a ticket's latest event that moves it
@@ -130,29 +137,40 @@ func (lb *laneBriefing) mark(ticketID uuid.UUID) string {
 // events, latest deployed events and latest pr_opened events, the running
 // runs and the last signs of life of those, the newest entry of each lane's
 // log, and the decisions answered since the lanes' next lines were set. A
-// project with no active lane costs one.
-func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, agent string) (*laneBriefing, error) {
+// project with no active lane costs one, and one more when it has a lane at
+// its gate. The lanes at their gate come from the same read as the active
+// ones; an active lane's Stale is set here, at now.
+func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, agent string, now time.Time) (*laneBriefing, error) {
 	lb := &laneBriefing{base: "/api/v1/projects/" + project.Slug, agent: agent, recent: s.heartbeatRecent(project),
-		mergedMeansDone: project.Settings.ClosesOnMerge(),
-		marks:           map[uuid.UUID]string{}, inOpenWave: map[uuid.UUID]int{},
+		mergedMeansDone: project.Settings.ClosesOnMerge(), overdue: models.HealthThresholdsOf(project).RunOverdue,
+		marks: map[uuid.UUID]string{}, inOpenWave: map[uuid.UUID]int{},
 		ticketRuns: map[uuid.UUID][]repository.LaneRun{}, laneOf: map[uuid.UUID]uuid.UUID{}, decided: map[uuid.UUID][]models.Decision{}}
 	if s.laneRepo == nil {
 		return lb, nil
 	}
-	var err error
-	if lb.lanes, err = s.laneRepo.List(ctx, project.ID, []models.LaneStatus{models.LaneStatusActive}); err != nil {
+	open, err := s.laneRepo.List(ctx, project.ID, []models.LaneStatus{models.LaneStatusActive, models.LaneStatusAtGate})
+	if err != nil {
 		return nil, fmt.Errorf("list active lanes: %w", err)
+	}
+	var laneIDs, openIDs []uuid.UUID
+	for _, l := range open {
+		openIDs = append(openIDs, l.ID)
+		if l.Status == models.LaneStatusAtGate {
+			lb.atGate = append(lb.atGate, l)
+			continue
+		}
+		l.SetHealth(lb.recent, now)
+		lb.lanes = append(lb.lanes, l)
+		laneIDs = append(laneIDs, l.ID)
+	}
+	if len(open) == 0 {
+		return lb, nil
+	}
+	if lb.waves, err = s.waveRepo.ListByLanes(ctx, openIDs); err != nil {
+		return nil, fmt.Errorf("list waves: %w", err)
 	}
 	if len(lb.lanes) == 0 {
 		return lb, nil
-	}
-
-	laneIDs := make([]uuid.UUID, len(lb.lanes))
-	for i, l := range lb.lanes {
-		laneIDs[i] = l.ID
-	}
-	if lb.waves, err = s.waveRepo.ListByLanes(ctx, laneIDs); err != nil {
-		return nil, fmt.Errorf("list waves: %w", err)
 	}
 	var waveIDs []uuid.UUID
 	for _, l := range lb.lanes {
@@ -268,7 +286,12 @@ func (s *IgniteService) loadDecided(ctx context.Context, project *models.Project
 // "running: implementer (impl-2), 21 min", or "" when it has none. It is what
 // explains a ticket that is ready, or blocked, and being worked on all the
 // same. Of several runs it names the longest running and counts the rest.
-func (lb *laneBriefing) runMark(ticketID uuid.UUID, now time.Time) string {
+//
+// A run does not claim its ticket, so a ticket can be ready and have one:
+// unclaimed says the ticket is such a one, and the mark then says so itself
+// ("running, ticket not claimed (a run does not claim): ..."), so that the
+// status beside it does not read as a contradiction.
+func (lb *laneBriefing) runMark(ticketID uuid.UUID, unclaimed bool, now time.Time) string {
 	runs := lb.ticketRuns[ticketID]
 	if len(runs) == 0 {
 		return ""
@@ -277,7 +300,14 @@ func (lb *laneBriefing) runMark(ticketID uuid.UUID, now time.Time) string {
 	if runs[0].Label != "" {
 		who += fmt.Sprintf(" (%s)", oneLine(runs[0].Label, igniteTitleLength))
 	}
-	mark := fmt.Sprintf("running: %s, %s", who, waited(now, runs[0].StartedAt))
+	running := "running"
+	if unclaimed {
+		running = "running, ticket not claimed (a run does not claim)"
+	}
+	mark := fmt.Sprintf("%s: %s, %s", running, who, waited(now, runs[0].StartedAt))
+	if late := lb.overdueBy(&runs[0].AgentRun, now); late > 0 {
+		mark += ", OVERDUE by " + span(late)
+	}
 	if len(runs) > 1 {
 		mark += fmt.Sprintf(", and %s", counted(len(runs)-1, "more run"))
 	}
@@ -324,13 +354,46 @@ func (lb *laneBriefing) pullRequest(ticketID uuid.UUID, withURL bool) string {
 // It writes nothing for a project with no active lane. A ticket's stage is
 // derived here, as models.DeriveStage does for a ticket read, from what
 // loadLanes and the open decisions already hold.
+//
+// The heading counts the lanes, and flags what needs someone: the stale
+// lanes and the overdue runs, when there are any. The lanes at their gate
+// follow the active ones, each in a few lines (writeLaneAtGate); with no
+// active lane they are the whole section, which then has no write calls,
+// since such a lane takes none.
 func (lb *laneBriefing) writeLanes(b *strings.Builder, open []models.Decision, now time.Time) {
-	if !lb.active() {
+	if !lb.active() && len(lb.atGate) == 0 {
 		return
 	}
-	fmt.Fprintf(b, "\n## Lanes (%d active)\n", len(lb.lanes))
+	heading := fmt.Sprintf("%d active", len(lb.lanes))
+	if n := len(lb.atGate); n > 0 {
+		heading += fmt.Sprintf(", %d at the gate", n)
+	}
+	var flags []string
+	stale, overdue := 0, 0
+	for i := range lb.lanes {
+		if lb.lanes[i].Stale {
+			stale++
+		}
+		overdue += lb.overdueIn(lb.runs[lb.lanes[i].ID], now)
+	}
+	if stale > 0 {
+		flags = append(flags, fmt.Sprintf("%d STALE", stale))
+	}
+	if overdue > 0 {
+		flags = append(flags, counted(overdue, "run")+" OVERDUE")
+	}
+	if len(flags) > 0 {
+		heading += "; " + strings.Join(flags, ", ")
+	}
+	fmt.Fprintf(b, "\n## Lanes (%s)\n", heading)
 	for i := range lb.lanes {
 		lb.writeLane(b, &lb.lanes[i], open, now)
+	}
+	for i := range lb.atGate {
+		lb.writeLaneAtGate(b, &lb.atGate[i], now)
+	}
+	if !lb.active() {
+		return
 	}
 	lb.writeCalls(b)
 	// What the section names and does not spell out is one read away, with
@@ -462,11 +525,16 @@ func deployOf(e models.TicketEvent, now time.Time) string {
 // a deploy of part of the wave does not read as a deploy of all of it. The
 // merged tickets with no deploy are named, up to igniteListLimit.
 //
-// A wave that has a deploy record says "deployed", and which deploy and when
-// is on the Last deploys line. One that has none says its tickets carry a
-// deployed event, and which event came last: nobody recorded a deploy of
-// that wave, the events were posted by hand or written for another wave's
-// deploy.
+// Every wave words the count the same way: "N of M merged tickets carry a
+// deployed event". For a wave that has a deploy record, which deploy and
+// when is on the Last deploys line. The count is of events, and the record
+// on that line is the last deploy started, so the two can be about different
+// deploys: after a redeploy that failed, or while one runs, the events are
+// an earlier deploy's. The wave then says which deploy its count reflects
+// and what became of the last one (deployState), and the same when the last
+// deploy was rolled back, whose events stay. A wave with no record says so,
+// and which event came last: nobody recorded a deploy of that wave, the
+// events were posted by hand or written for another wave's deploy.
 func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef, now time.Time) string {
 	merged, deployed, unmerged := 0, 0, 0
 	var last *models.TicketEvent
@@ -491,14 +559,12 @@ func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef
 	if merged == 0 {
 		return ""
 	}
-	_, recorded := lb.lastDeploy[waveID]
-	verb := "deployed"
-	switch {
-	case recorded || deployed == 0:
-	case merged == 1:
+	record, recorded := lb.lastDeploy[waveID]
+	// One wording on every wave line, with or without a deploy record: the
+	// count is of deployed events.
+	verb := "carry a deployed event"
+	if merged == 1 {
 		verb = "carries a deployed event"
-	default:
-		verb = "carry a deployed event"
 	}
 	line := fmt.Sprintf("%d of %s %s", deployed, counted(merged, "merged ticket"), verb)
 	var detail []string
@@ -511,6 +577,9 @@ func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef
 	if last != nil && !recorded {
 		detail = append(detail, "last "+deployOf(*last, now), "the wave has no deploy record")
 	}
+	if recorded {
+		detail = append(detail, deployState(record, last, now)...)
+	}
 	if len(detail) > 0 {
 		line += " (" + strings.Join(detail, "; ") + ")"
 	}
@@ -518,6 +587,37 @@ func (lb *laneBriefing) waveDeploy(waveID uuid.UUID, refs []models.WaveTicketRef
 		line += fmt.Sprintf(", %d not merged yet", unmerged)
 	}
 	return line
+}
+
+// deployState says, for a wave with a deploy record, which deploy its count
+// of deployed tickets reflects when that is not simply the last one: nothing
+// when the last deploy succeeded and the newest deployed event is its own
+// (or there is none to speak of). last is the wave's newest deployed event,
+// nil when no merged ticket has one. An event the server wrote for a deploy
+// carries the record's id as deploy_id.
+func deployState(record models.Deploy, last *models.TicketEvent, now time.Time) []string {
+	ofRecord := false
+	if last != nil {
+		id, _ := last.Data["deploy_id"].(string)
+		ofRecord = id == record.ID.String()
+	}
+	became := map[models.DeployStatus]string{
+		models.DeployStatusRunning:    "is still running",
+		models.DeployStatusSucceeded:  "succeeded",
+		models.DeployStatusFailed:     "FAILED",
+		models.DeployStatusRolledBack: "was ROLLED BACK",
+	}[record.Status]
+	switch {
+	case last == nil && record.Status == models.DeployStatusSucceeded:
+		return nil
+	case last == nil:
+		return []string{"the last deploy " + became + ": see Last deploys"}
+	case ofRecord && record.Status == models.DeployStatusSucceeded:
+		return nil
+	case ofRecord:
+		return []string{"by the last deploy, which " + became + ": see Last deploys"}
+	}
+	return []string{"by an earlier deploy, last " + deployOf(*last, now), "the last deploy " + became + " and is not what this counts: see Last deploys"}
 }
 
 // goalText is a lane's goal, or its next line, on one line: whole up to
@@ -550,8 +650,21 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 	runs := lb.runs[l.ID]
 	laneAddr := lb.base + "/lanes/" + l.DisplayID
 
-	fmt.Fprintf(b, "### %s %s (%s)\n", l.DisplayID, oneLine(l.Name, igniteTitleLength), l.Status)
+	state := string(l.Status)
+	if l.Stale {
+		state += ", STALE"
+	}
+	rejected := lb.gates[l.ID].Status == models.GateStatusRejected
+	if rejected {
+		state += ", gate REJECTED"
+	}
+	fmt.Fprintf(b, "### %s %s (%s)\n", l.DisplayID, oneLine(l.Name, igniteTitleLength), state)
 	b.WriteString(lb.coordinatorLine(l, now) + "\n")
+	// What the owner asked for when the gate was rejected is what the lane is
+	// about now, so it stands before the goal.
+	if rejected {
+		lb.writeLaneGate(b, l, now)
+	}
 	if l.Goal != "" {
 		goal, cut := goalText(l.Goal)
 		fmt.Fprintf(b, "Goal: %s\n", goal)
@@ -579,6 +692,12 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 		for i, w := range waves {
 			parts[i] = fmt.Sprintf("%s %s", w.DisplayID, w.Status)
 			refs := lb.tickets[w.ID]
+			// A closed wave says how many tickets it holds that are done:
+			// work the goal may name and that is finished.
+			if w.Status == models.WaveStatusClosed && len(refs) > 0 {
+				done, _ := doneOf(refs)
+				parts[i] += fmt.Sprintf(", %d/%d done", done, len(refs))
+			}
 			if waveOpen(w.Status) && len(refs) > 0 {
 				// The tickets' own status, beside the wave's: a merged wave
 				// can hold a ticket that is still in review.
@@ -652,13 +771,21 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 					milestone += "; " + deployOf(d, now)
 				}
 			}
+			// A ticket whose work is merged, or is in review, names its newest
+			// pull request by number, unless its milestone already does: the
+			// number is what `hadron close --pr` and a merged event take.
+			if lb.isMerged(t) || (finished(t.Status) && t.Status != models.TicketStatusCancelled) {
+				if pr := lb.pullRequest(t.TicketID, false); pr != "" && !strings.Contains(milestone, strings.TrimPrefix(pr, "PR ")) {
+					milestone += "; " + pr
+				}
+			}
 			// What is in hand for a ticket still open: its pull request, and
 			// a running run, which a ticket nobody claimed can have.
 			if !finished(t.Status) {
 				if pr := lb.pullRequest(t.TicketID, true); pr != "" && !lb.isMerged(t) {
 					milestone += "; " + pr
 				}
-				if run := lb.runMark(t.TicketID, now); run != "" {
+				if run := lb.runMark(t.TicketID, unclaimed(t.Status), now); run != "" {
 					milestone += "; " + run
 				}
 				if blockers := lb.blockedBy[t.TicketID]; len(blockers) > 0 {
@@ -706,10 +833,13 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 		fmt.Fprintf(b, "Unfinished in other waves:\n%s\n", strings.Join(others, "\n"))
 	}
 
-	if len(runs) == 0 {
+	switch late := lb.overdueIn(runs, now); {
+	case len(runs) == 0:
 		fmt.Fprintf(b, "Running: no runs (agent cap %d)\n", l.AgentCap)
-	} else {
+	case late == 0:
 		fmt.Fprintf(b, "Running: %s (agent cap %d). %s\n", counted(len(runs), "run"), l.AgentCap, lastSignLegend)
+	default:
+		fmt.Fprintf(b, "Running: %s, %d OVERDUE (agent cap %d). %s %s\n", counted(len(runs), "run"), late, l.AgentCap, lastSignLegend, overdueLegend)
 	}
 	for i, r := range runs {
 		if i == igniteLaneRuns {
@@ -735,6 +865,10 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 			if pr := lb.pullRequest(*r.TicketID, false); pr != "" {
 				line += ", " + pr
 			}
+		}
+		// How long, how late, and when it was last heard of: one thought.
+		if late := lb.overdueBy(&r.AgentRun, now); late > 0 {
+			line += fmt.Sprintf(", OVERDUE by %s (a run of role %s is due within %s)", span(late), r.Role, span(lb.overdue[r.Role]))
 		}
 		fmt.Fprintf(b, "- %s, %s, run %s\n", line, lb.lastSign(r, now), r.ID)
 	}
@@ -773,7 +907,9 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 	if len(keys) > 0 {
 		fmt.Fprintf(b, "Waiting on open decisions: %s (below)\n", strings.Join(keys, ", "))
 	}
-	lb.writeLaneGate(b, l, now)
+	if !rejected {
+		lb.writeLaneGate(b, l, now)
+	}
 
 	fmt.Fprintf(b, "Read the plan: GET %[1]s (hadron lane show %[2]s). Its history: GET %[1]s/log (hadron lane log %[2]s). Its running runs: GET %[3]s/runs?lane=%[2]s&status=running (hadron run ls --lane=%[2]s --status=running).\n",
 		laneAddr, l.DisplayID, lb.base)
@@ -904,4 +1040,10 @@ func oneLine(s string, n int) string {
 		return string(r[:n]) + "..."
 	}
 	return s
+}
+
+// unclaimed says whether a ticket in this status has not been claimed: it is
+// still in the backlog or ready.
+func unclaimed(status models.TicketStatus) bool {
+	return status == models.TicketStatusBacklog || status == models.TicketStatusReady
 }

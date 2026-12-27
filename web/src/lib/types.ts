@@ -296,10 +296,84 @@ export interface ActiveAgent {
   last_activity: string;
 }
 
+// One row of the feed's timeline. `event` says what happened within the
+// kind: a log entry's event_type, a milestone's type, a run's status, or a
+// lane entry's event (gate_rejected, deploy_failed, cap_exceeded, ...).
+export type ActivityKind = "log" | "milestone" | "run_started" | "run_ended" | "lane";
+
+export interface ActivityRun {
+  id: string;
+  role: string;
+  model?: string;
+  label?: string;
+  status: string;
+  started_at: string;
+  ended_at?: string;
+  duration_seconds: number;
+  overdue: boolean;
+}
+
+export interface ActivityItem {
+  id: string;
+  kind: ActivityKind;
+  at: string;
+  event: string;
+  summary: string;
+  detail?: string;
+  attention: boolean;
+  project_slug: string;
+  project_name: string;
+  ticket_id?: string;
+  ticket_display_id?: string;
+  ticket_title?: string;
+  ticket_status?: TicketStatus;
+  lane_display_id?: string;
+  lane_name?: string;
+  wave_display_id?: string;
+  run?: ActivityRun;
+  actor?: string;
+  // The rest of a burst about the same ticket or run, newest first.
+  earlier?: ActivityItem[];
+}
+
+export interface ActivityStaleLane {
+  project_slug: string;
+  project_name: string;
+  display_id: string;
+  name: string;
+  coordinator?: string;
+  last_heartbeat_at?: string;
+  heartbeat_age_seconds?: number;
+  stale_after_seconds: number;
+}
+
+export interface ActivityOverdueRun {
+  project_slug: string;
+  project_name: string;
+  id: string;
+  role: string;
+  model?: string;
+  label?: string;
+  lane_display_id?: string;
+  ticket_display_id?: string;
+  ticket_title?: string;
+  started_at: string;
+  running_seconds: number;
+  overdue_after_seconds: number;
+  overdue_by_seconds: number;
+}
+
+export interface ActivityAttention {
+  stale_lanes: ActivityStaleLane[];
+  overdue_runs: ActivityOverdueRun[];
+}
+
 export interface ActivityFeed {
   events: ActivityEvent[];
   tickets: ActivityTicket[];
   agents: ActiveAgent[];
+  timeline: ActivityItem[];
+  attention: ActivityAttention;
 }
 
 export interface PaginatedResponse<T> {
