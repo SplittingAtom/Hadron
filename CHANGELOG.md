@@ -418,6 +418,23 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `lane_stale_minutes`, or that has none) and `heartbeat_age_seconds`. Every run answer carries
   `overdue` (running for longer than its role's `run_overdue_minutes`) and, while it runs,
   `overdue_after_seconds`.
+- **The web UI has a Lanes page and a page for each lane** (HDN-29). Both only read, and ask
+  again every 15 seconds while their tab is visible.
+  - **Lanes** (a tab of the project) lists the lanes, active first, then at a gate, then
+    planned; closed and abandoned lanes are behind a button that counts them. Each lane shows
+    its status, goal, coordinator and heartbeat age, tickets done, running agents against the
+    cap, its gate's state, its open decisions, its waves as a strip and its `next`. The stale
+    flag of a lane and the overdue flag of a run are shown when the server sends them.
+  - **A lane's page** (`/projects/{slug}/lanes/{id}`, by display id) has tabs, named in the
+    address (`?tab=runs`): Plan (waves in order with their tickets and deploy records), Runs
+    (running first, then ended with outcome and cost), Log (paged, under the pinned `next`),
+    Gate (checklist, round, submission, the owner's decision; read only) and Decisions.
+  - `GET /lanes/{id}` now gives each ticket of a wave its `stage`, its `last_event` (`type`,
+    `occurred_at`, `data`: the latest milestone event, the one the stage is read from) and its
+    `pull_request` (`number`, `url`, from the latest `pr_opened` event), each left out when
+    there is none. The answers that carry one wave do not have them.
+  - The in-app docs have a Lanes page that says what a lane, wave, run, gate and deploy record
+    are, and a decision about a lane on the Decisions page links to the lane.
 - **Prometheus metrics at `GET /api/v1/metrics`** (HDN-28), in the text exposition format
   (`text/plain; version=0.0.4`): the one success of the API that is not JSON and has no
   `{data, meta}` envelope. Every project of the instance in one answer:

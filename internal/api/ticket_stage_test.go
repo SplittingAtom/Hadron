@@ -419,8 +419,9 @@ func TestStageCombinesWithLaneAndWave(t *testing.T) {
 		t.Errorf("summary of stage in_ci: by_lane %v, by_wave %v", summary.ByLane, summary.ByWave)
 	}
 
-	// A lane's wave lists its tickets in rank order as before, and its
-	// entries are references without a stage.
+	// A lane's wave lists its tickets in rank order as before, and each
+	// entry carries the stage the ticket's own read gives (none for a ticket
+	// without one).
 	var detail struct {
 		Waves []struct {
 			DisplayID string           `json:"display_id"`
@@ -431,13 +432,14 @@ func TestStageCombinesWithLaneAndWave(t *testing.T) {
 	if len(detail.Waves) != 2 || len(detail.Waves[0].Tickets) != 3 {
 		t.Fatalf("lane detail = %+v", detail)
 	}
+	stages := []any{"in_ci", "merged", nil}
 	for i, want := range []string{firstCI, firstMerged, firstIdle} {
 		entry := detail.Waves[0].Tickets[i]
 		if entry["ticket_id"] != want || entry["position"] != float64(i+1) {
 			t.Errorf("wave entry %d = %v, want ticket %s at position %d", i, entry, want, i+1)
 		}
-		if _, has := entry["stage"]; has {
-			t.Errorf("a wave's ticket entry carries a stage: %v", entry)
+		if entry["stage"] != stages[i] {
+			t.Errorf("wave entry %d has stage %v, want %v: %v", i, entry["stage"], stages[i], entry)
 		}
 	}
 }

@@ -18,12 +18,14 @@ import {
   Lightbulb,
   Radio,
   MessageCircleQuestion,
+  Waves,
 } from "lucide-react";
 
 const navItems = [
   { to: "", icon: LayoutDashboard, label: "Dashboard", end: true },
   { to: "specs", icon: FileText, label: "Specs" },
   { to: "board", icon: Columns3, label: "Board" },
+  { to: "lanes", icon: Waves, label: "Lanes" },
   { to: "sub-projects", icon: FolderTree, label: "Sub-Projects" },
   { to: "decisions", icon: MessageCircleQuestion, label: "Decisions" },
   { to: "activity", icon: Activity, label: "Activity" },

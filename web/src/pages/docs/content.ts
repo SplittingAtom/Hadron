@@ -547,6 +547,9 @@ Set up your first project, create specs and tickets, and connect an AI agent.
 ### [Specs and Tickets](/docs/specs-and-tickets)
 Learn the two-level work model: specs for planning, tickets for execution. Understand statuses, acceptance criteria, dependencies, and the agent workflow.
 
+### [Lanes](/docs/lanes)
+Follow a larger piece of work that a coordinating agent runs: its waves of tickets, the agents at work, its deploys and the gate the owner approves.
+
 ### [Analytics](/docs/analytics)
 Monitor velocity, costs, and agent performance. Export data and use insights to improve your workflow.
 
@@ -595,4 +598,64 @@ Tickets use human-friendly IDs like \`HDN-1\` based on the project code. These w
 
 ### Updates and What's New
 When a new version of Hadron is deployed while a page is open, a notice at the top of the page says so and offers a **Reload** button. Nothing reloads by itself, so finish what you are writing first. After the reload, a **What's new** dialog lists the changes this browser has not shown you yet. The gift button in the header opens it again at any time; it then shows the latest changes. What you have seen is remembered in this browser, not on the server.
+`;
+
+export const lanes = `
+# Lanes
+
+A lane is how Hadron follows a larger piece of work that one agent coordinates and several agents build. The **Lanes** tab of a project shows every lane and how far it has come; a lane's own page shows its plan, the agents at work, its log, its gate and the questions waiting for you.
+
+Nothing on these pages starts or stops anything. A coordinating agent plans and runs a lane through the API or the \`hadron\` command line, and Hadron records what it reports. The pages refresh by themselves every 15 seconds while the tab is visible.
+
+## The words
+
+| Word | What it is |
+|------|------------|
+| **Lane** | A planned stretch of work with a goal, for example "Rate limits". It has a display id such as \`HDN-L2\`. |
+| **Wave** | A batch of the lane's tickets that are built, reviewed and merged together. A lane's waves run in order: \`HDN-L2-W1\`, then \`HDN-L2-W2\`. |
+| **Coordinator** | The agent that plans the lane, starts an agent for each ticket and records what happens. |
+| **Heartbeat** | A sign of life from the coordinator. A lane in progress whose coordinator has been silent for longer than the project allows is marked **stale**. |
+| **Run** | One agent working on one ticket: who it is, its role (implementer, reviewer, chore), its model, how long it has run and what it cost. A run that has gone on longer than the project allows for its role is marked **overdue**. |
+| **Agent cap** | How many agents the lane may run at once. Only the owner changes it. |
+| **Milestone** | A step a ticket has passed: pull request opened, CI passed or failed, reviewed, queued to merge, merged, deployed. A ticket's **stage** is read from its latest milestone. |
+| **Deploy record** | One attempt to deploy a wave: where to, which version, how it ended and how many browser checks passed. A failed deploy stays in the list. |
+| **Gate** | A checklist the coordinator submits to the owner when the lane's work is ready. The lane closes when the owner approves the gate; a rejected gate goes back to the coordinator and is submitted again as the next round. |
+| **Next** | One line from the coordinator: what it will do next. It is the quickest way to see where a lane stands. |
+
+## Lane statuses
+
+| Status | Meaning |
+|--------|---------|
+| **planned** | Written down, not started. |
+| **active** | In progress. |
+| **at gate** | Its gate has been submitted and waits for the owner. |
+| **closed** | The owner approved its gate, or it was closed with all its waves finished. |
+| **abandoned** | Stopped before it finished. |
+
+Wave statuses follow the work: **planned**, **active**, **merged** (every ticket's pull request is in), **deployed**, **closed**, or **cancelled**.
+
+## The Lanes page
+
+Lanes in progress come first, then lanes at a gate, then planned ones. Closed and abandoned lanes are hidden behind the **Show closed and abandoned** button, which says how many there are.
+
+Each lane shows:
+
+- its status, goal and coordinator, and how long ago the coordinator was last heard from;
+- how many tickets are done, as a count and a bar;
+- how many agents are running against the cap, and whether any run is overdue;
+- its gate and where that stands, and how many open questions are waiting for the owner;
+- its waves in order, each with its status and its tickets done;
+- the coordinator's **Next** line.
+
+## A lane's page
+
+Click a lane to open it. The top of the page repeats the facts above; below it are tabs.
+
+- **Plan**: each wave with its tickets in rank order. A ticket shows its status, its stage, its last milestone and its pull request, and links to the ticket. Under a wave are its deploy records, newest first.
+- **Runs**: the agents running now, the longest running first, then the runs that ended, with how they ended, how long they took and what they cost. A cost is marked measured or estimated.
+- **Log**: what the coordinator recorded, newest first, under the current Next line. Each entry is a note, a plan change, a new next, a status change, a decision or a warning that an agent was started over the cap.
+- **Gate**: the checklist with each item's state (open, done or waived), who submitted the gate and in which round, the evidence, and what the owner decided and said.
+- **Decisions**: the questions asked about the lane or its tickets. Answer them on the project's **Decisions** tab.
+
+The address of a lane's page holds its display id and the open tab, so a link to it can be shared.
 `;

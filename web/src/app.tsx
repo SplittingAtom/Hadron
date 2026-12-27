@@ -11,6 +11,8 @@ import { ActivityPage } from "@/pages/activity";
 import { AgentActivityPage } from "@/pages/agent-activity";
 import { AnalyticsPage } from "@/pages/analytics";
 import { DecisionsPage } from "@/pages/decisions";
+import { LanesPage } from "@/pages/lanes";
+import { LaneDetailPage } from "@/pages/lane-detail";
 import { OnboardingPage } from "@/pages/onboarding";
 import { SuggestionsPage } from "@/pages/suggestions";
 import { DocsLayout } from "@/pages/docs/docs-layout";
@@ -31,6 +33,7 @@ export function App() {
           <Route index element={<DocsPage />} />
           <Route path="onboarding" element={<DocsPage />} />
           <Route path="specs-and-tickets" element={<DocsPage />} />
+          <Route path="lanes" element={<DocsPage />} />
           <Route path="analytics" element={<DocsPage />} />
         </Route>
         <Route path="/projects/:slug" element={<ProjectLayout />}>
@@ -42,6 +45,8 @@ export function App() {
           <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="lanes" element={<LanesPage />} />
+          <Route path="lanes/:laneId" element={<LaneDetailPage />} />
           <Route path="decisions" element={<DecisionsPage />} />
         </Route>
       </Routes>
