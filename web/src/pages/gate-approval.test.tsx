@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { paginate, refuse, strictServer, type Answer, type Call } from "@/test/strict-server";
 import { gate, gateItem, laneDetail, minutesAgo } from "@/test/lane-fixtures";
+import { emptyTelemetry } from "@/test/telemetry-fixtures";
 import { forgetOwnerKey, heldOwnerKey, holdOwnerKey, ownerKeySecret, OWNER_KEY_IDLE_MS } from "@/lib/owner-key";
 import { gates, OwnerKeyNeededError } from "@/lib/api";
 import type { ApiKey, Gate, LaneDetail, Project, Ticket } from "@/lib/types";
@@ -94,6 +95,8 @@ function ownerOnly(then: (call: Call) => unknown) {
 function serve(extra: Record<string, Answer> = {}) {
   server = strictServer({
     "GET /projects/{slug}": () => world.project,
+    // The Lanes page also shows the project's telemetry (telemetry.test.tsx).
+    "GET /projects/{slug}/telemetry": emptyTelemetry({ scope: "project", lane: undefined }),
     "GET /projects/{slug}/keys": (call: Call) => {
       const key = keyOf(call);
       if (key === undefined || key === OWNER || key === AGENT || key === UNLISTED) return listedKeys;

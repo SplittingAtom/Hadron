@@ -27,6 +27,7 @@ import type {
   SubProjectUpdateRequest,
   Suggestion,
   SuggestionCreateRequest,
+  Telemetry,
   SuggestionStatusRequest,
   Ticket,
   TicketCreateRequest,
@@ -485,6 +486,16 @@ export const lanes = {
     requestPaginated<LaneLogEntry>(
       `/projects/${slug}/lanes/${encodeURIComponent(laneId)}/log${queryString(params)}`,
     ),
+};
+
+// Telemetry: figures worked out when they are read.
+export const telemetry = {
+  // One lane over its whole life.
+  lane: (slug: string, laneId: string) =>
+    request<Telemetry>(`/projects/${slug}/lanes/${encodeURIComponent(laneId)}/telemetry`),
+  // The project over the last `days` days.
+  project: (slug: string, days: number) =>
+    request<Telemetry>(`/projects/${slug}/telemetry${queryString({ days: String(days) })}`),
 };
 
 // Gates. A gate is named by its display id (HDN-L2-G1) or its UUID.
