@@ -9,6 +9,7 @@ import (
 	"hash/crc32"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
@@ -26,21 +27,68 @@ func NewProjectService(repo *repository.ProjectRepo, subRepo *repository.SubProj
 	return &ProjectService{repo: repo, subRepo: subRepo, keyRepo: keyRepo}
 }
 
+// ProjectValidationError says that a field of a project create or update
+// request was refused, and why. Handlers answer it with 400.
+type ProjectValidationError struct {
+	Field   string
+	Message string
+}
+
+func (e *ProjectValidationError) Error() string { return e.Message }
+
+func invalidProject(field, format string, args ...any) error {
+	return &ProjectValidationError{Field: field, Message: fmt.Sprintf(format, args...)}
+}
+
+// The longest value each project column holds. A longer one is refused here,
+// so it is a 400 that names the field and not a database error.
+var projectFieldLimits = []struct {
+	field string
+	max   int
+}{{"name", 255}, {"slug", 100}, {"repository", 500}, {"default_branch", 100}}
+
+// checkProjectLengths takes the values of the fields in projectFieldLimits,
+// in that order.
+func checkProjectLengths(values ...string) error {
+	for i, limit := range projectFieldLimits {
+		if n := utf8.RuneCountInString(values[i]); n > limit.max {
+			return invalidProject(limit.field, "%s is too long: %d characters, the limit is %d", limit.field, n, limit.max)
+		}
+	}
+	return nil
+}
+
+// ProjectCodeInUseError is returned when a project's code would change while
+// the project has tickets. Handlers answer it with 409.
+type ProjectCodeInUseError struct {
+	Current   string
+	Requested string
+}
+
+func (e *ProjectCodeInUseError) Error() string {
+	return fmt.Sprintf("code cannot change from %s to %s: the project has tickets, and their ids (%s-1, ...) keep the code they were created with, "+
+		"so a new code would leave two prefixes in one project; a code can change only while the project has no tickets",
+		e.Current, e.Requested, e.Current)
+}
+
 func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectRequest) (*models.ProjectWithKey, error) {
 	if req.Name == "" {
-		return nil, fmt.Errorf("name is required")
+		return nil, invalidProject("name", "name is required")
 	}
 	if req.Slug == "" {
-		return nil, fmt.Errorf("slug is required")
+		return nil, invalidProject("slug", "slug is required")
 	}
 	// Tickets take their display ids from the code, so a project needs one
 	// from the start. A project that predates this rule gets its code from
 	// `hadron project import --code`.
 	if req.Code == "" {
-		return nil, fmt.Errorf("code is required: the short prefix of the project's ticket ids, such as HDN for HDN-1; %s", models.ProjectCodeRule)
+		return nil, invalidProject("code", "code is required: the short prefix of the project's ticket ids, such as HDN for HDN-1; %s", models.ProjectCodeRule)
 	}
 	if !models.ValidProjectCode(req.Code) {
-		return nil, fmt.Errorf("code %q is not valid: %s", req.Code, models.ProjectCodeRule)
+		return nil, invalidProject("code", "code %q is not valid: %s", req.Code, models.ProjectCodeRule)
+	}
+	if err := checkProjectLengths(req.Name, req.Slug, req.Repository, req.DefaultBranch); err != nil {
+		return nil, err
 	}
 	if req.DefaultBranch == "" {
 		req.DefaultBranch = "main"
@@ -85,7 +133,47 @@ func (s *ProjectService) List(ctx context.Context, params models.PaginationParam
 	return s.repo.List(ctx, params)
 }
 
+// Update changes the fields the request names.
+//
+// A project always has a name and a code, so neither can be emptied. The code
+// is the prefix of the display ids stored on the project's tickets, so it can
+// change only while the project has no tickets; a project that predates codes
+// and has none yet may still be given its first.
 func (s *ProjectService) Update(ctx context.Context, slug string, req models.UpdateProjectRequest) (*models.Project, error) {
+	if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
+		return nil, invalidProject("name", "name cannot be empty")
+	}
+	value := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	if err := checkProjectLengths(value(req.Name), "", value(req.Repository), value(req.DefaultBranch)); err != nil {
+		return nil, err
+	}
+	if req.Code != nil {
+		code := *req.Code
+		if code == "" {
+			return nil, invalidProject("code", "code cannot be removed: every project has a code, the prefix of its ticket ids")
+		}
+		if !models.ValidProjectCode(code) {
+			return nil, invalidProject("code", "code %q is not valid: %s", code, models.ProjectCodeRule)
+		}
+		p, err := s.repo.GetBySlug(ctx, slug)
+		if err != nil {
+			return nil, err
+		}
+		if p.Code != "" && p.Code != code {
+			hasTickets, err := s.repo.HasTickets(ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if hasTickets {
+				return nil, &ProjectCodeInUseError{Current: p.Code, Requested: code}
+			}
+		}
+	}
 	return s.repo.Update(ctx, slug, req)
 }
 
