@@ -55,7 +55,8 @@ func scanLane(row pgx.Row) (*models.Lane, error) {
 // Create stores a new lane and gives it the project's next lane number. It
 // reads name, goal, spec, status, agent cap, coordinator and the required
 // gate from l, and fills in the rest. An empty status is planned and an agent
-// cap of zero is the default cap.
+// cap of zero is the default cap. A required gate that does not exist, or is
+// not a gate of another lane of the same project, gives ErrRequiredGateInvalid.
 //
 // The number comes from the project's lane counter, incremented in the same
 // transaction as the insert: the update locks the project's row, so two lanes
@@ -90,7 +91,7 @@ func (r *LaneRepo) Create(ctx context.Context, projectID uuid.UUID, l *models.La
 			 RETURNING id, status, agent_cap, created_at, updated_at`,
 			projectID, number, l.Name, l.Goal, l.SpecID, string(status), agentCap, l.Coordinator, l.RequiresGateID,
 		).Scan(&l.ID, &l.Status, &l.AgentCap, &l.CreatedAt, &l.UpdatedAt); err != nil {
-			return err
+			return requiredGateError(err)
 		}
 		l.ProjectID = projectID
 		l.Number = number

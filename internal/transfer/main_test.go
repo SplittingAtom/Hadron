@@ -276,7 +276,8 @@ type seeded struct {
 // seed creates a project that uses every table a project owns: sub-project,
 // spec, tickets with a parent, dependencies, links, criteria, cost, evidence
 // and log entries, memories, decisions, a second API key and a suggestion, and (when it
-// has a code) lanes, waves, lane log entries, agent runs and events. code may be
+// has a code) lanes, waves, lane log entries, agent runs, events, a gate with
+// items, a lane that requires the gate, and deploys. code may be
 // empty for a project without display ids, as one created before a code was
 // required: the API no longer creates such a project, so the code it was
 // created with is removed in the database before it has any tickets.
@@ -425,6 +426,59 @@ func seedLanes(t *testing.T, pool *pgxpool.Pool, projectID, specID, parent, chil
 	_, err = events.Create(ctx, &models.TicketEvent{TicketID: parentID, Type: models.EventTypeFixRound,
 		Data: map[string]any{"round": 1, "reason": "review"}})
 	must(err)
+
+	seedGates(t, pool, project, lane.ID, open.ID, parentID)
+}
+
+// seedGates gives the project a row in every table migration 017 added: a
+// gate on the first lane with a done item and a waived one, submitted and
+// rejected so that it carries a whole round; the second lane, which requires
+// that gate, so lanes and gates point at each other; and two deploys of the
+// open wave, one failed and one still running.
+func seedGates(t *testing.T, pool *pgxpool.Pool, project, laneID, waveID, ticketID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("seed gates: %v", err)
+		}
+	}
+	lanes, gates, deploys := repository.NewLaneRepo(pool), repository.NewGateRepo(pool), repository.NewDeployRepo(pool)
+
+	gate := &models.Gate{Title: "Phase gate — ✓", CreatedBy: "coordinator-1"}
+	must(gates.Create(ctx, project, laneID, gate))
+	done := &models.GateItem{Text: "Run the suite", SourceTicketID: &ticketID, CreatedBy: "agent-1"}
+	must(gates.AddItem(ctx, project, gate.ID, done))
+	waived := &models.GateItem{Text: "Apply the migration", Kind: models.GateItemKindDeployStep}
+	must(gates.AddItem(ctx, project, gate.ID, waived))
+	doneState, waivedState := models.GateItemStateDone, models.GateItemStateWaived
+	_, err := gates.UpdateItem(ctx, project, done.ID, repository.GateItemUpdate{State: &doneState, ResolvedBy: "agent-1"})
+	must(err)
+	_, err = gates.UpdateItem(ctx, project, waived.ID, repository.GateItemUpdate{
+		State: &waivedState, WaiveNote: "nothing to apply", ResolvedBy: "coordinator-1"})
+	must(err)
+	_, err = gates.Submit(ctx, project, gate.ID, "## Evidence\n\nAll green — ✓", "coordinator-1")
+	must(err)
+	_, err = gates.Decide(ctx, project, gate.ID, false, "owner", "not yet")
+	must(err)
+
+	all, err := lanes.List(ctx, project, []models.LaneStatus{models.LaneStatusPlanned})
+	must(err)
+	if len(all) == 0 {
+		t.Fatal("seed gates: the project has no planned lane to require the gate")
+	}
+	_, err = lanes.SetRequiredGate(ctx, project, all[0].ID, &gate.ID)
+	must(err)
+
+	failed := &models.Deploy{Environment: "staging", Version: "v0.2.0-rc1", StartedBy: "coordinator-1",
+		CommitSHA: "0123456789abcdef0123456789abcdef01234567", Notes: "first try"}
+	must(deploys.Create(ctx, project, waveID, failed))
+	passed, broken := 11, 2
+	_, _, err = deploys.Finish(ctx, project, failed.ID, repository.DeployFinish{
+		Status: models.DeployStatusFailed, BrowserPassed: &passed, BrowserFailed: &broken})
+	must(err)
+	must(deploys.Create(ctx, project, waveID, &models.Deploy{Environment: "staging", Version: "v0.2.0-rc2"}))
 }
 
 // rowCounts returns the number of rows in every table the importer writes.
