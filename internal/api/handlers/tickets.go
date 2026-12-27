@@ -328,13 +328,15 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	// "spec_id": null takes the ticket out of its spec; leaving spec_id out
 	// leaves the spec alone. The decoded request cannot tell the two apart,
-	// so the fields that were sent are read as well.
+	// so the fields that were sent are read as well. sub_project_id works
+	// the same way.
 	var req models.UpdateTicketRequest
 	sent, ok := decodeBodyFields(w, r, &req, refusedUpdateFields)
 	if !ok {
 		return
 	}
 	req.DetachSpec = string(sent["spec_id"]) == "null"
+	req.DetachSubProject = string(sent["sub_project_id"]) == "null"
 
 	ticket, err := h.svc.Update(r.Context(), project.ID, ticketID, req)
 	if err != nil {
