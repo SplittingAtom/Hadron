@@ -229,6 +229,12 @@
                 "enabled": {
                   "type": "boolean"
                 },
+                "method": {
+                  "enum": [
+                    "barmanObjectStore",
+                    "plugin"
+                  ]
+                },
                 "schedule": {
                   "type": "string",
                   "pattern": "^(\\S+\\s+){5}\\S+$"

@@ -264,6 +264,22 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     the reason) or reopened, and a `status` entry for each submission, withdrawal and decision.
     Every gate write is a heartbeat of the lane. An item of kind `decision` is free text: it
     is not tied to a decision record.
+- **The chart can back up and restore through the Barman Cloud plugin** (HDN-83).
+  `postgres.cnpg.backup.method` is `barmanObjectStore` (the default: CloudNativePG's built-in
+  support, as before) or `plugin`. With `plugin` the chart creates the plugin's `ObjectStore`
+  with the bucket, the same Secret reference and the retention policy, names the plugin in
+  the Cluster for WAL archiving, sets the `ScheduledBackup` to the plugin method, and a
+  restore (`postgres.cnpg.recovery`) reads through the plugin too. For an operator:
+  - Nothing changes for a release that does not set the value. CloudNativePG removes the
+    built-in method in 1.32, so a release that backs up must be moved to `plugin` before the
+    operator is upgraded past 1.31.
+  - The plugin is installed once per cluster, beside the operator, and needs CloudNativePG
+    1.30 or later and cert-manager. With `method: plugin` the chart refuses to install on a
+    cluster that has CloudNativePG but not the plugin.
+  - Both methods use the same archive, so moving a release is one value and one
+    `helm upgrade`, with one restart of the database. An on-demand `Backup` then needs
+    `method: plugin`. [docs/backup-restore.md](docs/backup-restore.md) has the steps, how to
+    verify and how to go back.
 
 ### Changed
 
