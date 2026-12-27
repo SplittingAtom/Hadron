@@ -156,10 +156,11 @@ export const specs = {
     }),
   delete: (slug: string, specId: string) =>
     request<void>(`/projects/${slug}/specs/${specId}`, { method: "DELETE" }),
-  transition: (slug: string, specId: string, status: string) =>
+  // The server refuses a transition to "approved" without approvedBy.
+  transition: (slug: string, specId: string, status: string, approvedBy?: string) =>
     request<Spec>(`/projects/${slug}/specs/${specId}/transition`, {
       method: "POST",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(approvedBy ? { status, approved_by: approvedBy } : { status }),
     }),
   listTickets: (slug: string, specId: string) =>
     request<Ticket[]>(`/projects/${slug}/specs/${specId}/tickets`),
