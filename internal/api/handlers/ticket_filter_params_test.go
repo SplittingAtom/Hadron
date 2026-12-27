@@ -23,6 +23,7 @@ var filterSamples = map[string]string{
 	"closed_after":   "2026-01-31T09:00:00Z",
 	"closed_before":  "2026-01-31T09:00:00Z",
 	"updated_after":  "2026-01-31T09:00:00Z",
+	"stage":          "in_ci,merged",
 	"sort":           ticketSortColumns()[0],
 	"order":          "asc",
 }

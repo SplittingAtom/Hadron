@@ -76,6 +76,23 @@ describe("board", () => {
     expect(server.refusals).toEqual([]);
   });
 
+  it("shows each card's stage, and none on a ticket that has no stage", async () => {
+    const [waiting, queued, idle] = ticketsIn("in_progress", 3, 1);
+    const server = serveBoard([
+      { ...waiting, stage: "waiting_on_owner" },
+      { ...queued, stage: "in_merge_queue" },
+      idle,
+    ]);
+    show();
+
+    const card = (title: string) => screen.getByText(title).closest("a")!;
+    await screen.findByText("Ticket 1");
+    expect(within(card("Ticket 1")).getByLabelText("Stage: waiting on owner")).toBeTruthy();
+    expect(within(card("Ticket 2")).getByLabelText("Stage: in merge queue")).toBeTruthy();
+    expect(within(card("Ticket 3")).queryByLabelText(/^Stage:/)).toBeNull();
+    expect(server.refusals).toEqual([]);
+  });
+
   it("reads a project of several pages a page at a time, 200 at most", async () => {
     const all = [...ticketsIn("ready", 430, 1), ...ticketsIn("done", 20, 431)];
     const server = serveBoard(all);

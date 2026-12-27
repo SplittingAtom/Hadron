@@ -18,7 +18,6 @@ import (
 // ignored: an ignored filter returns every ticket, which reads as a wrong
 // answer instead of a missing feature.
 var deferredTicketFilters = [][2]string{
-	{"stage", "pipeline stages"},
 	{"wave", "lanes and waves"},
 	{"lane", "lanes and waves"},
 }
@@ -86,6 +85,9 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 		filter.TicketType = append(filter.TicketType, types...)
 	}
 	if filter.Priority, err = enumList(q, "priority", models.Priorities); err != nil {
+		return filter, err
+	}
+	if filter.Stage, err = enumList(q, "stage", models.Stages); err != nil {
 		return filter, err
 	}
 	if filter.SpecID, err = uuidParam(q, "spec_id"); err != nil {

@@ -113,6 +113,7 @@ var ticketFilterQuery = []openapi.Param{
 	{Name: "type", Type: typeOf[models.TicketType](), List: true, Description: "Tickets of any of these types."},
 	{Name: "ticket_type", Type: typeOf[models.TicketType](), List: true, Description: "Another name for type."},
 	{Name: "priority", Type: typeOf[models.Priority](), List: true, Description: "Tickets of any of these priorities."},
+	{Name: "stage", Type: typeOf[models.Stage](), List: true, Description: "Tickets in any of these stages. The stage is derived from a ticket's latest milestone event and its open decisions; a ticket with no stage matches none."},
 	{Name: "spec_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this spec."},
 	{Name: "sub_project_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this sub-project."},
 	{Name: "assigned_to", Description: "Tickets assigned to exactly this agent."},

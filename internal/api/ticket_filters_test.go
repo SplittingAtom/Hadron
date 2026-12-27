@@ -319,11 +319,11 @@ func TestTicketListRejectsBadFilters(t *testing.T) {
 		{"sort=deleted_at", "sort", "closed_at"},
 		{"order=up", "order", "asc or desc"},
 		// Named by the spec, but their data arrives in a later phase.
-		{"stage=in_ci", "stage", "not available yet"},
+		{"stage=testing", "stage", "in_merge_queue"},
 		{"wave=1", "wave", "not available yet"},
 		{"lane=auth", "lane", "not available yet"},
 		{"lane=", "lane", "not available yet"},
-		{"label=backend&stage=merged", "stage", "not available yet"},
+		{"label=backend&stage=merged,none", "stage", "waiting_on_owner"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.query, func(t *testing.T) {

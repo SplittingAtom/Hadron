@@ -90,6 +90,18 @@ describe("ticket detail", () => {
     await waitFor(() => expect(screen.queryByLabelText("Reason")).toBeNull());
   });
 
+  it("shows the stage beside the status, and nothing for a ticket without one", async () => {
+    serve({ "GET /projects/p/tickets/HDN-1": ticket({ status: "in_review", stage: "in_ci" }) });
+    const first = show("/projects/p/tickets/HDN-1");
+    expect((await screen.findByLabelText("Stage: in CI")).textContent).toBe("in CI");
+    first.unmount();
+
+    serve({ "GET /projects/p/tickets/HDN-1": ticket({ status: "ready" }) });
+    show("/projects/p/tickets/HDN-1");
+    await screen.findByRole("heading", { name: "A ticket" });
+    expect(screen.queryByLabelText(/^Stage:/)).toBeNull();
+  });
+
   it("sends an ordinary move straight away, without a reason", async () => {
     const calls = serve({ "GET /projects/p/tickets/HDN-1": ticket({}) });
     show("/projects/p/tickets/HDN-1");

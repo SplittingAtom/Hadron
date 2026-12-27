@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { TypeBadge } from "@/components/shared/type-badge";
+import { StageBadge } from "@/components/shared/stage-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { LogKindBadge } from "@/components/shared/log-kind-badge";
@@ -223,6 +224,7 @@ export function TicketDetailPage() {
               <h2 className="text-xl font-semibold">{ticket.title}</h2>
               <TypeBadge type={ticket.ticket_type} />
               <TicketStatusBadge status={ticket.status} />
+              <StageBadge stage={ticket.stage} />
             </div>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-muted-foreground">

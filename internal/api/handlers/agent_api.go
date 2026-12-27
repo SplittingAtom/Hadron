@@ -301,6 +301,7 @@ Filters on ` + "`" + `GET /tickets` + "`" + ` combine with AND. Deleted tickets 
 | Filter | Matches |
 |---|---|
 | status, type, priority | Any of the comma-separated values. ` + "`" + `ticket_type` + "`" + ` is accepted as another name for ` + "`" + `type` + "`" + ` |
+| stage | Any of the comma-separated stages (see Stage below). A ticket with no stage matches none |
 | label | Tickets carrying every one of the comma-separated labels |
 | assigned_to, spec_id, sub_project_id | The exact value |
 | q | Free text, matched the way ` + "`" + `/tickets/search` + "`" + ` matches it: a similar title or description, or the start of a display id. The list is not ranked by score; use ` + "`" + `/tickets/search` + "`" + ` for that |
@@ -311,7 +312,7 @@ A time is an RFC 3339 timestamp (` + "`" + `2026-01-31T09:00:00Z` + "`" + `) or 
 
 ` + "`" + `sort` + "`" + ` is created_at (default), updated_at, closed_at, started_at, completed_at, priority, status, ticket_type, display_id or title. ` + "`" + `order` + "`" + ` is desc (default) or asc. Tickets without the sorted timestamp come last.
 
-A value a filter cannot use is 400, with a message naming the parameter and what it expects. ` + "`" + `stage` + "`" + `, ` + "`" + `wave` + "`" + ` and ` + "`" + `lane` + "`" + ` are not available yet and are refused with 400 rather than ignored.
+A value a filter cannot use is 400, with a message naming the parameter and what it expects. ` + "`" + `wave` + "`" + ` and ` + "`" + `lane` + "`" + ` are not available yet and are refused with 400 rather than ignored.
 
 ` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. Counts by lane and by wave are not available yet. Both leave deleted tickets out.
 
@@ -394,6 +395,25 @@ data holds the fields of the event's type and no others. A field marked * is req
 - The event takes lane_id and wave_id from the wave the ticket is in, and counts as a heartbeat for that lane.
 - Each event is also written to the ticket's log as an entry with event_type milestone (kind queue_drop for merge_dropped, flake for flaky_test, otherwise info), so it shows in GET /tickets/{id}/log and in the activity feed. The entry's metadata.event is the event.
 - Reporting an event the ticket already has stores nothing and answers 200 with the event stored first, so a coordinator and a GitHub sync can both report. The same event is: pr_opened or merged for the same pr_number; ci for the same attempt; merge_queued for the same pr_number with no merge_dropped in between (queueing again after a drop is a new event); merge_dropped with no merge_queued in between. Anything else is always stored.
+
+### Stage
+
+A ticket's ` + "`" + `stage` + "`" + ` says where it stands in the pipeline. Nobody sets it: Hadron derives it each time the ticket is read, so a create or a PATCH that sends ` + "`" + `stage` + "`" + ` is refused as an unknown field. Report milestone events and the stage follows. It is on the ticket wherever a ticket is returned, and GET /tickets, /tickets/count and /tickets/summary filter by it (` + "`" + `stage=in_review,in_merge_queue` + "`" + `).
+
+| stage | The ticket's latest milestone event is |
+|---|---|
+| building | ci with result fail, review with verdict changes_requested or rejected, fix_round or merge_dropped; or it has no events and its status is in_progress |
+| in_ci | pr_opened |
+| in_review | ci with result pass, or review with verdict approved (until it is queued) |
+| in_merge_queue | merge_queued |
+| merged | merged |
+| deployed | deployed |
+| waiting_on_owner | anything: the ticket has an open decision (one about the ticket itself, neither answered nor superseded). Answering it gives the ticket back the stage of its events |
+
+- Latest is by occurred_at, and by when it was reported for two events at the same time, so an event reported late with an earlier occurred_at does not move the stage back.
+- flaky_test never changes the stage: the stage is that of the latest event of any other type.
+- A ticket with no such event and no open decision has no stage, unless it is in_progress. The field is then left out, and no value of the filter matches it.
+- The stage is separate from the status: events never change the status, and a done ticket whose pull request was merged has stage merged until a deployed event arrives.
 
 ## Errors and strict inputs
 

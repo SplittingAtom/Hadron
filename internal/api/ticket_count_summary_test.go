@@ -177,7 +177,7 @@ func TestTicketCountAndSummaryRouting(t *testing.T) {
 			{"closed_after=today", "closed_after"},
 			{"label=backend&lane=auth", "lane"},
 			{"wave=2", "wave"},
-			{"stage=merged", "stage"},
+			{"stage=shipped", "stage"},
 			{"sort=nothing", "sort"},
 		} {
 			resp := f.ts.do(http.MethodGet, f.base+endpoint+"?"+tc.query, f.project.APIKey, nil)
