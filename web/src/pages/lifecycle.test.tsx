@@ -126,6 +126,61 @@ describe("ticket detail", () => {
   });
 });
 
+describe("deleted ticket", () => {
+  it("is shown by its link, says it is deleted and offers no change", async () => {
+    const calls = serve({
+      "GET /projects/p/tickets/HDN-1": ticket({
+        status: "ready",
+        deleted_at: "2026-12-20T10:00:00Z",
+        deleted_by: "claude-x",
+        links: [
+          { type: "related", direction: "out", ticket_id: "t2", display_id: "HDN-2", title: "Other", status: "ready" },
+        ],
+      }),
+    });
+    show("/projects/p/tickets/HDN-1");
+
+    const notice = await screen.findByRole("status");
+    expect(notice.textContent).toMatch(/This ticket was deleted on .* by claude-x\. It is kept/);
+    expect(screen.getByText("A ticket")).toBeTruthy();
+    for (const name of ["assigned", "cancel", "Edit", "Delete"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("marks a link to a deleted ticket", async () => {
+    serve({
+      "GET /projects/p/tickets/HDN-1": ticket({
+        links: [
+          { type: "related", direction: "out", ticket_id: "t2", display_id: "HDN-2", title: "Gone", status: "ready", deleted: true },
+        ],
+      }),
+    });
+    show("/projects/p/tickets/HDN-1");
+
+    expect(await screen.findByText("Gone")).toBeTruthy();
+    expect(screen.getByText("deleted")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("is deleted from its page as before, and the board follows", async () => {
+    const calls = serve({ "GET /projects/p/tickets/HDN-1": ticket({}) });
+    show("/projects/p/tickets/HDN-1");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(/HDN-1 is not used again/)).toBeTruthy();
+    const buttons = screen.getAllByRole("button", { name: "Delete" });
+    fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "DELETE")).toEqual([
+        { method: "DELETE", path: "/projects/p/tickets/HDN-1", body: undefined },
+      ]),
+    );
+  });
+});
+
 describe("board", () => {
   it("leaves cancelled tickets off the columns and says how many there are", async () => {
     serve({

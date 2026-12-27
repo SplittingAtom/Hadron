@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/service"
 )
 
 func writeJSON(w http.ResponseWriter, r *http.Request, statusCode int, data any) {
@@ -73,4 +75,15 @@ func parsePagination(r *http.Request) models.PaginationParams {
 		}
 	}
 	return p
+}
+
+// writeDeleted answers 409 when err says the record was deleted, and reports
+// whether it did. A deleted ticket or spec can be read by id but not changed.
+func writeDeleted(w http.ResponseWriter, r *http.Request, err error) bool {
+	var deleted *service.DeletedError
+	if !errors.As(err, &deleted) {
+		return false
+	}
+	writeError(w, r, http.StatusConflict, "DELETED", err.Error())
+	return true
 }

@@ -189,6 +189,10 @@ backlog → ready → assigned → in_progress → in_review → done
 
 **Done** and **Cancelled** are closed and final. Entering either records \`closed_at\` and \`closed_by\`, which later edits do not change. A cancelled ticket no longer blocks the tickets that depend on it.
 
+### Deleting
+
+Deleting a ticket or a spec hides it: it leaves the lists, search, the board, the queue and the counts. The record is kept and can still be read by its id or link, where it shows \`deleted_at\` and \`deleted_by\`. A deleted record cannot be changed (the API answers \`409 DELETED\`), a deleted ticket no longer blocks the tickets that depend on it, and its display id is never given to another ticket. To close work that will not be done, cancel the ticket instead: a cancelled ticket stays visible.
+
 ### Valid Transitions
 
 Status changes **must** go through \`POST /tickets/{id}/transition\`. The \`PATCH\` endpoint does not accept a \`status\` field — it will return a validation error if you try.
