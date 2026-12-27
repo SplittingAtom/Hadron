@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -201,10 +202,16 @@ func TestWebStrictServerRefusesOnlyWhatTheServerRefuses(t *testing.T) {
 	ts := newTestServer(t)
 	project := ts.newProject()
 	laneID, _ := ts.newLane(project, 1)
+	var waveID string
+	if err := testPool.QueryRow(context.Background(),
+		`INSERT INTO waves (lane_id, seq) VALUES ($1, 1) RETURNING id::text`, laneID).Scan(&waveID); err != nil {
+		t.Fatalf("insert a wave: %v", err)
+	}
 	ids := map[string]string{
 		"{slug}":     project.Slug,
 		"{ticketID}": ts.newTicket(project, "A ticket to read the log of"),
 		"{laneID}":   laneID,
+		"{waveID}":   waveID,
 	}
 
 	// ask sends one value of one parameter and returns the status, and

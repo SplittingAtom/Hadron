@@ -69,19 +69,25 @@ func (r *TicketEventRepo) Record(ctx context.Context, e *models.TicketEvent, mir
 		return false, err
 	}
 	if created {
-		entry := mirror(e)
-		metadataJSON, err := json.Marshal(entry.Metadata)
-		if err != nil {
-			return false, fmt.Errorf("marshal log metadata: %w", err)
-		}
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
-			 VALUES ($1, $2, $3, $4, $5, $6)`,
-			e.TicketID, entry.Attempt, entry.EventType, string(entry.Kind), entry.Message, metadataJSON); err != nil {
+		if err := mirrorTicketEventTx(ctx, tx, e, mirror(e)); err != nil {
 			return false, err
 		}
 	}
 	return created, tx.Commit(ctx)
+}
+
+// mirrorTicketEventTx writes the execution log entry that mirrors a stored
+// event, inside the transaction that stored it.
+func mirrorTicketEventTx(ctx context.Context, tx pgx.Tx, e *models.TicketEvent, entry *models.ExecutionLogEntry) error {
+	metadataJSON, err := json.Marshal(entry.Metadata)
+	if err != nil {
+		return fmt.Errorf("marshal log metadata: %w", err)
+	}
+	_, err = tx.Exec(ctx,
+		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		e.TicketID, entry.Attempt, entry.EventType, string(entry.Kind), entry.Message, metadataJSON)
+	return err
 }
 
 func createTicketEvent(ctx context.Context, q querier, e *models.TicketEvent) (created bool, err error) {

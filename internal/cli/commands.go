@@ -79,6 +79,8 @@ func Run(args []string) error {
 		return cmdGate(client, base, args[1:], os.Stdout)
 	case "run":
 		return cmdRun(client, base, args[1:], os.Stdout)
+	case "deploy":
+		return cmdDeploy(client, base, args[1:], os.Stdout)
 	case "event":
 		return cmdEvent(client, base, args[1:], os.Stdout)
 	case "hb":
@@ -146,6 +148,12 @@ Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its U
   wave rename <wave> "name"
   wave start|merged|close|cancel <wave> [--reason=R]
                                     planned -> active -> merged -> closed; cancel from planned or active
+  deploy start <wave> --env=E [--version=V] [--commit=SHA] [--notes=N]
+                                    Record that a merged wave is being deployed; prints the deploy's id
+  deploy finish <deploy|wave> <succeeded|failed|rolled_back> [--browser-passed=N] [--browser-failed=N]
+            [--notes=N] [--env=E]   succeeded moves a merged wave to deployed and writes its tickets' deployed events
+  deploy ls <lane|wave> [--status=S]
+  deploy show <deploy>
   gate new <lane> "title"           Open the lane's gate (a gate is CODE-Ln-Gm)
   gate show <gate>                  A gate with its checklist, its last decision and its evidence
   gate item add <gate> [--kind=check|decision|deploy_step] [--ticket=T] "text"

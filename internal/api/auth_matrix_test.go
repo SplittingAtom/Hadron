@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"regexp"
 	"strings"
@@ -185,6 +186,15 @@ func TestAuthMatrix(t *testing.T) {
 		expectStatus(t, http.StatusCreated).decodeData(t, &matrixLane)
 	ts.do(http.MethodPost, base+"/lanes/"+matrixLane.DisplayID+"/waves", project.APIKey, map[string]any{}).
 		expectStatus(t, http.StatusCreated).decodeData(t, &matrixWave)
+	// A running deploy of that wave, for the deploys group. Finishing it twice
+	// with the same result is 200 both times.
+	var matrixDeploy string
+	if err := testPool.QueryRow(context.Background(),
+		`INSERT INTO deploys (project_id, wave_id, environment)
+		 SELECT l.project_id, w.id, 'production' FROM waves w JOIN lanes l ON l.id = w.lane_id WHERE l.project_id = $1
+		 RETURNING id::text`, project.ID).Scan(&matrixDeploy); err != nil {
+		t.Fatalf("insert a deploy: %v", err)
+	}
 	var matrixGate struct {
 		DisplayID string `json:"display_id"`
 	}
@@ -272,6 +282,9 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"tickets", http.MethodPost, base + "/tickets/bulk/close", func() map[string]any {
 			return map[string]any{"tickets": []string{ticketID}, "summary": "s", "commit_sha": "c", "pr_url": "https://example.com/pull/1"}
+		}},
+		{"deploys", http.MethodPost, base + "/deploys/" + matrixDeploy + "/finish", func() map[string]any {
+			return map[string]any{"status": "failed", "notes": "finished by the auth matrix"}
 		}},
 		{"runs", http.MethodPost, base + "/runs", func() map[string]any {
 			return map[string]any{"role": "chore", "label": "started by the auth matrix", "ticket": ticketID}

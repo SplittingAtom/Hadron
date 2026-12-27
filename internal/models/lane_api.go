@@ -131,7 +131,8 @@ type WaveDetail struct {
 	Tickets []WaveTicketRef `json:"tickets"`
 }
 
-// LaneDetail is a lane with its waves in order, each with its tickets.
+// LaneDetail is a lane with its waves in order, each with its tickets, and
+// its deploy history: every deploy of its waves, newest first.
 type LaneDetail struct {
 	Lane
 	Waves []WaveDetail `json:"waves"`
@@ -141,6 +142,9 @@ type LaneDetail struct {
 	// RequiresGate is the gate the lane's requires_gate_id names: the gate
 	// that must be approved before the lane may start.
 	RequiresGate *GateSummary `json:"requires_gate,omitempty"`
+	// Deploys is the lane's deploy history: every deploy of its waves,
+	// newest first.
+	Deploys []Deploy `json:"deploys"`
 }
 
 // LaneRef names a lane in a ticket filter: by ID, or by the project code and

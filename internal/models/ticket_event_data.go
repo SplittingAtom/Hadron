@@ -114,9 +114,17 @@ type FlakyTestData struct {
 	Ticket string `json:"ticket,omitempty"`
 }
 
-// DeployedData is the data of a deployed event.
+// DeployedData is the data of a deployed event. DeployID names the deploy:
+// the UUID of a deploy record when the server wrote the event for a succeeded
+// deploy, and any text that names it when a client posts the event by hand.
+// Two deployed events of a ticket with the same deploy_id are one event. The
+// other fields say where and what was deployed; the server fills them from
+// the deploy record.
 type DeployedData struct {
-	DeployID string `json:"deploy_id" openapi:"required"`
+	DeployID    string `json:"deploy_id" openapi:"required"`
+	Environment string `json:"environment,omitempty"`
+	Version     string `json:"version,omitempty"`
+	CommitSHA   string `json:"commit_sha,omitempty"`
 }
 
 // EventDataTypes maps each event type to a zero value of the struct that

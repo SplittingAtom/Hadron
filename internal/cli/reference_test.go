@@ -134,7 +134,7 @@ func TestReferenceCLIWalkthroughRuns(t *testing.T) {
 	})
 
 	commands := map[string]command{
-		"lane": cmdLane, "wave": cmdWave, "run": cmdRun, "event": cmdEvent, "hb": cmdHeartbeat, "decision": cmdDecision,
+		"lane": cmdLane, "wave": cmdWave, "run": cmdRun, "event": cmdEvent, "deploy": cmdDeploy, "hb": cmdHeartbeat, "decision": cmdDecision,
 	}
 	vars := map[string]string{}
 	lines := strings.Split(in.referenceCLI(), "\n")
@@ -192,6 +192,7 @@ func TestReferenceCLIWalkthroughRuns(t *testing.T) {
 		"lane new", "lane start", "lane next", "lane log", "lane close", "lane show",
 		"wave plan", "wave set", "wave start", "wave merged", "wave close", "wave cancel",
 		"run start", "run update", "run end", "event " + here("CAT-7"), "hb",
+		"deploy start", "deploy finish",
 		"decision ask", "decision answer", "decision ls",
 	} {
 		if !ran[want] {

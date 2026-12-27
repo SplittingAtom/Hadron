@@ -3,8 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -81,41 +79,7 @@ func (r *DeployRepo) query(ctx context.Context, sql string, args ...any) ([]mode
 // already has a deploy running to that environment ErrDeployRunning. Whether
 // the wave is in a status that can be deployed is the caller's to decide.
 func (r *DeployRepo) Create(ctx context.Context, projectID, waveID uuid.UUID, d *models.Deploy) error {
-	var startedAt *time.Time
-	if !d.StartedAt.IsZero() {
-		startedAt = &d.StartedAt
-	}
-	var id uuid.UUID
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		var laneID uuid.UUID
-		err := tx.QueryRow(ctx,
-			`WITH created AS (
-				INSERT INTO deploys (project_id, wave_id, environment, version, commit_sha, notes, started_by, started_at)
-				SELECT l.project_id, w.id, $3, $4, $5, $6, $7, COALESCE($8, NOW())
-				  FROM waves w JOIN lanes l ON l.id = w.lane_id
-				 WHERE w.id = $2 AND l.project_id = $1
-				RETURNING id, wave_id
-			 )
-			 SELECT created.id, w.lane_id FROM created JOIN waves w ON w.id = created.wave_id`,
-			projectID, waveID, d.Environment, d.Version, d.CommitSHA, d.Notes, d.StartedBy, startedAt,
-		).Scan(&id, &laneID)
-		if isUniqueViolation(err, "idx_deploys_one_running") {
-			return ErrDeployRunning
-		}
-		if err != nil {
-			return err
-		}
-		return touchLaneTx(ctx, tx, laneID)
-	})
-	if err != nil {
-		return err
-	}
-	created, err := r.GetByID(ctx, projectID, id)
-	if err != nil {
-		return err
-	}
-	*d = *created
-	return nil
+	return r.CreateLogged(ctx, projectID, waveID, d, nil)
 }
 
 // GetByID returns one of the project's deploys, or pgx.ErrNoRows.
@@ -154,6 +118,15 @@ type DeployFinish struct {
 	// WaveEntry, when not nil, is written to the lane log if finishing the
 	// deploy moved its wave to deployed.
 	WaveEntry *models.LaneLogEntry
+	// Entry, when not nil, builds the lane log entry of the finish itself
+	// from what it did. It is written whatever the result was; a nil entry
+	// writes nothing.
+	Entry func(*DeployOutcome) *models.LaneLogEntry
+	// Mirror, when not nil, makes a succeeded deploy write a deployed event
+	// on each merged ticket of its wave (see FinishLogged). It builds the
+	// execution log entry that mirrors an event, from the event as it was
+	// stored and the ticket's attempt.
+	Mirror func(event *models.TicketEvent, attempt int) *models.ExecutionLogEntry
 }
 
 // notInStatus tells a deploy that exists but is not in the status a write
@@ -180,52 +153,11 @@ func (r *DeployRepo) notInStatus(ctx context.Context, tx pgx.Tx, projectID, id u
 // sent at once one is refused, and a deploy the project does not have
 // pgx.ErrNoRows.
 func (r *DeployRepo) Finish(ctx context.Context, projectID, id uuid.UUID, f DeployFinish) (deploy *models.Deploy, waveDeployed bool, err error) {
-	if !f.Status.IsFinished() || !models.ValidEnum(f.Status, string(f.Status)) {
-		return nil, false, fmt.Errorf("a deploy is finished as succeeded, failed or rolled_back, not %q", f.Status)
-	}
-	err = pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		var waveID uuid.UUID
-		err := tx.QueryRow(ctx,
-			`UPDATE deploys
-			    SET status = $3, finished_at = NOW(),
-			        browser_passed = COALESCE($4, browser_passed),
-			        browser_failed = COALESCE($5, browser_failed),
-			        notes = COALESCE($6, notes),
-			        version = COALESCE($7, version),
-			        commit_sha = COALESCE($8, commit_sha)
-			  WHERE project_id = $1 AND id = $2 AND status = 'running'
-			  RETURNING wave_id`,
-			projectID, id, string(f.Status), f.BrowserPassed, f.BrowserFailed, f.Notes, f.Version, f.CommitSHA,
-		).Scan(&waveID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return r.notInStatus(ctx, tx, projectID, id, ErrDeployNotRunning)
-		}
-		if err != nil {
-			return err
-		}
-
-		if f.Status == models.DeployStatusSucceeded {
-			tag, err := tx.Exec(ctx,
-				`UPDATE waves SET status = 'deployed', deployed_at = COALESCE(deployed_at, NOW())
-				  WHERE id = $1 AND status = 'merged'`, waveID)
-			if err != nil {
-				return err
-			}
-			if waveDeployed = tag.RowsAffected() == 1; waveDeployed {
-				if err := appendLaneLogTx(ctx, tx, f.WaveEntry); err != nil {
-					return err
-				}
-			}
-		}
-		_, err = tx.Exec(ctx,
-			`UPDATE lanes SET last_heartbeat_at = NOW() WHERE id = (SELECT lane_id FROM waves WHERE id = $1)`, waveID)
-		return err
-	})
+	out, err := r.FinishLogged(ctx, projectID, id, f)
 	if err != nil {
 		return nil, false, err
 	}
-	deploy, err = r.GetByID(ctx, projectID, id)
-	return deploy, waveDeployed, err
+	return out.Deploy, out.WaveDeployed, nil
 }
 
 // RollBack marks a deploy that succeeded as rolled back afterwards. With
@@ -235,21 +167,5 @@ func (r *DeployRepo) Finish(ctx context.Context, projectID, id uuid.UUID, f Depl
 // A deploy that is not in succeeded gives ErrDeployNotSucceeded, and a deploy
 // the project does not have pgx.ErrNoRows.
 func (r *DeployRepo) RollBack(ctx context.Context, projectID, id uuid.UUID, notes *string) (*models.Deploy, error) {
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx,
-			`UPDATE deploys SET status = 'rolled_back', notes = COALESCE($3, notes)
-			  WHERE project_id = $1 AND id = $2 AND status = 'succeeded'`,
-			projectID, id, notes)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return r.notInStatus(ctx, tx, projectID, id, ErrDeployNotSucceeded)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return r.GetByID(ctx, projectID, id)
+	return r.RollBackLogged(ctx, projectID, id, notes, nil)
 }
