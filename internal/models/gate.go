@@ -36,10 +36,12 @@ func (s GateStatus) Editable() bool { return s == GateStatusOpen || s == GateSta
 
 // ValidGateTransitions lists where a gate may go from each status. Approved
 // has no entry: it is final, and it closes the gate's lane. A rejected gate is
-// the same record submitted again, not a new one.
+// the same record submitted again, not a new one. A submitted gate that is
+// withdrawn before the owner decides returns to where it was submitted from:
+// open, or rejected.
 var ValidGateTransitions = map[GateStatus][]GateStatus{
 	GateStatusOpen:      {GateStatusSubmitted},
-	GateStatusSubmitted: {GateStatusApproved, GateStatusRejected},
+	GateStatusSubmitted: {GateStatusApproved, GateStatusRejected, GateStatusOpen},
 	GateStatusRejected:  {GateStatusSubmitted},
 }
 
