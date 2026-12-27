@@ -17,16 +17,26 @@ const (
 	TicketStatusDone             TicketStatus = "done"
 	TicketStatusBlocked          TicketStatus = "blocked"
 	TicketStatusChangesRequested TicketStatus = "changes_requested"
+	TicketStatusCancelled        TicketStatus = "cancelled"
 )
 
+// IsClosed reports whether the status ends a ticket's life: the work was
+// accepted (done) or will not be done (cancelled). Every other status is open.
+func (s TicketStatus) IsClosed() bool {
+	return s == TicketStatusDone || s == TicketStatusCancelled
+}
+
+// ValidTicketTransitions lists where a ticket may go from each status. A
+// closed status has no entry: done and cancelled are final. Every open status
+// may be cancelled, which needs a reason (see TicketService.Transition).
 var ValidTicketTransitions = map[TicketStatus][]TicketStatus{
-	TicketStatusBacklog:          {TicketStatusReady},
-	TicketStatusReady:            {TicketStatusAssigned},
-	TicketStatusAssigned:         {TicketStatusInProgress, TicketStatusReady},
-	TicketStatusInProgress:       {TicketStatusInReview, TicketStatusBlocked},
-	TicketStatusInReview:         {TicketStatusDone, TicketStatusChangesRequested},
-	TicketStatusBlocked:          {TicketStatusInProgress, TicketStatusReady},
-	TicketStatusChangesRequested: {TicketStatusInProgress, TicketStatusReady},
+	TicketStatusBacklog:          {TicketStatusReady, TicketStatusCancelled},
+	TicketStatusReady:            {TicketStatusAssigned, TicketStatusCancelled},
+	TicketStatusAssigned:         {TicketStatusInProgress, TicketStatusReady, TicketStatusCancelled},
+	TicketStatusInProgress:       {TicketStatusInReview, TicketStatusBlocked, TicketStatusCancelled},
+	TicketStatusInReview:         {TicketStatusDone, TicketStatusChangesRequested, TicketStatusCancelled},
+	TicketStatusBlocked:          {TicketStatusInProgress, TicketStatusReady, TicketStatusCancelled},
+	TicketStatusChangesRequested: {TicketStatusInProgress, TicketStatusReady, TicketStatusCancelled},
 }
 
 type TicketType string
@@ -92,9 +102,13 @@ type Ticket struct {
 	AgentProvider string       `json:"agent_provider,omitempty"`
 	StartedAt     *time.Time   `json:"started_at,omitempty"`
 	CompletedAt   *time.Time   `json:"completed_at,omitempty"`
-	AgentNotes    string       `json:"agent_notes,omitempty"`
-	Attempts      int          `json:"attempts"`
-	Cost          *AgentCost   `json:"cost,omitempty"`
+	// ClosedAt and ClosedBy are set when the ticket enters done or cancelled,
+	// and no later edit changes them.
+	ClosedAt   *time.Time `json:"closed_at,omitempty"`
+	ClosedBy   string     `json:"closed_by,omitempty"`
+	AgentNotes string     `json:"agent_notes,omitempty"`
+	Attempts   int        `json:"attempts"`
+	Cost       *AgentCost `json:"cost,omitempty"`
 
 	CriteriaResults []CriterionResult `json:"criteria_results,omitempty"`
 	TestsPassed     *bool             `json:"tests_passed,omitempty"`
@@ -153,6 +167,11 @@ type UpdateTicketRequest struct {
 
 type TransitionTicketRequest struct {
 	Status TicketStatus `json:"status"`
+	// Reason says why. It is required to cancel a ticket.
+	Reason string `json:"reason,omitempty"`
+	// AgentID names who is making the change, as in a claim. When the move
+	// closes the ticket it is recorded as closed_by.
+	AgentID string `json:"agent_id,omitempty"`
 }
 
 type ClaimTicketRequest struct {

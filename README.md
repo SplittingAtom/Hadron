@@ -363,6 +363,9 @@ backlog → ready → assigned → in_progress → in_review → done
                                  blocked    changes_requested
 ```
 
+Any open ticket can also be cancelled, with a reason. `done` and `cancelled` are closed and
+final; both record `closed_at` and `closed_by`.
+
 ## Web UI
 
 The React app (embedded in the binary, served on :18881) is the human

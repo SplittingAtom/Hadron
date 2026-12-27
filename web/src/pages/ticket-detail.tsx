@@ -33,6 +33,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Markdown } from "@/components/shared/markdown";
+import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
+import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
 import {
   CheckCircle2,
   Circle,
@@ -67,17 +69,6 @@ const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bu
 const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 const efforts: EffortLevel[] = ["trivial", "small", "medium", "large", "epic"];
 
-const transitions: Record<TicketStatus, TicketStatus[]> = {
-  backlog: ["ready"],
-  ready: ["backlog", "assigned"],
-  assigned: ["ready", "in_progress"],
-  in_progress: ["in_review", "blocked"],
-  in_review: ["done", "changes_requested"],
-  done: [],
-  blocked: ["in_progress"],
-  changes_requested: ["in_progress"],
-};
-
 export function TicketDetailPage() {
   const { slug, ticketId } = useParams<{ slug: string; ticketId: string }>();
   const navigate = useNavigate();
@@ -99,6 +90,7 @@ export function TicketDetailPage() {
   const [subProjectId, setSubProjectId] = useState<string>("");
   const [gitIssueUrl, setGitIssueUrl] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   function startEditing() {
     if (!ticket) return;
@@ -142,7 +134,19 @@ export function TicketDetailPage() {
   }
 
   function handleTransition(status: TicketStatus) {
+    // Cancelling needs a reason, so it goes through a dialog.
+    if (status === "cancelled") {
+      setCancelOpen(true);
+      return;
+    }
     transitionMutation.mutate({ slug: slug!, ticketId: ticketId!, status });
+  }
+
+  function handleCancel(reason: string) {
+    transitionMutation.mutate(
+      { slug: slug!, ticketId: ticketId!, status: "cancelled", reason },
+      { onSuccess: () => setCancelOpen(false) },
+    );
   }
 
   function handleDelete() {
@@ -168,7 +172,7 @@ export function TicketDetailPage() {
   if (isLoading) return <p className="text-muted-foreground">Loading ticket...</p>;
   if (!ticket) return <p className="text-muted-foreground">Ticket not found.</p>;
 
-  const nextStatuses = transitions[ticket.status] ?? [];
+  const nextStatuses = ticketTransitions[ticket.status] ?? [];
 
   return (
     <div className="space-y-6">
@@ -219,9 +223,17 @@ export function TicketDetailPage() {
               disabled={transitionMutation.isPending}
             >
               <ArrowRight className="mr-1 h-3 w-3" />
-              {s.replace(/_/g, " ")}
+              {s === "cancelled" ? "cancel" : statusLabel(s)}
             </Button>
           ))}
+          <CancelTicketDialog
+            open={cancelOpen}
+            onOpenChange={setCancelOpen}
+            ticketTitle={ticket.title}
+            pending={transitionMutation.isPending}
+            error={cancelOpen ? transitionMutation.error?.message : undefined}
+            onConfirm={handleCancel}
+          />
           {editing ? (
             <>
               <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
@@ -648,6 +660,13 @@ export function TicketDetailPage() {
           <span>
             Completed{" "}
             {formatDistanceToNow(new Date(ticket.completed_at), { addSuffix: true })}
+          </span>
+        )}
+        {ticket.closed_at && (
+          <span>
+            {ticket.status === "cancelled" ? "Cancelled" : "Closed"}{" "}
+            {formatDistanceToNow(new Date(ticket.closed_at), { addSuffix: true })}
+            {ticket.closed_by && ` by ${ticket.closed_by}`}
           </span>
         )}
       </div>

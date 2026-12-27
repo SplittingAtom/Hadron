@@ -48,13 +48,12 @@ import {
   ChevronsRight,
   Plus,
 } from "lucide-react";
-import type { TicketStatus, TicketType, PriorityLevel, SubProject, CostBreakdown, StatusCount, DailyCostPoint } from "@/lib/types";
+import { allTicketStatuses, openTicketStatuses } from "@/lib/ticket-status";
+import type { TicketType, PriorityLevel, SubProject, CostBreakdown, StatusCount, DailyCostPoint } from "@/lib/types";
 
 const PER_PAGE = 25;
 
-const allStatuses: TicketStatus[] = [
-  "backlog", "ready", "assigned", "in_progress", "in_review", "done", "blocked", "changes_requested",
-];
+const allStatuses = allTicketStatuses;
 const allTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
 const allPriorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 
@@ -95,7 +94,7 @@ export function DashboardPage() {
     if (statusFilter !== "all") {
       p.status = statusFilter;
     } else if (hideDone) {
-      p.status = allStatuses.filter((s) => s !== "done").join(",");
+      p.status = openTicketStatuses.join(",");
     }
     if (typeFilter !== "all") p.ticket_type = typeFilter;
     if (subProjectFilter !== "all") p.sub_project_id = subProjectFilter;
@@ -427,7 +426,7 @@ export function DashboardPage() {
                   htmlFor="hide-done"
                   className={`text-sm ${statusFilter !== "all" ? "text-muted-foreground/50" : "text-muted-foreground"}`}
                 >
-                  Hide done
+                  Hide closed
                 </label>
               </div>
             </div>

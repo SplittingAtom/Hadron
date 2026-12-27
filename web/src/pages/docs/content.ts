@@ -186,6 +186,9 @@ backlog → ready → assigned → in_progress → in_review → done
 | **Done** | Approved and merged |
 | **Blocked** | Cannot proceed — dependency or issue |
 | **Changes Requested** | Reviewed but needs rework |
+| **Cancelled** | Will not be done. Closed, with a reason |
+
+**Done** and **Cancelled** are closed and final. Entering either records \`closed_at\` and \`closed_by\`, which later edits do not change. A cancelled ticket no longer blocks the tickets that depend on it.
 
 ### Valid Transitions
 
@@ -200,12 +203,15 @@ Status changes **must** go through \`POST /tickets/{id}/transition\`. The \`PATC
 | **in_review** | done, changes_requested |
 | **blocked** | in_progress, ready |
 | **changes_requested** | in_progress, ready |
+| **done**, **cancelled** | none: both are final |
+
+Every open status can also move to **cancelled**. That needs a reason, which is kept in the ticket's log: \`{"status": "cancelled", "reason": "why"}\`. Send \`agent_id\` as well to be recorded as \`closed_by\`.
 
 > **Important:** You cannot skip states. For example, \`backlog → in_progress\` is not allowed — you must transition through \`backlog → ready → assigned → in_progress\`.
 
 ### Kanban Board
 
-The **Board** view shows tickets as cards organized by status columns. Drag and drop tickets between columns to change their status. Each card shows the display ID, title, type, priority, and assigned agent.
+The **Board** view shows tickets as cards organized by status columns. Drag and drop tickets between columns to change their status. Cancelled tickets have no column; the board says how many there are. Each card shows the display ID, title, type, priority, and assigned agent.
 
 ### Ticket Detail Page
 
@@ -456,6 +462,8 @@ Monitor velocity, costs, and agent performance. Export data and use insights to 
 
 ### Ticket Statuses
 \`backlog → ready → assigned → in_progress → in_review → done\`
+
+Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\` are closed.
 
 **Changing status:** Always use \`POST /tickets/{id}/transition\` — the \`PATCH\` endpoint does not accept status changes. See [Specs and Tickets](/docs/specs-and-tickets) for the full state machine and valid transitions.
 

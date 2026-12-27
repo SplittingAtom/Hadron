@@ -92,7 +92,7 @@ func defineTools() []Tool {
 			InputSchema: ToolSchema{
 				Type: "object",
 				Properties: map[string]Property{
-					"status":   {Type: "string", Description: "Comma-separated statuses: backlog,ready,assigned,in_progress,in_review,done,blocked,changes_requested"},
+					"status":   {Type: "string", Description: "Comma-separated statuses: backlog,ready,assigned,in_progress,in_review,done,blocked,changes_requested,cancelled"},
 					"type":     {Type: "string", Description: "Comma-separated types: feature,enhancement,optimization,bug"},
 					"priority": {Type: "string", Description: "Comma-separated: critical,high,medium,low"},
 					"spec_id":  {Type: "string", Description: "Filter by spec UUID"},
@@ -181,12 +181,13 @@ func defineTools() []Tool {
 		},
 		{
 			Name:        "hadron_update_status",
-			Description: "Update a ticket's status. Valid transitions: backlog->ready, ready->assigned, assigned->in_progress, in_progress->in_review/blocked, in_review->done/changes_requested, blocked->in_progress/ready, changes_requested->in_progress/ready.",
+			Description: "Update a ticket's status. Valid transitions: backlog->ready, ready->assigned, assigned->in_progress, in_progress->in_review/blocked, in_review->done/changes_requested, blocked->in_progress/ready, changes_requested->in_progress/ready. Any open status->cancelled, which needs a reason. done and cancelled are final.",
 			InputSchema: ToolSchema{
 				Type: "object",
 				Properties: map[string]Property{
 					"ticket_id": {Type: "string", Description: "Ticket ID (display ID like CAT-19 or UUID)"},
-					"status":    {Type: "string", Description: "New status", Enum: []string{"backlog", "ready", "assigned", "in_progress", "in_review", "done", "blocked", "changes_requested"}},
+					"status":    {Type: "string", Description: "New status", Enum: []string{"backlog", "ready", "assigned", "in_progress", "in_review", "done", "blocked", "changes_requested", "cancelled"}},
+					"reason":    {Type: "string", Description: "Why. Required when the new status is cancelled"},
 				},
 				Required: []string{"ticket_id", "status"},
 			},
