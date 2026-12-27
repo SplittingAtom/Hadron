@@ -25,11 +25,25 @@ func NewLaneHandler(svc *service.LaneService) *LaneHandler {
 	return &LaneHandler{svc: svc}
 }
 
+// laneCaller says who the request is from: its actor for the lane log, and
+// whether it carries an owner key of the project. The web UI sends no key, so
+// it is never an owner.
+func laneCaller(r *http.Request) service.LaneCaller {
+	return service.LaneCaller{Actor: requestActor(r, ""), Owner: middleware.IsOwner(r.Context())}
+}
+
 // writeLaneError answers for an error of the lane service: 404 for a lane,
-// wave or record that does not exist, 409 for a deleted ticket, and 400 with
-// the service's reason otherwise.
+// wave or record that does not exist, 409 for a deleted ticket, 403 for a
+// change only an owner key may make, and 400 with the service's reason
+// otherwise.
+
 func writeLaneError(w http.ResponseWriter, r *http.Request, err error, missing string) {
 	if writeDeleted(w, r, err) {
+		return
+	}
+	var ownerOnly *service.OwnerKeyRequiredError
+	if errors.As(err, &ownerOnly) {
+		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
 		return
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -54,7 +68,8 @@ func (h *LaneHandler) lane(w http.ResponseWriter, r *http.Request, project *mode
 	return lane
 }
 
-// Create makes a planned lane.
+// Create makes a planned lane. Its agent cap is the project's
+// default_agent_cap unless an owner key names another.
 func (h *LaneHandler) Create(w http.ResponseWriter, r *http.Request) {
 	project := middleware.GetProject(r.Context())
 	if project == nil {
@@ -66,7 +81,7 @@ func (h *LaneHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	lane, err := h.svc.CreateLane(r.Context(), project.ID, req)
+	lane, err := h.svc.CreateLane(r.Context(), project, req, laneCaller(r))
 	if err != nil {
 		writeLaneError(w, r, err, "lane not found")
 		return
@@ -120,7 +135,8 @@ func (h *LaneHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, detail)
 }
 
-// Update changes a lane's name, goal, spec, agent cap or coordinator.
+// Update changes a lane's name, goal, spec, agent cap or coordinator. A new
+// agent cap takes an owner key; the other fields take any key.
 func (h *LaneHandler) Update(w http.ResponseWriter, r *http.Request) {
 	project := middleware.GetProject(r.Context())
 	if project == nil {
@@ -150,7 +166,7 @@ func (h *LaneHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if lane == nil {
 		return
 	}
-	updated, err := h.svc.UpdateLane(r.Context(), lane, req)
+	updated, err := h.svc.UpdateLane(r.Context(), lane, req, laneCaller(r))
 	if err != nil {
 		writeLaneError(w, r, err, "lane not found")
 		return

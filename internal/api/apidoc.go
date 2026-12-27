@@ -244,7 +244,8 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Change a project",
 		Description: "Only the fields sent change, and within settings only the settings sent: one that is left out is kept, and run_overdue_minutes is merged role by role. " +
 			"A threshold outside 1 to 10080 minutes is 400 naming the setting. An agent key and the web UI may set merged_means_done and the thresholds; " +
-			"settings.default_agent_cap takes an owner key (403 OWNER_KEY_REQUIRED otherwise).",
+			"settings.default_agent_cap, the agent cap a new lane gets (1 to 100, 3 by default), is the owner's: a number other than the one in effect takes an owner key (403 OWNER_KEY_REQUIRED otherwise, and nothing in the request is stored). " +
+			"Changing it changes the lanes created afterwards and no lane that exists.",
 		Body:   typeOf[models.UpdateProjectRequest](),
 		Data:   typeOf[models.Project](),
 		Errors: []int{http.StatusForbidden, http.StatusConflict},
@@ -409,10 +410,12 @@ var routeDocs = map[string]routeDoc{
 
 	// Lanes and waves.
 	"POST " + projectPath + "/lanes": {
-		Summary:     "Create a lane: a planned stretch of work made of waves",
-		Description: "The lane starts planned, with the project's next lane number: its display id is <CODE>-L<n>. The project needs a code. requires_gate_id names a gate of another lane that the owner must approve before this lane may start.",
-		Body:        typeOf[models.CreateLaneRequest](),
-		Data:        typeOf[models.Lane](), Status: http.StatusCreated,
+		Summary: "Create a lane: a planned stretch of work made of waves",
+		Description: "The lane starts planned, with the project's next lane number: its display id is <CODE>-L<n>. The project needs a code. requires_gate_id names a gate of another lane that the owner must approve before this lane may start. " +
+			"The agent cap is the owner's: the lane gets the project's settings.default_agent_cap, and agent_cap with any other number takes an owner key (403 OWNER_KEY_REQUIRED for an agent key and the web UI, naming the default).",
+		Body: typeOf[models.CreateLaneRequest](),
+		Data: typeOf[models.Lane](), Status: http.StatusCreated,
+		Errors: []int{http.StatusForbidden},
 	},
 	"GET " + projectPath + "/lanes": {
 		Summary:     "List lanes, in number order",
@@ -430,9 +433,11 @@ var routeDocs = map[string]routeDoc{
 	"PATCH " + lanePath: {
 		Summary: "Change a lane's name, goal, spec, agent cap, coordinator or required gate",
 		Description: "Only the fields sent change. spec_id null takes the lane out of its spec. The status is changed by a transition and next by POST /lanes/{id}/next. " +
+			"Any key and the web UI change the fields, except the agent cap: an agent_cap other than the lane's own takes an owner key (403 OWNER_KEY_REQUIRED otherwise, and nothing in the request is stored), and the change is written to the lane log as a plan_change entry with the old cap, the new one and who changed it. " +
 			"requires_gate_id names a gate of another lane that must be approved before this lane may start, and null lifts the requirement; it changes only while the lane is planned, and a gate whose lane waits on this lane's gate is refused.",
-		Body: typeOf[models.UpdateLaneRequest](),
-		Data: typeOf[models.Lane](),
+		Body:   typeOf[models.UpdateLaneRequest](),
+		Data:   typeOf[models.Lane](),
+		Errors: []int{http.StatusForbidden},
 	},
 	"POST " + lanePath + "/transition": {
 		Summary: "Move a lane to another status",
@@ -848,7 +853,7 @@ var routeDocs = map[string]routeDoc{
 	// Agent runs.
 	"POST " + projectPath + "/runs": {
 		Summary:     "Record the launch of a sub-agent",
-		Description: "The run starts as running. lane, wave and ticket name records of the project by display id or UUID; a run that names a wave and no lane is in the wave's lane, and a run that names a ticket and no wave is in the ticket's open wave and that wave's lane. A wave the ticket is not a ticket of, or a lane that is not the lane of the ticket's open wave, is 400 naming the field; a closed wave may be named for one of its tickets. resumed_from and parent_run_id are runs of the project. The run's figures count as estimated unless estimated is false. Starting a run in a lane is a heartbeat of the lane. A run started in a lane that is already at its agent cap is started all the same: the answer carries a warning and the lane's log gets a cap_exceeded entry.",
+		Description: "The run starts as running. lane, wave and ticket name records of the project by display id or UUID; a run that names a wave and no lane is in the wave's lane, and a run that names a ticket and no wave is in the ticket's open wave and that wave's lane. A wave the ticket is not a ticket of, or a lane that is not the lane of the ticket's open wave, is 400 naming the field; a closed wave may be named for one of its tickets. resumed_from and parent_run_id are runs of the project. The run's figures count as estimated unless estimated is false. Starting a run in a lane is a heartbeat of the lane. A run started in a lane that is already at its agent cap is started all the same: the answer carries a warning beside the run's fields and in meta.warnings (over agent cap 3/2 in lane HDN-L1: 3 running, a cap of 2), and the lane's log gets a cap_exceeded entry. A run outside any lane has no cap.",
 		Body:        typeOf[models.StartRunRequest](),
 		Data:        typeOf[models.AgentRunView](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},

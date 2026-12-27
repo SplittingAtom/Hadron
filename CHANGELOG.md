@@ -226,15 +226,15 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     the two, so a client that reads those reads the whole cost. A ticket without ended runs has
     neither `reported` nor `runs`, and its cost reports work as before.
   - Starting, changing or ending a run in a lane is a heartbeat of the lane. A run started in
-    a lane already at its agent cap still starts: the answer has a `warning` and the lane's log
-    gets a `cap_exceeded` entry.
+    a lane already at its agent cap still starts: the answer has a `warning`, also in
+    `meta.warnings` (HDN-24), and the lane's log gets a `cap_exceeded` entry.
 - **CLI commands for lanes, waves, runs, events and decisions** (HDN-16, requirement D8).
   `hadron lane new|ls|show|edit|start|next|log|close`, `hadron wave
   plan|set|rename|start|merged|close|cancel`, `hadron run start|end|update|ls`, `hadron event
   <ticket> <type> key=value ...`, `hadron hb <lane>` and `hadron decision ask|answer|ls`, with
   the same `HADRON_*` variables as the other client commands. Each prints one line, such as
   `run 7f3a... started (HDN-12, implementer, fable): lane HDN-L3 3/3 agents`; the agent-cap
-  warning is printed on a second line; an API error prints its message and exits non-zero.
+  warning ends the same line (HDN-24); an API error prints its message and exits non-zero.
   - `hadron event` types each value by the event type's fields: `commit_sha=1234567` is a
     string and `pr_number=41` a number. `hadron event <ticket>` and `hadron lane log <lane>`
     with nothing to write list what is there.
@@ -344,7 +344,7 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   A threshold is a whole number of minutes from 1 to 10080; anything else is 400 and names the
   setting. An agent key and the web UI may set these. The web UI edits them in Project
   Settings, under Workflow. `default_agent_cap` is stored there too and takes an owner key
-  (403 `OWNER_KEY_REQUIRED` otherwise); nothing reads it yet.
+  (403 `OWNER_KEY_REQUIRED` otherwise); a new lane takes its cap from it (HDN-24, below).
   - **With `merged_means_done` on, events move tickets.** A `pr_opened` event moves a ticket
     that is `in_progress` to `in_review` and records the pull request's URL and branch. A
     `merged` event moves a ticket in any open status to `done`, also one that is blocked by an
@@ -454,6 +454,27 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `merged` or `ci` event does; it used to store a second row. `deploy_id` is still any text.
   The event's data also takes `environment`, `version` and `commit_sha`. Events stored before
   this change are not merged.
+- **`default_agent_cap`, and `hadron settings set default-agent-cap N`** (HDN-24, decisions D10
+  and D12). The project setting `default_agent_cap` is the agent cap a lane gets when it is
+  created: a whole number from 1 to 100, 3 unless the owner set another. Anyone reads it with
+  the project (`GET /projects/{slug}`, in `settings`); only an owner key changes it, with
+  `PATCH /projects/{slug}` `{"settings":{"default_agent_cap":4}}` or
+  `hadron settings set default-agent-cap 4`. An agent key and the web UI get 403
+  `OWNER_KEY_REQUIRED` and nothing in the request is stored, unless the number they send is the
+  one in effect, which changes nothing. Changing it changes the lanes created afterwards and no
+  lane that exists. Project Settings in the web UI shows it, read-only, with the command.
+  `hadron settings set` also sets the settings any key may change: `merged-means-done on|off`,
+  `lane-stale-minutes N` and `run-overdue-minutes <role> N`.
+- **An owner's change to a lane's agent cap is written to the lane log** (HDN-24): a
+  `plan_change` entry, "Agent cap of lane HDN-L3 changed from 3 to 4", with `event`
+  (`agent_cap_changed`), `from`, `to` and `actor` in its metadata, in the same transaction as
+  the change.
+- **`meta.warnings` on a run started over its lane's agent cap** (HDN-24):
+  `"meta":{"warnings":["over agent cap 3/2 in lane HDN-L3"]}`, the runs now running over the
+  cap. The answer is still 201, the same text is in the run's `warning`, and the lane log gets
+  its `cap_exceeded` entry. `meta.warnings` is left out of every other answer.
+- **`ignite` says whose the cap is** (HDN-24): the line for a lane at its agent cap ends "The cap
+  is the owner's to change, with an owner key."
 
 - **`PATCH /projects/{slug}` merges `settings` instead of replacing them** (HDN-23). A
   setting the request leaves out is kept, `run_overdue_minutes` is merged role by role, and a
@@ -467,6 +488,24 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `HDN-7 already done, closed by coord-1 (ec639f9a1b2c): nothing to do` and writes nothing; it
   used to fail with "is already done". The same line is printed when a `merged` event closes
   the ticket while the command is at work, in a project with `merged_means_done` on.
+- **Breaking: only an owner key sets an agent cap** (HDN-24, decisions D10 and D12; owner
+  decision of 2026-12-27). A client that set a cap with an agent key, or the web UI, is now
+  refused with 403 `OWNER_KEY_REQUIRED`:
+  - `POST /lanes` with an `agent_cap` other than the project's `default_agent_cap`. Leave
+    `agent_cap` out: the lane gets the default, **which is 3; a lane created without a cap
+    used to get 2**. The refusal names the default. With an owner key `agent_cap` is taken as
+    given.
+  - `PATCH /lanes/{id}` with an `agent_cap` other than the lane's own. Nothing in the request
+    is stored. The lane's other fields still take any key, and a request that carries the
+    unchanged cap beside them is not refused.
+  - An `agent_cap` is now 1 to 100; a larger one is 400.
+  - `hadron lane new --cap=N` and `hadron lane edit --cap=N` therefore need an owner key in
+    `HADRON_API_KEY`; without `--cap`, `lane new` gives the project's default.
+- **The agent-cap warning of `POST /runs` reads `over agent cap 3/2 in lane HDN-L3`** (HDN-24):
+  running over cap. It read "lane HDN-L3 already had 2 running of its agent cap of 2; this run
+  makes 3". `hadron run start` prints it at the end of its one line,
+  `...: lane HDN-L3 3/2 agents; warning: over agent cap 3/2 in lane HDN-L3`, and no longer on a
+  second line.
 
 ### Fixed
 

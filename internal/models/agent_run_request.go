@@ -105,6 +105,8 @@ type AgentRunView struct {
 	Overdue             bool  `json:"overdue" doc:"True for a running run that has been running for more than its role's run_overdue_minutes in the project's settings. Always false for a run that has ended. Computed when the run is read."`
 	OverdueAfterSeconds int64 `json:"overdue_after_seconds,omitempty" doc:"The threshold of the run's role, in seconds: the run is overdue once duration_seconds is past it. Left out when the run has ended."`
 	// Warning is set on the answer to POST /runs when the run was started
-	// with the lane already at its agent cap.
-	Warning string `json:"warning,omitempty"`
+	// with the lane already at its agent cap: "over agent cap 3/2 in lane
+	// HDN-L1", the runs now running over the cap. The same text is in
+	// meta.warnings.
+	Warning string `json:"warning,omitempty" doc:"Set on the answer to POST /runs when the run was started with its lane already at its agent cap: over agent cap 3/2 in lane HDN-L1 (3 running, a cap of 2). The same text is in meta.warnings."`
 }

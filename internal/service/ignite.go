@@ -294,7 +294,7 @@ func (s *IgniteService) writeReadyWithLanes(ctx context.Context, b *strings.Buil
 		"A lane is active: what to do next is its `Next:` line above, not the top of this list.\n")
 	for i := range lanes.lanes {
 		if l := &lanes.lanes[i]; lanes.atCap(l) {
-			fmt.Fprintf(b, "%s is at its agent cap (%d running, cap %d): start none of its ready tickets until a run ends.\n",
+			fmt.Fprintf(b, "%s is at its agent cap (%d running, cap %d): start none of its ready tickets until a run ends. The cap is the owner's to change, with an owner key.\n",
 				l.DisplayID, len(lanes.runs[l.ID]), l.AgentCap)
 		}
 	}

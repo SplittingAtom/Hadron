@@ -137,10 +137,11 @@ The calls below are one lane from planning to closed, in the order a coordinator
 ### 1. Plan the lane and its waves
 
 ` + "```" + `bash
-# A lane starts planned. agent_cap is how many runs it should have going at once.
+# A lane starts planned. Its agent_cap, how many runs it should have going at once, is the
+# owner's to set: the lane gets the project's default_agent_cap, which this project's owner set to 2.
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/lanes" -d '{"name": "Auth hardening", "goal": "Rate limits and session expiry shipped",
-       "agent_cap": 2, "coordinator": "coord-1"}'
+       "coordinator": "coord-1"}'
 
 # Add the waves, one call each. A wave starts planned and empty, at the end of the lane.
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
@@ -213,11 +214,12 @@ REVIEW=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/runs" -d '{"role": "reviewer", "model": "claude-opus-4-5", "label": "review-1", "ticket": "CAT-7", "wave": "CAT-L1-W1"}' | jq -r .data.id)
 ` + "```" + `
 
-A run started at or over the agent cap is recorded all the same: 201, with a ` + "`" + `warning` + "`" + ` beside the run's fields, and a ` + "`" + `cap_exceeded` + "`" + ` entry in the lane log. Nothing is refused, so read the warning:
+A run started at or over the agent cap is recorded all the same: 201, with a ` + "`" + `warning` + "`" + ` beside the run's fields, the same text in ` + "`" + `meta.warnings` + "`" + `, and a ` + "`" + `cap_exceeded` + "`" + ` entry in the lane log. Nothing is refused, so read the warning: 3/2 is the runs now running over the cap.
 
 ` + "```" + `json
 {"data": {"id": "<uuid>", "role": "reviewer", "status": "running",
-  "warning": "lane CAT-L1 already had 2 running of its agent cap of 2; this run makes 3"}}
+  "warning": "over agent cap 3/2 in lane CAT-L1"},
+ "meta": {"warnings": ["over agent cap 3/2 in lane CAT-L1"]}}
 ` + "```" + `
 
 ` + "```" + `bash
@@ -346,7 +348,8 @@ curl -s -H "$AUTH" "$BASE/runs?lane=CAT-L1" | jq -r '.data.items[] | "\(.role) \
 
 ` + "```" + `bash
 # 1. Plan the lane and its waves. wave set sends the whole wave and needs --reason.
-hadron lane new "Auth hardening" --goal="Rate limits and session expiry shipped" --cap=2 --coordinator=coord-1
+# The lane's cap is the project's default agent cap, which this project's owner set to 2.
+hadron lane new "Auth hardening" --goal="Rate limits and session expiry shipped" --coordinator=coord-1
 # lane CAT-L1 created (planned, cap 2): Auth hardening
 hadron wave plan CAT-L1 "Rate limits" --tickets=CAT-7,CAT-8 --reason="Both change the limiter and neither waits on the other"
 # wave CAT-L1-W1 planned "Rate limits": 2 tickets (CAT-7, CAT-8)
@@ -373,10 +376,9 @@ hadron event CAT-7 pr_opened pr_number=41 pr_url=https://github.com/example/app/
 hadron event CAT-7 ci result=pass minutes=7 attempt=1
 # CAT-7 ci recorded: result=pass minutes=7 attempt=1
 
-# The reviewer is the third run of a lane capped at 2: the warning is a second line.
+# The reviewer is the third run of a lane capped at 2: the warning ends the line.
 REVIEW=$(hadron run start CAT-7 --wave=CAT-L1-W1 --role=reviewer --model=claude-opus-4-5 --label=review-1 | awk 'NR==1 {print $2}')
-# run 3c8d6e90-2f1a-4b5c-9d7e-0a1b2c3d4e66 started (CAT-7, reviewer, claude-opus-4-5): lane CAT-L1 3/2 agents
-# warning: lane CAT-L1 already had 2 running of its agent cap of 2; this run makes 3
+# run 3c8d6e90-2f1a-4b5c-9d7e-0a1b2c3d4e66 started (CAT-7, reviewer, claude-opus-4-5): lane CAT-L1 3/2 agents; warning: over agent cap 3/2 in lane CAT-L1
 hadron event CAT-7 review verdict=approved run_id=$REVIEW fix_now=0 follow_up=1 dropped=2
 # CAT-7 review recorded: run_id=3c8d6e90-2f1a-4b5c-9d7e-0a1b2c3d4e66 verdict=approved fix_now=0 follow_up=1 dropped=2
 hadron run end $REVIEW succeeded --outcome="Approved; one follow-up filed" --tokens-in=90000 --tokens-out=4000 --dollars=0.35
@@ -491,8 +493,9 @@ That briefing was asked for as ` + "`" + `?agent=coord-1` + "`" + `, the lane's 
 - **A ticket is in one open wave at a time.** Putting it in another moves it. It stays listed in a wave that closed.
 - **Not checked.** Hadron does not start, merge or deploy anything, and it does not hold a lane to its own record: a wave can be started in a lane that is not active, moved to merged while its tickets are not, and closed with runs still running. Move a wave when you have seen the work done, and end your runs.
 - **The agent cap warns and never refuses.** It is the owner's limit on how many runs the lane has going: treat the warning as a reason to wait, and leave the cap to the owner.
+- **Only an owner key sets a cap.** A lane you create gets the project's ` + "`" + `settings.default_agent_cap` + "`" + ` (3 unless the owner changed it; reading the project at ` + "`" + `$BASE` + "`" + ` shows it). With an agent key, or no key, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `POST /lanes` + "`" + ` with any other number, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `PATCH /lanes/{id}` + "`" + ` with a number other than the lane's own, and a new ` + "`" + `settings.default_agent_cap` + "`" + ` in a PATCH of the project are each 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `, and nothing in the request is stored. Leave the field out: the other fields of a lane and the other settings take any key. A coordinator never holds an owner key: when a lane needs more agents, ask the owner (a decision record does it) and wait. The owner changes a lane's cap with ` + "`" + `hadron lane edit <lane> --cap=<N>` + "`" + `, which writes a ` + "`" + `plan_change` + "`" + ` entry with the old and new cap to the lane log, and the default with ` + "`" + `hadron settings set default-agent-cap <N>` + "`" + `, which changes the lanes created afterwards and no lane that exists.
 - **Heartbeat.** ` + "`" + `last_heartbeat_at` + "`" + ` on the lane is the last write that touched it: a change to the lane or one of its waves, a log entry, ` + "`" + `next` + "`" + `, a run of the lane starting, changing or ending, an event that carries the lane (on a ticket of one of its waves), a decision about the lane asked, answered or superseded, or ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + `.
-- **The lane log** is written by Hadron for ` + "`" + `plan_change` + "`" + ` (wave tickets), ` + "`" + `next` + "`" + `, ` + "`" + `status` + "`" + ` (every lane and wave transition, with its reason), ` + "`" + `cap_exceeded` + "`" + ` and ` + "`" + `decision` + "`" + ` (a decision about the lane asked, answered or superseded, with ` + "`" + `decision_id` + "`" + `). You add ` + "`" + `note` + "`" + `, ` + "`" + `plan_change` + "`" + ` and ` + "`" + `decision` + "`" + ` entries with ` + "`" + `POST /lanes/{id}/log` + "`" + `.
+- **The lane log** is written by Hadron for ` + "`" + `plan_change` + "`" + ` (wave tickets, and an agent cap the owner changed), ` + "`" + `next` + "`" + `, ` + "`" + `status` + "`" + ` (every lane and wave transition, with its reason), ` + "`" + `cap_exceeded` + "`" + ` and ` + "`" + `decision` + "`" + ` (a decision about the lane asked, answered or superseded, with ` + "`" + `decision_id` + "`" + `). You add ` + "`" + `note` + "`" + `, ` + "`" + `plan_change` + "`" + ` and ` + "`" + `decision` + "`" + ` entries with ` + "`" + `POST /lanes/{id}/log` + "`" + `.
 
 ## Endpoint reference
 
@@ -537,10 +540,10 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /decisions | ?q= ?status= ?key= ?ticket_id= ?spec_id= ?lane_id= ?page= ?per_page= | Newest first. q searches key, question, options, chosen and note. status: open, decided, superseded |
 | GET /decisions/{id} | — | One decision by key or UUID, with history: the records it replaced |
 | POST /decisions/{id}/answer | {chosen*, decided_by*, note, decided_at, supersede, agent_id} | Record the answer. 409 DECISION_ANSWERED if it has one, unless supersede is true |
-| POST /lanes | {name*, goal, spec_id, agent_cap, coordinator, requires_gate_id} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is 2 when left out. requires_gate_id: a gate of another lane (CAT-L1-G1 or its UUID) that must be approved before this lane starts |
+| POST /lanes | {name*, goal, spec_id, agent_cap, coordinator, requires_gate_id} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is the owner's: leave it out and the lane gets the project's settings.default_agent_cap (3 unless the owner changed it); any other number is 403 OWNER_KEY_REQUIRED without an owner key. requires_gate_id: a gate of another lane (CAT-L1-G1 or its UUID) that must be approved before this lane starts |
 | GET /lanes | ?status= ?page= ?per_page= | Lanes in number order, without their waves. status: planned, active, at_gate, closed, abandoned (comma-separated). Every lane answer, here and from the other lane calls, carries stale and heartbeat_age_seconds (see "Telemetry") |
 | GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, its current next, its gates with their checklists, requires_gate: the gate it waits on, and deploys: every deploy of its waves, newest first |
-| PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator, requires_gate_id} | Only the fields sent change. spec_id null takes the lane out of its spec. requires_gate_id changes only while the lane is planned; null lifts the requirement |
+| PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator, requires_gate_id} | Only the fields sent change. A new agent_cap takes an owner key (403 OWNER_KEY_REQUIRED otherwise) and is written to the lane log; the other fields take any key. spec_id null takes the lane out of its spec. requires_gate_id changes only while the lane is planned; null lifts the requirement |
 | POST /lanes/{id}/transition | {status*, reason, agent_id} | planned -> active -> at_gate -> closed, or abandoned. 400 naming the allowed statuses otherwise. Closing or abandoning needs every wave closed or cancelled. Starting a lane that requires a gate is 400 naming the gate until it is approved. While the lane's own gate is submitted, any move by hand is 400 naming the gate |
 | POST /lanes/{id}/next | {next*, agent_id} | What the coordinator will do next. The earlier values stay in the lane log as entries of kind next |
 | POST /lanes/{id}/heartbeat | — | No body. Says the coordinator is alive; every other write on the lane or its waves does too |

@@ -31,6 +31,7 @@ import {
 } from "@/lib/api-keys";
 import {
   RUN_ROLES,
+  defaultAgentCap,
   workflowForm,
   workflowSettings,
   type RunRole,
@@ -374,6 +375,22 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* The owner's setting: shown, and changed only with an owner key */}
+            <div>
+              <p className="text-sm font-medium">
+                Default agent cap:{" "}
+                <span data-testid="default-agent-cap" className="font-mono">
+                  {defaultAgentCap(project.settings)}
+                </span>
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                How many agents a new lane may run at once. Lanes that exist
+                keep their caps. Only the project's owner changes it, with an
+                owner key:{" "}
+                <span className="font-mono">hadron settings set default-agent-cap N</span>.
+              </p>
             </div>
 
             {!workflowToSend && (

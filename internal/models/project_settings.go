@@ -26,10 +26,9 @@ type ProjectSettings struct {
 	// RunOverdueMinutes is how long an agent run of each role may be running
 	// before it is overdue: see RunOverdueAfter.
 	RunOverdueMinutes *RunOverdueMinutes `json:"run_overdue_minutes,omitempty" doc:"Minutes an agent run may be running before it is overdue, by the run's role. Each is a whole number from 1 to 10080. A role left out keeps its value."`
-	// DefaultAgentCap is the agent cap a new lane gets. Its rules (who may
-	// set it, what a lane does with it) belong to the agent cap, HDN-24; here
-	// it is only stored, checked for range and refused without an owner key.
-	DefaultAgentCap *int `json:"default_agent_cap,omitempty" doc:"The agent cap a lane gets when it is created. A whole number from 1 to 100. Only an owner key may set it."`
+	// DefaultAgentCap is the agent cap a new lane gets: see NewLaneAgentCap.
+	// Only an owner key changes it.
+	DefaultAgentCap *int `json:"default_agent_cap,omitempty" doc:"The agent cap a lane gets when it is created, unless an owner key creates it with another. A whole number from 1 to 100; 3 by default. Only an owner key may change it, and a change applies to lanes created afterwards: the lanes that exist keep their caps."`
 }
 
 type AgentDefaults struct {
@@ -53,8 +52,8 @@ const (
 	// MaxThresholdMinutes is the longest a threshold may be: a week. A
 	// longer one would never flag anything.
 	MaxThresholdMinutes = 7 * 24 * 60
-	// MaxDefaultAgentCap bounds default_agent_cap until HDN-24 gives it its
-	// own rule.
+	// MaxDefaultAgentCap is the most agents default_agent_cap, or a lane's
+	// own agent cap, may allow.
 	MaxDefaultAgentCap = 100
 )
 
@@ -125,9 +124,18 @@ func (s *ProjectSettings) runOverdueMinutes(role RunRole) int {
 	return defaultRunOverdueMinutes[RunRoleOther]
 }
 
+// NewLaneAgentCap is the agent cap a lane of the project gets when it is
+// created: the project's default_agent_cap, or DefaultAgentCap. Changing the
+// setting changes no lane that exists.
+func (s *ProjectSettings) NewLaneAgentCap() int {
+	if s != nil && s.DefaultAgentCap != nil && *s.DefaultAgentCap > 0 {
+		return *s.DefaultAgentCap
+	}
+	return DefaultAgentCap
+}
+
 // WithDefaults returns the settings as the project has them in effect: every
 // setting that was never set carries its default. It is what the API returns.
-// default_agent_cap is left as stored; its default is HDN-24's to give.
 func (s *ProjectSettings) WithDefaults() *ProjectSettings {
 	out := ProjectSettings{}
 	if s != nil {
@@ -135,6 +143,8 @@ func (s *ProjectSettings) WithDefaults() *ProjectSettings {
 	}
 	on := out.ClosesOnMerge()
 	out.MergedMeansDone = &on
+	agentCap := out.NewLaneAgentCap()
+	out.DefaultAgentCap = &agentCap
 	stale := int(out.LaneStaleAfter() / time.Minute)
 	out.LaneStaleMinutes = &stale
 	minutes := func(role RunRole) *int {

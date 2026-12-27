@@ -154,10 +154,13 @@ func runStart(c *Client, base string, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "run %s started %s%s\n", run.ID, run.what(), laneLoad(c, base, run))
+	// The warning of a run started over its lane's agent cap is on the same
+	// line: a caller that reads one line still sees it.
+	warning := ""
 	if run.Warning != "" {
-		fmt.Fprintf(out, "warning: %s\n", run.Warning)
+		warning = "; warning: " + run.Warning
 	}
+	fmt.Fprintf(out, "run %s started %s%s%s\n", run.ID, run.what(), laneLoad(c, base, run), warning)
 	return nil
 }
 

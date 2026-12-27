@@ -87,6 +87,8 @@ func Run(args []string) error {
 		return cmdHeartbeat(client, base, args[1:], os.Stdout)
 	case "decision":
 		return cmdDecision(client, base, args[1:], os.Stdout)
+	case "settings":
+		return cmdSettings(client, base, args[1:], os.Stdout)
 	default:
 		return fmt.Errorf("unknown command: %s", args[0])
 	}
@@ -124,12 +126,17 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
   close <ticket-id>... [--pr <n>]   Close tickets from their merged pull request (needs gh)
   reopen <ticket-id> --reason="..." Return a done or cancelled ticket to ready (needs an owner key)
+  settings set <setting> <value>    Change a project setting (see: hadron settings).
+                                    default-agent-cap <N>, the agent cap of lanes created
+                                    from now on, needs an owner key
   log <ticket-id> [--kind=K] "message"
                                     Append execution log entry; kind is info (default),
                                     warning, decision, queue_drop or flake
 
 Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its UUID):
-  lane new "name" [--goal=G] [--spec=UUID] [--cap=N] [--coordinator=ID] [--requires=GATE]
+  lane new "name" [--goal=G] [--spec=UUID] [--coordinator=ID] [--requires=GATE] [--cap=N]
+                                    Plan a lane. Its agent cap is the project's default;
+                                    --cap needs an owner key
   lane ls [--status=S]              List lanes
   lane show <lane>                  A lane with its waves and their tickets in rank order
   lane telemetry <lane>             Progress, median lead time, cost, running agents against the cap, stale or not
