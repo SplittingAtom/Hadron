@@ -20,6 +20,9 @@ type CreateLaneRequest struct {
 	// AgentCap is how many agents the lane may run at once.
 	AgentCap    *int   `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 or more. 2 when left out."`
 	Coordinator string `json:"coordinator,omitempty" doc:"Who coordinates the lane: an agent id."`
+	// RequiresGateID is the gate that must be approved before the lane may
+	// start.
+	RequiresGateID string `json:"requires_gate_id,omitempty" doc:"A gate of another lane of this project that the owner must approve before this lane may start: its display id, such as HDN-L2-G1, or its UUID."`
 }
 
 // UpdateLaneRequest is the body of PATCH /lanes/{id}. Only the fields sent
@@ -34,6 +37,11 @@ type UpdateLaneRequest struct {
 	DetachSpec  bool    `json:"-"`
 	AgentCap    *int    `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 or more."`
 	Coordinator *string `json:"coordinator,omitempty"`
+	// RequiresGateID changes the gate the lane waits on before it may start.
+	RequiresGateID *string `json:"requires_gate_id,omitempty" openapi:"nullable" expect:"a gate's display id or UUID, or null to lift the requirement" doc:"A gate of another lane of this project that the owner must approve before this lane may start, by display id or UUID, or null to lift the requirement. Only a planned lane takes it."`
+	// ClearRequiredGate lifts the requirement. The handler sets it when the
+	// body carries "requires_gate_id": null.
+	ClearRequiredGate bool `json:"-"`
 }
 
 // TransitionLaneRequest is the body of POST /lanes/{id}/transition.
@@ -127,6 +135,12 @@ type WaveDetail struct {
 type LaneDetail struct {
 	Lane
 	Waves []WaveDetail `json:"waves"`
+	// Gates are the lane's gates in seq order, each with its checklist. A
+	// lane has one gate at a time.
+	Gates []GateDetail `json:"gates"`
+	// RequiresGate is the gate the lane's requires_gate_id names: the gate
+	// that must be approved before the lane may start.
+	RequiresGate *GateSummary `json:"requires_gate,omitempty"`
 }
 
 // LaneRef names a lane in a ticket filter: by ID, or by the project code and

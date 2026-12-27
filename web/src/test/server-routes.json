@@ -89,6 +89,7 @@
     }
   },
   "GET /projects/{slug}/decisions/{decisionID}": {},
+  "GET /projects/{slug}/gates/{gateID}": {},
   "GET /projects/{slug}/ignite": {
     "query": {
       "agent": true
@@ -115,6 +116,7 @@
     }
   },
   "GET /projects/{slug}/lanes/{laneID}": {},
+  "GET /projects/{slug}/lanes/{laneID}/gates": {},
   "GET /projects/{slug}/lanes/{laneID}/log": {
     "query": {
       "kind": [
@@ -539,12 +541,22 @@
       }
     }
   },
+  "PATCH /projects/{slug}/gate-items/{itemID}": {
+    "body": {
+      "agent_id": true,
+      "kind": true,
+      "state": true,
+      "text": true,
+      "waive_note": true
+    }
+  },
   "PATCH /projects/{slug}/lanes/{laneID}": {
     "body": {
       "agent_cap": true,
       "coordinator": true,
       "goal": true,
       "name": true,
+      "requires_gate_id": true,
       "spec_id": true
     }
   },
@@ -665,6 +677,32 @@
       "supersede": true
     }
   },
+  "POST /projects/{slug}/gates/{gateID}/decide": {
+    "body": {
+      "decision": true,
+      "notes": true
+    }
+  },
+  "POST /projects/{slug}/gates/{gateID}/items": {
+    "body": {
+      "agent_id": true,
+      "kind": true,
+      "source_ticket": true,
+      "text": true
+    }
+  },
+  "POST /projects/{slug}/gates/{gateID}/submit": {
+    "body": {
+      "agent_id": true,
+      "evidence": true
+    }
+  },
+  "POST /projects/{slug}/gates/{gateID}/withdraw": {
+    "body": {
+      "agent_id": true,
+      "reason": true
+    }
+  },
   "POST /projects/{slug}/keys": {
     "body": {
       "agent_id": true,
@@ -680,7 +718,14 @@
       "coordinator": true,
       "goal": true,
       "name": true,
+      "requires_gate_id": true,
       "spec_id": true
+    }
+  },
+  "POST /projects/{slug}/lanes/{laneID}/gates": {
+    "body": {
+      "agent_id": true,
+      "title": true
     }
   },
   "POST /projects/{slug}/lanes/{laneID}/heartbeat": {},
