@@ -401,6 +401,51 @@ hadron remember "Deploys go through docker compose; no Go on the host"
 hadron log HDN-1 "Implemented login endpoint"
 ```
 
+A coordinator records a lane with the commands below. Each prints one line; an error prints
+the API's message and exits non-zero. A lane is named `HDN-L3`, a wave `HDN-L3-W2`, and a run
+by the UUID that `run start` prints.
+
+```bash
+hadron lane new "Phase 2 API" --goal="Lanes recorded" --cap=3   # lane HDN-L3 created (planned, cap 3): Phase 2 API
+hadron lane ls --status=active
+hadron lane show HDN-L3                  # The lane, its waves and their tickets in rank order
+hadron lane edit HDN-L3 --cap=4          # Also --name, --goal, --spec, --coordinator; --cap needs an owner key
+hadron lane start HDN-L3                 # planned -> active
+hadron lane next HDN-L3 "Merge wave 1, then plan wave 2"
+hadron lane log HDN-L3 "CI is slow today"          # A note; --kind=plan_change --reason="..." or --kind=decision --decision=CR-4
+hadron lane log HDN-L3                   # No message: read the log, newest first (--kind=K to filter)
+hadron lane close HDN-L3                 # -> closed, or --abandon; every wave must be closed or cancelled first
+hadron hb HDN-L3                         # Heartbeat while waiting; every other write on the lane is one too
+
+hadron wave plan HDN-L3 "schema"         # Adds wave HDN-L3-W1, planned and empty; --tickets=HDN-11,HDN-12 fills it
+hadron wave set HDN-L3-W1 HDN-11 HDN-12 --reason="first plan"   # The whole wave, in rank order; --empty for none
+hadron wave start HDN-L3-W1              # planned -> active
+hadron wave merged HDN-L3-W1             # active -> merged
+hadron wave close HDN-L3-W1              # merged or deployed -> closed; `wave cancel` from planned or active
+hadron wave rename HDN-L3-W1 "schema and REST"
+
+hadron run start HDN-12 --wave=HDN-L3-W1 --role=implementer --model=fable
+                                         # run 7f3a... started (HDN-12, implementer, fable): lane HDN-L3 3/3 agents
+hadron run update 7f3a... --tokens-in=1200 --tokens-out=300 --dollars=0.42   # Totals so far; they replace the run's
+hadron run end 7f3a... succeeded --tokens-in=5000 --tokens-out=900 --dollars=1.5 --measured
+hadron run ls --status=running --lane=HDN-L3
+
+hadron event HDN-12 pr_opened pr_number=41 pr_url=https://example.com/pulls/41 branch=hdn-12-rest
+hadron event HDN-12 ci result=pass minutes=4.5 attempt=1
+hadron event HDN-12 merged pr_number=41 commit_sha=1234567
+hadron event HDN-12                      # No type: list the ticket's events, oldest first
+
+hadron decision ask CR-4 "Keep the v1 export format?" --ticket=HDN-12 --option=keep --option=drop
+hadron decision answer CR-4 keep --by=owner --note="Two customers still read it"   # --supersede replaces an answer
+hadron decision ls --status=open
+```
+
+`hadron event` types each value by the event type's own fields, not by how the value looks:
+`commit_sha=1234567` is sent as a string and `pr_number=41` as a number, and only the first `=`
+splits a pair, so a URL with a query string is taken whole. `hadron event` with no arguments
+lists the types and their fields. Starting a run in a lane that is at its agent cap still
+starts it, and prints the server's warning on a second line.
+
 ### MCP Server (for Claude Code)
 
 ```bash
