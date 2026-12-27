@@ -373,6 +373,43 @@ export interface Suggestion {
   updated_at: string;
 }
 
+// A question put to the owner and, once it is answered, the answer. A record
+// is about exactly one of a ticket, a spec or a lane, and is never edited: a
+// changed answer is a new record that supersedes the old one.
+export type DecisionStatus = "open" | "decided" | "superseded";
+
+export interface Decision {
+  id: string;
+  project_id: string;
+  key: string;
+  question: string;
+  options: string[] | null;
+  status: DecisionStatus;
+  chosen?: string;
+  note?: string;
+  // decided_by is who made the decision, recorded_by who entered the answer
+  // and asked_by who created the record.
+  decided_by?: string;
+  decided_at?: string;
+  asked_by: string;
+  recorded_by?: string;
+  ticket_id?: string;
+  ticket_display_id?: string;
+  spec_id?: string;
+  lane_id?: string;
+  lane_display_id?: string;
+  supersedes_id?: string;
+  superseded_by_id?: string;
+  superseded_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// One decision with the records it replaced, the most recent first.
+export interface DecisionDetail extends Decision {
+  history: Decision[] | null;
+}
+
 // Request bodies and query strings.
 //
 // The server refuses a body field or a query parameter it does not know, so
@@ -646,4 +683,42 @@ export interface ApiKeyCreateRequest {
   role?: ApiKeyRole;
   agent_id?: string;
   expires_at?: string;
+}
+
+// CreateDecisionRequest. Exactly one of ticket_id, spec_id and lane_id says
+// what the decision is about; chosen and decided_by go together.
+export interface DecisionCreateRequest {
+  key: string;
+  question: string;
+  options?: string[];
+  ticket_id?: string;
+  spec_id?: string;
+  lane_id?: string;
+  supersedes?: string;
+  chosen?: string;
+  note?: string;
+  decided_by?: string;
+  decided_at?: string;
+  agent_id?: string;
+}
+
+// AnswerDecisionRequest. supersede lets the answer replace one already given.
+export interface DecisionAnswerRequest {
+  chosen: string;
+  decided_by: string;
+  note?: string;
+  decided_at?: string;
+  supersede?: boolean;
+  agent_id?: string;
+}
+
+// The query of GET /decisions, without the paging. Without a status the list
+// holds the current records, open and decided.
+export interface DecisionListParams {
+  q?: string;
+  status?: DecisionStatus;
+  key?: string;
+  ticket_id?: string;
+  spec_id?: string;
+  lane_id?: string;
 }

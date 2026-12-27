@@ -50,6 +50,13 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `decided_by` are kept apart. Records are never edited or deleted: a second answer is 409
   `DECISION_ANSWERED` unless it says `"supersede": true`, which writes a new record and keeps
   the old one. Project export and import carry decisions.
+- **Decisions in the web UI** (HDN-78, requirement R7). A project has a **Decisions** tab: every
+  open question, the one that has waited longest first, with a count on the tab, and a
+  searchable list of the decisions made. A ticket's page and a spec's page have a Decisions
+  section with the decisions about them and their history; a ticket's page also lists the
+  decisions about its spec. A question is answered in the page with one of its options or
+  other text, a note and who decided, which is always asked for; an answer can be replaced,
+  which keeps the old record; and a question can be asked from a ticket's or a spec's page.
 - **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
   `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
   drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.
