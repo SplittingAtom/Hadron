@@ -52,7 +52,9 @@ function serve(routes: Record<string, unknown>): Call[] {
       const url = full.replace(/^.*\/api\/v1/, "");
       const method = init?.method ?? "GET";
       calls.push({ method, url, body: init?.body ? JSON.parse(init.body as string) : undefined });
-      const answer = routes[`${method} ${url.replace(/\?.*$/, "")}`] ?? { items: [] };
+      // An answer may be a function of the request's URL, query included.
+      const routed = routes[`${method} ${url.replace(/\?.*$/, "")}`] ?? { items: [] };
+      const answer = typeof routed === "function" ? routed(url) : routed;
       const refusal = (answer as Refusal).refuse;
       if (refusal) {
         return new Response(JSON.stringify({ error: { code: refusal[1], message: refusal[2] } }), {
@@ -271,7 +273,10 @@ describe("dependencies on the ticket page", () => {
 describe("dependencies on the board", () => {
   it("says why a blocked ticket dropped on In Progress did not move", async () => {
     const calls = serve({
-      "GET /projects/p/tickets": { items: [ticket({ title: "Waits" })] },
+      // The board lists open tickets and done tickets apart; this one is open.
+      "GET /projects/p/tickets": (url: string) => ({
+        items: url.includes("status=done") ? [] : [ticket({ title: "Waits" })],
+      }),
       "POST /projects/p/tickets/HDN-1/transition": {
         refuse: [400, "BLOCKED", "ticket is blocked by unfinished work: HDN-2 (ready)"],
       },

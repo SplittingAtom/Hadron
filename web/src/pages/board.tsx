@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import {
   useAllTickets,
   useCreateTicket,
+  useTicketCount,
   useTicketSummary,
   useTransitionTicket,
 } from "@/hooks/use-tickets";
@@ -19,6 +20,7 @@ import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { StageBadge } from "@/components/shared/stage-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { hasCost } from "@/lib/cost";
+import { swatch, ticketStatusTone } from "@/lib/tones";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import {
@@ -38,27 +40,55 @@ import {
 import { Columns3, Plus } from "lucide-react";
 import type { Ticket, TicketStatus, TicketType, PriorityLevel, SubProject } from "@/lib/types";
 
-const columns: Array<{ status: TicketStatus; label: string }> = [
+// How far back the Done column goes.
+const DONE_DAYS = 14;
+
+// The columns follow the status flow. Blocked stands beside In Progress,
+// which is the only status a ticket is blocked from; Changes requested stands
+// beside Review, which is the only status that sends a ticket back. The
+// server decides which moves are allowed (ValidTicketTransitions in
+// internal/models/ticket.go): a drop it refuses is shown above the board.
+const columns: Array<{ status: TicketStatus; label: string; note?: string }> = [
   { status: "backlog", label: "Backlog" },
   { status: "ready", label: "Ready" },
   { status: "assigned", label: "Assigned" },
   { status: "in_progress", label: "In Progress" },
+  // The status, set on work that was started and cannot go on. A ticket that
+  // waits on another ticket (a dependency) keeps its own status and column.
+  { status: "blocked", label: "Blocked", note: "Started and stuck." },
   { status: "in_review", label: "Review" },
-  { status: "done", label: "Done" },
+  { status: "changes_requested", label: "Changes requested", note: "Sent back from review." },
+  { status: "done", label: "Done", note: `Closed in the last ${DONE_DAYS} days.` },
 ];
 
-// The board reads every ticket in a status that has a column, however many
-// there are, and asks the server only to count the rest.
+// The board reads every open ticket that has a column, however many there
+// are. Done grows without bound, so it reads only the tickets closed lately
+// and asks the server to count the older ones.
 const boardStatuses = columns.map((c) => c.status);
-const boardFilter = { status: boardStatuses.join(",") };
+const openFilter = { status: boardStatuses.filter((s) => s !== "done").join(",") };
 const statusesWithoutColumn = allTicketStatuses.filter((s) => !boardStatuses.includes(s));
+
+// The day the Done column starts at, as a date (midnight UTC), so that it is
+// the same for every request of the day.
+function doneSince(): string {
+  return new Date(Date.now() - DONE_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
 const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 
 export function BoardPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { data: allTickets, isLoading, error, refetch } = useAllTickets(slug!, boardFilter);
+  const [since] = useState(doneSince);
+  const openTickets = useAllTickets(slug!, openFilter);
+  const done = useAllTickets(slug!, {
+    status: "done",
+    closed_after: since,
+    sort: "closed_at",
+    order: "desc",
+  });
+  // Done tickets closed before that day: counted, not read.
+  const { data: olderDone } = useTicketCount(slug!, { status: "done", closed_before: since });
   const { data: summary } = useTicketSummary(slug!);
   const { data: specList } = useSpecs(slug!);
   const { data: subProjectList } = useSubProjects(slug!);
@@ -73,22 +103,36 @@ export function BoardPage() {
   const [newSpecId, setNewSpecId] = useState<string>("");
   const [newSubProjectId, setNewSubProjectId] = useState<string>("");
 
-  if (isLoading) return <Loading message="Loading board..." />;
-  if (error) return <ErrorMessage message={error.message} onRetry={() => refetch()} />;
+  if (openTickets.isLoading || done.isLoading) return <Loading message="Loading board..." />;
+  const error = openTickets.error ?? done.error;
+  if (error) {
+    return (
+      <ErrorMessage
+        message={error.message}
+        onRetry={() => {
+          openTickets.refetch();
+          done.refetch();
+        }}
+      />
+    );
+  }
 
-  const ticketList = allTickets ?? [];
+  const ticketList = [...(openTickets.data ?? []), ...(done.data ?? [])];
 
   function ticketsInColumn(status: TicketStatus): Ticket[] {
     return ticketList.filter((t) => t.status === status);
   }
 
-  // Blocked, changes-requested and cancelled tickets have no column. They
-  // are not left out silently: the board says how many there are of each.
+  // Cancelled tickets have no column. They are not left out silently: the
+  // board says how many there are.
   const withoutColumn = statusesWithoutColumn
     .map((status) => ({ status, count: summary?.by_status?.[status] ?? 0 }))
     .filter((s) => s.count > 0);
 
   function handleDrop(ticketId: string, newStatus: TicketStatus) {
+    // A card dropped on its own column has not moved.
+    const dropped = ticketList.find((t) => (t.display_id ?? t.id) === ticketId);
+    if (dropped?.status === newStatus) return;
     transitionMutation.mutate({ slug: slug!, ticketId, status: newStatus });
   }
 
@@ -236,42 +280,68 @@ export function BoardPage() {
         </p>
       )}
 
-      {/* A move the server refused, such as starting a blocked ticket. */}
+      {/* A move the server refused: one the status flow does not allow (the
+          answer names the statuses that are allowed), or starting a ticket
+          whose blocker is unfinished (the answer names the blockers). */}
       {transitionMutation.error && (
         <p role="alert" className="text-sm text-status-error">
-          {transitionMutation.error.message}
+          {transitionMutation.variables?.ticketId} was not moved: {transitionMutation.error.message}
         </p>
       )}
 
-      {ticketList.length === 0 && withoutColumn.length === 0 ? (
+      {ticketList.length === 0 && withoutColumn.length === 0 && !olderDone ? (
         <Card>
           <CardContent className="py-12 text-center">
             <p className="text-muted-foreground">No tickets yet. Click "New Ticket" to create one.</p>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-6 gap-3 overflow-x-auto">
+        // Eight columns do not fit a laptop's width: each keeps a width a
+        // card can be read at, and the board scrolls sideways.
+        <div
+          role="group"
+          aria-label="Board columns"
+          tabIndex={0}
+          className="grid grid-flow-col auto-cols-[minmax(13rem,1fr)] gap-3 overflow-x-auto pb-2"
+        >
           {columns.map((col) => {
             const colTickets = ticketsInColumn(col.status);
             return (
-              <div
+              <section
                 key={col.status}
-                className="min-w-[180px] rounded-lg bg-muted/50 p-2"
+                aria-label={`${col.label}, ${colTickets.length} ${colTickets.length === 1 ? "ticket" : "tickets"}`}
+                className="rounded-lg bg-muted/50 p-2"
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   const ticketId = e.dataTransfer.getData("ticketId");
                   if (ticketId) handleDrop(ticketId, col.status);
                 }}
               >
-                <h3 className="mb-2 text-sm font-medium text-muted-foreground">
+                <h3 className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${swatch[ticketStatusTone[col.status]]}`}
+                  />
                   {col.label} ({colTickets.length})
                 </h3>
+                <p className="mb-2 min-h-4 text-xs text-muted-foreground">
+                  {col.note}
+                  {col.status === "done" && olderDone !== undefined && olderDone > 0 && (
+                    <>
+                      {" "}
+                      <Link to={`/projects/${slug}?status=done`} className="underline hover:text-foreground">
+                        {olderDone} older done {olderDone === 1 ? "ticket" : "tickets"}
+                      </Link>{" "}
+                      {olderDone === 1 ? "is" : "are"} on the dashboard.
+                    </>
+                  )}
+                </p>
                 <div className="space-y-2">
                   {colTickets.map((ticket) => (
                     <TicketCard key={ticket.id} ticket={ticket} slug={slug!} subProjects={subProjectList} />
                   ))}
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>

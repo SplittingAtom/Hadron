@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAnalytics } from "@/hooks/use-analytics";
 import { useTicketsPaginated, useCreateTicket } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
@@ -77,7 +77,12 @@ export function DashboardPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  // A link can open the table on one status: /projects/<slug>?status=done.
+  const [searchParams] = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState<string>(() => {
+    const asked = searchParams.get("status") ?? "";
+    return (allStatuses as string[]).includes(asked) ? asked : "all";
+  });
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
   const [hideDone, setHideDone] = useState(true);

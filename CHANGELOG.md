@@ -232,6 +232,14 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   changed most recently out of all of them (it chose among the 50 created last), and the spec and
   sub-project pickers and lists hold every spec and sub-project. The board now says how many
   blocked and changes-requested tickets it leaves out, as it did for cancelled ones.
+- **The board has Blocked and Changes requested columns, and Done shows the last 14 days**
+  (HDN-95). Blocked stands after In Progress and Changes requested after Review, so the board
+  is eight columns wide and scrolls sideways instead of squeezing them. A drop the status flow
+  does not allow is refused by the server and shown above the board with the statuses the
+  ticket can move to. Done lists the tickets closed in the last 14 days, newest first, counts
+  the older ones with one `GET /tickets/count` call and links to the dashboard's table, which
+  a link can now open on one status (`/projects/<slug>?status=done`). Only cancelled tickets
+  are still counted above the board.
 - **A ticket can be taken out of its sub-project** (HDN-91). `PATCH /tickets/{id}` with
   `"sub_project_id": null` clears it, as `"spec_id": null` clears the spec; leaving the field
   out changes nothing. Before, there was no way to clear it, and choosing "No sub-project" in

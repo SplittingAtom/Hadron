@@ -30,6 +30,15 @@ export function useAllTickets(slug: string, params?: TicketFilterParams) {
   });
 }
 
+// How many tickets the filters select, without reading them.
+export function useTicketCount(slug: string, params?: TicketFilterParams) {
+  return useQuery({
+    queryKey: ["tickets", slug, "count", params],
+    queryFn: () => tickets.count(slug, params),
+    enabled: !!slug,
+  });
+}
+
 // How many tickets the filters select, by status and by label.
 export function useTicketSummary(slug: string, params?: TicketFilterParams) {
   return useQuery({
