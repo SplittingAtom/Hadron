@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -33,10 +34,32 @@ func (f *laneFixture) briefingFor(t *testing.T, agent string) string {
 func (f *laneFixture) laneHints(lane string) []string {
 	addr := f.base + "/lanes/" + lane
 	return []string{
-		"Read the plan: GET " + addr + " (hadron lane show " + lane + "). Its history: GET " + addr + "/log (hadron lane log " + lane + ").",
+		"Read the plan: GET " + addr + " (hadron lane show " + lane + "). Its history: GET " + addr + "/log (hadron lane log " + lane + "). " +
+			"Its running runs: GET " + f.base + "/runs?lane=" + lane + "&status=running (hadron run ls --lane=" + lane + " --status=running).",
 		"Say what comes next: POST " + addr + `/next {"next":"..."} (hadron lane next ` + lane + ` "..."). While waiting: POST ` + addr + "/heartbeat (hadron hb " + lane + ").",
 	}
 }
+
+// lanesClose are the lines that close the Lanes section: how to read a
+// ticket and what it has, and what the addresses and commands are.
+func (f *laneFixture) lanesClose() []string {
+	tickets := f.base + "/tickets/{id}"
+	return []string{
+		"Read a ticket: GET " + tickets + " (hadron ticket {id}); its log: GET " + tickets + "/log; its milestone events: GET " + tickets +
+			"/events (hadron event {id}); decisions about it: GET " + f.base + "/decisions?ticket_id={id} (hadron decision ls --ticket={id}).",
+		lanesFooter,
+	}
+}
+
+// endRunHint is the line under a lane's running runs.
+func (f *laneFixture) endRunHint() string {
+	return "End a run that is over or whose agent is gone: POST " + f.base + `/runs/{run}/end {"status":"succeeded"} (hadron run end {run} succeeded; or failed, abandoned).`
+}
+
+var runID = regexp.MustCompile(`run [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// noRunIDs writes each run's id in a briefing as "run ID".
+func noRunIDs(briefing string) string { return runID.ReplaceAllString(briefing, "run ID") }
 
 const (
 	lanesFooter   = "(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools.)"
@@ -146,25 +169,26 @@ func TestIgniteLanesSection(t *testing.T) {
 	f.moveLane(t, closed.DisplayID, "active")
 	f.moveLane(t, closed.DisplayID, "closed")
 
-	got := section(f.briefing(t), "Lanes")
+	got := noRunIDs(section(f.briefing(t), "Lanes"))
 	want := strings.Join(append(append([]string{
 		"## Lanes (1 active)",
 		"### " + lane.DisplayID + " Lanes in the briefing (active)",
 		"Coordinator: coord-1, last heartbeat 13 min ago; you asked as tester. " + liveElsewhere,
 		"Goal: A coordinator resumes from ignite alone.",
-		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active, 0/3 finished, not deployed (current); " + later.DisplayID + " planned, 0/1 finished",
-		"Current wave " + current.DisplayID + ` "REST", active, 3 tickets in order:`,
+		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active, 0/3 done, 0 of 1 merged ticket deployed, 2 not merged yet; " + later.DisplayID + " planned, 0/1 done",
+		"Wave " + current.DisplayID + ` "REST", active. 3 tickets, in order:`,
 		"- " + merged.DisplayID + " [ready, merged] Merged ticket: merged #41, 0 min ago; not deployed",
-		"- " + inCI.DisplayID + " [in_progress, building] Ticket in CI: ci fail, 7 min ago",
+		"- " + inCI.DisplayID + " [in_progress, building] Ticket in CI: ci fail, 7 min ago; PR #42 https://example.com/pr/42; running: implementer (first try), 42 min",
 		"- " + untouched.DisplayID + " [backlog] Ticket not started: no milestone yet",
 		"Unfinished in other waves:",
 		"- " + later.DisplayID + " (planned): " + elsewhere.DisplayID + " [backlog]",
 		"Running: 2 runs (agent cap 3)",
-		"- implementer, model-a, " + inCI.DisplayID + ", running 42 min (first try)",
-		"- reviewer, model not recorded, no ticket, running 0 min",
+		"- implementer, model-a, " + inCI.DisplayID + ", running 42 min (first try), PR #42, run ID",
+		"- reviewer, model not recorded, no ticket, running 0 min, run ID",
+		f.endRunHint(),
 		"Next: Fix CI on " + inCI.DisplayID + ", then start the CLI wave. (said 13 min ago)",
 		"Waiting on open decisions: LQ-1 (below)",
-	}, f.laneHints(lane.DisplayID)...), lanesFooter), "\n")
+	}, f.laneHints(lane.DisplayID)...), f.lanesClose()...), "\n")
 	if got != want {
 		t.Errorf("Lanes section:\n%s\n\nwant:\n%s", got, want)
 	}
@@ -206,16 +230,21 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 	w1 := f.wave(t, lane.DisplayID, "")
 	w2 := f.wave(t, lane.DisplayID, "")
 	wantLines(t, f.briefing(t),
-		"Waves: "+w1.DisplayID+" planned (current); "+w2.DisplayID+" planned",
-		"Current wave "+w1.DisplayID+", planned, 0 tickets in order:")
+		"Waves: "+w1.DisplayID+" planned; "+w2.DisplayID+" planned",
+		"Wave "+w1.DisplayID+", planned, not started. 0 tickets, in order:")
 
 	// A merged wave is still to be deployed or closed, and comes before a
 	// planned one; an active one comes before both.
 	f.moveWave(t, w1.DisplayID, "active")
 	f.moveWave(t, w1.DisplayID, "merged")
-	wantLines(t, f.briefing(t), "Waves: "+w1.DisplayID+" merged (current); "+w2.DisplayID+" planned")
+	wantLines(t, f.briefing(t), "Waves: "+w1.DisplayID+" merged; "+w2.DisplayID+" planned",
+		"Wave "+w1.DisplayID+", merged, awaiting close. 0 tickets, in order:")
 	f.moveWave(t, w2.DisplayID, "active")
-	wantLines(t, f.briefing(t), "Waves: "+w1.DisplayID+" merged; "+w2.DisplayID+" active (current)")
+	wantLines(t, f.briefing(t), "Waves: "+w1.DisplayID+" merged; "+w2.DisplayID+" active",
+		"Wave "+w2.DisplayID+", active. 0 tickets, in order:")
+	if strings.Contains(f.briefing(t), "Wave "+w1.DisplayID+",") {
+		t.Error("a merged wave with nothing in it is shown ticket by ticket beside an active one")
+	}
 
 	// Every wave finished.
 	f.moveWave(t, w1.DisplayID, "closed")
@@ -239,7 +268,7 @@ func TestIgniteLanesMilestones(t *testing.T) {
 		data      map[string]any
 		want      string
 	}{
-		{"pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}, "[backlog, in_ci] Ticket pr_opened: pr_opened #7, 0 min ago"},
+		{"pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}, "[backlog, in_ci] Ticket pr_opened: pr_opened #7, 0 min ago; PR #7 https://example.com/pr/7"},
 		{"ci", map[string]any{"result": "pass", "minutes": 3, "attempt": 1}, "[backlog, in_review] Ticket ci: ci pass, 0 min ago"},
 		{"fix_round", map[string]any{"round": 2, "reason": "review"}, "[backlog, building] Ticket fix_round: fix_round 2, 0 min ago"},
 		{"merge_queued", map[string]any{"pr_number": 7}, "[backlog, in_merge_queue] Ticket merge_queued: merge_queued #7, 0 min ago"},
@@ -370,15 +399,17 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	lines := strings.Split(lanes, "\n")
 	// Heading, lane, coordinator, goal, waves, current wave and 6 tickets,
 	// the other waves' unfinished tickets (a heading and two waves), running
-	// and 6 runs, next, decisions, two lines of addresses, the footer.
-	if len(lines) != 27 {
-		t.Errorf("the Lanes section has %d lines, want 27:\n%s", len(lines), lanes)
+	// and 6 runs with how to end one, next, decisions, two lines of the
+	// lane's addresses, the tickets' addresses, the footer.
+	if len(lines) != 29 {
+		t.Errorf("the Lanes section has %d lines, want 29:\n%s", len(lines), lanes)
 	}
 	if len(lines) >= 40 {
 		t.Errorf("the Lanes section has %d lines, want fewer than 40", len(lines))
 	}
 	for _, line := range lines {
-		if len(line) > 260 {
+		// The longest are the lines of addresses, each written whole.
+		if len(line) > 400 {
 			t.Errorf("a line of %d characters: %s", len(line), line)
 		}
 	}
@@ -386,7 +417,7 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	// Past the limits the section stops growing.
 	var ids []string
 	for n := 0; n < 15; n++ {
-		ids = append(ids, f.ticket(t, strings.Repeat("A long title ", 12), nil).DisplayID)
+		ids = append(ids, f.ticket(t, strings.Repeat("A long title ", 14), nil).DisplayID)
 	}
 	f.setTickets(t, waves[1].DisplayID, "more", ids...)
 	for n := 0; n < 6; n++ {
@@ -394,15 +425,17 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	}
 	lanes = section(f.briefing(t), "Lanes")
 	wantLines(t, lanes,
-		"Current wave "+waves[1].DisplayID+` "Two", active, 15 tickets in order:`,
+		"Wave "+waves[1].DisplayID+` "Two", active. 15 tickets, in order:`,
 		"(3 more: GET "+f.base+"/lanes/"+lane.DisplayID+")",
 		"Running: 12 runs (agent cap 2)",
 		"(2 more: GET "+f.base+"/runs?status=running&lane="+lane.DisplayID+")",
 	)
-	if n := len(strings.Split(lanes, "\n")); n >= 40 {
-		t.Errorf("the Lanes section of an oversized lane has %d lines, want fewer than 40:\n%s", n, lanes)
+	// 12 tickets and 10 runs, each with its pointer to the rest, and the 17
+	// lines a lane has whatever its size.
+	if n := len(strings.Split(lanes, "\n")); n != 41 {
+		t.Errorf("the Lanes section of an oversized lane has %d lines, want 41:\n%s", n, lanes)
 	}
-	if !strings.Contains(lanes, " [backlog] "+strings.Repeat("A long title ", 5)+"A lon...: no milestone yet\n") {
+	if !strings.Contains(lanes, " [backlog] "+strings.Repeat("A long title ", 12)+"A lo...: no milestone yet\n") {
 		t.Errorf("a long title is not cut:\n%s", lanes)
 	}
 }

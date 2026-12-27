@@ -8,14 +8,15 @@ import (
 )
 
 var (
-	briefingLaneCommand = regexp.MustCompile(`hadron ((?:lane|wave|hb) [^)]*)\)`)
+	briefingLaneCommand = regexp.MustCompile(`hadron ((?:lane|wave|hb|run|ticket|event|decision) [^);]*)[);]`)
 	reminderCommand     = regexp.MustCompile(`\| hadron ([a-z]+)`)
 	reminderLaneWords   = regexp.MustCompile(`\(hadron ([a-z, ]+)\)`)
 )
 
 // TestBriefingCommandsRun is HDN-101, fault 7 for the CLI: every command the
 // briefing's Lanes section prints runs as printed, and every command its
-// reminders name is one the CLI has.
+// reminders name is one the CLI has. Round 2 added the commands that read a
+// lane's runs, a ticket, its events and its decisions, and that end a run.
 func TestBriefingCommandsRun(t *testing.T) {
 	in := newInstance(t)
 	t.Setenv("HADRON_API_URL", in.url)
@@ -27,6 +28,13 @@ func TestBriefingCommandsRun(t *testing.T) {
 	in.ok(cmdWave, "plan", lane, "First")
 	in.ok(cmdWave, "start", lane+"-W1")
 	in.ok(cmdWave, "merged", lane+"-W1")
+	// A ticket and a running run, for the commands that read or end one.
+	ticket := in.newTicket("ready").DisplayID
+	started := runStarted.FindStringSubmatch(in.ok(cmdRun, "start", ticket, "--lane="+lane))
+	if started == nil {
+		t.Fatal("run start printed no run id")
+	}
+	run := started[1]
 	// Nobody has written to the lane for an hour, so taking over is offered.
 	if _, err := testPool.Exec(context.Background(), `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '1 hour'`); err != nil {
 		t.Fatal(err)
@@ -44,11 +52,11 @@ func TestBriefingCommandsRun(t *testing.T) {
 
 	var ran []string
 	for _, m := range briefingLaneCommand.FindAllStringSubmatch(lanes, -1) {
-		// The one placeholder a reader fills in; "..." is sent as it is.
-		line := strings.ReplaceAll(m[1], "<your id>", "fresh-1")
+		// The placeholders a reader fills in; "..." is sent as it is.
+		line := strings.NewReplacer("<your id>", "fresh-1", "{id}", ticket, "{run}", run).Replace(m[1])
 		args := strings.Fields(strings.ReplaceAll(line, `"`, ""))
 		name := args[0]
-		if name != "hb" {
+		if name != "hb" && name != "ticket" && name != "event" {
 			name = strings.Join(args[:2], " ")
 		}
 		ran = append(ran, name)
@@ -56,7 +64,7 @@ func TestBriefingCommandsRun(t *testing.T) {
 			t.Errorf("the briefing prints `hadron %s`, which fails: %v", m[1], err)
 		}
 	}
-	if got, want := strings.Join(ran, "; "), "lane edit; wave close; lane show; lane log; lane next; hb"; got != want {
+	if got, want := strings.Join(ran, "; "), "lane edit; wave close; run end; lane show; lane log; run ls; lane next; hb; ticket; event; decision ls"; got != want {
 		t.Errorf("commands of the Lanes section: %s\nwant: %s\n%s", got, want, lanes)
 	}
 

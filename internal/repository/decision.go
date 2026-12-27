@@ -297,6 +297,17 @@ func (r *DecisionRepo) ListOpen(ctx context.Context, projectID uuid.UUID) ([]mod
 		projectID)
 }
 
+// ListDecidedSince returns the project's current decisions whose answer was
+// recorded after since, newest first. It goes by when the answer was
+// recorded (updated_at), not by decided_at, which can be an earlier time the
+// owner decided at. Ignite shows the ones that bear on an active lane.
+func (r *DecisionRepo) ListDecidedSince(ctx context.Context, projectID uuid.UUID, since time.Time) ([]models.Decision, error) {
+	return r.query(ctx,
+		decisionSelect+`WHERE d.project_id = $1 AND d.superseded_at IS NULL AND d.chosen IS NOT NULL AND d.updated_at > $2
+		 ORDER BY d.updated_at DESC, d.id`,
+		projectID, since)
+}
+
 // CountOpen is how many open questions the project has.
 func (r *DecisionRepo) CountOpen(ctx context.Context, projectID uuid.UUID) (int, error) {
 	var n int
