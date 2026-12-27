@@ -10,7 +10,7 @@ import (
 
 // The ticket fields review_status, tests_passed and git_issue_url were removed
 // in v0.2 (F7). No response carries them, the CSV export has no such column,
-// and a request that still sends one is served as if it had not.
+// and a request that still sends one is refused: they are unknown fields (A1).
 func TestRemovedTicketFields(t *testing.T) {
 	ts := newTestServer(t)
 	project := ts.newProject()
@@ -26,13 +26,21 @@ func TestRemovedTicketFields(t *testing.T) {
 		}
 	}
 
-	// A client written for v0.1 still sends the fields. They are ignored.
+	// A client written for v0.1 still sends the fields. Each is refused as
+	// any unknown field is, and nothing is written.
+	for field, value := range map[string]any{
+		"git_issue_url": "https://example.com/issues/1", "review_status": "approved", "tests_passed": true,
+	} {
+		resp := ts.do(http.MethodPost, base+"/tickets", project.APIKey, map[string]any{
+			"title": "Sent with a removed field", "description": "d", field: value,
+		}).expectStatus(t, http.StatusBadRequest)
+		if msg := resp.errorMessage(t); !strings.HasPrefix(msg, field+": unknown field; accepted fields are ") {
+			t.Errorf("create with %s: message = %q", field, msg)
+		}
+	}
+
 	created := ts.do(http.MethodPost, base+"/tickets", project.APIKey, map[string]any{
-		"title":         "Sent with removed fields",
-		"description":   "d",
-		"git_issue_url": "https://example.com/issues/1",
-		"review_status": "approved",
-		"tests_passed":  true,
+		"title": "Sent without the removed fields", "description": "d",
 	}).expectStatus(t, http.StatusCreated)
 	absent(t, "create", created.Body)
 	var ticket struct {
@@ -41,9 +49,12 @@ func TestRemovedTicketFields(t *testing.T) {
 	created.decodeData(t, &ticket)
 	one := base + "/tickets/" + ticket.ID
 
-	updated := ts.do(http.MethodPatch, one, project.APIKey, map[string]any{
-		"title":         "Sent with removed fields, edited",
+	ts.do(http.MethodPatch, one, project.APIKey, map[string]any{
+		"title":         "Not applied",
 		"git_issue_url": "https://example.com/issues/2",
+	}).expectStatus(t, http.StatusBadRequest)
+	updated := ts.do(http.MethodPatch, one, project.APIKey, map[string]any{
+		"title": "Sent with removed fields, edited",
 	}).expectStatus(t, http.StatusOK)
 	absent(t, "update", updated.Body)
 	var after struct {
@@ -51,7 +62,7 @@ func TestRemovedTicketFields(t *testing.T) {
 	}
 	updated.decodeData(t, &after)
 	if after.Title != "Sent with removed fields, edited" {
-		t.Errorf("title = %q: the rest of the update was not applied", after.Title)
+		t.Errorf("title = %q: the refused update was applied", after.Title)
 	}
 
 	absent(t, "get", ts.do(http.MethodGet, one, project.APIKey, nil).expectStatus(t, http.StatusOK).Body)

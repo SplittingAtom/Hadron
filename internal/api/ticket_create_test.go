@@ -282,7 +282,7 @@ func TestCreateTicketIsAllOrNothing(t *testing.T) {
 			http.StatusBadRequest, "links[0].ticket_id: no ticket " + foreign.DisplayID},
 		{"an unknown link type",
 			map[string]any{"links": []map[string]any{goodLink, {"ticket_id": other.ID, "link_type": "blocks"}}},
-			http.StatusBadRequest, "links[1].link_type: expected duplicates, supersedes or related, got"},
+			http.StatusBadRequest, `links[1].link_type: \"blocks\" is not a valid link type; valid values are duplicates, supersedes, related`},
 		{"a link with no target",
 			map[string]any{"links": []map[string]any{{"link_type": "related"}}},
 			http.StatusBadRequest, "links[0].ticket_id: expected a ticket's UUID or display id"},

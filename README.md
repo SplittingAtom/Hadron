@@ -314,7 +314,7 @@ curl -H "X-API-Key: $HADRON_API_KEY" $HADRON_API_URL/api/v1/projects/myproject/t
 # Claim a ticket
 curl -X POST -H "X-API-Key: $HADRON_API_KEY" \
   $HADRON_API_URL/api/v1/projects/myproject/tickets/HDN-1/claim \
-  -d '{"assigned_to": "claude-code"}'
+  -d '{"agent_id": "claude-code-myhost", "agent_provider": "claude-code"}'
 
 # Search for similar tickets before creating one (ranked by similarity)
 curl -H "X-API-Key: $HADRON_API_KEY" \

@@ -19,8 +19,7 @@ func NewSuggestionHandler(repo *repository.SuggestionRepo, projectRepo *reposito
 
 func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req models.CreateSuggestionRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -94,22 +93,21 @@ func (h *SuggestionHandler) UpdateStatus(w http.ResponseWriter, r *http.Request)
 	}
 
 	var req struct {
-		Status string `json:"status"`
+		Status models.SuggestionStatus `json:"status"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	if req.Status != "open" && req.Status != "accepted" && req.Status != "dismissed" {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "status must be open, accepted, or dismissed")
+	if !models.ValidEnum(req.Status, string(req.Status)) {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "status: "+models.EnumMessage(req.Status, string(req.Status)))
 		return
 	}
 
-	if err := h.repo.UpdateStatus(r.Context(), id, req.Status); err != nil {
+	if err := h.repo.UpdateStatus(r.Context(), id, string(req.Status)); err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to update suggestion")
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]string{"status": req.Status})
+	writeJSON(w, r, http.StatusOK, map[string]string{"status": string(req.Status)})
 }

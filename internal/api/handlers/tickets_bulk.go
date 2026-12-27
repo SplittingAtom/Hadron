@@ -1,10 +1,8 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -20,19 +18,14 @@ import (
 // that is itself wrong (no tickets, too many, an unknown field or value) is a
 // 400, and then nothing was changed.
 
-// decodeBulk reads a bulk request body. An unknown field is refused, not
-// ignored: a misspelt "remove" must not read as a request that worked.
+// decodeBulk reads a bulk request body with the checks every body gets (see
+// decodeBody): an unknown field is refused, not ignored, so a misspelt
+// "remove" does not read as a request that worked. It returns the refusal
+// rather than writing it, because a bulk handler has more to check before it
+// answers.
 func decodeBulk(r *http.Request, v any) error {
-	defer r.Body.Close()
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("invalid request body: %s", strings.TrimPrefix(err.Error(), "json: "))
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return errors.New("invalid request body: expected one JSON object")
-	}
-	return nil
+	_, err := parseBody(r, v, nil)
+	return err
 }
 
 // bulkError is the code and message the single-ticket endpoint answers with
@@ -190,7 +183,7 @@ func (h *TicketHandler) BulkLink(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown target ticket ID")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to find the ticket to link to")
 		return
 	}
 

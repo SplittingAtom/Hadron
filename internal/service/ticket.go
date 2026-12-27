@@ -453,7 +453,8 @@ func (s *TicketService) Transition(ctx context.Context, projectID, ticketID uuid
 		if t.Status.IsClosed() {
 			return fmt.Errorf("invalid transition from %s to %s: a %s ticket is closed; only POST /tickets/{id}/reopen with an owner key opens it again", t.Status, req.Status, t.Status)
 		}
-		return fmt.Errorf("invalid transition from %s to %s", t.Status, req.Status)
+		return fmt.Errorf("invalid transition from %s to %s; from %s a ticket can move to %s",
+			t.Status, req.Status, t.Status, joinValues(valid))
 	}
 
 	// Moving to in_progress starts the work, by whatever route: a ticket with
@@ -751,4 +752,13 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 // those kinds; none means every entry.
 func (s *TicketService) GetLog(ctx context.Context, ticketID uuid.UUID, kinds []models.LogKind, params models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
 	return s.logRepo.ListByTicket(ctx, ticketID, kinds, params)
+}
+
+// joinValues lists the values of an enum for a message.
+func joinValues[T ~string](values []T) string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return strings.Join(out, ", ")
 }

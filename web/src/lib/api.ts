@@ -19,6 +19,9 @@ import type {
 
 const BASE_URL = "/api/v1";
 
+// The largest page a list endpoint returns; a larger per_page is refused.
+export const MAX_PER_PAGE = 200;
+
 // API envelope types
 interface ApiResponse<T> {
   data: T;
@@ -180,6 +183,20 @@ export const tickets = {
     const qs = params ? "?" + new URLSearchParams(params).toString() : "";
     return requestPaginated<Ticket>(`/projects/${slug}/tickets${qs}`);
   },
+  // Every ticket the filters select. The server refuses a per_page above
+  // MAX_PER_PAGE, so a whole list is read a page at a time.
+  listAll: async (slug: string, params?: Record<string, string>) => {
+    const all: Ticket[] = [];
+    for (let page = 1; ; page++) {
+      const data = await tickets.listPaginated(slug, {
+        ...params,
+        per_page: String(MAX_PER_PAGE),
+        page: String(page),
+      });
+      all.push(...data.items);
+      if (data.items.length === 0 || page >= (data.pagination?.pages ?? 1)) return all;
+    }
+  },
   get: (slug: string, ticketId: string) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}`),
   create: (slug: string, data: Partial<Ticket>) =>
@@ -215,15 +232,6 @@ export const tickets = {
     ),
   next: (slug: string) =>
     request<Ticket>(`/projects/${slug}/tickets/next`),
-  claim: (slug: string, ticketId: string, agent: string) =>
-    request<Ticket>(`/projects/${slug}/tickets/${ticketId}/claim`, {
-      method: "POST",
-      body: JSON.stringify({ assigned_to: agent }),
-    }),
-  complete: (slug: string, ticketId: string) =>
-    request<Ticket>(`/projects/${slug}/tickets/${ticketId}/complete`, {
-      method: "POST",
-    }),
   reportCost: (slug: string, ticketId: string, cost: { tokens_in: number; tokens_out: number; dollars: number; model?: string; estimated?: boolean }) =>
     request<{ status: string; cost: AgentCost }>(`/projects/${slug}/tickets/${ticketId}/cost`, {
       method: "POST",

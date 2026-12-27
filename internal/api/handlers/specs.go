@@ -29,14 +29,13 @@ func (h *SpecHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.CreateSpecRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
 	spec, err := h.svc.Create(r.Context(), project.ID, req)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 
@@ -87,7 +86,7 @@ func (h *SpecHandler) Get(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "spec not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to get spec")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, spec)
@@ -107,8 +106,7 @@ func (h *SpecHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.UpdateSpecRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -121,7 +119,7 @@ func (h *SpecHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "spec not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to update spec")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, spec)
@@ -141,8 +139,7 @@ func (h *SpecHandler) Transition(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.TransitionSpecRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
@@ -150,7 +147,7 @@ func (h *SpecHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		if writeDeleted(w, r, err) {
 			return
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeRefusal(w, r, err)
 		return
 	}
 
@@ -173,7 +170,7 @@ func (h *SpecHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 
 	tickets, err := h.ticketSvc.ListBySpec(r.Context(), project.ID, specID)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to list the tickets of the spec")
 		return
 	}
 	if tickets == nil {
@@ -207,7 +204,7 @@ func (h *SpecHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "spec not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternal(w, r, err, "failed to delete spec")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

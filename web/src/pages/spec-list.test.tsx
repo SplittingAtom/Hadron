@@ -9,6 +9,7 @@ import { SpecListPage } from "./spec-list";
 // replaced, by a small stand-in for the server that applies the same rules as
 // SpecService.Create: title, description and author are required.
 let created: Record<string, unknown>[];
+let ticketQueries: string[];
 
 function reply(status: number, body: unknown) {
   return Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -27,6 +28,18 @@ function fakeServer(input: RequestInfo | URL, init?: RequestInit) {
     if (!body.description) return refuse("description is required");
     if (!body.author) return refuse("author is required");
     return reply(201, { data: { ...body, id: "s1", project_id: "p1", status: "draft" } });
+  }
+  if (url.includes("/tickets?")) {
+    // Two pages of tickets, and the server's rule that a page holds at most 200.
+    const query = new URL(url, "http://hadron.example.com").searchParams;
+    ticketQueries.push(query.toString());
+    if (Number(query.get("per_page")) > 200) return refuse("per_page: expected an integer from 1 to 200");
+    const page = Number(query.get("page"));
+    const ticket = { id: `t${page}`, spec_id: "s0", status: page === 1 ? "done" : "ready", title: `Ticket ${page}` };
+    return reply(200, { data: { items: [ticket], pagination: { total: 2, page, per_page: 200, pages: 2 } } });
+  }
+  if (url.includes("/specs")) {
+    return reply(200, { data: { items: [{ id: "s0", project_id: "p1", title: "Existing spec", description: "d", status: "draft" }] } });
   }
   return reply(200, { data: { items: [] } });
 }
@@ -47,6 +60,7 @@ function renderPage() {
 
 beforeEach(() => {
   created = [];
+  ticketQueries = [];
   vi.stubGlobal("fetch", vi.fn(fakeServer));
 });
 afterEach(() => {
@@ -57,6 +71,16 @@ afterEach(() => {
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
+
+describe("SpecListPage ticket strips", () => {
+  it("reads every page of tickets, never asking for more than the server allows", async () => {
+    renderPage();
+    // One ticket from each of the two pages, both under the spec.
+    await screen.findByLabelText("t1: Ticket 1 (done)");
+    await screen.findByLabelText("t2: Ticket 2 (ready)");
+    expect(ticketQueries).toEqual(["per_page=200&page=1", "per_page=200&page=2"]);
+  });
+});
 
 describe("SpecListPage new spec form", () => {
   it("creates a spec with a description and opens it", async () => {
@@ -83,7 +107,6 @@ describe("SpecListPage new spec form", () => {
         goals: [],
         architecture: "",
         acceptance_criteria: [],
-        status: "draft",
         author: "Sam",
       },
     ]);

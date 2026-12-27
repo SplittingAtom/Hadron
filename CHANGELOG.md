@@ -35,6 +35,22 @@ change below.
   names the blockers, are the same.
 - **`POST /tickets` refuses a new ticket that would close a dependency cycle** through
   existing tickets (400, naming `blocks[i]`).
+- **Unknown body fields and unknown query parameters are refused with 400, not ignored**
+  (HDN-63, requirement A1 of `Specs/Hadron-v0.2.md`). This can break a client that sends more
+  than an endpoint takes; the message names the field or parameter and lists the accepted ones.
+  - Body field names are case-sensitive: `Title` is not `title`.
+  - `per_page` must be 1 to 200 and `page` at least 1. A value outside the range used to fall
+    back to the default (`per_page=500` returned 50 items); it is now 400. The same holds for
+    `limit` on `/activity` and `/memories` (1 to 200), `limit` on `/tickets/search` (1 to 50,
+    which used to be capped) and `days` on `/analytics` (1 to 365).
+  - A value that is not in an enum is 400 with the valid values listed, in bodies and in the
+    query string: `type` and `priority` on `/tickets/next`, `status` on `/specs` and
+    `/suggestions`. These used to return an empty list or a 500.
+  - A field of the wrong JSON type, a malformed, empty or repeated JSON body is 400 with a
+    message that names the field and what it expects (`acceptance_criteria[0]: expected
+    {id, description, passed?}, got a string`) in place of `invalid request body`.
+  - 500 responses carry a fixed message. The cause, which could include database text, is in
+    the server log with the request id.
 
 ### Removed
 
@@ -46,7 +62,8 @@ change below.
   - The CSV export (`GET /projects/{slug}/analytics/export`) no longer has the
     `review_status` column. It was between `pull_request_url` and `created_at`; the columns
     after it move one place to the left. Read the export by column name, not by position.
-  - A request that still sends one of the fields is served as before: the field is ignored.
+  - A request that still sends one of the fields is refused with 400, as any unknown field is
+    (see "Changed" below). Stop sending them.
   - The web UI no longer has the "Git Issue URL" input, which was never saved.
   - The three columns stay in the database through v0.2, empty and unread, and are dropped
     in the release after it (HDN-90). Dropping them now would fail requests during a rolling
