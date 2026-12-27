@@ -26,10 +26,10 @@ zero tool-schema overhead: fetch this document only when you need it.
 - Setup, Conventions
 - The work loop: ignite, next, claim, log, complete, cost
 - Filing new work: search, create, link, remember
-- Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions, in the order of the calls
+- Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: Decisions, Dependencies, Creating a ticket, Listing tickets, Ticket references, Bulk operations, Milestone events and Stage, Errors and strict inputs, Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Milestone events and Stage, Decisions, Errors and strict inputs, Status flow
 - Rules
 
 ## Setup
@@ -438,18 +438,34 @@ hadron lane show CAT-L1
 
 ### Resuming in a fresh session
 
-A coordinator that starts with an empty context finds the lane again from Hadron, not from its own notes:
+A coordinator that starts with an empty context finds the lane again from Hadron, not from its own notes. ` + "`" + `GET /ignite` + "`" + ` opens with a Lanes section for each active lane ("The briefing" says what every line is). After step 6 above it reads:
+
+` + "```" + `
+## Lanes (1 active)
+### CAT-L1 Auth hardening (active, coordinator coord-1, last heartbeat 3 min ago)
+Goal: Rate limits and session expiry shipped
+Waves: CAT-L1-W1 active (current); CAT-L1-W2 planned
+Current wave CAT-L1-W1 "Rate limits", active, 2 tickets in order:
+- CAT-7 [done, merged] Rate-limit the login endpoint: merged #41, 9 min ago
+- CAT-8 [in_progress, building] Rate-limit the password reset: no milestone yet
+Running: 1 runs (agent cap 2)
+- implementer, model not recorded, CAT-8, running 52 min (impl-2)
+Next: Wait for CI on pull request 42 (CAT-8), then queue it (said 4 min ago)
+(Whole plan: GET /lanes/{id}. History: GET /lanes/{id}/log. Say what comes next: POST /lanes/{id}/next. While waiting: POST /lanes/{id}/heartbeat.)
+` + "```" + `
 
 ` + "```" + `bash
+# The briefing, then whatever detail the next step needs.
 curl -s -H "$AUTH" "$BASE/ignite?agent=coord-1" | jq -r .data.content
 curl -s -H "$AUTH" "$BASE/lanes?status=active" | jq -r '.data.items[] | "\(.display_id) \(.name): next: \(.next)"'
 curl -s -H "$AUTH" "$BASE/lanes/CAT-L1" | jq '.data | {next, next_updated_at, last_heartbeat_at, waves: [.waves[] | {display_id, status, tickets: [.tickets[] | {display_id, status}]}]}'
-curl -s -H "$AUTH" "$BASE/runs?status=running&lane=CAT-L1" | jq '.data.items[] | {id, role, label, ticket_id, branch, duration_seconds}'
+curl -s -H "$AUTH" "$BASE/runs?status=running&lane=CAT-L1" | jq '.data.items[] | {id, role, label, ticket_display_id, branch, duration_seconds}'
 curl -s -H "$AUTH" "$BASE/tickets?wave=CAT-L1-W1" | jq -r '.data.items[] | "\(.display_id) \(.status) \(.stage)"'
+curl -s -H "$AUTH" "$BASE/lanes/CAT-L1/log?kind=plan_change,decision" | jq -r '.data.items[] | "\(.kind): \(.message) (\(.reason))"'
 curl -s -H "$AUTH" "$BASE/decisions?status=open" | jq -r '.data.items[] | "\(.key): \(.question)"'
 ` + "```" + `
 
-Read ` + "`" + `next` + "`" + ` first: it is what the last session meant to do. A run still listed as running whose sub-agent is gone is ended as ` + "`" + `abandoned` + "`" + `, and the run that replaces it names it in ` + "`" + `resumed_from` + "`" + `.
+Start from ` + "`" + `Next:` + "`" + `: it is what the last session meant to do. A run still listed as running whose sub-agent is gone is ended as ` + "`" + `abandoned` + "`" + `, and the run that replaces it names it in ` + "`" + `resumed_from` + "`" + `. A lane that is planned, at its gate or closed is not in the briefing: list those with ` + "`" + `GET /lanes` + "`" + `.
 
 ### What Hadron checks, and what it leaves to you
 
@@ -467,7 +483,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 
 | Endpoint | Body / params | Notes |
 |---|---|---|
-| GET /ignite?agent= | — | Briefing Markdown in data.content |
+| GET /ignite?agent= | — | Briefing Markdown in data.content. With an active lane it has a Lanes section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?stage= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
@@ -476,7 +492,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /tickets/search | ?q=* ?limit= (max 50) | {query, results}: the tickets in data.results (not data.items), each with a score 0-1, best first. Not paginated |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
-| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
+| GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, references (see "Ticket references" below) and decisions: every decision that bears on the ticket (see "Decisions") |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
 | POST /tickets/{id}/transition | {status*, reason, agent_id} | See status flow below. reason is required to cancel; agent_id names who made the change. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
 | POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display ids or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
@@ -559,62 +575,23 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /api/v1/suggestions | {project_slug*, body*, author} | File a suggestion against a project |
 | PATCH /api/v1/suggestions | ?id= {status*} | Set a suggestion's status |
 
-## Decisions
+## The briefing
 
-A decision is a question for the owner and, once it is answered, the answer. It is a record, not a log line, so a brief or a review can find it. A decision with no answer is an open question.
+` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. Sections with nothing in them are left out. In order: project notes; Lanes; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
 
-` + "```" + `bash
-# Ask. The decision is about one ticket, spec or lane.
-curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/decisions" -d '{"key": "CR-4", "question": "Keep the v1 export format?", "options": ["keep", "drop"], "ticket_id": "CAT-19"}'
+**Lanes** is there when the project has an active lane, and a coordinator can resume a lane from it. For each active lane, in number order:
 
-# Record the answer. decided_by is who decided; you are kept as recorded_by.
-curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/decisions/CR-4/answer" -d '{"chosen": "keep", "decided_by": "owner", "note": "Two customers still read it"}'
+- its display id, name, status, coordinator, and the minutes since its last heartbeat;
+- ` + "`" + `Goal:` + "`" + ` what the lane is for;
+- ` + "`" + `Waves:` + "`" + ` every wave with its status, the current one marked. The current wave is the active one (each, if several are); failing that the first that is merged or deployed and still to be closed; failing that the first planned;
+- ` + "`" + `Current wave` + "`" + `: its tickets in rank order, each with its status, its stage when it has one (` + "`" + `[in_progress, in_ci]` + "`" + `), and its latest milestone event and how many minutes ago it was (` + "`" + `merged #41, 12 min ago` + "`" + `), or ` + "`" + `no milestone yet` + "`" + `. A ` + "`" + `flaky_test` + "`" + ` event is not a milestone. At most 12 are shown;
+- ` + "`" + `Running:` + "`" + ` the lane's runs that have not ended, with the agent cap, and for each its role, model, ticket and minutes running. At most 10 are shown;
+- ` + "`" + `Next:` + "`" + ` the lane's ` + "`" + `next` + "`" + ` and when it was said;
+- ` + "`" + `Waiting on open decisions:` + "`" + ` the keys of the unanswered decisions about the lane.
 
-# The owner changed their mind: the new answer supersedes the old record.
-curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/decisions/CR-4/answer" -d '{"chosen": "drop", "decided_by": "owner", "supersede": true}'
+A lane that is planned, at its gate, closed or abandoned is not listed, and a project with no active lane gets the briefing it would get without lanes.
 
-# Search by key or text; read one with its history.
-curl -s -H "$AUTH" "$BASE/decisions?q=export"
-curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, history: [.history[].chosen]}'
-` + "```" + `
-
-- **Target.** Exactly one of ` + "`" + `ticket_id` + "`" + ` (display id or UUID), ` + "`" + `spec_id` + "`" + ` (UUID) and ` + "`" + `lane_id` + "`" + ` (display id or UUID). None or more than one: 400. A deleted ticket or spec: 409 ` + "`" + `DELETED` + "`" + `.
-- **Key.** Letters, digits, dots, hyphens and underscores, up to 64 characters. One current decision per key in a project, whatever its case: a taken key is 409 ` + "`" + `DUPLICATE_DECISION_KEY` + "`" + `. ` + "`" + `{id}` + "`" + ` in a path is the key or the UUID; a key names the current record.
-- **Who.** Any key may ask and answer, and so may the web UI. ` + "`" + `asked_by` + "`" + ` is who created the record and ` + "`" + `recorded_by` + "`" + ` who entered the answer: ` + "`" + `agent_id` + "`" + ` when sent, otherwise the key's agent label or name, and ` + "`" + `web_ui` + "`" + ` for the web UI. ` + "`" + `decided_by` + "`" + ` is who made the decision and is always required with an answer; it is never guessed.
-- **Asking with the answer.** ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `chosen` + "`" + ` and ` + "`" + `decided_by` + "`" + ` records a decision that is already made. ` + "`" + `note` + "`" + `, ` + "`" + `decided_by` + "`" + ` and ` + "`" + `decided_at` + "`" + ` without ` + "`" + `chosen` + "`" + ` are refused. ` + "`" + `decided_at` + "`" + ` is now when left out. ` + "`" + `chosen` + "`" + ` is free text and need not be one of ` + "`" + `options` + "`" + `.
-- **Status.** ` + "`" + `open` + "`" + `, ` + "`" + `decided` + "`" + ` or ` + "`" + `superseded` + "`" + `, read off the record. ` + "`" + `GET /decisions` + "`" + ` lists open and decided; ` + "`" + `?status=superseded` + "`" + ` lists history.
-- **Nothing is edited or deleted.** An open decision is answered once. Answering one that has an answer is 409 ` + "`" + `DECISION_ANSWERED` + "`" + `, with the answer in the message, so two agents cannot overwrite one another unnoticed; ` + "`" + `"supersede": true` + "`" + ` writes the new answer as a new record (201) and keeps the old one. To reword a question or move it to another target, ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `supersedes` + "`" + ` naming the old record. A superseded record cannot be answered or superseded again: 409 ` + "`" + `DECISION_SUPERSEDED` + "`" + `. There is no delete.
-- **On a ticket.** Asking, answering or superseding a decision about a ticket writes an entry of kind ` + "`" + `decision` + "`" + ` to that ticket's log, with ` + "`" + `decision_id` + "`" + ` in its metadata.
-
-## Dependencies
-
-A dependency says one ticket must be finished before another can start. It is stored once and shows on both tickets: the blocker lists the other under ` + "`" + `blocks` + "`" + `, the blocked ticket lists the blocker under ` + "`" + `blocked_by` + "`" + `.
-
-` + "```" + `bash
-# CAT-9 cannot start until CAT-7 is finished. Either call makes the same dependency.
-curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/tickets/CAT-9/dependencies" -d '{"blocked_by": ["CAT-7"]}'
-curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/tickets/CAT-7/dependencies" -d '{"blocks": ["CAT-9"]}'
-
-# What a ticket waits on, and what waits on it.
-curl -s -H "$AUTH" "$BASE/tickets/CAT-9" \
-  | jq '.data.dependencies[] | {direction, display_id, status, blocking}'
-
-# Remove it. The body form of the POST works too.
-curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
-` + "```" + `
-
-- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display ids or UUIDs; send either or both. A request is one transaction: every dependency in it is added (or removed), or none is. Both calls answer with the ticket.
-- **On the ticket.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of UUIDs, as before. ` + "`" + `dependencies` + "`" + ` describes the same tickets: ` + "`" + `{direction: "blocked_by" | "blocks", ticket_id, display_id, title, status, blocking, deleted}` + "`" + `. ` + "`" + `blocking` + "`" + ` is true while that dependency holds the blocked ticket up. A list (` + "`" + `GET /tickets` + "`" + `) does not carry dependencies; read the ticket.
-- **What blocks.** A blocker holds a ticket up until it is ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + `. A deleted blocker does not block. The dependency stays on both tickets afterwards, with ` + "`" + `blocking: false` + "`" + `.
-- **What a blocked ticket cannot do.** It cannot be started: ` + "`" + `next` + "`" + ` skips it, and ` + "`" + `claim` + "`" + ` and a transition to ` + "`" + `in_progress` + "`" + ` answer 400 ` + "`" + `BLOCKED` + "`" + ` with a message naming the unfinished blockers and their statuses. It can still move between ` + "`" + `backlog` + "`" + `, ` + "`" + `ready` + "`" + ` and ` + "`" + `assigned` + "`" + `, and be cancelled. A ticket already in progress when it gains a blocker carries on.
-- **Refused.** A ticket depending on itself, and a dependency that would close a cycle (A waits on B, B waits on A, directly or through other tickets): 400. A ticket named in the request that is unknown or in another project: 400 as well. Each of these messages starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. A deleted ticket at either end: 409 ` + "`" + `DELETED` + "`" + `. The ticket in the path that does not exist: 404. The same rules apply to ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `.
-- **Repeats are safe.** Adding a dependency that exists, or removing one that does not, answers 200 and changes nothing.
-- **Removing.** The other end may be deleted, so a stale dependency can always be taken off. Each change is written to the log of both tickets.
+**Open decisions** lists up to 10 unanswered decisions, oldest first: the key, what it is about (a ticket, a lane or a spec), the question, the options, who asked and how long it has waited. An open question is not decided: do not act on a guess.
 
 ## Creating a ticket
 
@@ -685,6 +662,33 @@ A time is an RFC 3339 timestamp (` + "`" + `2026-01-31T09:00:00Z` + "`" + `) or 
 A value a filter cannot use is 400, with a message naming the parameter and what it expects.
 
 ` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. ` + "`" + `by_lane` + "`" + ` and ` + "`" + `by_wave` + "`" + ` count the same tickets by the lanes and waves that hold them, keyed by display id: open by wave is ` + "`" + `GET /tickets/summary?status=ready,in_progress,in_review` + "`" + `. A ticket in no wave is in neither, and both are empty for a project without lanes. Both leave deleted tickets out.
+
+## Dependencies
+
+A dependency says one ticket must be finished before another can start. It is stored once and shows on both tickets: the blocker lists the other under ` + "`" + `blocks` + "`" + `, the blocked ticket lists the blocker under ` + "`" + `blocked_by` + "`" + `.
+
+` + "```" + `bash
+# CAT-9 cannot start until CAT-7 is finished. Either call makes the same dependency.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-9/dependencies" -d '{"blocked_by": ["CAT-7"]}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/dependencies" -d '{"blocks": ["CAT-9"]}'
+
+# What a ticket waits on, and what waits on it.
+curl -s -H "$AUTH" "$BASE/tickets/CAT-9" \
+  | jq '.data.dependencies[] | {direction, display_id, status, blocking}'
+
+# Remove it. The body form of the POST works too.
+curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
+` + "```" + `
+
+- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display ids or UUIDs; send either or both. A request is one transaction: every dependency in it is added (or removed), or none is. Both calls answer with the ticket.
+- **On the ticket.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of UUIDs, as before. ` + "`" + `dependencies` + "`" + ` describes the same tickets: ` + "`" + `{direction: "blocked_by" | "blocks", ticket_id, display_id, title, status, blocking, deleted}` + "`" + `. ` + "`" + `blocking` + "`" + ` is true while that dependency holds the blocked ticket up. A list (` + "`" + `GET /tickets` + "`" + `) does not carry dependencies; read the ticket.
+- **What blocks.** A blocker holds a ticket up until it is ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + `. A deleted blocker does not block. The dependency stays on both tickets afterwards, with ` + "`" + `blocking: false` + "`" + `.
+- **What a blocked ticket cannot do.** It cannot be started: ` + "`" + `next` + "`" + ` skips it, and ` + "`" + `claim` + "`" + ` and a transition to ` + "`" + `in_progress` + "`" + ` answer 400 ` + "`" + `BLOCKED` + "`" + ` with a message naming the unfinished blockers and their statuses. It can still move between ` + "`" + `backlog` + "`" + `, ` + "`" + `ready` + "`" + ` and ` + "`" + `assigned` + "`" + `, and be cancelled. A ticket already in progress when it gains a blocker carries on.
+- **Refused.** A ticket depending on itself, and a dependency that would close a cycle (A waits on B, B waits on A, directly or through other tickets): 400. A ticket named in the request that is unknown or in another project: 400 as well. Each of these messages starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. A deleted ticket at either end: 409 ` + "`" + `DELETED` + "`" + `. The ticket in the path that does not exist: 404. The same rules apply to ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `.
+- **Repeats are safe.** Adding a dependency that exists, or removing one that does not, answers 200 and changes nothing.
+- **Removing.** The other end may be deleted, so a stale dependency can always be taken off. Each change is written to the log of both tickets.
 
 ## Ticket references
 
@@ -784,6 +788,38 @@ A ticket's ` + "`" + `stage` + "`" + ` says where it stands in the pipeline. Nob
 - flaky_test never changes the stage: the stage is that of the latest event of any other type.
 - A ticket with no such event and no open decision has no stage, unless it is in_progress. The field is then left out, and no value of the filter matches it.
 - The stage is separate from the status: events never change the status, and a done ticket whose pull request was merged has stage merged until a deployed event arrives.
+
+## Decisions
+
+A decision is a question for the owner and, once it is answered, the answer. It is a record, not a log line, so a brief or a review can find it. A decision with no answer is an open question.
+
+` + "```" + `bash
+# Ask. The decision is about one ticket, spec or lane.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions" -d '{"key": "CR-4", "question": "Keep the v1 export format?", "options": ["keep", "drop"], "ticket_id": "CAT-19"}'
+
+# Record the answer. decided_by is who decided; you are kept as recorded_by.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions/CR-4/answer" -d '{"chosen": "keep", "decided_by": "owner", "note": "Two customers still read it"}'
+
+# The owner changed their mind: the new answer supersedes the old record.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions/CR-4/answer" -d '{"chosen": "drop", "decided_by": "owner", "supersede": true}'
+
+# Search by key or text; read one with its history.
+curl -s -H "$AUTH" "$BASE/decisions?q=export"
+curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, history: [.history[].chosen]}'
+` + "```" + `
+
+- **Target.** Exactly one of ` + "`" + `ticket_id` + "`" + ` (display id or UUID), ` + "`" + `spec_id` + "`" + ` (UUID) and ` + "`" + `lane_id` + "`" + ` (display id or UUID). None or more than one: 400. A deleted ticket or spec: 409 ` + "`" + `DELETED` + "`" + `.
+- **Key.** Letters, digits, dots, hyphens and underscores, up to 64 characters. One current decision per key in a project, whatever its case: a taken key is 409 ` + "`" + `DUPLICATE_DECISION_KEY` + "`" + `. ` + "`" + `{id}` + "`" + ` in a path is the key or the UUID; a key names the current record.
+- **Who.** Any key may ask and answer, and so may the web UI. ` + "`" + `asked_by` + "`" + ` is who created the record and ` + "`" + `recorded_by` + "`" + ` who entered the answer: ` + "`" + `agent_id` + "`" + ` when sent, otherwise the key's agent label or name, and ` + "`" + `web_ui` + "`" + ` for the web UI. ` + "`" + `decided_by` + "`" + ` is who made the decision and is always required with an answer; it is never guessed.
+- **Asking with the answer.** ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `chosen` + "`" + ` and ` + "`" + `decided_by` + "`" + ` records a decision that is already made. ` + "`" + `note` + "`" + `, ` + "`" + `decided_by` + "`" + ` and ` + "`" + `decided_at` + "`" + ` without ` + "`" + `chosen` + "`" + ` are refused. ` + "`" + `decided_at` + "`" + ` is now when left out. ` + "`" + `chosen` + "`" + ` is free text and need not be one of ` + "`" + `options` + "`" + `.
+- **Status.** ` + "`" + `open` + "`" + `, ` + "`" + `decided` + "`" + ` or ` + "`" + `superseded` + "`" + `, read off the record. ` + "`" + `GET /decisions` + "`" + ` lists open and decided; ` + "`" + `?status=superseded` + "`" + ` lists history.
+- **Nothing is edited or deleted.** An open decision is answered once. Answering one that has an answer is 409 ` + "`" + `DECISION_ANSWERED` + "`" + `, with the answer in the message, so two agents cannot overwrite one another unnoticed; ` + "`" + `"supersede": true` + "`" + ` writes the new answer as a new record (201) and keeps the old one. To reword a question or move it to another target, ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `supersedes` + "`" + ` naming the old record. A superseded record cannot be answered or superseded again: 409 ` + "`" + `DECISION_SUPERSEDED` + "`" + `. There is no delete.
+- **On a ticket.** Asking, answering or superseding a decision about a ticket writes an entry of kind ` + "`" + `decision` + "`" + ` to that ticket's log, with ` + "`" + `decision_id` + "`" + ` in its metadata.
+- **In a ticket's brief.** ` + "`" + `GET /tickets/{id}` + "`" + ` carries ` + "`" + `decisions` + "`" + `: every current decision, open and decided, about the ticket, about its spec, or about a lane that has the ticket in a wave that was not cancelled, oldest first. Each is the whole record plus ` + "`" + `about` + "`" + `: ` + "`" + `ticket` + "`" + `, ` + "`" + `spec` + "`" + ` or ` + "`" + `lane` + "`" + `. Read the ticket before starting it and you have every decision that bears on it; nobody has to paste them. The lists of tickets do not carry them.
+- **In the briefing.** ` + "`" + `ignite` + "`" + ` lists the open decisions of the project.
 
 ## Errors and strict inputs
 

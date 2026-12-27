@@ -263,6 +263,28 @@ func (r *WaveRepo) ListByLane(ctx context.Context, laneID uuid.UUID) ([]models.W
 	return waves, rows.Err()
 }
 
+// ListByLanes returns the waves of each of the lanes, in seq order, in one
+// query. A lane without waves is absent from the map.
+func (r *WaveRepo) ListByLanes(ctx context.Context, laneIDs []uuid.UUID) (map[uuid.UUID][]models.Wave, error) {
+	out := map[uuid.UUID][]models.Wave{}
+	if len(laneIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, waveSelect+`WHERE w.lane_id = ANY($1) ORDER BY w.lane_id, w.seq`, laneIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		w, err := scanWave(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[w.LaneID] = append(out[w.LaneID], *w)
+	}
+	return out, rows.Err()
+}
+
 // SetStatus moves a wave from one status to another and stamps the time of
 // the status it enters: started_at, merged_at, deployed_at, or closed_at for
 // closed and cancelled. A time already set is kept. It changes nothing and

@@ -228,9 +228,14 @@ func TestAgentAPILaneWalkthroughRuns(t *testing.T) {
 	}
 	ts.do(http.MethodGet, base, p.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &project)
 	// The walkthrough's tickets are CAT-7, CAT-8 and CAT-9.
+	titles := map[int]string{7: "Rate-limit the login endpoint", 8: "Rate-limit the password reset", 9: "Expire idle sessions"}
 	for i := 1; i <= 9; i++ {
+		title := titles[i]
+		if title == "" {
+			title = fmt.Sprintf("Earlier ticket %d", i)
+		}
 		ts.do(http.MethodPost, base+"/tickets", p.APIKey, map[string]any{
-			"title": fmt.Sprintf("Walkthrough ticket %d", i), "description": "A ticket of the lane walkthrough", "status": "ready",
+			"title": title, "description": "A ticket of the lane walkthrough", "status": "ready",
 		}).expectStatus(t, http.StatusCreated)
 	}
 	// The reference writes the project's code as CAT.
@@ -239,7 +244,7 @@ func TestAgentAPILaneWalkthroughRuns(t *testing.T) {
 
 	reference := agentAPIReference(t)
 	_, section, found := strings.Cut(reference, "\n## Coordinating a lane\n")
-	section, _, ended := strings.Cut(section, "\n## ")
+	section, _, ended := strings.Cut(section, "\n## Endpoint reference\n")
 	if !found || !ended {
 		t.Fatal(`the reference has no "Coordinating a lane" section`)
 	}
@@ -293,7 +298,31 @@ func TestAgentAPILaneWalkthroughRuns(t *testing.T) {
 			}
 		}
 	}
-	run(walkthrough)
+	// Steps 1 to 6, then the briefing a fresh session would get at that
+	// point, which the reference shows under "Resuming", then the rest.
+	before, after, split := strings.Cut(walkthrough, "\n### 7. ")
+	if !split {
+		t.Fatal("the walkthrough has no step 7")
+	}
+	run(before)
+	_, shown, fenced := strings.Cut(resuming, "```\n## Lanes")
+	shown, _, closed := strings.Cut(shown, "```")
+	if !fenced || !closed {
+		t.Fatal(`"Resuming in a fresh session" does not show the Lanes section of the briefing`)
+	}
+	var briefing struct {
+		Content string `json:"content"`
+	}
+	ts.do(http.MethodGet, base+"/ignite?agent=coord-1", p.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &briefing)
+	_, lanes, found := strings.Cut(briefing.Content, "## Lanes")
+	lanes, _, _ = strings.Cut(lanes, "\n## ")
+	// Minutes pass in the reference's example and not in the test.
+	minutes := regexp.MustCompile(`\d+ min`)
+	plain := func(s string) string { return strings.TrimSpace(minutes.ReplaceAllString(s, "N min")) }
+	if got := plain(asWritten(lanes)); !found || got != plain(shown) {
+		t.Errorf("after step 6 the briefing's Lanes section is:\n%s\nand the reference shows:\n%s", got, plain(shown))
+	}
+	run(after)
 
 	if warnings != 1 {
 		t.Errorf("%d runs of the walkthrough came back with a warning, want the one that goes over the agent cap", warnings)

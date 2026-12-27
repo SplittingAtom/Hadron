@@ -255,8 +255,9 @@ curl -s -X PUT -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/jso
 ` + "```" + `
 
 The whole loop, call by call with every body (plan, start, runs, events, ` + "`" + `next` + "`" + `,
-heartbeat, decisions, merged, close, and how a fresh session resumes), is the
-"Coordinating a lane" section of the agent API reference:
+heartbeat, decisions, merged, close, and how a fresh session resumes from ` + "`" + `ignite` + "`" + `), is
+the "Coordinating a lane" section of the agent API reference, with curl and with the
+` + "`" + `hadron lane` + "`" + `, ` + "`" + `wave` + "`" + `, ` + "`" + `run` + "`" + `, ` + "`" + `event` + "`" + `, ` + "`" + `hb` + "`" + ` and ` + "`" + `decision` + "`" + ` commands:
 ` + "`" + `curl -s $HADRON_API_URL/api/v1/agent-api` + "`" + `.
 
 ### 8. Monitor in the Web UI
@@ -423,6 +424,13 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | ` + "`" + `hadron memories` + "`" + ` | List project memories |
 | ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory |
 | ` + "`" + `hadron log <id> [--kind=K] "message"` + "`" + ` | Append log entry; kind is info (default), warning, decision, queue_drop or flake |
+| ` + "`" + `hadron close <id>... [--pr N]` + "`" + ` | Close tickets from their merged pull request (needs ` + "`" + `gh` + "`" + `) |
+| ` + "`" + `hadron lane new\|ls\|show\|edit\|start\|next\|log\|close` + "`" + ` | Plan and run a lane; ` + "`" + `lane next <lane> "text"` + "`" + ` says what the coordinator does next |
+| ` + "`" + `hadron wave plan\|set\|rename\|start\|merged\|close\|cancel` + "`" + ` | Add a wave to a lane, set its tickets in rank order (with ` + "`" + `--reason` + "`" + `), move it on |
+| ` + "`" + `hadron run start\|update\|end\|ls` + "`" + ` | Record a sub-agent's launch, its usage and how it ended |
+| ` + "`" + `hadron event <id> <type> key=value ...` + "`" + ` | Record a milestone event (` + "`" + `pr_opened` + "`" + `, ` + "`" + `ci` + "`" + `, ` + "`" + `review` + "`" + `, ` + "`" + `merged` + "`" + `, ...); with no type, list them |
+| ` + "`" + `hadron hb <lane>` + "`" + ` | Heartbeat: the lane's coordinator is alive |
+| ` + "`" + `hadron decision ask\|answer\|ls` + "`" + ` | Ask the owner a question, record the answer, list decisions |
 
 ## Tips
 

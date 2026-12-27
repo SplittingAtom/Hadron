@@ -405,7 +405,8 @@ pipeline in Hadron. None of it is required: a project without lanes works as bef
 The "Coordinating a lane" section of `GET /api/v1/agent-api` is the whole loop, call by call
 with every body: plan a lane and its waves, start runs, report events, set `next`, heartbeat,
 ask and answer a decision, move a wave to merged and close the lane, and resume in a fresh
-session. CI runs that walkthrough against the server.
+session from `ignite`, with curl and with the CLI commands below. The tests run both
+walkthroughs against the server.
 
 ### CLI
 
@@ -414,7 +415,7 @@ export HADRON_API_URL=http://localhost:18881
 export HADRON_API_KEY=hdn_proj_...
 export HADRON_PROJECT=myproject
 
-hadron ignite                  # Session briefing: your work, ready queue, recent activity
+hadron ignite                  # Session briefing: active lanes, your work, ready queue, recent activity
 hadron next                    # Get next ready ticket
 hadron search "add pagination" # Duplicate check before creating a ticket
 hadron claim HDN-1             # Claim a ticket

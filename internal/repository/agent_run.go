@@ -72,6 +72,42 @@ func (r *AgentRunRepo) GetByID(ctx context.Context, projectID, id uuid.UUID) (*m
 		`SELECT `+agentRunColumns+` FROM agent_runs WHERE project_id = $1 AND id = $2`, projectID, id))
 }
 
+// LaneRun is a run as a lane's summary shows it: the run, and the display id
+// of its ticket.
+type LaneRun struct {
+	models.AgentRun
+	TicketDisplayID string
+}
+
+// ListRunningInLanes returns the runs of the lanes that have not ended,
+// longest running first, in one query.
+func (r *AgentRunRepo) ListRunningInLanes(ctx context.Context, projectID uuid.UUID, laneIDs []uuid.UUID) ([]LaneRun, error) {
+	runs := []LaneRun{}
+	if len(laneIDs) == 0 {
+		return runs, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT r.id, r.lane_id, r.wave_id, r.ticket_id, r.role, r.model, r.label, r.started_at,
+		        COALESCE(t.display_id, '')
+		   FROM agent_runs r LEFT JOIN tickets t ON t.id = r.ticket_id
+		  WHERE r.project_id = $1 AND r.lane_id = ANY($2) AND r.status = 'running'
+		  ORDER BY r.started_at, r.id`, projectID, laneIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		run := LaneRun{}
+		run.ProjectID, run.Status = projectID, models.RunStatusRunning
+		if err := rows.Scan(&run.ID, &run.LaneID, &run.WaveID, &run.TicketID, &run.Role, &run.Model, &run.Label,
+			&run.StartedAt, &run.TicketDisplayID); err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, rows.Err()
+}
+
 // AgentRunFilter narrows a list of runs. A nil or empty field does not
 // filter.
 type AgentRunFilter struct {

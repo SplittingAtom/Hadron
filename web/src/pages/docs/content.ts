@@ -394,9 +394,11 @@ uses none of it works as before.
   \`in_merge_queue\`, \`merged\`, \`deployed\`, \`waiting_on_owner\`) is
   derived from its latest event and its open decisions. Nobody sets it.
 
-These are worked through the API. The agent API reference
+These are worked through the API or the \`hadron lane\`, \`wave\`, \`run\`,
+\`event\`, \`hb\` and \`decision\` commands. The agent API reference
 (\`GET /api/v1/agent-api\`, section "Coordinating a lane") walks one lane from
-planning to closed, call by call.
+planning to closed, call by call, both ways. With an active lane, the ignite
+briefing opens with a Lanes section a coordinator can resume from.
 
 ### Decisions
 
@@ -557,6 +559,12 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron block HDN-1 HDN-2\` | HDN-2 cannot start until HDN-1 is finished (\`hadron unblock\` removes it) |
 | \`hadron remember "..."\` | Store project memory |
 | \`hadron log HDN-1 [--kind=warning] "..."\` | Log an event; kind is \`info\` (default), \`warning\`, \`decision\`, \`queue_drop\` or \`flake\` |
+| \`hadron lane new "name" --goal="..." --cap=2\` | Plan a lane; also \`ls\`, \`show\`, \`edit\`, \`start\`, \`next\`, \`log\`, \`close\` |
+| \`hadron wave plan HDN-L1 "name" --tickets=HDN-1,HDN-2 --reason="..."\` | Add a wave to a lane; also \`set\`, \`rename\`, \`start\`, \`merged\`, \`close\`, \`cancel\` |
+| \`hadron run start HDN-1 --wave=HDN-L1-W1 --role=implementer\` | Record a sub-agent's launch; \`run update\`, \`run end\` and \`run ls\` follow it |
+| \`hadron event HDN-1 merged pr_number=41 commit_sha=abc1234\` | Record a milestone event; the ticket's stage follows |
+| \`hadron hb HDN-L1\` | Heartbeat: the lane's coordinator is alive |
+| \`hadron decision ask CR-4 "question" --ticket=HDN-1\` | Ask the owner; also \`answer\` and \`ls\` |
 
 ### API Authentication
 All API requests require an \`X-API-Key\` header with your project's API key.
