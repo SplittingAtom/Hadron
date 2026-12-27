@@ -336,7 +336,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | ` + "`" + `hadron remember "insight"` + "`" + ` | Store a durable project memory |
 | ` + "`" + `hadron memories` + "`" + ` | List project memories |
 | ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory |
-| ` + "`" + `hadron log <id> "message"` + "`" + ` | Append log entry |
+| ` + "`" + `hadron log <id> [--kind=K] "message"` + "`" + ` | Append log entry; kind is info (default), warning, decision, queue_drop or flake |
 
 ## Tips
 

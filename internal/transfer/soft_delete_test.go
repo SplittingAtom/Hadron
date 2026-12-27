@@ -65,8 +65,8 @@ func TestDeletedRowsMove(t *testing.T) {
 	if _, by := read(`SELECT deleted_at, deleted_by FROM tickets WHERE display_id = $1`, "SDL-4"); by == nil || *by != "mover" {
 		t.Errorf("the ticket's deleted_by = %v, want mover", by)
 	}
-	if _, by := read(`SELECT deleted_at, deleted_by FROM specs WHERE id = $1`, specID); by == nil || *by != "api_key" {
-		t.Errorf("the spec's deleted_by = %v, want api_key", by)
+	if _, by := read(`SELECT deleted_at, deleted_by FROM specs WHERE id = $1`, specID); by == nil || *by != "default" {
+		t.Errorf("the spec's deleted_by = %v, want default, the name of the key", by)
 	}
 
 	// The target's API treats them as deleted, and does not reuse the number.

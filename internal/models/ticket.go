@@ -216,8 +216,10 @@ type PostNotesRequest struct {
 
 type AppendLogRequest struct {
 	EventType string `json:"event_type"`
-	Message   string `json:"message"`
-	Metadata  any    `json:"metadata,omitempty"`
+	// Kind is one of models.LogKinds; an entry that sends none is info.
+	Kind     string `json:"kind,omitempty"`
+	Message  string `json:"message"`
+	Metadata any    `json:"metadata,omitempty"`
 }
 
 // TicketFilter narrows a ticket query. Every field that is set must match, so
@@ -245,6 +247,21 @@ type TicketFilter struct {
 	UpdatedAfter  *time.Time
 	Sort          string
 	Order         string
+}
+
+// TicketSummary counts the tickets a filter selects, grouped two ways.
+type TicketSummary struct {
+	Total int `json:"total"`
+	// ByStatus has an entry for every status, zero included.
+	ByStatus map[TicketStatus]int `json:"by_status"`
+	// ByLabel has an entry for each label in use. A ticket with several
+	// labels is counted under each, so the entries do not add up to Total.
+	ByLabel map[string]int `json:"by_label"`
+}
+
+// TicketCount is the answer of GET /tickets/count.
+type TicketCount struct {
+	Count int `json:"count"`
 }
 
 // TicketSortColumns are the columns GET /tickets can sort by. The value says

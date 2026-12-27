@@ -165,6 +165,16 @@ func (s *TicketService) List(ctx context.Context, projectID uuid.UUID, filter mo
 	return s.repo.List(ctx, projectID, filter, params)
 }
 
+// Count returns how many tickets the filter selects.
+func (s *TicketService) Count(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (int, error) {
+	return s.repo.Count(ctx, projectID, filter)
+}
+
+// Summary counts the tickets the filter selects by status and by label.
+func (s *TicketService) Summary(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (*models.TicketSummary, error) {
+	return s.repo.Summary(ctx, projectID, filter)
+}
+
 // Link creates a typed link (duplicates/supersedes/related) between two
 // tickets in the same project.
 func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
@@ -541,6 +551,11 @@ func (s *TicketService) Delete(ctx context.Context, projectID, ticketID uuid.UUI
 }
 
 func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.UUID, req models.AppendLogRequest) (*models.ExecutionLogEntry, error) {
+	kind, err := models.ParseLogKind(req.Kind)
+	if err != nil {
+		return nil, err
+	}
+
 	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
@@ -550,6 +565,7 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 		TicketID:  ticketID,
 		Attempt:   t.Attempts,
 		EventType: req.EventType,
+		Kind:      kind,
 		Message:   req.Message,
 		Metadata:  req.Metadata,
 	}
@@ -561,6 +577,8 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 	return entry, nil
 }
 
-func (s *TicketService) GetLog(ctx context.Context, ticketID uuid.UUID, params models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
-	return s.logRepo.ListByTicket(ctx, ticketID, params)
+// GetLog returns a ticket's log, newest first. kinds narrows it to entries of
+// those kinds; none means every entry.
+func (s *TicketService) GetLog(ctx context.Context, ticketID uuid.UUID, kinds []models.LogKind, params models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
+	return s.logRepo.ListByTicket(ctx, ticketID, kinds, params)
 }

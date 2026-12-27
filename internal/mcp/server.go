@@ -569,10 +569,14 @@ func (s *Server) toolLog(base string, args map[string]string) (string, error) {
 		eventType = "progress"
 	}
 
-	_, err := s.client.Post(base+"/tickets/"+id+"/log", map[string]string{
+	body := map[string]string{
 		"event_type": eventType,
 		"message":    message,
-	})
+	}
+	if kind := args["kind"]; kind != "" {
+		body["kind"] = kind
+	}
+	_, err := s.client.Post(base+"/tickets/"+id+"/log", body)
 	if err != nil {
 		return "", err
 	}

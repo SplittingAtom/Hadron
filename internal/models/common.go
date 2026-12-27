@@ -84,6 +84,7 @@ type ExecutionLogEntry struct {
 	Attempt   int       `json:"attempt"`
 	Timestamp time.Time `json:"timestamp"`
 	EventType string    `json:"event_type"`
+	Kind      LogKind   `json:"kind"`
 	Message   string    `json:"message"`
 	Metadata  any       `json:"metadata,omitempty"`
 }

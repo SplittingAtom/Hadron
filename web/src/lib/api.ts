@@ -11,6 +11,7 @@ import type {
   Suggestion,
   Ticket,
   ExecutionLogEntry,
+  LogKind,
   AnalyticsSummary,
   ActivityFeed,
 } from "./types";
@@ -231,7 +232,7 @@ export const tickets = {
     ),
   getLog: (slug: string, ticketId: string) =>
     requestList<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`),
-  appendLog: (slug: string, ticketId: string, entry: { event_type: string; message: string; metadata?: Record<string, unknown> }) =>
+  appendLog: (slug: string, ticketId: string, entry: { event_type: string; kind?: LogKind; message: string; metadata?: Record<string, unknown> }) =>
     request<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`, {
       method: "POST",
       body: JSON.stringify(entry),
