@@ -8,15 +8,40 @@ import (
 	"testing"
 )
 
-// briefing reads the project's ignite briefing.
+// briefing reads the project's ignite briefing as the agent "tester".
 func (f *laneFixture) briefing(t *testing.T) string {
+	t.Helper()
+	return f.briefingFor(t, "tester")
+}
+
+// briefingFor reads the briefing as the agent named, or as nobody for "".
+func (f *laneFixture) briefingFor(t *testing.T, agent string) string {
 	t.Helper()
 	var doc struct {
 		Content string `json:"content"`
 	}
-	f.do(http.MethodGet, "/ignite?agent=tester", nil).expectStatus(t, http.StatusOK).decodeData(t, &doc)
+	path := "/ignite"
+	if agent != "" {
+		path += "?agent=" + agent
+	}
+	f.do(http.MethodGet, path, nil).expectStatus(t, http.StatusOK).decodeData(t, &doc)
 	return doc.Content
 }
+
+// laneHints are the lines that close a lane in the briefing: how to read it
+// and how to write to it, by address and by command.
+func (f *laneFixture) laneHints(lane string) []string {
+	addr := f.base + "/lanes/" + lane
+	return []string{
+		"Read the plan: GET " + addr + " (hadron lane show " + lane + "). Its history: GET " + addr + "/log (hadron lane log " + lane + ").",
+		"Say what comes next: POST " + addr + `/next {"next":"..."} (hadron lane next ` + lane + ` "..."). While waiting: POST ` + addr + "/heartbeat (hadron hb " + lane + ").",
+	}
+}
+
+const (
+	lanesFooter   = "(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools.)"
+	liveElsewhere = "Another coordinator appears to be live (a heartbeat within 15 min): confirm with the owner before writing to this lane."
+)
 
 // section returns one "## " section of a briefing, heading included, or ""
 // when the briefing has no section whose heading starts with title.
@@ -122,26 +147,28 @@ func TestIgniteLanesSection(t *testing.T) {
 	f.moveLane(t, closed.DisplayID, "closed")
 
 	got := section(f.briefing(t), "Lanes")
-	want := strings.Join([]string{
+	want := strings.Join(append(append([]string{
 		"## Lanes (1 active)",
-		"### " + lane.DisplayID + " Lanes in the briefing (active, coordinator coord-1, last heartbeat 13 min ago)",
+		"### " + lane.DisplayID + " Lanes in the briefing (active)",
+		"Coordinator: coord-1, last heartbeat 13 min ago; you asked as tester. " + liveElsewhere,
 		"Goal: A coordinator resumes from ignite alone.",
-		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active (current); " + later.DisplayID + " planned",
+		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active, 0/3 finished, not deployed (current); " + later.DisplayID + " planned, 0/1 finished",
 		"Current wave " + current.DisplayID + ` "REST", active, 3 tickets in order:`,
-		"- " + merged.DisplayID + " [ready, merged] Merged ticket: merged #41, 0 min ago",
+		"- " + merged.DisplayID + " [ready, merged] Merged ticket: merged #41, 0 min ago; not deployed",
 		"- " + inCI.DisplayID + " [in_progress, building] Ticket in CI: ci fail, 7 min ago",
 		"- " + untouched.DisplayID + " [backlog] Ticket not started: no milestone yet",
+		"Unfinished in other waves:",
+		"- " + later.DisplayID + " (planned): " + elsewhere.DisplayID + " [backlog]",
 		"Running: 2 runs (agent cap 3)",
 		"- implementer, model-a, " + inCI.DisplayID + ", running 42 min (first try)",
 		"- reviewer, model not recorded, no ticket, running 0 min",
 		"Next: Fix CI on " + inCI.DisplayID + ", then start the CLI wave. (said 13 min ago)",
 		"Waiting on open decisions: LQ-1 (below)",
-		"(Whole plan: GET /lanes/{id}. History: GET /lanes/{id}/log. Say what comes next: POST /lanes/{id}/next. While waiting: POST /lanes/{id}/heartbeat.)",
-	}, "\n")
+	}, f.laneHints(lane.DisplayID)...), lanesFooter), "\n")
 	if got != want {
 		t.Errorf("Lanes section:\n%s\n\nwant:\n%s", got, want)
 	}
-	for _, absent := range []string{planned.DisplayID + " ", closed.DisplayID + " ", elsewhere.DisplayID} {
+	for _, absent := range []string{planned.DisplayID + " ", closed.DisplayID + " "} {
 		if strings.Contains(got, absent) {
 			t.Errorf("the Lanes section names %q:\n%s", absent, got)
 		}
@@ -161,17 +188,19 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 	lanes := section(f.briefing(t), "Lanes")
 	wantLines(t, lanes,
 		"## Lanes (2 active)",
-		"### "+lane.DisplayID+" Bare lane (active, last heartbeat 0 min ago)",
+		"### "+lane.DisplayID+" Bare lane (active)",
+		"Coordinator: none named, last heartbeat 0 min ago; you asked as tester. "+liveElsewhere,
 		"Waves: none planned yet.",
 		"Running: no runs (agent cap 2)",
 		"Next: not set",
-		"### "+second.DisplayID+" Second lane (active, last heartbeat 0 min ago)",
+		"### "+second.DisplayID+" Second lane (active)",
 	)
 	if strings.Contains(lanes, "Goal:") || strings.Contains(lanes, "open decisions") {
 		t.Errorf("a lane without a goal or decisions has lines for them:\n%s", lanes)
 	}
 	f.exec(t, `UPDATE lanes SET last_heartbeat_at = NULL WHERE id = $1`, second.ID)
-	wantLines(t, f.briefing(t), "### "+second.DisplayID+" Second lane (active, no heartbeat yet)")
+	wantLines(t, f.briefing(t), "Coordinator: none named, no heartbeat yet; you asked as tester. Nobody appears to be working on it. To take it over, name yourself (PATCH "+
+		f.base+"/lanes/"+second.DisplayID+` {"coordinator":"<your id>"}; hadron lane edit `+second.DisplayID+" --coordinator=<your id>).")
 
 	// With no active wave, the first planned wave is where the lane is.
 	w1 := f.wave(t, lane.DisplayID, "")
@@ -215,8 +244,8 @@ func TestIgniteLanesMilestones(t *testing.T) {
 		{"fix_round", map[string]any{"round": 2, "reason": "review"}, "[backlog, building] Ticket fix_round: fix_round 2, 0 min ago"},
 		{"merge_queued", map[string]any{"pr_number": 7}, "[backlog, in_merge_queue] Ticket merge_queued: merge_queued #7, 0 min ago"},
 		{"merge_dropped", map[string]any{"reason": "flaky"}, "[backlog, building] Ticket merge_dropped: merge_dropped flaky, 0 min ago"},
-		{"merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}, "[backlog, merged] Ticket merged: merged #7, 0 min ago"},
-		{"deployed", map[string]any{"deploy_id": "d-1"}, "[backlog, deployed] Ticket deployed: deployed, 0 min ago"},
+		{"merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}, "[backlog, merged] Ticket merged: merged #7, 0 min ago; not deployed"},
+		{"deployed", map[string]any{"deploy_id": "d-1"}, "[backlog, deployed] Ticket deployed: deployed d-1, 0 min ago"},
 		// A flaky test is an observation and moves nothing.
 		{"flaky_test", map[string]any{"test": "TestSometimes"}, "[backlog] Ticket flaky_test: no milestone yet"},
 	}
@@ -339,16 +368,17 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 
 	lanes := section(f.briefing(t), "Lanes")
 	lines := strings.Split(lanes, "\n")
-	// Heading, lane, goal, waves, current wave and 6 tickets, running and 6
-	// runs, next, decisions, pointer.
-	if len(lines) != 21 {
-		t.Errorf("the Lanes section has %d lines, want 21:\n%s", len(lines), lanes)
+	// Heading, lane, coordinator, goal, waves, current wave and 6 tickets,
+	// the other waves' unfinished tickets (a heading and two waves), running
+	// and 6 runs, next, decisions, two lines of addresses, the footer.
+	if len(lines) != 27 {
+		t.Errorf("the Lanes section has %d lines, want 27:\n%s", len(lines), lanes)
 	}
 	if len(lines) >= 40 {
 		t.Errorf("the Lanes section has %d lines, want fewer than 40", len(lines))
 	}
 	for _, line := range lines {
-		if len(line) > 200 {
+		if len(line) > 260 {
 			t.Errorf("a line of %d characters: %s", len(line), line)
 		}
 	}
@@ -365,9 +395,9 @@ func TestIgniteLanesSectionIsCompact(t *testing.T) {
 	lanes = section(f.briefing(t), "Lanes")
 	wantLines(t, lanes,
 		"Current wave "+waves[1].DisplayID+` "Two", active, 15 tickets in order:`,
-		"(3 more: GET /lanes/"+lane.DisplayID+")",
+		"(3 more: GET "+f.base+"/lanes/"+lane.DisplayID+")",
 		"Running: 12 runs (agent cap 2)",
-		"(2 more: GET /runs?status=running&lane="+lane.DisplayID+")",
+		"(2 more: GET "+f.base+"/runs?status=running&lane="+lane.DisplayID+")",
 	)
 	if n := len(strings.Split(lanes, "\n")); n >= 40 {
 		t.Errorf("the Lanes section of an oversized lane has %d lines, want fewer than 40:\n%s", n, lanes)

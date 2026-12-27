@@ -1180,8 +1180,10 @@ func TestReadyOrderFollowsTheActiveWave(t *testing.T) {
 			t.Errorf("ready queue = %q\nwant        %q", got, waveFirst)
 		}
 		f.moveWave(t, wave.ID, "merged")
-		if got := f.readyQueue(t); got != priorityThenAge {
-			t.Errorf("ready queue after the wave merged = %q, want priority then age", got)
+		// The briefing still lists them first, as the lane's work (HDN-101):
+		// the wave is open and they are unfinished. next goes by priority.
+		if got := f.readyQueue(t); got != waveFirst {
+			t.Errorf("ready queue after the wave merged = %q\nwant %q", got, waveFirst)
 		}
 		if got := f.drain(t); got != priorityThenAge {
 			t.Errorf("next, claimed in turn = %q", got)

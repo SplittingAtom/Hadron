@@ -26,6 +26,34 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - During a rolling upgrade a page may reach a pod of the other build. Any id that differs
     from the page's own shows the notice, and a reload made before the rollout finishes can
     land on the old build, which shows the notice again once a new pod answers.
+- **`ignite` with an active lane: what a fresh session could not tell** (HDN-101). A session
+  given only the briefing resumed a lane but had to guess; the Lanes section and the lists
+  around it now say more. The briefing of a project with no active lane is unchanged.
+  - **Current wave.** Every active wave, and the earliest open wave that holds an unfinished
+    ticket (one neither done nor cancelled) whatever its status; it used to be a merged wave
+    while the open work sat in a planned one. Every unfinished ticket of the lane is listed:
+    in its current wave, or under `Unfinished in other waves:`. `Waves:` counts each open
+    wave's finished tickets, and a wave that is finished and still open gets a line with the
+    call that moves it on.
+  - **Goal** is printed whole up to 2000 characters; a longer one is cut at the end of a
+    sentence and says so. It used to stop at 300 with `...`.
+  - **Addresses work as printed**: `/api/v1/projects/<slug>/lanes/<display id>` and the like,
+    in the Lanes and Open decisions sections, each with its CLI command. `GET /lanes/{id}` is
+    gone from the text.
+  - **`Coordinator:`** says, from the lane's coordinator, its last heartbeat and `?agent=`,
+    whether the lane is the asker's, whether another coordinator appears to be live (a
+    heartbeat within 15 minutes: confirm with the owner before writing), or nobody is. The
+    lane's heading no longer carries the coordinator and heartbeat.
+  - **Deployed or not**, read from `deployed` events: per ticket of the current wave and per
+    open wave, the latest `deploy_id` and its age, or `not deployed` for merged work.
+  - **Lane tickets are marked** `(lane HDN-L2, wave HDN-L2-W1)` in In progress, Ready now,
+    Blocked, Recently closed and In review.
+  - **Ready now** says the lane's `Next:` line is what to do, lists the lanes' ready tickets
+    first (those of every open wave, in the order of the plan), the rest as outside any lane,
+    and tickets labelled `gate` as the owner's to approve. `GET /tickets/next` is unchanged.
+  - **Workflow reminders** give each call as REST, CLI and MCP tool, and say lanes have none.
+  A client that parses the Lanes section must follow the new lines; "The briefing" in
+  `GET /api/v1/agent-api` describes each.
 - **Status `cancelled`, and `closed_at` / `closed_by` on every ticket** (HDN-56). `transition`
   to `cancelled` needs a `reason`. Entering `done` or `cancelled` sets `closed_at` and
   `closed_by`; tickets already done get `closed_at` from their last update. A cancelled
