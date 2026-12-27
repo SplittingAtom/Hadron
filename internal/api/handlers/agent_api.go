@@ -69,7 +69,8 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/tickets/CAT-7/criteria/ac-1" -d '{"passed": true, "notes": "verified via go test"}'
 
 # 6. Complete with evidence (status -> in_review). summary is REQUIRED;
-#    ticket must be in_progress.
+#    ticket must be in_progress. Called again while in_review it replaces
+#    the evidence fields you send and leaves the status alone.
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/tickets/CAT-7/complete" \
   -d '{"summary": "Added OAuth provider; files X,Y; chose Z because...",
@@ -147,6 +148,8 @@ Agents pick up ` + "`" + `ready` + "`" + ` tickets only; humans promote backlog 
 
 Any open ticket can be cancelled: ` + "`" + `POST /tickets/{id}/transition` + "`" + ` with ` + "`" + `{"status":"cancelled","reason":"why","agent_id":"you"}` + "`" + `. The reason is required.
 ` + "`" + `done` + "`" + ` and ` + "`" + `cancelled` + "`" + ` are closed and final; entering either sets ` + "`" + `closed_at` + "`" + ` and ` + "`" + `closed_by` + "`" + `. A cancelled blocker no longer blocks.
+
+Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{uuid}` + "`" + `) hides a record from lists, search, next and ignite. It can still be read by id, where it carries ` + "`" + `deleted_at` + "`" + `; any change to it is 409 ` + "`" + `DELETED` + "`" + `. Its display id is never reused, and a deleted blocker no longer blocks. To drop work, cancel it rather than delete it.
 
 ## Rules
 

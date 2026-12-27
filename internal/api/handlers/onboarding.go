@@ -293,7 +293,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | GET | /projects/{slug}/tickets/search?q= | Similarity search, ranked with scores |
 | GET | /projects/{slug}/tickets/{id} | Get ticket |
 | PATCH | /projects/{slug}/tickets/{id} | Update ticket |
-| DELETE | /projects/{slug}/tickets/{id} | Delete ticket |
+| DELETE | /projects/{slug}/tickets/{id} | Delete ticket: hidden from lists, still readable by id, number not reused |
 | POST | /projects/{slug}/tickets/{id}/transition | Change ticket status |
 | POST | /projects/{slug}/tickets/{id}/claim | Agent claims ticket (fails if blocked) |
 | POST | /projects/{slug}/tickets/{id}/complete | Complete with evidence (summary required) |

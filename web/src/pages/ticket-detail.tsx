@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Markdown } from "@/components/shared/markdown";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
+import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
 import {
   CheckCircle2,
@@ -172,10 +173,15 @@ export function TicketDetailPage() {
   if (isLoading) return <p className="text-muted-foreground">Loading ticket...</p>;
   if (!ticket) return <p className="text-muted-foreground">Ticket not found.</p>;
 
-  const nextStatuses = ticketTransitions[ticket.status] ?? [];
+  // A deleted ticket is shown as it was and offers nothing that would change it.
+  const deleted = Boolean(ticket.deleted_at);
+  const nextStatuses = deleted ? [] : (ticketTransitions[ticket.status] ?? []);
 
   return (
     <div className="space-y-6">
+      {ticket.deleted_at && (
+        <DeletedNotice kind="ticket" deletedAt={ticket.deleted_at} deletedBy={ticket.deleted_by} />
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex-1">
@@ -234,7 +240,7 @@ export function TicketDetailPage() {
             error={cancelOpen ? transitionMutation.error?.message : undefined}
             onConfirm={handleCancel}
           />
-          {editing ? (
+          {deleted ? null : editing ? (
             <>
               <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
                 <Save className="mr-1 h-4 w-4" />
@@ -262,7 +268,9 @@ export function TicketDetailPage() {
                     <DialogTitle>Delete Ticket</DialogTitle>
                   </DialogHeader>
                   <p className="text-sm text-muted-foreground">
-                    Are you sure you want to delete "{ticket.title}"? This cannot be undone.
+                    Are you sure you want to delete "{ticket.title}"? It leaves the board and
+                    every list, and this cannot be undone.
+                    {ticket.display_id && ` ${ticket.display_id} is not used again.`}
                   </p>
                   <div className="flex justify-end gap-2 pt-4">
                     <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
@@ -588,7 +596,11 @@ export function TicketDetailPage() {
                   {link.display_id ?? link.ticket_id.slice(0, 8)}
                 </Link>
                 <span className="truncate">{link.title}</span>
-                <TicketStatusBadge status={link.status} />
+                {link.deleted ? (
+                  <span className="text-xs text-muted-foreground">deleted</span>
+                ) : (
+                  <TicketStatusBadge status={link.status} />
+                )}
               </div>
             ))}
           </CardContent>

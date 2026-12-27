@@ -189,6 +189,10 @@ backlog → ready → assigned → in_progress → in_review → done
 
 **Done** and **Cancelled** are closed and final. Entering either records \`closed_at\` and \`closed_by\`, which later edits do not change. A cancelled ticket no longer blocks the tickets that depend on it.
 
+### Deleting
+
+Deleting a ticket or a spec hides it: it leaves the lists, search, the board, the queue and the counts. The record is kept and can still be read by its id or link, where it shows \`deleted_at\` and \`deleted_by\`. A deleted record cannot be changed (the API answers \`409 DELETED\`), a deleted ticket no longer blocks the tickets that depend on it, and its display id is never given to another ticket. To close work that will not be done, cancel the ticket instead: a cancelled ticket stays visible.
+
 ### Valid Transitions
 
 Status changes **must** go through \`POST /tickets/{id}/transition\`. The \`PATCH\` endpoint does not accept a \`status\` field — it will return a validation error if you try.
@@ -256,10 +260,11 @@ Agents interact with tickets through a standard workflow:
 3. \`hadron search "query"\` — Checks for similar existing tickets before creating one
 4. \`hadron claim HDN-42\` — Claims it, status moves to \`in_progress\`
 5. \`hadron note HDN-42 "approach: ..."\` — Posts working notes
-6. \`hadron log HDN-42 progress "Implemented X"\` — Logs progress events
+6. \`hadron log HDN-42 "Implemented X"\` — Logs progress events
 7. \`hadron criterion HDN-42 ac-1 pass\` — Reports criterion results
-8. \`hadron cost HDN-42 1000 500 0.05 claude-sonnet-4\` — Reports cost
+8. \`hadron cost HDN-42 --tokens-in=1000 --tokens-out=500 --dollars=0.05 --model=claude-sonnet-4\` — Reports cost
 9. \`hadron done HDN-42 --summary="..." --commit=SHA --verified="..."\` — Marks complete, moves to \`in_review\`
+10. \`hadron close HDN-42\` — Once the pull request is merged: records the merge commit and URL as evidence and moves to \`done\`
 
 ### Session Briefing (Ignite)
 
@@ -476,11 +481,12 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron ticket HDN-1\` | View ticket details |
 | \`hadron note HDN-1 "..."\` | Post agent notes |
 | \`hadron criterion HDN-1 ac-1 pass\` | Report criterion result |
-| \`hadron cost HDN-1 1000 500 0.05 model\` | Report cost |
+| \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N\` | Report cost |
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
+| \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron remember "..."\` | Store project memory |
-| \`hadron log HDN-1 progress "..."\` | Log an event |
+| \`hadron log HDN-1 "..."\` | Log an event |
 
 ### API Authentication
 All API requests require an \`X-API-Key\` header with your project's API key.

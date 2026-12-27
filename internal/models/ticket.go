@@ -130,6 +130,12 @@ type Ticket struct {
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// DeletedAt is set when the ticket has been deleted. A deleted ticket keeps
+	// its display id, is left out of lists and search, and can still be read by
+	// id; it cannot be changed.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy string     `json:"deleted_by,omitempty"`
 }
 
 type CreateTicketRequest struct {
@@ -249,6 +255,8 @@ type TicketLink struct {
 	DisplayID string         `json:"display_id,omitempty"`
 	Title     string         `json:"title"`
 	Status    TicketStatus   `json:"status"`
+	// Deleted is true when the ticket at the other end has been deleted.
+	Deleted bool `json:"deleted,omitempty"`
 }
 
 // LinkTicketRequest creates a typed link. TicketID accepts a UUID or display ID.

@@ -46,6 +46,8 @@ func Run(args []string) error {
 		return cmdDone(client, base, args[1:])
 	case "log":
 		return cmdLog(client, base, args[1:])
+	case "close":
+		return cmdClose(client, base, args[1:], ghReader{}, os.Stdout)
 	case "tickets":
 		return cmdTickets(client, base, args[1:])
 	case "search":
@@ -95,6 +97,7 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M]
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
+  close <ticket-id> [--pr <n>]      Close a ticket from its merged pull request (needs gh)
   log <ticket-id> "message"         Append execution log entry`)
 }
 

@@ -66,6 +66,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("SpecDetailPage deleted spec", () => {
+  it("says it is deleted and offers no change", async () => {
+    spec = { ...spec, deleted_at: "2026-12-20T10:00:00Z", deleted_by: "robin" };
+    renderPage();
+
+    const notice = await screen.findByRole("status");
+    expect(notice.textContent).toMatch(/This spec was deleted on .* by robin\. It is kept/);
+    expect(screen.getByText("Lanes")).toBeTruthy();
+    for (const name of ["approved", "draft", "Edit"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  it("shows no notice on a live spec", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
 describe("SpecDetailPage approval", () => {
   it("asks who approves and sends approved_by with the transition", async () => {
     renderPage();
