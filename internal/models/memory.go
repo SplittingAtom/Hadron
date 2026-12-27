@@ -17,6 +17,6 @@ type ProjectMemory struct {
 }
 
 type CreateMemoryRequest struct {
-	Body   string `json:"body"`
+	Body   string `json:"body" openapi:"required"`
 	Author string `json:"author,omitempty"`
 }

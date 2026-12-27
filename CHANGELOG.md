@@ -25,6 +25,22 @@ change below.
     cleared. Completion evidence, criteria results, cost and notes are kept.
   - `hadron reopen <id> --reason="..."` does the same; `HADRON_API_KEY` must be an owner key.
 
+- **`GET /api/v1/openapi.json`: an OpenAPI 3.0.3 document of every endpoint** (HDN-1, requirement
+  A8). It is generated from the running build: paths and methods from the router, schemas from
+  the Go structs the handlers decode and encode, enum values from the enum types, and query
+  parameters from the table the strict-input check (HDN-63) enforces. It needs no
+  key and is not wrapped in the `{data, meta}` envelope. `info.version` and `info.x-commit` are
+  the build's version and commit.
+  - Each operation carries `x-hadron-access`: `public`, `read` (keyless unless
+    `REQUIRE_API_KEY=true`), `write` (a key, or the web UI) or `owner`.
+  - `error.code` lists every error code the API answers with.
+  - A request schema marks a field required only where the server refuses a request without
+    it. `GET /api/v1/agent-api` now follows the same rule: `*` is off `notes`, `message`,
+    `passed`, `tokens_in`, `tokens_out` and `dollars`, which the server has never insisted on.
+  - `GET /api/v1/agent-api` names every endpoint (a new "Everything else" table lists the ones
+    outside the agent work loop), and CI checks its endpoints, body fields and query
+    parameters against the OpenAPI document.
+
 ### Changed
 
 - **A ticket with an unfinished blocker cannot be moved to `in_progress`** (HDN-70).

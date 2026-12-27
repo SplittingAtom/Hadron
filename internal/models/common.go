@@ -91,3 +91,29 @@ type ExecutionLogEntry struct {
 	// GET /tickets/{id}/log fills them in.
 	References []TicketReference `json:"references,omitempty"`
 }
+
+// StatusResponse is the data of an endpoint that has nothing to return but
+// that it worked.
+type StatusResponse struct {
+	Status string `json:"status"`
+}
+
+// CostReportResponse is the data of POST /tickets/{id}/cost. Status is what
+// the endpoint has always returned; Cost is the ticket's total after the
+// report.
+type CostReportResponse struct {
+	Status string     `json:"status"`
+	Cost   *AgentCost `json:"cost"`
+}
+
+// Briefing is the data of GET /ignite: the session briefing as Markdown.
+type Briefing struct {
+	Content string `json:"content"`
+}
+
+// MarkdownDocument is the data of a reference document asked for with
+// ?format=json.
+type MarkdownDocument struct {
+	Content string `json:"content"`
+	Format  string `json:"format"`
+}

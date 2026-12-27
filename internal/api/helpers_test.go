@@ -91,6 +91,7 @@ func (ts *testServer) doWithHeaders(method, path, apiKey string, body any, heade
 	if err != nil {
 		ts.t.Fatalf("read response body: %v", err)
 	}
+	checkAgainstDocument(ts.t, method, path, resp.StatusCode, resp.Header.Get("Content-Type"), raw)
 	return &apiResponse{Status: resp.StatusCode, Body: raw}
 }
 

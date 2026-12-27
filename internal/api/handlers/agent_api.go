@@ -1,6 +1,10 @@
 package handlers
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/splittingatom/hadron/internal/models"
+)
 
 // AgentAPIHandler serves the compact REST reference for agents that work
 // Hadron over plain HTTP instead of the MCP server. The MCP tool schemas
@@ -35,6 +39,7 @@ Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` +
 - Errors: non-2xx with ` + "`" + `{"error": {"code": "...", "message": "..."}}` + "`" + ` — the message states what to fix (e.g. names the blockers preventing a claim).
 - Auth: send the key as ` + "`" + `X-API-Key` + "`" + ` and nothing else. Every write (POST, PATCH, DELETE) without a valid key is 401. A credential in any other header, such as ` + "`" + `Authorization: Bearer` + "`" + `, is 401 too. Reads work without a key.
 - Ticket IDs: display IDs (` + "`" + `CAT-7` + "`" + `) and UUIDs are interchangeable in every path below.
+- Schemas: ` + "`" + `GET /api/v1/openapi.json` + "`" + ` is the OpenAPI 3.0 description of every endpoint, generated from the server's own router and structs: the exact request and response fields, the enum values, the status codes and who may call what. This reference is checked against it.
 - Ticket JSON is large. Trim with jq to keep your context lean:
   ` + "`" + `| jq '.data | {display_id, title, status, priority, description, acceptance_criteria, spec_id}'` + "`" + `
 
@@ -110,7 +115,7 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 
 ## Endpoint reference
 
-Bodies shown are complete; fields marked * are required.
+Bodies shown are complete: every field the endpoint takes. A request without a field marked * is refused with 400. The server does not insist on the others, and a call that leaves out the one that carries its content (a log's message, a cost's figures) records nothing useful.
 
 | Endpoint | Body / params | Notes |
 |---|---|---|
@@ -121,31 +126,67 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/count | Every filter of GET /tickets | {count} |
 | GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
-| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
+| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
-| POST /tickets/{id}/transition | {status*} | See status flow below. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
+| POST /tickets/{id}/transition | {status*, reason, agent_id} | See status flow below. reason is required to cancel; agent_id names who made the change. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
 | POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
 | DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
-| POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
-| POST /tickets/{id}/log | {event_type, kind, message*, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
+| POST /tickets/{id}/notes | {notes} | Markdown; overwrites agent_notes |
+| POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
 | GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
-| POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
+| POST /tickets/{id}/criteria/{ac-id} | {passed, notes} | passed is boolean; left out, it counts as false |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
-| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model, estimated} | Numbers, not strings, zero or more. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
+| POST /tickets/{id}/cost | {tokens_in, tokens_out, dollars, model, estimated} | Numbers, not strings, zero or more; one left out counts as zero. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/reopen | {reason*, agent_id} | Owner key only. done/cancelled -> ready. 403 OWNER_KEY_REQUIRED for an agent key or no key |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
 | POST /tickets/bulk/transition | {tickets*, status*, reason, agent_id} | See "Bulk operations" below |
 | POST /tickets/bulk/label | {tickets*, add, remove} | Adds and removes labels; the other labels stay |
 | POST /tickets/bulk/link | {tickets*, ticket_id*, link_type*} | Links every listed ticket to ticket_id |
-| POST /tickets/bulk/close | {tickets*, summary, branch, pr_url*, commit_sha*, verification, agent_id} | in_progress or in_review -> done, with evidence |
+| POST /tickets/bulk/close | {tickets*, summary, branch, pr_url, commit_sha, verification, agent_id} | in_progress or in_review -> done, with evidence: every ticket needs pr_url and commit_sha, here or on its own entry, or that ticket is refused in its result |
 | GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
 | GET /specs | ?status= | List specs |
-| POST /memories | {body*} | Max 4000 chars, one fact each |
+| POST /memories | {body*, author} | Max 4000 chars, one fact each |
 | GET /memories | — | List project memories |
 
+## Everything else
+
+Outside the work loop, in the same notation. A path that starts with /api/v1 is not under a project. Nested objects (a project's settings, a spec's criteria) and every response are spelled out in ` + "`" + `GET /api/v1/openapi.json` + "`" + `.
+
+| Endpoint | Body / params | Notes |
+|---|---|---|
+| GET /api/v1/openapi.json | — | The OpenAPI 3.0 document, as plain JSON (no data envelope) |
+| GET /api/v1/agent-api | ?format= | This document. format=json returns it in the envelope as data.content |
+| GET /api/v1/onboarding | ?format= | The getting-started guide |
+| GET /api/v1/activity | ?limit= ?projects= | Recent events, tickets and active agents across projects |
+| GET /api/v1/projects | ?page= ?per_page= | List projects |
+| POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once. 409 if the slug or code is taken |
+| GET /api/v1/projects/{slug} | — | One project |
+| PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409) |
+| DELETE /api/v1/projects/{slug} | — | Deletes the project and everything in it |
+| GET /keys | — | Keys by prefix; secrets are never returned |
+| POST /keys | {name*, role, agent_id, expires_at} | role: agent (default) or owner, which takes an owner key. The secret is in api_key, once |
+| POST /keys/{uuid}/rotate | — | New secret in api_key, once |
+| DELETE /keys/{uuid} | — | Revoke. A project keeps at least one key |
+| POST /sub-projects | {name, slug, description, path} | Create a sub-project |
+| GET /sub-projects | ?page= ?per_page= | List sub-projects |
+| GET /sub-projects/{slug} | — | One sub-project |
+| PATCH /sub-projects/{slug} | {name, description, path} | Only the fields sent change |
+| DELETE /sub-projects/{slug} | — | Delete a sub-project |
+| POST /specs | {title*, description*, author*, sub_project_id, goals, architecture, constraints, acceptance_criteria, reviewers} | Created as draft |
+| PATCH /specs/{uuid} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change |
+| POST /specs/{uuid}/transition | {status*, approved_by} | draft -> review -> approved -> in_progress -> complete; approved needs approved_by |
+| GET /specs/{uuid}/tickets | — | The spec's tickets, as a plain array in data |
+| DELETE /specs/{uuid} | ?agent_id= | See "Status flow" for what deleting does |
+| DELETE /tickets/{id} | ?agent_id= | See "Status flow" for what deleting does |
+| DELETE /memories/{uuid} | — | Delete a memory |
+| GET /analytics | ?days= | Counts, velocity, cost and agent figures |
+| GET /analytics/export | — | Every ticket as CSV; read it by column name |
+| GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
+| POST /api/v1/suggestions | {project_slug*, body*, author} | File a suggestion against a project |
+| PATCH /api/v1/suggestions | ?id= {status*} | Set a suggestion's status |
 ## Dependencies
 
 A dependency says one ticket must be finished before another can start. It is stored once and shows on both tickets: the blocker lists the other under ` + "`" + `blocks` + "`" + `, the blocked ticket lists the blocker under ` + "`" + `blocked_by` + "`" + `.
@@ -330,10 +371,7 @@ Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{
 
 func (h *AgentAPIHandler) Get(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("format") == "json" {
-		writeJSON(w, r, http.StatusOK, map[string]string{
-			"content": agentAPIMarkdown,
-			"format":  "markdown",
-		})
+		writeJSON(w, r, http.StatusOK, models.MarkdownDocument{Content: agentAPIMarkdown, Format: "markdown"})
 		return
 	}
 

@@ -1,0 +1,824 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"reflect"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/splittingatom/hadron/internal/api/handlers"
+	"github.com/splittingatom/hadron/internal/api/middleware"
+	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/openapi"
+	"github.com/splittingatom/hadron/internal/version"
+)
+
+// This file is where the OpenAPI document (GET /api/v1/openapi.json) is put
+// together. Three things go into it, and only the third is written by hand:
+//
+//   - Paths, methods and who may call each come from walking the router
+//     (Routes), so a route that is served is in the document and nothing else
+//     is.
+//   - Schemas come from the Go structs by reflection (internal/openapi).
+//   - Which struct a route decodes and which it answers with cannot be read
+//     off an http.HandlerFunc, so routeDocs says it, once per route.
+//
+// Tests hold routeDocs to the code: a route without an entry fails, an entry
+// without a route fails, an entry whose Body is not the struct the handler
+// decodes into fails, and every response the API test suite receives is
+// checked against what the entry promises.
+
+const (
+	apiPrefix   = "/api/v1"
+	projectPath = apiPrefix + "/projects/{slug}"
+	ticketPath  = projectPath + "/tickets/{ticketID}"
+)
+
+// routeDoc is what the document says about one route beyond what the router
+// and the structs already say.
+type routeDoc struct {
+	Summary     string
+	Description string
+	// Body is the struct the handler decodes the request body into.
+	// OptionalBody says the handler also accepts a request without one.
+	Body         reflect.Type
+	OptionalBody bool
+	// Data is what the handler writes under "data". With Page it is one item
+	// of a paginated list. A route with neither Data nor Media answers 204.
+	Data reflect.Type
+	Page bool
+	// Status is the success status; 200 when left out (204 without a body).
+	Status      int
+	AlsoSuccess []int
+	Query       []openapi.Param
+	Headers     []openapi.Param
+	// Media are success bodies outside the JSON envelope.
+	Media []openapi.Media
+	// Errors are error statuses beyond the ones every route of its shape has
+	// (see errorStatuses).
+	Errors []int
+}
+
+func typeOf[T any]() reflect.Type { return openapi.TypeOf[T]() }
+
+var (
+	ticketType    = typeOf[models.Ticket]()
+	markdownMedia = openapi.Media{ContentType: "text/markdown", Schema: &openapi.Schema{Type: "string"}}
+	formatQuery   = openapi.Param{Name: "format", Enum: []string{"json"}, Description: "json returns the document in the JSON envelope, as data.content, instead of as Markdown."}
+	actorQuery    = openapi.Param{Name: "agent_id", Description: "Who is deleting it, kept on the record as deleted_by. The key's agent label or name when left out."}
+)
+
+const bulkAnswer = "The answer is 200 with one result per ticket, also when some or all were refused: a refusal on one ticket does not stop or undo the others, so read failed and the results. A request that is wrong as a whole is 400 and changes nothing."
+
+// The query parameters a route accepts are handlers.QueryParams, the table
+// the server enforces: a name that is not there is refused with 400. That
+// table gives the document each parameter's name, the range of an integer and
+// the values of an enum. A Query list in routeDocs only describes those
+// parameters (what one means, and a type the table does not hold: a UUID, a
+// time, a comma-separated list); queryOf fails the build of the document when
+// the two disagree about which parameters a route has.
+
+// pageQuery describes the parameters of a paginated list.
+var pageQuery = []openapi.Param{
+	{Name: "page", Description: "The page to return. 1 when left out."},
+	{Name: "per_page", Description: "Items per page. 50 when left out."},
+}
+
+// ignoredPageQuery describes page and per_page where the server takes them
+// and they change nothing.
+var ignoredPageQuery = []openapi.Param{
+	{Name: "page", Description: "Accepted, so that the query string of GET /tickets can be sent as it is. It does not change a count."},
+	{Name: "per_page", Description: "Accepted, as page is. It does not change a count."},
+}
+
+// withPagination returns params followed by page and per_page, in a slice of
+// its own.
+func withPagination(params ...openapi.Param) []openapi.Param {
+	out := make([]openapi.Param, 0, len(params)+len(pageQuery))
+	return append(append(out, params...), pageQuery...)
+}
+
+// ticketFilterQuery describes the parameters handlers.parseTicketFilter
+// reads, for GET /tickets, /tickets/count and /tickets/summary.
+var ticketFilterQuery = []openapi.Param{
+	{Name: "status", Type: typeOf[models.TicketStatus](), List: true, Description: "Tickets in any of these statuses."},
+	{Name: "type", Type: typeOf[models.TicketType](), List: true, Description: "Tickets of any of these types."},
+	{Name: "ticket_type", Type: typeOf[models.TicketType](), List: true, Description: "Another name for type."},
+	{Name: "priority", Type: typeOf[models.Priority](), List: true, Description: "Tickets of any of these priorities."},
+	{Name: "spec_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this spec."},
+	{Name: "sub_project_id", Type: typeOf[uuid.UUID](), Description: "Tickets of this sub-project."},
+	{Name: "assigned_to", Description: "Tickets assigned to exactly this agent."},
+	{Name: "label", List: true, Description: "Tickets carrying every one of these labels."},
+	{Name: "search", Description: "A plain substring of the title, the display id or the description."},
+	{Name: "q", Description: "Free text, matched the way /tickets/search matches it. The list is not ranked by score."},
+	{Name: "created_after", Type: typeOf[time.Time](), Description: "Created at or after this time. A time is an RFC 3339 timestamp or a date (2026-01-31, midnight UTC)."},
+	{Name: "created_before", Type: typeOf[time.Time](), Description: "Created before this time."},
+	{Name: "closed_after", Type: typeOf[time.Time](), Description: "Closed (done or cancelled) at or after this time."},
+	{Name: "closed_before", Type: typeOf[time.Time](), Description: "Closed before this time."},
+	{Name: "updated_after", Type: typeOf[time.Time](), Description: "Updated at or after this time."},
+	{Name: "sort", Enum: ticketSortColumns(), Description: "The column to sort by; created_at when left out. Tickets without the sorted timestamp come last."},
+	{Name: "order", Enum: []string{"asc", "desc"}, Description: "desc when left out."},
+}
+
+// ticketSortColumns lists the columns GET /tickets can sort by.
+func ticketSortColumns() []string {
+	columns := make([]string, 0, len(models.TicketSortColumns))
+	for c := range models.TicketSortColumns {
+		columns = append(columns, c)
+	}
+	sort.Strings(columns)
+	return columns
+}
+
+// queryOf returns the query parameters of a route: the ones the server
+// accepts, each with the description routeDocs gives it. It also returns
+// what is wrong: an accepted parameter with no description, and a described
+// parameter the server refuses.
+func queryOf(key string, described []openapi.Param) ([]openapi.Param, []string) {
+	var out []openapi.Param
+	var problems []string
+	accepted := map[string]bool{}
+	for _, allowed := range handlers.QueryParams[key] {
+		if handlers.DeferredTicketFilter(allowed.Name) {
+			continue
+		}
+		accepted[allowed.Name] = true
+		param := openapi.Param{Name: allowed.Name}
+		found := false
+		for _, d := range described {
+			if d.Name == allowed.Name {
+				param, found = d, true
+			}
+		}
+		if !found {
+			problems = append(problems, fmt.Sprintf("%s accepts the query parameter %s, which its entry in routeDocs does not describe", key, allowed.Name))
+		}
+		if allowed.Max > 0 {
+			param.Type, param.Min, param.Max = nil, allowed.Min, allowed.Max
+		}
+		if allowed.Enum != nil {
+			param.Type = reflect.TypeOf(allowed.Enum)
+		}
+		out = append(out, param)
+	}
+	for _, d := range described {
+		if !accepted[d.Name] {
+			problems = append(problems, fmt.Sprintf("routeDocs describes the query parameter %s of %s, which the server refuses", d.Name, key))
+		}
+	}
+	return out, problems
+}
+
+// routeDocs is keyed by method and route pattern, as the router has them.
+var routeDocs = map[string]routeDoc{
+	// Reference and instance-wide reads.
+	"GET " + apiPrefix + "/version": {
+		Summary: "The version and commit of the running server",
+		Data:    typeOf[version.Info](),
+	},
+	"GET " + apiPrefix + "/openapi.json": {
+		Summary:     "This document",
+		Description: "The OpenAPI description of every route under /api/v1, generated from the server's router and structs. It is not wrapped in the {data, meta} envelope.",
+		Media:       []openapi.Media{{ContentType: "application/json", Schema: &openapi.Schema{Type: "object", AdditionalProperties: &openapi.Schema{}}}},
+	},
+	"GET " + apiPrefix + "/agent-api": {
+		Summary: "The compact REST reference for agents, as Markdown",
+		Query:   []openapi.Param{formatQuery},
+		Data:    typeOf[models.MarkdownDocument](),
+		Media:   []openapi.Media{markdownMedia},
+	},
+	"GET " + apiPrefix + "/onboarding": {
+		Summary: "The getting-started guide, as Markdown",
+		Query:   []openapi.Param{formatQuery},
+		Data:    typeOf[models.MarkdownDocument](),
+		Media:   []openapi.Media{markdownMedia},
+	},
+	"GET " + apiPrefix + "/activity": {
+		Summary: "Recent agent activity across projects",
+		Query: []openapi.Param{
+			{Name: "limit", Description: "How many events and tickets to return. 50 when left out."},
+			{Name: "projects", List: true, Description: "Only these project slugs. Left out, every project."},
+		},
+		Data: typeOf[models.ActivityFeed](),
+	},
+
+	// Projects.
+	"GET " + apiPrefix + "/projects": {
+		Summary: "List projects",
+		Query:   withPagination(),
+		Data:    typeOf[models.Project](), Page: true,
+	},
+	"POST " + apiPrefix + "/projects": {
+		Summary:     "Create a project",
+		Description: "The answer carries the project's first API key in api_key. It is shown this once.",
+		Body:        typeOf[models.CreateProjectRequest](),
+		Data:        typeOf[models.ProjectWithKey](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + projectPath: {
+		Summary: "Get a project",
+		Data:    typeOf[models.Project](),
+	},
+	"PATCH " + projectPath: {
+		Summary: "Change a project",
+		Body:    typeOf[models.UpdateProjectRequest](),
+		Data:    typeOf[models.Project](),
+		Errors:  []int{http.StatusConflict},
+	},
+	"DELETE " + projectPath: {
+		Summary: "Delete a project and everything in it",
+	},
+
+	// API keys.
+	"GET " + projectPath + "/keys": {
+		Summary: "List the project's API keys, by prefix; secrets are never returned",
+		Data:    typeOf[[]models.APIKey](),
+	},
+	"POST " + projectPath + "/keys": {
+		Summary:     "Create an API key",
+		Description: "The secret is in api_key and is shown this once. An owner key is created only with an owner key.",
+		Body:        typeOf[models.CreateAPIKeyRequest](),
+		Data:        typeOf[models.APIKeyWithSecret](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"POST " + projectPath + "/keys/{keyID}/rotate": {
+		Summary:     "Replace a key's secret",
+		Description: "The new secret is in api_key and is shown this once. An owner key is rotated only with an owner key.",
+		Data:        typeOf[models.APIKeyWithSecret](),
+	},
+	"DELETE " + projectPath + "/keys/{keyID}": {
+		Summary:     "Revoke a key",
+		Description: "A project keeps at least one key. An owner key is revoked only with an owner key.",
+		Errors:      []int{http.StatusConflict},
+	},
+
+	// Sub-projects.
+	"POST " + projectPath + "/sub-projects": {
+		Summary: "Create a sub-project",
+		Body:    typeOf[models.CreateSubProjectRequest](),
+		Data:    typeOf[models.SubProject](), Status: http.StatusCreated,
+	},
+	"GET " + projectPath + "/sub-projects": {
+		Summary: "List sub-projects",
+		Query:   withPagination(),
+		Data:    typeOf[models.SubProject](), Page: true,
+	},
+	"GET " + projectPath + "/sub-projects/{subSlug}": {
+		Summary: "Get a sub-project",
+		Data:    typeOf[models.SubProject](),
+	},
+	"PATCH " + projectPath + "/sub-projects/{subSlug}": {
+		Summary: "Change a sub-project",
+		Body:    typeOf[models.UpdateSubProjectRequest](),
+		Data:    typeOf[models.SubProject](),
+	},
+	"DELETE " + projectPath + "/sub-projects/{subSlug}": {
+		Summary: "Delete a sub-project",
+	},
+
+	// Specs.
+	"POST " + projectPath + "/specs": {
+		Summary: "Create a spec",
+		Body:    typeOf[models.CreateSpecRequest](),
+		Data:    typeOf[models.Spec](), Status: http.StatusCreated,
+	},
+	"GET " + projectPath + "/specs": {
+		Summary: "List specs",
+		Query: withPagination(
+			openapi.Param{Name: "status", Description: "Only specs in this status."},
+		),
+		Data: typeOf[models.Spec](), Page: true,
+	},
+	"GET " + projectPath + "/specs/{specID}": {
+		Summary: "Get a spec",
+		Data:    typeOf[models.Spec](),
+	},
+	"PATCH " + projectPath + "/specs/{specID}": {
+		Summary: "Change a spec",
+		Body:    typeOf[models.UpdateSpecRequest](),
+		Data:    typeOf[models.Spec](),
+		Errors:  []int{http.StatusConflict},
+	},
+	"POST " + projectPath + "/specs/{specID}/transition": {
+		Summary: "Move a spec to another status",
+		Body:    typeOf[models.TransitionSpecRequest](),
+		Data:    typeOf[models.Spec](),
+		Errors:  []int{http.StatusConflict},
+	},
+	"GET " + projectPath + "/specs/{specID}/tickets": {
+		Summary: "List the tickets of a spec",
+		Data:    typeOf[[]models.Ticket](),
+	},
+	"DELETE " + projectPath + "/specs/{specID}": {
+		Summary:     "Delete a spec",
+		Description: "The spec leaves lists and can still be read by id, where it carries deleted_at.",
+		Query:       []openapi.Param{actorQuery},
+	},
+
+	// Briefing and memories.
+	"GET " + projectPath + "/ignite": {
+		Summary:     "The session briefing, as Markdown in data.content",
+		Description: "Project memories, the caller's work in progress, the ready queue, blocked work and recent completions.",
+		Query:       []openapi.Param{{Name: "agent", Description: "The agent asking, so the briefing can show its own work in progress."}},
+		Data:        typeOf[models.Briefing](),
+	},
+	"POST " + projectPath + "/memories": {
+		Summary: "Store a memory: one durable fact, shown in every later briefing",
+		Body:    typeOf[models.CreateMemoryRequest](),
+		Data:    typeOf[models.ProjectMemory](), Status: http.StatusCreated,
+	},
+	"GET " + projectPath + "/memories": {
+		Summary: "List memories, newest first",
+		Query:   []openapi.Param{{Name: "limit", Description: "How many to return. 50 when left out."}},
+		Data:    typeOf[[]models.ProjectMemory](),
+	},
+	"DELETE " + projectPath + "/memories/{memoryID}": {
+		Summary: "Delete a memory",
+	},
+
+	// Analytics.
+	"GET " + projectPath + "/analytics": {
+		Summary: "Counts, velocity, cost and agent figures for the project",
+		Query:   []openapi.Param{{Name: "days", Description: "The window for velocity, in days. 30 when left out."}},
+		Data:    typeOf[models.AnalyticsSummary](),
+	},
+	"GET " + projectPath + "/analytics/export": {
+		Summary: "Every ticket of the project as CSV. Read it by column name",
+		Media:   []openapi.Media{{ContentType: "text/csv", Schema: &openapi.Schema{Type: "string"}}},
+	},
+
+	// Suggestions.
+	"GET " + apiPrefix + "/suggestions": {
+		Summary: "List suggestions across projects",
+		Query: withPagination(
+			openapi.Param{Name: "status", Description: "Only suggestions in this status."},
+		),
+		Data: typeOf[models.SuggestionWithProject](), Page: true,
+	},
+	"POST " + apiPrefix + "/suggestions": {
+		Summary: "File a suggestion against a project",
+		Body:    typeOf[models.CreateSuggestionRequest](),
+		Data:    typeOf[models.Suggestion](), Status: http.StatusCreated,
+		Errors: []int{http.StatusNotFound},
+	},
+	"PATCH " + apiPrefix + "/suggestions": {
+		Summary: "Set a suggestion's status",
+		Query:   []openapi.Param{{Name: "id", Type: typeOf[uuid.UUID](), Required: true, Description: "The suggestion."}},
+		Body:    typeOf[models.UpdateSuggestionStatusRequest](),
+		Data:    typeOf[models.StatusResponse](),
+	},
+
+	// Tickets.
+	"POST " + projectPath + "/tickets": {
+		Summary:     "Create a ticket with its labels, criteria, status, links and dependencies",
+		Description: "All or nothing: after an error no ticket, link or dependency exists. Sending an idempotency key again returns the ticket it created, with 200, and writes nothing.",
+		Headers:     []openapi.Param{{Name: "Idempotency-Key", Description: "A stable name for this logical ticket. It wins over idempotency_key in the body."}},
+		Body:        typeOf[models.CreateTicketRequest](),
+		Data:        ticketType, Status: http.StatusCreated, AlsoSuccess: []int{http.StatusOK},
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + projectPath + "/tickets": {
+		Summary:     "List tickets",
+		Description: "Filters combine with AND. Deleted tickets are never listed.",
+		Query:       withPagination(ticketFilterQuery...),
+		Data:        ticketType, Page: true,
+	},
+	"GET " + projectPath + "/tickets/count": {
+		Summary: "Count the tickets a filter selects",
+		Query:   append(append([]openapi.Param{}, ticketFilterQuery...), ignoredPageQuery...),
+		Data:    typeOf[models.TicketCount](),
+	},
+	"GET " + projectPath + "/tickets/summary": {
+		Summary: "Count the tickets a filter selects, by status and by label",
+		Query:   append(append([]openapi.Param{}, ticketFilterQuery...), ignoredPageQuery...),
+		Data:    typeOf[models.TicketSummary](),
+	},
+	"GET " + projectPath + "/tickets/next": {
+		Summary:     "The next ready ticket, highest priority first",
+		Description: "Blocked tickets are skipped. 404 when the queue is empty.",
+		Query: []openapi.Param{
+			{Name: "type", Description: "Only a ticket of this type."},
+			{Name: "priority", Description: "Only a ticket of this priority."},
+		},
+		Data:   ticketType,
+		Errors: []int{http.StatusNotFound},
+	},
+	"GET " + projectPath + "/tickets/search": {
+		Summary:     "Rank tickets by similarity to a text, to find duplicates before filing",
+		Description: "A score of 0.5 or more usually means the work already exists.",
+		Query: []openapi.Param{
+			{Name: "q", Required: true, Description: "The text to match against titles and descriptions."},
+			{Name: "limit", Description: "How many results. 10 when left out."},
+		},
+		Data: typeOf[models.TicketSearchResponse](),
+	},
+	"GET " + ticketPath: {
+		Summary:     "Get a ticket",
+		Description: "The only ticket read that carries references: the tickets its text names by display id.",
+		Data:        ticketType,
+	},
+	"PATCH " + ticketPath: {
+		Summary:     "Change a ticket's fields",
+		Description: "Only the fields sent change. spec_id moves the ticket to another spec of the project; null takes it out of its spec. The status is changed by a transition, not here.",
+		Body:        typeOf[models.UpdateTicketRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + ticketPath + "/transition": {
+		Summary:     "Move a ticket to another status",
+		Description: "Cancelling needs a reason. done and cancelled are final.",
+		Body:        typeOf[models.TransitionTicketRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + ticketPath + "/reopen": {
+		Summary:     "Reopen a closed ticket: done or cancelled becomes ready",
+		Description: "Takes an owner key of the project. An agent key and the web UI are refused with 403 OWNER_KEY_REQUIRED.",
+		Body:        typeOf[models.ReopenTicketRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
+	"DELETE " + ticketPath: {
+		Summary:     "Delete a ticket",
+		Description: "The ticket leaves lists, search, next and ignite, keeps its display id, and can still be read by id. To drop work, cancel it instead.",
+		Query:       []openapi.Param{actorQuery},
+	},
+	"POST " + ticketPath + "/links": {
+		Summary: "Link a ticket to another: duplicates, supersedes or related",
+		Body:    typeOf[models.LinkTicketRequest](),
+		Data:    ticketType,
+		Errors:  []int{http.StatusConflict},
+	},
+	"DELETE " + ticketPath + "/links/{linkType}/{targetID}": {
+		Summary: "Remove a link",
+		Errors:  []int{http.StatusConflict},
+	},
+	"POST " + ticketPath + "/dependencies": {
+		Summary:     "Add dependencies: tickets this one waits on, and tickets that wait on it",
+		Description: "Name at least one ticket in blocked_by or blocks. One transaction: every dependency is added, or none. A cycle is refused.",
+		Body:        typeOf[models.DependencyRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
+	"DELETE " + ticketPath + "/dependencies": {
+		Summary:     "Remove dependencies",
+		Description: "The tickets are named in the body, as for the POST, or in the query, for a client that sends no body with DELETE. Name at least one.",
+		Query: []openapi.Param{
+			{Name: "blocked_by", List: true, Description: "Tickets this one no longer waits on: display ids or UUIDs."},
+			{Name: "blocks", List: true, Description: "Tickets that no longer wait on this one."},
+		},
+		Body: typeOf[models.DependencyRequest](), OptionalBody: true,
+		Data:   ticketType,
+		Errors: []int{http.StatusConflict},
+	},
+	"POST " + projectPath + "/tickets/bulk/transition": {
+		Summary:     "Move up to 100 tickets to one status",
+		Description: bulkAnswer,
+		Body:        typeOf[models.BulkTransitionRequest](),
+		Data:        typeOf[models.BulkResponse](),
+	},
+	"POST " + projectPath + "/tickets/bulk/label": {
+		Summary:     "Add labels to, and remove labels from, up to 100 tickets",
+		Description: "Name at least one label, in add or remove. A ticket's other labels stay. " + bulkAnswer,
+		Body:        typeOf[models.BulkLabelRequest](),
+		Data:        typeOf[models.BulkResponse](),
+	},
+	"POST " + projectPath + "/tickets/bulk/link": {
+		Summary:     "Link up to 100 tickets to one ticket",
+		Description: "An unknown ticket_id is 404 and a deleted one 409, for the whole request. " + bulkAnswer,
+		Body:        typeOf[models.BulkLinkRequest](),
+		Data:        typeOf[models.BulkResponse](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + projectPath + "/tickets/bulk/close": {
+		Summary:     "Close up to 100 tickets with completion evidence: in_progress or in_review becomes done",
+		Description: "Every ticket needs commit_sha and pr_url, and a summary if it is still in_progress. Evidence in the body applies to every ticket; a ticket listed as an object carries its own, which wins field by field. " + bulkAnswer,
+		Body:        typeOf[models.BulkCloseRequest](),
+		Data:        typeOf[models.BulkResponse](),
+	},
+	"POST " + ticketPath + "/claim": {
+		Summary:     "Claim a ticket: ready, assigned or changes_requested becomes in_progress",
+		Description: "409 CONFLICT names the holder when another agent has it; 400 when it is blocked or not claimable.",
+		Body:        typeOf[models.ClaimTicketRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + ticketPath + "/complete": {
+		Summary:     "Complete a ticket with evidence: in_progress becomes in_review",
+		Description: "Called again while in_review it replaces the evidence fields sent and leaves the status alone.",
+		Body:        typeOf[models.CompleteTicketRequest](),
+		Data:        ticketType,
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + ticketPath + "/cost": {
+		Summary:     "Report cost spent since the last report",
+		Description: "Reports add up. The answer's cost is the ticket's total after this report, split into measured and estimated.",
+		Body:        typeOf[models.ReportCostRequest](),
+		Data:        typeOf[models.CostReportResponse](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + ticketPath + "/notes": {
+		Summary: "Replace the ticket's agent notes",
+		Body:    typeOf[models.PostNotesRequest](),
+		Data:    typeOf[models.StatusResponse](),
+		Errors:  []int{http.StatusConflict},
+	},
+	"POST " + ticketPath + "/criteria/{criterionID}": {
+		Summary: "Record whether an acceptance criterion passed",
+		Body:    typeOf[models.ReportCriterionRequest](),
+		Data:    typeOf[models.StatusResponse](),
+		Errors:  []int{http.StatusConflict},
+	},
+	"GET " + ticketPath + "/log": {
+		Summary: "The ticket's execution log, newest first",
+		Query: withPagination(
+			openapi.Param{Name: "kind", Type: typeOf[models.LogKind](), List: true, Description: "Only entries of these kinds."},
+		),
+		Data: typeOf[models.ExecutionLogEntry](), Page: true,
+	},
+	"POST " + ticketPath + "/log": {
+		Summary: "Append an entry to the ticket's execution log",
+		Body:    typeOf[models.AppendLogRequest](),
+		Data:    typeOf[models.ExecutionLogEntry](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+}
+
+// customSchemas are the structs that read their own JSON, with what they
+// accept.
+var customSchemas = map[reflect.Type]func(fields *openapi.Schema) *openapi.Schema{
+	// An entry of a bulk close is a ticket reference alone, or an object with
+	// the reference and that ticket's own evidence.
+	typeOf[models.BulkCloseTicket](): func(fields *openapi.Schema) *openapi.Schema {
+		return &openapi.Schema{OneOf: []*openapi.Schema{
+			{Type: "string", Description: "A ticket: its display id or its UUID."},
+			fields,
+		}}
+	},
+}
+
+// pathParams describes the path parameters by the name the router gives them.
+var pathParams = map[string]string{
+	"slug":        "The project's slug.",
+	"ticketID":    "A ticket of the project: its display id, such as HDN-12, or its UUID.",
+	"targetID":    "The ticket at the other end of the link: its display id or its UUID.",
+	"linkType":    "duplicates, supersedes or related.",
+	"criterionID": "The id of one of the ticket's acceptance criteria, such as ac-1.",
+	"specID":      "The spec's UUID.",
+	"subSlug":     "The sub-project's slug.",
+	"keyID":       "The key's UUID.",
+	"memoryID":    "The memory's UUID.",
+}
+
+// errorCodes are the values of error.code. A test reads the handlers and the
+// middleware and fails when one of them writes a code that is not here, or
+// when a code here is written nowhere.
+var errorCodes = []openapi.ErrorCode{
+	{Code: "BAD_REQUEST", Status: http.StatusBadRequest, Meaning: "The body, a field or a parameter cannot be used. The message names it and says what is expected."},
+	{Code: "UNAUTHORIZED", Status: http.StatusUnauthorized, Meaning: "No valid key where one is needed, or a credential in a header other than X-API-Key."},
+	{Code: "KEY_EXPIRED", Status: http.StatusUnauthorized, Meaning: "The key's expires_at has passed."},
+	{Code: "FORBIDDEN", Status: http.StatusForbidden, Meaning: "The key belongs to another project."},
+	{Code: middleware.OwnerKeyRequiredCode, Status: http.StatusForbidden, Meaning: "The action takes an owner key of the project."},
+	{Code: "NOT_FOUND", Status: http.StatusNotFound, Meaning: "No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket."},
+	{Code: "BLOCKED", Status: http.StatusBadRequest, Meaning: "The ticket cannot start: it has unfinished blockers. The message names them and their statuses."},
+	{Code: "CONFLICT", Status: http.StatusConflict, Meaning: "Another agent holds the ticket. The message names it."},
+	{Code: "DELETED", Status: http.StatusConflict, Meaning: "The record, or one the request names, was deleted and cannot be changed or used."},
+	{Code: "DUPLICATE_PROJECT_SLUG", Status: http.StatusConflict, Meaning: "Another project has this slug."},
+	{Code: "DUPLICATE_PROJECT_CODE", Status: http.StatusConflict, Meaning: "Another project has this code."},
+	{Code: "PROJECT_CODE_IN_USE", Status: http.StatusConflict, Meaning: "The project's tickets already use its code, so it cannot change."},
+	{Code: "DUPLICATE_KEY_NAME", Status: http.StatusConflict, Meaning: "The project already has a key of this name."},
+	{Code: "KEY_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has as many keys as it may hold."},
+	{Code: "LAST_KEY", Status: http.StatusConflict, Meaning: "The project's only key cannot be revoked."},
+	{Code: "INTERNAL_ERROR", Status: http.StatusInternalServerError, Meaning: "The server failed. The cause is in its log, not in the message."},
+}
+
+// Route is one route of the router under /api/v1.
+type Route struct {
+	Method string
+	// Pattern is the route as the router has it, without a trailing slash:
+	// /api/v1/projects/{slug}/tickets/{ticketID}.
+	Pattern string
+	// Handler names the handler method: TicketHandler.Create.
+	Handler string
+	// Access is who may call it, read off the middleware in front of it.
+	Access openapi.Access
+}
+
+// Key is the route's key in routeDocs.
+func (rt Route) Key() string { return rt.Method + " " + rt.Pattern }
+
+// Routes walks the router and returns every route under /api/v1, in a stable
+// order.
+func Routes(router chi.Routes) []Route {
+	var routes []Route
+	// chi.Walk fails only when the callback does.
+	_ = chi.Walk(router, func(method, pattern string, handler http.Handler, mws ...func(http.Handler) http.Handler) error {
+		if !strings.HasPrefix(pattern, apiPrefix+"/") {
+			return nil
+		}
+		routes = append(routes, Route{
+			Method:  method,
+			Pattern: strings.TrimSuffix(pattern, "/"),
+			Handler: handlerName(handler),
+			Access:  accessOf(method, pattern, mws),
+		})
+		return nil
+	})
+	sort.Slice(routes, func(i, j int) bool { return routes[i].Key() < routes[j].Key() })
+	return routes
+}
+
+// handlerName turns the runtime's name for a handler method, such as
+// ".../handlers.(*TicketHandler).Create-fm", into TicketHandler.Create.
+func handlerName(handler http.Handler) string {
+	value := reflect.ValueOf(handler)
+	if value.Kind() != reflect.Func {
+		return ""
+	}
+	fn := runtime.FuncForPC(value.Pointer())
+	if fn == nil {
+		return ""
+	}
+	name := fn.Name()
+	name = name[strings.LastIndexByte(name, '/')+1:]
+	_, name, _ = strings.Cut(name, ".")
+	name = strings.TrimSuffix(name, "-fm")
+	return strings.NewReplacer("(", "", ")", "", "*", "").Replace(name)
+}
+
+// accessOf says who may call a route. The rules are the router's own:
+//
+//   - a route behind middleware.RequireOwnerKey takes an owner key;
+//   - every other write takes a key or the web UI (RequireKeyOrBrowser and
+//     RequireAnyKeyOrBrowser let reads pass and guard the rest);
+//   - a read under a project is keyless unless REQUIRE_API_KEY is set
+//     (APIKeyAuth);
+//   - any other read is open.
+//
+// Only the owner guard can be recognised as a value: it is a plain function,
+// and the others are closures, which cannot be compared. So the last three
+// rules are restated here from the method and the path, and the auth matrix
+// test holds them to the server by sending requests to every route.
+func accessOf(method, pattern string, mws []func(http.Handler) http.Handler) openapi.Access {
+	ownerGuard := reflect.ValueOf(middleware.RequireOwnerKey).Pointer()
+	for _, mw := range mws {
+		if reflect.ValueOf(mw).Pointer() == ownerGuard {
+			return openapi.AccessOwner
+		}
+	}
+	switch {
+	case method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions:
+		return openapi.AccessWrite
+	case strings.HasPrefix(pattern, projectPath):
+		return openapi.AccessRead
+	}
+	return openapi.AccessPublic
+}
+
+// operationID names an operation after its handler: TicketHandler.Create is
+// ticketCreate.
+func operationID(handler string) string {
+	name := strings.ReplaceAll(strings.Replace(handler, "Handler.", "", 1), ".", "")
+	runes := []rune(name)
+	for i := 0; i < len(runes) && unicode.IsUpper(runes[i]); i++ {
+		// Lower a leading run of capitals, but keep the capital that starts
+		// the next word: APIKeyList is apiKeyList.
+		if i > 0 && i+1 < len(runes) && unicode.IsLower(runes[i+1]) {
+			break
+		}
+		runes[i] = unicode.ToLower(runes[i])
+	}
+	return string(runes)
+}
+
+// tagOf groups operations the way the paths do: by the collection under the
+// project, "project" for the project itself, and the first segment for
+// routes outside a project.
+func tagOf(pattern string) string {
+	if rest, ok := strings.CutPrefix(pattern, projectPath); ok {
+		if segment, _, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/"); segment != "" {
+			return segment
+		}
+		return "project"
+	}
+	segment, _, _ := strings.Cut(strings.TrimPrefix(pattern, apiPrefix+"/"), "/")
+	return segment
+}
+
+// errorStatuses are the error statuses a route answers with because of its
+// shape, plus the ones its entry adds. Every route can be refused for a
+// credential in the wrong header (401) and for a query parameter it does not
+// take (400, from handlers.StrictQuery). One under a project can be asked
+// with another project's key (403) or for a project that does not exist (404).
+func errorStatuses(rt Route, doc routeDoc) []int {
+	statuses := map[int]bool{http.StatusUnauthorized: true, http.StatusBadRequest: true}
+	if strings.Contains(rt.Pattern, "{") {
+		statuses[http.StatusNotFound] = true
+	}
+	if rt.Access != openapi.AccessPublic && strings.HasPrefix(rt.Pattern, projectPath) {
+		statuses[http.StatusForbidden] = true
+	}
+	for _, status := range doc.Errors {
+		statuses[status] = true
+	}
+	out := make([]int, 0, len(statuses))
+	for status := range statuses {
+		out = append(out, status)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// Document builds the OpenAPI document for a router. The second result lists
+// what is wrong with it: a route with no entry in routeDocs, an entry for a
+// route that does not exist, and anything the reflector could not represent.
+// The document is complete as far as the router goes either way: a route
+// with no entry is still in it, without schemas.
+func Document(router chi.Routes) (*openapi.Document, []string) {
+	var problems []string
+	var operations []openapi.Operation
+	served := map[string]bool{}
+
+	for _, rt := range Routes(router) {
+		served[rt.Key()] = true
+		doc, documented := routeDocs[rt.Key()]
+		if !documented {
+			problems = append(problems, fmt.Sprintf("%s is served and has no entry in routeDocs", rt.Key()))
+		}
+		status := doc.Status
+		if status == 0 {
+			status = http.StatusOK
+			if doc.Data == nil && len(doc.Media) == 0 && documented {
+				status = http.StatusNoContent
+			}
+		}
+		query, wrong := queryOf(rt.Key(), doc.Query)
+		if documented {
+			problems = append(problems, wrong...)
+		}
+		operations = append(operations, openapi.Operation{
+			Method:       rt.Method,
+			Path:         rt.Pattern,
+			ID:           operationID(rt.Handler),
+			Summary:      doc.Summary,
+			Description:  doc.Description,
+			Tag:          tagOf(rt.Pattern),
+			Access:       rt.Access,
+			Query:        query,
+			Headers:      doc.Headers,
+			Body:         doc.Body,
+			OptionalBody: doc.OptionalBody,
+			Success:      status,
+			AlsoSuccess:  doc.AlsoSuccess,
+			Data:         doc.Data,
+			Paginated:    doc.Page,
+			Media:        doc.Media,
+			Errors:       errorStatuses(rt, doc),
+		})
+	}
+	for key := range routeDocs {
+		if !served[key] {
+			problems = append(problems, fmt.Sprintf("routeDocs has an entry for %s, which the router does not serve", key))
+		}
+	}
+
+	build := version.Get()
+	document, reflector := openapi.Build(openapi.Config{
+		Title: "Hadron API",
+		Description: "Ticketing for human and AI coding agents. This document is generated from the server's router and its Go structs, so it describes the build that served it.\n\n" +
+			"Every JSON success is `{\"data\": ..., \"meta\": {...}}`; a list is `{\"data\": {\"items\": [...], \"pagination\": {...}}}`. " +
+			"Every error is `{\"error\": {\"code\", \"message\"}, \"meta\": {...}}`.\n\n" +
+			"Each operation says who may call it in `" + openapi.AccessExtension + "`: " +
+			"`public` (anyone), `read` (no key needed unless the server runs with REQUIRE_API_KEY=true), " +
+			"`write` (a key in X-API-Key, or the bundled web UI from the same origin) or `owner` (an owner key of the project).\n\n" +
+			"GET /api/v1/agent-api is the same API as a short Markdown reference with curl examples.",
+		Version:    build.Version,
+		Commit:     build.Commit,
+		Meta:       typeOf[models.ResponseMeta](),
+		Error:      typeOf[models.APIError](),
+		Pagination: typeOf[models.PaginationMeta](),
+		ErrorCodes: errorCodes,
+		PathParams: pathParams,
+		Custom:     customSchemas,
+	}, operations)
+
+	problems = append(problems, reflector.Problems...)
+	for _, name := range reflector.UnlistedStrings {
+		problems = append(problems, name+" is a named string type without EnumValues, so its values are not in the document")
+	}
+	sort.Strings(problems)
+	return document, problems
+}
+
+// documentJSON is what GET /api/v1/openapi.json serves.
+func documentJSON(router chi.Routes) ([]byte, error) {
+	document, _ := Document(router)
+	return json.Marshal(document)
+}

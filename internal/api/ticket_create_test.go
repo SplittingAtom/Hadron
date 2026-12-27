@@ -560,6 +560,28 @@ func TestAgentAPIShowsACompleteCreate(t *testing.T) {
 		}
 	}
 
+	// The example's fields are also exactly the properties of the create
+	// schema in the OpenAPI document, which is what a client reads.
+	schema := requestSchema(t, operation(t, http.MethodPost, "/api/v1/projects/{slug}/tickets"))
+	for name := range shown {
+		if schema.Properties[name] == nil {
+			t.Errorf("the example shows %s, which the OpenAPI create schema does not have", name)
+		}
+	}
+	for name := range schema.Properties {
+		if _, ok := shown[name]; !ok {
+			t.Errorf("the OpenAPI create schema has %s, which the example leaves out", name)
+		}
+	}
+	for _, name := range schema.Required {
+		if name != "title" && name != "description" {
+			t.Errorf("the reference says only title and description are required, and the schema requires %s", name)
+		}
+	}
+	if len(schema.Required) != 2 {
+		t.Errorf("the create schema requires %v, and the reference says title and description", schema.Required)
+	}
+
 	// The example names CAT-1 to CAT-4, a spec and a sub-project.
 	var spec, sub struct {
 		ID string `json:"id"`

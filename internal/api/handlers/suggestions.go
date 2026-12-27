@@ -65,15 +65,9 @@ func (h *SuggestionHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Enrich with project names
-	type suggestionWithProject struct {
-		models.Suggestion
-		ProjectName string `json:"project_name"`
-		ProjectSlug string `json:"project_slug"`
-	}
-
-	enriched := make([]suggestionWithProject, len(suggestions))
+	enriched := make([]models.SuggestionWithProject, len(suggestions))
 	for i, s := range suggestions {
-		enriched[i] = suggestionWithProject{Suggestion: s}
+		enriched[i] = models.SuggestionWithProject{Suggestion: s}
 		p, err := h.projectRepo.GetByID(r.Context(), s.ProjectID)
 		if err == nil {
 			enriched[i].ProjectName = p.Name
@@ -92,9 +86,7 @@ func (h *SuggestionHandler) UpdateStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var req struct {
-		Status models.SuggestionStatus `json:"status"`
-	}
+	var req models.UpdateSuggestionStatusRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
@@ -109,5 +101,5 @@ func (h *SuggestionHandler) UpdateStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]string{"status": string(req.Status)})
+	writeJSON(w, r, http.StatusOK, models.StatusResponse{Status: string(req.Status)})
 }

@@ -51,7 +51,7 @@ type APIKeyWithSecret struct {
 // Role defaults to agent; owner is accepted only from an owner key.
 // AgentID and ExpiresAt are optional.
 type CreateAPIKeyRequest struct {
-	Name      string     `json:"name"`
+	Name      string     `json:"name" openapi:"required"`
 	Role      string     `json:"role,omitempty"`
 	AgentID   string     `json:"agent_id,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`

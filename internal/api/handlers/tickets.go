@@ -570,7 +570,7 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 	}
 	// "status" is what the endpoint has always returned; "cost" is the
 	// ticket's total after this report.
-	writeJSON(w, r, http.StatusOK, map[string]any{"status": "ok", "cost": cost})
+	writeJSON(w, r, http.StatusOK, models.CostReportResponse{Status: "ok", Cost: cost})
 }
 
 func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) {
@@ -604,7 +604,7 @@ func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) 
 		writeInternal(w, r, err, "failed to record criterion")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, r, http.StatusOK, models.StatusResponse{Status: "ok"})
 }
 
 func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
@@ -636,7 +636,7 @@ func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, err, "failed to save notes")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, r, http.StatusOK, models.StatusResponse{Status: "ok"})
 }
 
 func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {

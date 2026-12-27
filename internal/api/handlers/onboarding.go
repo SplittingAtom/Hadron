@@ -1,6 +1,10 @@
 package handlers
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/splittingatom/hadron/internal/models"
+)
 
 // OnboardingHandler serves the project onboarding guide.
 type OnboardingHandler struct{}
@@ -177,6 +181,13 @@ reference is fetched only when needed:
 curl -s http://localhost:18881/api/v1/agent-api
 ` + "```" + `
 
+The exact fields of every request and response are in the OpenAPI document,
+which the server generates from its own code:
+
+` + "```" + `bash
+curl -s http://localhost:18881/api/v1/openapi.json
+` + "```" + `
+
 Add one line to your agent's prompt or ` + "`" + `CLAUDE.md` + "`" + `:
 
 ` + "```" + `markdown
@@ -314,6 +325,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | GET | /projects/{slug}/analytics/export | Export tickets as CSV |
 | GET | /onboarding | This document |
 | GET | /agent-api | Compact curl-first REST reference for agents |
+| GET | /openapi.json | OpenAPI 3.0 description of every endpoint, generated from the server's code |
 
 ## CLI Commands
 
@@ -360,10 +372,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 func (h *OnboardingHandler) Get(w http.ResponseWriter, r *http.Request) {
 	format := r.URL.Query().Get("format")
 	if format == "json" {
-		writeJSON(w, r, http.StatusOK, map[string]string{
-			"content": onboardingMarkdown,
-			"format":  "markdown",
-		})
+		writeJSON(w, r, http.StatusOK, models.MarkdownDocument{Content: onboardingMarkdown, Format: "markdown"})
 		return
 	}
 

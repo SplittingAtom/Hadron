@@ -1,6 +1,7 @@
 package models
 
 import (
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -144,8 +145,8 @@ type CreateTicketRequest struct {
 	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
 	SpecID             *uuid.UUID            `json:"spec_id,omitempty"`
 	ParentID           string                `json:"parent_ticket_id,omitempty"`
-	Title              string                `json:"title"`
-	Description        string                `json:"description"`
+	Title              string                `json:"title" openapi:"required"`
+	Description        string                `json:"description" openapi:"required"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	TicketType         TicketType            `json:"ticket_type"`
 	Priority           Priority              `json:"priority"`
@@ -157,7 +158,7 @@ type CreateTicketRequest struct {
 	// reached by a claim or a transition. The service refuses any other
 	// value and names those two, so the decoder's check of the whole enum
 	// is switched off.
-	Status         TicketStatus        `json:"status,omitempty" enum:"-"`
+	Status         TicketStatus        `json:"status,omitempty" enum:"-" doc:"backlog (when left out) or ready. Every later status is reached by a claim or a transition."`
 	Blocks         []string            `json:"blocks,omitempty"`
 	BlockedBy      []string            `json:"blocked_by,omitempty"`
 	Links          []LinkTicketRequest `json:"links,omitempty"`
@@ -166,13 +167,13 @@ type CreateTicketRequest struct {
 
 type UpdateTicketRequest struct {
 	// SubProjectID moves the ticket to another sub-project.
-	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty" expect:"the UUID of a sub-project, or null to take the ticket out of its sub-project"`
+	SubProjectID *uuid.UUID `json:"sub_project_id,omitempty" openapi:"nullable" expect:"the UUID of a sub-project, or null to take the ticket out of its sub-project" doc:"A sub-project to move the ticket to, or null to take it out of its sub-project."`
 	// DetachSubProject takes the ticket out of its sub-project. The handler
 	// sets it when the body carries "sub_project_id": null; leaving
 	// sub_project_id out changes nothing.
 	DetachSubProject bool `json:"-"`
 	// SpecID moves the ticket to another spec of the same project.
-	SpecID *uuid.UUID `json:"spec_id,omitempty" expect:"the UUID of a spec, or null to take the ticket out of its spec"`
+	SpecID *uuid.UUID `json:"spec_id,omitempty" openapi:"nullable" expect:"the UUID of a spec, or null to take the ticket out of its spec" doc:"A spec of this project to move the ticket to, or null to take it out of its spec."`
 	// DetachSpec takes the ticket out of its spec. The handler sets it when
 	// the body carries "spec_id": null; leaving spec_id out changes nothing.
 	DetachSpec         bool                  `json:"-"`
@@ -190,7 +191,7 @@ type UpdateTicketRequest struct {
 }
 
 type TransitionTicketRequest struct {
-	Status TicketStatus `json:"status"`
+	Status TicketStatus `json:"status" openapi:"required"`
 	// Reason says why. It is required to cancel a ticket.
 	Reason string `json:"reason,omitempty"`
 	// AgentID names who is making the change, as in a claim. When the move
@@ -202,7 +203,7 @@ type TransitionTicketRequest struct {
 // owner key may send it.
 type ReopenTicketRequest struct {
 	// Reason says why the ticket is open again. It is required and logged.
-	Reason string `json:"reason"`
+	Reason string `json:"reason" openapi:"required"`
 	// AgentID names who is reopening it; otherwise the owner key is named.
 	AgentID string `json:"agent_id,omitempty"`
 }
@@ -213,7 +214,7 @@ type ClaimTicketRequest struct {
 }
 
 type CompleteTicketRequest struct {
-	Summary        string `json:"summary"`
+	Summary        string `json:"summary" openapi:"required"`
 	Branch         string `json:"branch,omitempty"`
 	PullRequestURL string `json:"pr_url,omitempty"`
 	CommitSHA      string `json:"commit_sha,omitempty"`
@@ -334,12 +335,9 @@ const (
 	LinkTypeRelated    TicketLinkType = "related"
 )
 
+// Valid reports whether t is one of LinkTypes.
 func (t TicketLinkType) Valid() bool {
-	switch t {
-	case LinkTypeDuplicates, LinkTypeSupersedes, LinkTypeRelated:
-		return true
-	}
-	return false
+	return slices.Contains(LinkTypes, t)
 }
 
 // TicketLink describes a typed link from the perspective of the ticket it is
@@ -390,8 +388,8 @@ type DependencyRequest struct {
 
 // LinkTicketRequest creates a typed link. TicketID accepts a UUID or display ID.
 type LinkTicketRequest struct {
-	TicketID string         `json:"ticket_id"`
-	LinkType TicketLinkType `json:"link_type"`
+	TicketID string         `json:"ticket_id" openapi:"required"`
+	LinkType TicketLinkType `json:"link_type" openapi:"required"`
 }
 
 // TicketSearchResult is a ticket with a similarity score (0..1) from

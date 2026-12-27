@@ -59,9 +59,9 @@ func ValidProjectCode(code string) bool {
 
 // CreateProjectRequest is the input for creating a project.
 type CreateProjectRequest struct {
-	Name          string           `json:"name"`
-	Slug          string           `json:"slug"`
-	Code          string           `json:"code,omitempty"`
+	Name          string           `json:"name" openapi:"required"`
+	Slug          string           `json:"slug" openapi:"required"`
+	Code          string           `json:"code,omitempty" openapi:"required"`
 	Description   string           `json:"description,omitempty"`
 	Repository    string           `json:"repository,omitempty"`
 	DefaultBranch string           `json:"default_branch,omitempty"`

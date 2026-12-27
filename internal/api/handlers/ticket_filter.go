@@ -23,6 +23,18 @@ var deferredTicketFilters = [][2]string{
 	{"lane", "lanes and waves"},
 }
 
+// DeferredTicketFilter reports whether name is a ticket filter that is
+// accepted only to be refused with its own message. The OpenAPI document
+// leaves those out.
+func DeferredTicketFilter(name string) bool {
+	for _, deferred := range deferredTicketFilters {
+		if deferred[0] == name {
+			return true
+		}
+	}
+	return false
+}
+
 const maxTicketQuery = 500
 
 // ticketFilterParams are the query parameters parseTicketFilter reads. A name
@@ -35,6 +47,17 @@ var ticketFilterParams = params(
 	"sort", "order",
 	"stage", "wave", "lane",
 )
+
+// ticketSortColumns lists the columns GET /tickets can sort by, in
+// alphabetical order.
+func ticketSortColumns() []string {
+	columns := make([]string, 0, len(models.TicketSortColumns))
+	for c := range models.TicketSortColumns {
+		columns = append(columns, c)
+	}
+	sort.Strings(columns)
+	return columns
+}
 
 // parseTicketFilter reads the ticket filters and the sort from the query
 // string. GET /tickets, /tickets/count and /tickets/summary share it. An error
@@ -97,12 +120,7 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 
 	filter.Sort = q.Get("sort")
 	if _, ok := models.TicketSortColumns[filter.Sort]; filter.Sort != "" && !ok {
-		columns := make([]string, 0, len(models.TicketSortColumns))
-		for c := range models.TicketSortColumns {
-			columns = append(columns, c)
-		}
-		sort.Strings(columns)
-		return filter, fmt.Errorf("sort: expected one of %s, got %q", strings.Join(columns, ", "), filter.Sort)
+		return filter, fmt.Errorf("sort: expected one of %s, got %q", strings.Join(ticketSortColumns(), ", "), filter.Sort)
 	}
 	filter.Order = q.Get("order")
 	if filter.Order != "" && filter.Order != "asc" && filter.Order != "desc" {

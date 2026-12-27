@@ -86,8 +86,9 @@ func TestAuthMatrix(t *testing.T) {
 			t.Fatalf("route walk found no %q routes; groups: %v", want, groups)
 		}
 	}
-	// The ticket count and summary are static paths beside /tickets/{ticketID}.
-	for _, want := range []string{"/tickets/count", "/tickets/summary"} {
+	// The ticket count and summary are static paths beside /tickets/{ticketID},
+	// and the OpenAPI document is a keyless read like the other references.
+	for _, want := range []string{"/tickets/count", "/tickets/summary", "/api/v1/openapi.json"} {
 		found := false
 		for _, rt := range routes {
 			found = found || (rt.method == http.MethodGet && strings.HasSuffix(rt.path, want))
