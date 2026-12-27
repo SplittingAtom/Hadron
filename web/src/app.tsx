@@ -10,6 +10,7 @@ import { TicketDetailPage } from "@/pages/ticket-detail";
 import { ActivityPage } from "@/pages/activity";
 import { AgentActivityPage } from "@/pages/agent-activity";
 import { AnalyticsPage } from "@/pages/analytics";
+import { DecisionsPage } from "@/pages/decisions";
 import { OnboardingPage } from "@/pages/onboarding";
 import { SuggestionsPage } from "@/pages/suggestions";
 import { DocsLayout } from "@/pages/docs/docs-layout";
@@ -39,6 +40,7 @@ export function App() {
           <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="decisions" element={<DecisionsPage />} />
         </Route>
       </Routes>
     </div>

@@ -216,6 +216,8 @@ type NewTicketRelations struct {
 	Blocks    []uuid.UUID // tickets the new one blocks
 	BlockedBy []uuid.UUID // tickets that block the new one
 	Links     []NewTicketLink
+	// Wave, when set, is the wave the new ticket is placed in.
+	Wave *NewTicketWave
 }
 
 // Create writes a new ticket with its dependencies, its links and their log
@@ -304,6 +306,9 @@ func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.
 			); err != nil {
 				return err
 			}
+		}
+		if rel.Wave != nil {
+			return placeNewTicketTx(ctx, tx, t, rel.Wave)
 		}
 		return nil
 	})
@@ -421,6 +426,27 @@ func ticketWhere(projectID uuid.UUID, filter models.TicketFilter) (string, []any
 	// The stage is not a column: it is derived per ticket, here in SQL.
 	in(ticketStageSQL, toStrings(filter.Stage))
 
+	// A ticket is in a lane when any of the lane's waves holds it, and in a
+	// wave when that wave holds it, whatever the wave's status.
+	const inWave = `EXISTS (SELECT 1 FROM wave_tickets wt
+		JOIN waves w ON w.id = wt.wave_id JOIN lanes l ON l.id = w.lane_id JOIN projects p ON p.id = l.project_id
+		WHERE wt.ticket_id = tickets.id AND l.project_id = $1 AND %s)`
+	if ref := filter.Lane; ref != nil {
+		if ref.ID != nil {
+			where = append(where, fmt.Sprintf(inWave, "l.id = "+arg(*ref.ID)))
+		} else {
+			where = append(where, fmt.Sprintf(inWave, fmt.Sprintf("p.code = %s AND l.number = %s", arg(ref.Code), arg(ref.Number))))
+		}
+	}
+	if ref := filter.Wave; ref != nil {
+		if ref.ID != nil {
+			where = append(where, fmt.Sprintf(inWave, "w.id = "+arg(*ref.ID)))
+		} else {
+			where = append(where, fmt.Sprintf(inWave, fmt.Sprintf("p.code = %s AND l.number = %s AND w.seq = %s",
+				arg(ref.Code), arg(ref.LaneNumber), arg(ref.Seq))))
+		}
+	}
+
 	return strings.Join(where, " AND "), args
 }
 
@@ -440,8 +466,9 @@ func (r *TicketRepo) Count(ctx context.Context, projectID uuid.UUID, filter mode
 	return total, err
 }
 
-// Summary counts the tickets the filter selects by status and by label, in
-// one statement so both groupings describe the same set of tickets.
+// Summary counts the tickets the filter selects by status, by label, by lane
+// and by wave, in one statement so every grouping describes the same set of
+// tickets.
 func (r *TicketRepo) Summary(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (*models.TicketSummary, error) {
 	whereClause, args := ticketWhere(projectID, filter)
 	// A ticket created without labels can hold a JSON null rather than an
@@ -453,7 +480,17 @@ func (r *TicketRepo) Summary(ctx context.Context, projectID uuid.UUID, filter mo
 		SELECT 'label', label, COUNT(DISTINCT id)
 		  FROM selected,
 		       jsonb_array_elements_text(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END) AS label
-		 GROUP BY label`, args...)
+		 GROUP BY label
+		UNION ALL
+		SELECT 'wave', COALESCE(p.code, '') || '-L' || l.number || '-W' || w.seq, COUNT(*)
+		  FROM selected s JOIN wave_tickets wt ON wt.ticket_id = s.id
+		  JOIN waves w ON w.id = wt.wave_id JOIN lanes l ON l.id = w.lane_id JOIN projects p ON p.id = l.project_id
+		 GROUP BY p.code, l.number, w.seq
+		UNION ALL
+		SELECT 'lane', COALESCE(p.code, '') || '-L' || l.number, COUNT(DISTINCT s.id)
+		  FROM selected s JOIN wave_tickets wt ON wt.ticket_id = s.id
+		  JOIN waves w ON w.id = wt.wave_id JOIN lanes l ON l.id = w.lane_id JOIN projects p ON p.id = l.project_id
+		 GROUP BY p.code, l.number`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -462,6 +499,8 @@ func (r *TicketRepo) Summary(ctx context.Context, projectID uuid.UUID, filter mo
 	summary := &models.TicketSummary{
 		ByStatus: map[models.TicketStatus]int{},
 		ByLabel:  map[string]int{},
+		ByLane:   map[string]int{},
+		ByWave:   map[string]int{},
 	}
 	for _, status := range models.TicketStatuses {
 		summary.ByStatus[status] = 0
@@ -472,11 +511,16 @@ func (r *TicketRepo) Summary(ctx context.Context, projectID uuid.UUID, filter mo
 		if err := rows.Scan(&group, &key, &count); err != nil {
 			return nil, err
 		}
-		if group == "status" {
+		switch group {
+		case "status":
 			summary.ByStatus[models.TicketStatus(key)] = count
 			summary.Total += count
-		} else {
+		case "label":
 			summary.ByLabel[key] = count
+		case "lane":
+			summary.ByLane[key] = count
+		case "wave":
+			summary.ByWave[key] = count
 		}
 	}
 	return summary, rows.Err()
@@ -858,6 +902,25 @@ const noOpenBlockersClause = `NOT EXISTS (
 		WHERE d.blocked_id = tickets.id AND ` + openBlocker + `
 	)`
 
+// activeWaveJoin gives each ticket its place in the active wave that holds
+// it: the lane's number, the wave's seq and the ticket's position. A ticket
+// is in at most one wave that is not closed, so there is at most one row; a
+// ticket in no active wave gets nulls.
+const activeWaveJoin = `LEFT JOIN LATERAL (
+		SELECT l.number AS lane_number, w.seq AS wave_seq, wt.position AS wave_position
+		  FROM wave_tickets wt JOIN waves w ON w.id = wt.wave_id JOIN lanes l ON l.id = w.lane_id
+		 WHERE wt.ticket_id = tickets.id AND w.status = 'active'
+		 LIMIT 1
+	) active_wave ON TRUE`
+
+// readyOrder is the order ready tickets are offered in (R4): the tickets of
+// an active wave first, by their position in it, then by priority, then by
+// age. A project without lanes has no active wave, and its order is priority
+// and age, as it was before lanes.
+const readyOrder = `active_wave.lane_number NULLS LAST, active_wave.wave_seq, active_wave.wave_position,
+		CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END,
+		created_at ASC`
+
 func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, ticketType *models.TicketType, priority *models.Priority) (*models.Ticket, error) {
 	where := []string{"project_id = $1", "deleted_at IS NULL", "status = 'ready'", noOpenBlockersClause}
 	args := []any{projectID}
@@ -875,9 +938,8 @@ func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, tick
 	}
 
 	whereClause := strings.Join(where, " AND ")
-	query := fmt.Sprintf(`SELECT %s FROM tickets WHERE %s
-		ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END,
-		created_at ASC LIMIT 1`, ticketColumns, whereClause)
+	query := fmt.Sprintf(`SELECT %s FROM tickets %s WHERE %s ORDER BY %s LIMIT 1`,
+		ticketColumns, activeWaveJoin, whereClause, readyOrder)
 
 	row := r.pool.QueryRow(ctx, query, args...)
 	t, err := scanTicket(row)

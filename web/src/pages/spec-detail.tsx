@@ -11,6 +11,7 @@ import { TypeBadge } from "@/components/shared/type-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { Markdown } from "@/components/shared/markdown";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
+import { TargetDecisions } from "@/components/shared/decisions";
 import { Save, ArrowRight } from "lucide-react";
 import type { SpecStatus } from "@/lib/types";
 
@@ -230,6 +231,8 @@ export function SpecDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      <TargetDecisions slug={slug!} specId={spec.id} readOnly={deleted} />
 
       <Separator />
 

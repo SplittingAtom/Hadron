@@ -328,12 +328,13 @@ func TestCreateTicketIsAllOrNothing(t *testing.T) {
 		{"a spec that does not exist",
 			map[string]any{"spec_id": unknown},
 			http.StatusBadRequest, ""},
-		// Waves arrive with a later phase; placing a ticket in one is refused
-		// by name until then.
-		{"a wave", map[string]any{"wave": "L1-W1"}, http.StatusBadRequest, "wave: placing a ticket in a wave is not available yet"},
-		{"a wave id", map[string]any{"wave_id": unknown}, http.StatusBadRequest, "wave_id: placing a ticket in a wave is not available yet"},
-		{"a wave position", map[string]any{"wave_position": 2}, http.StatusBadRequest, "wave_position: placing a ticket in a wave is not available yet"},
-		{"a lane", map[string]any{"lane_id": unknown}, http.StatusBadRequest, "lane_id: placing a ticket in a wave is not available yet"},
+		// A wave that cannot take the ticket, and the names the wave does not
+		// go by. TestCreateTicketInAWave covers the placement itself.
+		{"a wave that is not one", map[string]any{"wave": "L1-W1"}, http.StatusBadRequest, "wave: no wave L1-W1 in this project"},
+		{"a wave that does not exist", map[string]any{"wave": unknown}, http.StatusBadRequest, "wave: no wave " + unknown},
+		{"a wave id", map[string]any{"wave_id": unknown}, http.StatusBadRequest, "wave_id: a new ticket is placed in a wave with wave"},
+		{"a wave position without a wave", map[string]any{"wave_position": 2}, http.StatusBadRequest, "wave_position: a position needs the wave it is in"},
+		{"a lane", map[string]any{"lane_id": unknown}, http.StatusBadRequest, "lane_id: a new ticket is placed in a wave with wave"},
 	}
 
 	before := c.written(t)
@@ -582,7 +583,15 @@ func TestAgentAPIShowsACompleteCreate(t *testing.T) {
 		t.Errorf("the create schema requires %v, and the reference says title and description", schema.Required)
 	}
 
-	// The example names CAT-1 to CAT-4, a spec and a sub-project.
+	// The example names CAT-1 to CAT-4, a spec, a sub-project and the first
+	// wave of the first lane.
+	var lane struct {
+		DisplayID string `json:"display_id"`
+	}
+	c.ts.do(http.MethodPost, root+"/lanes", c.project.APIKey, map[string]any{"name": "Named in the example"}).
+		expectStatus(t, http.StatusCreated).decodeData(t, &lane)
+	c.ts.do(http.MethodPost, root+"/lanes/"+lane.DisplayID+"/waves", c.project.APIKey, map[string]any{}).
+		expectStatus(t, http.StatusCreated)
 	var spec, sub struct {
 		ID string `json:"id"`
 	}
@@ -608,5 +617,16 @@ func TestAgentAPIShowsACompleteCreate(t *testing.T) {
 		!contains(got.Blocks, named[2].ID) || !got.hasLink("related", "out", named[3].ID) ||
 		len(got.Labels) != 2 || len(got.Criteria) != 2 {
 		t.Errorf("the example created %+v, want what it describes", got)
+	}
+	var placed struct {
+		Waves []struct {
+			Tickets []struct {
+				TicketID string `json:"ticket_id"`
+			} `json:"tickets"`
+		} `json:"waves"`
+	}
+	c.ts.do(http.MethodGet, root+"/lanes/"+lane.DisplayID, "", nil).expectStatus(t, http.StatusOK).decodeData(t, &placed)
+	if len(placed.Waves) != 1 || len(placed.Waves[0].Tickets) != 1 || placed.Waves[0].Tickets[0].TicketID != got.ID {
+		t.Errorf("the example's ticket is not in the wave it names: %+v", placed)
 	}
 }

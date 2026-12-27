@@ -343,3 +343,101 @@ func TestStageIsDocumented(t *testing.T) {
 		t.Error("the agent API reference still says the stage filter is not available")
 	}
 }
+
+// TestStageCombinesWithLaneAndWave: stage, lane and wave are all conditions
+// on the same ticket, so together they select the tickets that meet all
+// three, on the list, the count and the summary. The wave's ticket entries
+// are references (id, title, status, position) and carry no stage.
+func TestStageCombinesWithLaneAndWave(t *testing.T) {
+	e := newEvents(t)
+	f := laneFixtureFor(t, e.ts, e.project)
+	lane := f.lane(t, "A lane")
+	other := f.lane(t, "Another lane")
+	first := f.wave(t, lane.DisplayID, "First")
+	second := f.wave(t, lane.DisplayID, "Second")
+	elsewhere := f.wave(t, other.DisplayID, "Elsewhere")
+
+	pr := 0
+	inCI := func(title string) string {
+		id := e.ts.newTicket(e.project, title)
+		pr++
+		e.stored(t, id, "pr_opened", map[string]any{"pr_number": pr, "pr_url": "https://example.com/pulls/1"})
+		return id
+	}
+	firstCI := inCI("In CI, first wave")
+	firstMerged := e.ts.newTicket(e.project, "Merged, first wave")
+	e.stored(t, firstMerged, "merged", map[string]any{"pr_number": 90, "commit_sha": "abc1234"})
+	firstIdle := e.ts.newTicket(e.project, "No stage, first wave")
+	secondCI := inCI("In CI, second wave")
+	otherCI := inCI("In CI, another lane")
+	looseCI := inCI("In CI, no wave")
+
+	f.setTickets(t, first.DisplayID, "plan", firstCI, firstMerged, firstIdle)
+	f.setTickets(t, second.DisplayID, "plan", secondCI)
+	f.setTickets(t, elsewhere.DisplayID, "plan", otherCI)
+
+	sorted := func(ids ...string) []string { sort.Strings(ids); return ids }
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"stage=in_ci", sorted(firstCI, secondCI, otherCI, looseCI)},
+		{"stage=in_ci&lane=" + lane.DisplayID, sorted(firstCI, secondCI)},
+		{"stage=in_ci&wave=" + first.DisplayID, sorted(firstCI)},
+		{"stage=in_ci&lane=" + lane.DisplayID + "&wave=" + first.DisplayID, sorted(firstCI)},
+		{"stage=in_ci,merged&lane=" + lane.ID + "&wave=" + first.ID, sorted(firstCI, firstMerged)},
+		{"stage=merged&lane=" + lane.DisplayID + "&wave=" + second.DisplayID, nil},
+		// A wave of another lane than the one asked for holds none of its tickets.
+		{"stage=in_ci&lane=" + other.DisplayID + "&wave=" + first.DisplayID, nil},
+		{"lane=" + lane.DisplayID + "&wave=" + first.DisplayID, sorted(firstCI, firstMerged, firstIdle)},
+	} {
+		if got := e.idsIn(t, tc.query); strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("GET /tickets?%s = %v, want %v", tc.query, got, tc.want)
+		}
+		var count struct {
+			Count int `json:"count"`
+		}
+		e.ts.do(http.MethodGet, e.base+"/count?"+tc.query, e.project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &count)
+		var summary struct {
+			Total  int            `json:"total"`
+			ByWave map[string]int `json:"by_wave"`
+		}
+		e.ts.do(http.MethodGet, e.base+"/summary?"+tc.query, e.project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &summary)
+		if count.Count != len(tc.want) || summary.Total != len(tc.want) {
+			t.Errorf("?%s: count = %d, summary total = %d, want %d", tc.query, count.Count, summary.Total, len(tc.want))
+		}
+	}
+
+	// The summary of one stage counts by wave only the tickets in that stage.
+	var summary struct {
+		ByLane map[string]int `json:"by_lane"`
+		ByWave map[string]int `json:"by_wave"`
+	}
+	e.ts.do(http.MethodGet, e.base+"/summary?stage=in_ci", e.project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &summary)
+	if summary.ByLane[lane.DisplayID] != 2 || summary.ByLane[other.DisplayID] != 1 ||
+		summary.ByWave[first.DisplayID] != 1 || summary.ByWave[second.DisplayID] != 1 {
+		t.Errorf("summary of stage in_ci: by_lane %v, by_wave %v", summary.ByLane, summary.ByWave)
+	}
+
+	// A lane's wave lists its tickets in rank order as before, and its
+	// entries are references without a stage.
+	var detail struct {
+		Waves []struct {
+			DisplayID string           `json:"display_id"`
+			Tickets   []map[string]any `json:"tickets"`
+		} `json:"waves"`
+	}
+	f.do(http.MethodGet, "/lanes/"+lane.DisplayID, nil).expectStatus(t, http.StatusOK).decodeData(t, &detail)
+	if len(detail.Waves) != 2 || len(detail.Waves[0].Tickets) != 3 {
+		t.Fatalf("lane detail = %+v", detail)
+	}
+	for i, want := range []string{firstCI, firstMerged, firstIdle} {
+		entry := detail.Waves[0].Tickets[i]
+		if entry["ticket_id"] != want || entry["position"] != float64(i+1) {
+			t.Errorf("wave entry %d = %v, want ticket %s at position %d", i, entry, want, i+1)
+		}
+		if _, has := entry["stage"]; has {
+			t.Errorf("a wave's ticket entry carries a stage: %v", entry)
+		}
+	}
+}

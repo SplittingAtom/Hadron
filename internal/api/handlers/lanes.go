@@ -1,0 +1,302 @@
+package handlers
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/splittingatom/hadron/internal/api/middleware"
+	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/service"
+)
+
+// LaneHandler serves the lane endpoints. A lane is named in a path by its
+// UUID or its display id (HDN-L3).
+//
+// Every handler that takes a body reads it before it looks the lane up, so a
+// body that cannot be accepted is 400 whether or not the lane exists.
+type LaneHandler struct {
+	svc *service.LaneService
+}
+
+func NewLaneHandler(svc *service.LaneService) *LaneHandler {
+	return &LaneHandler{svc: svc}
+}
+
+// writeLaneError answers for an error of the lane service: 404 for a lane,
+// wave or record that does not exist, 409 for a deleted ticket, and 400 with
+// the service's reason otherwise.
+func writeLaneError(w http.ResponseWriter, r *http.Request, err error, missing string) {
+	if writeDeleted(w, r, err) {
+		return
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", missing)
+		return
+	}
+	writeRefusal(w, r, err)
+}
+
+// lane finds the lane the path names. It answers 404 and returns nil when
+// the project has no such lane.
+func (h *LaneHandler) lane(w http.ResponseWriter, r *http.Request, project *models.Project) *models.Lane {
+	lane, err := h.svc.ResolveLane(r.Context(), project.ID, chi.URLParam(r, "laneID"))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "lane not found: expected a lane's display id, such as HDN-L3, or its UUID")
+			return nil
+		}
+		writeInternal(w, r, err, "failed to get the lane")
+		return nil
+	}
+	return lane
+}
+
+// Create makes a planned lane.
+func (h *LaneHandler) Create(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	var req models.CreateLaneRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	lane, err := h.svc.CreateLane(r.Context(), project.ID, req)
+	if err != nil {
+		writeLaneError(w, r, err, "lane not found")
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, lane)
+}
+
+// List returns the project's lanes in number order, without their waves.
+func (h *LaneHandler) List(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	statuses, err := enumList(r.URL.Query(), "status", models.LaneStatuses)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+	params := parsePagination(r)
+	lanes, total, err := h.svc.ListLanes(r.Context(), project.ID, statuses, params)
+	if err != nil {
+		writeInternal(w, r, err, "failed to list lanes")
+		return
+	}
+	writePaginated(w, r, lanes, total, params)
+}
+
+// Get returns a lane with its waves, each with its tickets in rank order.
+func (h *LaneHandler) Get(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	lane := h.lane(w, r, project)
+	if lane == nil {
+		return
+	}
+	detail, err := h.svc.LaneDetail(r.Context(), lane)
+	if err != nil {
+		writeInternal(w, r, err, "failed to get the lane's waves")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, detail)
+}
+
+// Update changes a lane's name, goal, spec, agent cap or coordinator.
+func (h *LaneHandler) Update(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	// "spec_id": null takes the lane out of its spec; leaving spec_id out
+	// leaves the spec alone. The decoded request cannot tell the two apart,
+	// so the fields the body carried are read as well.
+	var req models.UpdateLaneRequest
+	sent, ok := decodeBodyFields(w, r, &req, map[string]string{
+		"status": "status cannot be changed via PATCH; use POST /lanes/{id}/transition instead",
+		"next":   "next cannot be changed via PATCH; use POST /lanes/{id}/next instead, which keeps its history",
+	})
+	if !ok {
+		return
+	}
+	if raw, carried := sent["spec_id"]; carried && string(raw) == "null" {
+		req.DetachSpec = true
+	}
+
+	lane := h.lane(w, r, project)
+	if lane == nil {
+		return
+	}
+	updated, err := h.svc.UpdateLane(r.Context(), lane, req)
+	if err != nil {
+		writeLaneError(w, r, err, "lane not found")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, updated)
+}
+
+// Transition moves a lane to another status.
+func (h *LaneHandler) Transition(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	var req models.TransitionLaneRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Status == "" {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "status: "+models.EnumMessage(req.Status, ""))
+		return
+	}
+
+	lane := h.lane(w, r, project)
+	if lane == nil {
+		return
+	}
+	moved, err := h.svc.TransitionLane(r.Context(), lane, req, requestActor(r, req.AgentID))
+	if err != nil {
+		writeLaneError(w, r, err, "lane not found")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, moved)
+}
+
+// SetNext replaces what the lane's coordinator will do next.
+func (h *LaneHandler) SetNext(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	var req models.SetLaneNextRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	lane := h.lane(w, r, project)
+	if lane == nil {
+		return
+	}
+	updated, err := h.svc.SetNext(r.Context(), lane, req, requestActor(r, req.AgentID))
+	if err != nil {
+		writeLaneError(w, r, err, "lane not found")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, updated)
+}
+
+// Heartbeat says the lane's coordinator is alive. It takes no body.
+func (h *LaneHandler) Heartbeat(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	lane := h.lane(w, r, project)
+	if lane == nil {
+		return
+	}
+	touched, err := h.svc.Heartbeat(r.Context(), lane)
+	if err != nil {
+		writeLaneError(w, r, err, "lane not found")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, touched)
+}
+
+// AppendLog writes a note, a plan change or a decision to the lane's log.
+func (h *LaneHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	var req models.AppendLaneLogRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	lane := h.lane(w, r, project)
+	if lane == nil {
+		return
+	}
+	entry, err := h.svc.AppendLog(r.Context(), lane, req, requestActor(r, req.AgentID))
+	if err != nil {
+		writeLaneError(w, r, err, "lane not found")
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, entry)
+}
+
+// GetLog returns the lane's log, newest first.
+func (h *LaneHandler) GetLog(w http.ResponseWriter, r *http.Request) {
+	project := middleware.GetProject(r.Context())
+	if project == nil {
+		writeError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "no project context")
+		return
+	}
+
+	kinds, err := enumList(r.URL.Query(), "kind", models.LaneLogKinds)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	lane := h.lane(w, r, project)
+	if lane == nil {
+		return
+	}
+	params := parsePagination(r)
+	entries, total, err := h.svc.ListLog(r.Context(), lane, kinds, params)
+	if err != nil {
+		writeInternal(w, r, err, "failed to get the lane's log")
+		return
+	}
+	if entries == nil {
+		entries = []models.LaneLogEntry{}
+	}
+	writePaginated(w, r, entries, total, params)
+}
+
+// laneFilters reads the lane and wave filters of the ticket queries: a lane
+// or a wave by display id or UUID. A value that is neither is refused; one
+// that names no lane or wave of the project selects nothing.
+func laneFilters(lane, wave string, filter *models.TicketFilter) error {
+	if lane != "" {
+		ref, ok := models.ParseLaneRef(lane)
+		if !ok {
+			return fmt.Errorf("lane: expected a lane's display id (HDN-L3) or UUID, got %q", lane)
+		}
+		filter.Lane = &ref
+	}
+	if wave != "" {
+		ref, ok := models.ParseWaveRef(wave)
+		if !ok {
+			return fmt.Errorf("wave: expected a wave's display id (HDN-L3-W2) or UUID, got %q", wave)
+		}
+		filter.Wave = &ref
+	}
+	return nil
+}

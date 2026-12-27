@@ -27,7 +27,6 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `POST /tickets/{id}/complete` on a ticket already `in_review` updates its evidence.
 - **Ticket list filters and sorting** (HDN-65): `label`, `q`, `created_after`,
   `created_before`, `closed_after`, `closed_before`, `updated_after`, `sort` and `order`.
-  `wave` and `lane` are refused as not available yet.
 - **`GET /tickets/count` and `GET /tickets/summary`** (HDN-66) take the list's filters and
   return a count, or `total`, `by_status` and `by_label`, in one call.
 - **`POST /tickets` sets up a whole ticket in one call** (HDN-64): `status` (`backlog` or
@@ -50,6 +49,33 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `decided_by` are kept apart. Records are never edited or deleted: a second answer is 409
   `DECISION_ANSWERED` unless it says `"supersede": true`, which writes a new record and keeps
   the old one. Project export and import carry decisions.
+- **Lanes and waves** (HDN-12, requirements D1, D4, D7, R4). A lane is a planned stretch of
+  work made of waves; a wave is a batch of tickets in rank order. `POST`, `GET /lanes`;
+  `GET`, `PATCH /lanes/{id}`; `POST /lanes/{id}/transition`, `/next`, `/heartbeat`, `/log`,
+  `/waves`; `GET /lanes/{id}/log`; `PATCH /waves/{id}`; `POST /waves/{id}/transition`;
+  `PUT /waves/{id}/tickets`. A lane or a wave is named by its UUID or its display id
+  (`HDN-L3`, `HDN-L3-W2`). A transition the status flow does not allow is 400 and names the
+  statuses that are allowed. `PUT /waves/{id}/tickets` replaces a wave's tickets and order,
+  needs a `reason`, and writes a `plan_change` entry to the lane log listing what was added,
+  removed and moved; a ticket in another open wave moves, and is never in two.
+  `POST /lanes/{id}/next` keeps its history in the lane log. Every write on a lane or its
+  waves sets `last_heartbeat_at`. Any key, and the web UI, may call these.
+- **Wave order in `next` and the ready queue** (HDN-12, R4). `GET /tickets/next` and the
+  ready list in `ignite` offer the tickets of an active wave first, in the wave's order, then
+  the rest by priority and age. A project without lanes is offered tickets by priority and
+  age, as before.
+- **`wave` and `lane` on the ticket queries, and `wave` on `POST /tickets`** (HDN-12).
+  `GET /tickets`, `/tickets/count` and `/tickets/summary` take `?lane=` and `?wave=`, by
+  display id or UUID; the summary gains `by_lane` and `by_wave`, keyed by display id and
+  empty for a project without lanes. `POST /tickets` takes `wave` and `wave_position` and
+  places the new ticket in the same transaction. These were refused as not available yet.
+- **Decisions in the web UI** (HDN-78, requirement R7). A project has a **Decisions** tab: every
+  open question, the one that has waited longest first, with a count on the tab, and a
+  searchable list of the decisions made. A ticket's page and a spec's page have a Decisions
+  section with the decisions about them and their history; a ticket's page also lists the
+  decisions about its spec. A question is answered in the page with one of its options or
+  other text, a note and who decided, which is always asked for; an answer can be replaced,
+  which keeps the old record; and a question can be asked from a ticket's or a spec's page.
 - **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
   `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
   drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.

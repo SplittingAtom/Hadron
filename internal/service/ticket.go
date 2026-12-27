@@ -17,6 +17,31 @@ type TicketService struct {
 	repo        *repository.TicketRepo
 	projectRepo *repository.ProjectRepo
 	logRepo     *repository.ExecutionLogRepo
+	// waves places a new ticket in a wave; see PlaceInWaves.
+	waves WavePlacer
+}
+
+// WavePlacer checks the wave a ticket being created asks for and returns what
+// the create writes for it. LaneService is one.
+type WavePlacer interface {
+	NewTicketPlacement(ctx context.Context, projectID uuid.UUID, wave string, position *int) (*repository.NewTicketWave, error)
+}
+
+// PlaceInWaves gives the service what it needs to honour `wave` on a create.
+func (s *TicketService) PlaceInWaves(waves WavePlacer) { s.waves = waves }
+
+// wavePlacement reads the wave placement of a create request.
+func (s *TicketService) wavePlacement(ctx context.Context, projectID uuid.UUID, req models.CreateTicketRequest) (*repository.NewTicketWave, error) {
+	if strings.TrimSpace(req.Wave) == "" {
+		if req.WavePosition != nil {
+			return nil, &InvalidFieldError{Field: "wave_position", Message: "a position needs the wave it is in: send wave as well"}
+		}
+		return nil, nil
+	}
+	if s.waves == nil {
+		return nil, &InvalidFieldError{Field: "wave", Message: "this server does not place tickets in waves"}
+	}
+	return s.waves.NewTicketPlacement(ctx, projectID, req.Wave, req.WavePosition)
 }
 
 func NewTicketService(repo *repository.TicketRepo, projectRepo *repository.ProjectRepo, logRepo *repository.ExecutionLogRepo) *TicketService {
@@ -85,6 +110,9 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 	if err != nil {
 		return nil, false, err
 	}
+	if rel.Wave, err = s.wavePlacement(ctx, projectID, req); err != nil {
+		return nil, false, err
+	}
 
 	t := &models.Ticket{
 		SubProjectID:       req.SubProjectID,
@@ -118,6 +146,10 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 				return nil, false, deletedTicket(existing)
 			}
 			return existing, false, nil
+		}
+		// The wave was closed between the check and the write.
+		if errors.Is(err, repository.ErrWaveClosed) {
+			return nil, false, &InvalidFieldError{Field: "wave", Message: "the wave was closed or cancelled while this request was being handled, and takes no new ticket"}
 		}
 		return nil, false, err
 	}

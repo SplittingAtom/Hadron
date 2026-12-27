@@ -73,12 +73,12 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 		}
 	}
 
-	// Ready, unblocked, by priority.
+	// Ready and unblocked: an active wave's tickets first, then by priority.
 	ready, readyTotal, err := s.ticketRepo.ListReadyUnblocked(ctx, project.ID, igniteListLimit)
 	if err != nil {
 		return "", fmt.Errorf("list ready: %w", err)
 	}
-	b.WriteString("\n## Ready now (unblocked, by priority)\n")
+	b.WriteString("\n## Ready now (unblocked; active wave first, then by priority)\n")
 	if len(ready) == 0 {
 		b.WriteString("Nothing is ready. Check the backlog or ask a human to promote tickets.\n")
 	}
