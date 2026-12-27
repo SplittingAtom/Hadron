@@ -301,11 +301,14 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/waves/CAT-L1-W1/transition" -d '{"status": "merged", "reason": "Pull requests 41 and 42 are on main", "agent_id": "coord-1"}'
 
-# Deployed, when the project deploys its waves: an event for each ticket, then the wave.
+# Deployed, when the project deploys its waves: a deploy record, started when
+# the deploy begins and finished with its result.
+DEPLOY=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W1/deploys" \
+  -d '{"environment": "production", "version": "v1.4.0", "commit_sha": "abc1234", "agent_id": "coord-1"}' | jq -r .data.id)
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/tickets/CAT-7/events" -d '{"type": "deployed", "data": {"deploy_id": "deploy-17"}}'
-curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/waves/CAT-L1-W1/transition" -d '{"status": "deployed", "agent_id": "coord-1"}'
+  "$BASE/deploys/$DEPLOY/finish" \
+  -d '{"status": "succeeded", "browser_passed": 12, "browser_failed": 0, "agent_id": "coord-1"}' | jq -r .data.wave_status    # deployed
 
 # Close the wave and start the next one.
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
@@ -315,6 +318,10 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 ` + "```" + `
 
 A wave that is not deployed goes from merged straight to closed. Wave 2 then takes steps 3 to 8.
+
+- **A succeeded deploy does the rest.** It moves the merged wave to ` + "`" + `deployed` + "`" + ` and writes a ` + "`" + `deployed` + "`" + ` event on each merged ticket of the wave (a ticket that is done or has a ` + "`" + `merged` + "`" + ` event), with the deploy's id, environment, version and commit; the answer lists them under ` + "`" + `deployed_tickets` + "`" + `. No event is posted by hand and the wave is not moved by a transition.
+- **A failed deploy changes nothing but the record.** ` + "`" + `{"status": "failed", "notes": "..."}` + "`" + ` leaves the wave merged and the tickets without the event; the lane log, ` + "`" + `GET /lanes/CAT-L1` + "`" + ` (` + "`" + `deploys` + "`" + `) and the briefing show it. Start another deploy when the cause is fixed. A deploy that succeeded and was then taken back is marked with ` + "`" + `{"status": "rolled_back"}` + "`" + `: the record and the lane log say so, and the wave and the events stay.
+- **A deploy has no display id.** Keep the id the start answers with, or finish the wave's running deploy by naming the wave: ` + "`" + `POST /deploys/CAT-L1-W1/finish` + "`" + `. A finish sent again with the same status is 200 and writes nothing.
 
 ### 9. Close the lane
 
@@ -403,13 +410,15 @@ hadron decision answer CR-4 account --by=owner --note="Offices share an address"
 hadron lane log CAT-L1 --kind=decision --decision=CR-4 --wave=CAT-L1-W1 "Rate limit is per account"
 # lane CAT-L1 log: decision recorded
 
-# 8. The wave is merged; close it and start the next.
+# 8. The wave is merged and deployed; close it and start the next.
 hadron run end $RUN2 succeeded --outcome="Pull request 42 merged"
 # run 1b9e4d77-5a20-4c3f-8e6b-7d1c2f3a4b55 succeeded (CAT-8, implementer) after 55m: 0 tokens in, 0 out, $0.00 estimated
 hadron wave merged CAT-L1-W1 --reason="Pull requests 41 and 42 are on main"
 # wave CAT-L1-W1 merged
-hadron event CAT-7 deployed deploy_id=deploy-17
-# CAT-7 deployed recorded: deploy_id=deploy-17
+DEPLOY=$(hadron deploy start CAT-L1-W1 --env=production --version=v1.4.0 --commit=abc1234 | awk 'NR==1 {print $2}')
+# deploy 7d3b6f0e-2c41-4a5b-9e8f-0a1b2c3d4e5f running: CAT-L1-W1 to production (v1.4.0, abc1234)
+hadron deploy finish $DEPLOY succeeded --browser-passed=12
+# deploy 7d3b6f0e-2c41-4a5b-9e8f-0a1b2c3d4e5f succeeded: CAT-L1-W1 to production (v1.4.0, abc1234), browser 12 passed 0 failed, wave deployed, deployed event on 2 tickets (CAT-7, CAT-8)
 hadron wave close CAT-L1-W1
 # wave CAT-L1-W1 closed
 hadron wave start CAT-L1-W2
@@ -432,7 +441,7 @@ hadron lane show CAT-L1
 #    1  CAT-9     ready        Expire idle sessions
 ` + "```" + `
 
-- The CLI has no command for a wave's ` + "`" + `deployed` + "`" + ` status: ` + "`" + `wave close` + "`" + ` takes a merged wave straight to closed. Use the transition call for a wave that is deployed.
+- A wave reaches ` + "`" + `deployed` + "`" + ` through ` + "`" + `hadron deploy finish <deploy|wave> succeeded` + "`" + `, which also writes the tickets' ` + "`" + `deployed` + "`" + ` events; ` + "`" + `wave close` + "`" + ` takes a merged wave that is not deployed straight to closed. ` + "`" + `deploy finish CAT-L1-W1 failed --notes="..."` + "`" + ` names the wave in place of the id and finishes its running deploy; ` + "`" + `hadron deploy ls CAT-L1` + "`" + ` lists a lane's deploys.
 - Sub-agents claim and complete with ` + "`" + `hadron claim` + "`" + ` and ` + "`" + `hadron done` + "`" + ` as in the work loop, and ` + "`" + `hadron close CAT-7 --pr 41` + "`" + ` closes a ticket from its merged pull request (it reads the pull request with ` + "`" + `gh` + "`" + `). ` + "`" + `hadron ticket CAT-7` + "`" + ` prints the ticket with its ` + "`" + `stage` + "`" + `.
 - To read: ` + "`" + `hadron lane ls` + "`" + `, ` + "`" + `hadron lane log CAT-L1` + "`" + ` (no message), ` + "`" + `hadron run ls --status=running --lane=CAT-L1` + "`" + `, ` + "`" + `hadron event CAT-7` + "`" + ` (no type), ` + "`" + `hadron decision ls` + "`" + `. Every command and flag is in ` + "`" + `hadron` + "`" + ` with no arguments.
 
@@ -528,7 +537,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /decisions/{id}/answer | {chosen*, decided_by*, note, decided_at, supersede, agent_id} | Record the answer. 409 DECISION_ANSWERED if it has one, unless supersede is true |
 | POST /lanes | {name*, goal, spec_id, agent_cap, coordinator, requires_gate_id} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is 2 when left out. requires_gate_id: a gate of another lane (CAT-L1-G1 or its UUID) that must be approved before this lane starts |
 | GET /lanes | ?status= ?page= ?per_page= | Lanes in number order, without their waves. status: planned, active, at_gate, closed, abandoned (comma-separated) |
-| GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, its current next, its gates with their checklists, and requires_gate: the gate it waits on |
+| GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, its current next, its gates with their checklists, requires_gate: the gate it waits on, and deploys: every deploy of its waves, newest first |
 | PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator, requires_gate_id} | Only the fields sent change. spec_id null takes the lane out of its spec. requires_gate_id changes only while the lane is planned; null lifts the requirement |
 | POST /lanes/{id}/transition | {status*, reason, agent_id} | planned -> active -> at_gate -> closed, or abandoned. 400 naming the allowed statuses otherwise. Closing or abandoning needs every wave closed or cancelled. Starting a lane that requires a gate is 400 naming the gate until it is approved. While the lane's own gate is submitted, any move by hand is 400 naming the gate |
 | POST /lanes/{id}/next | {next*, agent_id} | What the coordinator will do next. The earlier values stay in the lane log as entries of kind next |
@@ -539,6 +548,11 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | PATCH /waves/{id} | {name} | Rename a wave |
 | POST /waves/{id}/transition | {status*, reason, agent_id} | planned -> active -> merged -> deployed -> closed, or cancelled from planned or active. 400 naming the allowed statuses otherwise |
 | PUT /waves/{id}/tickets | {tickets*, reason*, agent_id} | The whole wave in rank order, by display id or UUID. A ticket in another open wave moves here. Writes a plan_change entry with what was added, removed and moved |
+| POST /waves/{id}/deploys | {environment*, version, commit_sha, notes, agent_id} | Record that a deploy of the wave has begun; 201 with the deploy, status running. The wave must be merged, or deployed already (409 WAVE_NOT_MERGED otherwise). One running deploy for each wave and environment: a second is 409 DEPLOY_RUNNING |
+| POST /deploys/{id}/finish | {status*, browser_passed, browser_failed, notes, version, commit_sha, environment, agent_id} | status: succeeded, failed or rolled_back. {id} is the deploy's UUID, or the display id of the wave whose deploy is running (environment says which, when several run). succeeded moves a merged wave to deployed and writes a deployed event on each merged ticket of the wave (done, or with a merged event), in one transaction; failed and rolled_back leave the wave as it is. The same status again is 200 and writes nothing; a succeeded deploy can still be marked rolled_back (notes only; the wave and the events stay); anything else on a finished deploy is 409 DEPLOY_FINISHED |
+| GET /deploys/{uuid} | — | One deploy, with wave_status and deployed_tickets: the tickets that hold its deployed event |
+| GET /waves/{id}/deploys | ?status= ?page= ?per_page= | The wave's deploys, newest first. status: running, succeeded, failed, rolled_back (comma-separated) |
+| GET /lanes/{id}/deploys | ?status= ?page= ?per_page= | The deploys of the lane's waves, newest first: the lane's deploy history, also in GET /lanes/{id} as deploys |
 | POST /lanes/{id}/gates | {title*, agent_id} | Open the lane's gate: 201 with the gate, status open, no items; display id CODE-Ln-Gm. One gate per lane at a time: 409 LANE_HAS_GATE names the one it has |
 | GET /lanes/{id}/gates | — | The lane's gates, each with its items |
 | GET /gates/{id} | — | The gate with its items in the order added, open_items, round, evidence, the last decision, and unblocks: the lanes that wait on it |
@@ -599,6 +613,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 - ` + "`" + `Coordinator:` + "`" + ` who coordinates it, the minutes since its last heartbeat, and what that means for the session asking (` + "`" + `?agent=` + "`" + `). Asked by the coordinator: the lane is yours to carry on. Asked by anyone else, or with no ` + "`" + `?agent=` + "`" + `, within the project's ` + "`" + `lane_stale_minutes` + "`" + ` of the last heartbeat (30 unless set): another coordinator appears to be live, so confirm with the owner before writing to the lane. After that, or with no heartbeat: nobody appears to be live, and the line gives the call that names you coordinator. Any write to a lane is a heartbeat, a sub-agent's event included; reading is not;
 - ` + "`" + `Goal:` + "`" + ` what the lane is for, whole. A goal over 2000 characters is cut at the end of a sentence and a line says so;
 - ` + "`" + `Waves:` + "`" + ` every wave with its status, and for a wave that is not closed or cancelled how many of its tickets are finished (done or cancelled) and whether its merged work is deployed (below). The current ones are marked: every active wave, and the earliest open wave that holds an unfinished ticket whatever its status, since a ticket can be in review in a wave nobody started. With neither it is the first wave that is merged or deployed and still to be closed, and failing that the first planned;
+- ` + "`" + `Last deploys:` + "`" + ` the deploy each open wave started last, with its version, environment, status and minutes since (` + "`" + `CAT-L1-W1 v1.4.0 to production succeeded 12 min ago` + "`" + `). One that failed or was rolled back is in capitals with the wave's status and the start of its notes (` + "`" + `FAILED 3 min ago (wave still merged): ...` + "`" + `). No line when no open wave has a deploy;
 - a line for each open wave that is active with every ticket finished, or merged or deployed with nothing unfinished: Hadron does not move a wave, so the line gives the call that does;
 - ` + "`" + `Current wave` + "`" + `: its tickets in rank order, each with its status, its stage when it has one (` + "`" + `[in_progress, in_ci]` + "`" + `), and its latest milestone event and how many minutes ago it was (` + "`" + `merged #41, 12 min ago` + "`" + `), or ` + "`" + `no milestone yet` + "`" + `. A ` + "`" + `flaky_test` + "`" + ` event is not a milestone. At most 12 are shown;
 - ` + "`" + `Unfinished in other waves:` + "`" + ` the tickets that are neither done nor cancelled in every other wave, by wave, with their status. A closed or cancelled wave is listed for the tickets it left unfinished that no open wave has taken. Every unfinished ticket of the lane is in one of the two lists;
@@ -822,13 +837,13 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 | merge_dropped | reason* | reason: conflict, flaky or failure |
 | merged | pr_number*, commit_sha* | |
 | flaky_test | test*, ticket | ticket is the follow-up ticket: a display id or UUID of this project |
-| deployed | deploy_id* | |
+| deployed | deploy_id*, environment, version, commit_sha | deploy_id names the deploy: any text. A succeeded deploy record writes this event itself, on each merged ticket of its wave, with the deploy's UUID as deploy_id; post it by hand only for a deploy that has no record |
 
 - ` + "`" + `occurred_at` + "`" + ` is when it happened: now when left out, an earlier RFC 3339 time when you report late, never a time in the future (400; a clock up to a minute ahead of the server is let through).
 - ` + "`" + `source` + "`" + ` is coordinator (default) or github_sync. ` + "`" + `run_id` + "`" + ` is the agent run the event belongs to and must be a run of this project (400 otherwise).
 - The event takes ` + "`" + `lane_id` + "`" + ` and ` + "`" + `wave_id` + "`" + ` from the open wave the ticket is in, and counts as a heartbeat for that lane. A ticket in no open wave gives it the closed wave the ticket was put in last (by the time it was added to the wave), so an event reported after its wave closed, a late fix_round or deployed, still belongs to that wave and lane. A cancelled wave does not count, and a ticket with neither gets an event without them.
 - Each event is also written to the ticket's log as an entry with event_type milestone (kind queue_drop for merge_dropped, flake for flaky_test, otherwise info), so it shows in ` + "`" + `GET /tickets/{id}/log` + "`" + ` and in the activity feed. The entry's ` + "`" + `metadata.event` + "`" + ` is the event.
-- Reporting an event the ticket already has stores nothing and answers 200 with the event stored first, so a coordinator and a GitHub sync can both report. The same event is: pr_opened or merged for the same pr_number; ci for the same attempt; merge_queued for the same pr_number with no merge_dropped in between (queueing again after a drop is a new event); merge_dropped with no merge_queued in between. Anything else is always stored.
+- Reporting an event the ticket already has stores nothing and answers 200 with the event stored first, so a coordinator and a GitHub sync can both report. The same event is: pr_opened or merged for the same pr_number; ci for the same attempt; merge_queued for the same pr_number with no merge_dropped in between (queueing again after a drop is a new event); merge_dropped with no merge_queued in between; deployed for the same deploy_id. Anything else is always stored.
 
 ### Stage
 

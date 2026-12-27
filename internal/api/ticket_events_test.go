@@ -628,11 +628,22 @@ func TestMilestoneEventsAreStoredOnceAcrossSources(t *testing.T) {
 	})
 
 	t.Run("types with nothing to tell them apart are always stored", func(t *testing.T) {
-		for _, eventType := range []string{"review", "fix_round", "flaky_test", "deployed"} {
+		for _, eventType := range []string{"review", "fix_round", "flaky_test"} {
 			for range 2 {
 				e.stored(t, ticket, eventType, validEventData()[eventType])
 			}
 		}
+	})
+
+	t.Run("deployed for the same deploy is one event", func(t *testing.T) {
+		first := e.stored(t, ticket, "deployed", map[string]any{"deploy_id": "deploy-7", "environment": "production"})
+		var again eventView
+		e.report(t, ticket, map[string]any{"type": "deployed", "source": "github_sync", "data": map[string]any{"deploy_id": "deploy-7"}}).
+			expectStatus(t, http.StatusOK).decodeData(t, &again)
+		if again.ID != first.ID || again.Data["environment"] != "production" {
+			t.Errorf("the second report = %+v, want the event stored first", again)
+		}
+		e.stored(t, ticket, "deployed", map[string]any{"deploy_id": "deploy-8"})
 	})
 
 	t.Run("the same merge on two tickets is two events", func(t *testing.T) {
