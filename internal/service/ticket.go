@@ -165,6 +165,16 @@ func (s *TicketService) List(ctx context.Context, projectID uuid.UUID, filter mo
 	return s.repo.List(ctx, projectID, filter, params)
 }
 
+// Count returns how many tickets the filter selects.
+func (s *TicketService) Count(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (int, error) {
+	return s.repo.Count(ctx, projectID, filter)
+}
+
+// Summary counts the tickets the filter selects by status and by label.
+func (s *TicketService) Summary(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter) (*models.TicketSummary, error) {
+	return s.repo.Summary(ctx, projectID, filter)
+}
+
 // Link creates a typed link (duplicates/supersedes/related) between two
 // tickets in the same project.
 func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
