@@ -60,19 +60,12 @@ func (r *TicketEventRepo) RecordAndMove(ctx context.Context, projectID uuid.UUID
 	// The ticket is locked before the event is stored, so that two events
 	// for one ticket decide one after the other.
 	var t EventTicket
-	var summary, commitSHA, branch, prURL *string
 	if err := tx.QueryRow(ctx,
-		`SELECT status, attempts, completion_summary, commit_sha, branch, pull_request_url
+		`SELECT status, attempts, COALESCE(completion_summary, ''), COALESCE(commit_sha, ''),
+		        COALESCE(branch, ''), COALESCE(pull_request_url, '')
 		   FROM tickets WHERE id = $1 AND project_id = $2 FOR UPDATE`,
-		e.TicketID, projectID).Scan(&t.Status, &t.Attempts, &summary, &commitSHA, &branch, &prURL); err != nil {
+		e.TicketID, projectID).Scan(&t.Status, &t.Attempts, &t.CompletionSummary, &t.CommitSHA, &t.Branch, &t.PullRequestURL); err != nil {
 		return false, nil, err
-	}
-	for field, value := range map[*string]*string{
-		&t.CompletionSummary: summary, &t.CommitSHA: commitSHA, &t.Branch: branch, &t.PullRequestURL: prURL,
-	} {
-		if value != nil {
-			*field = *value
-		}
 	}
 
 	created, err = createTicketEvent(ctx, tx, e)
