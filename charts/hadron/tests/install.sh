@@ -35,27 +35,42 @@ common_args() {
 		--set ingress.host=$HOST --set ingress.tls.secretName=hadron-tls --wait --timeout 6m"
 }
 
-# call <namespace> <curl args...>: run curl in a pod inside the namespace, the way an
-# in-cluster client reaches the Service. Prints the response body.
+# start_client <namespace>: one long-lived pod per namespace from which every request of the
+# test is made, the way an in-cluster client reaches the Service. It carries none of the
+# chart's labels, so the API's NetworkPolicy admits it as it admits any pod of the namespace,
+# and it is removed with the namespace.
+CLIENT=test-client
+start_client() {
+	kubectl -n "$1" apply -f - <<'YAML' > /dev/null
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-client
+  labels: { app: test-client }
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: curl
+      image: curlimages/curl:8.10.1
+      command: ["sleep", "3600"]
+YAML
+	kubectl -n "$1" wait --for=condition=Ready "pod/$CLIENT" --timeout=180s > /dev/null || {
+		echo "the test client pod did not become ready in $1" >&2
+		kubectl -n "$1" describe pod "$CLIENT" >&2 || true
+		return 1
+	}
+}
+
+# call <namespace> <curl args...>: run curl in the namespace's client pod. Prints the response
+# body and returns curl's exit status.
 #
-# `kubectl run --rm -i` now and then returns before it has relayed the pod's output, so a
-# read that comes back empty is tried again. A request that writes (-X) is sent once.
+# The request is made with `kubectl exec`, which returns only when the command's output has
+# been read. `kubectl run --rm -i` with a pod per request did not: now and then it returned
+# before relaying the output, and a request that had succeeded looked like an empty answer.
 call() {
 	ns=$1; shift
-	try=0
-	tries=3
-	case " $* " in *" -X "*) tries=1 ;; esac
-	while [ "$try" -lt "$tries" ]; do
-		name="curl-$(date +%s%N | tail -c 9)"
-		out=$(kubectl -n "$ns" run "$name" --quiet --rm -i --restart=Never \
-			--image=curlimages/curl:8.10.1 --command -- curl -sS --max-time 20 "$@") || true
-		if [ -n "$out" ]; then
-			printf '%s' "$out"
-			return 0
-		fi
-		try=$((try + 1))
-	done
-	return 1
+	kubectl -n "$ns" exec "$CLIENT" -- curl -sS --max-time 20 "$@"
 }
 
 # no_restarts <namespace>: no Hadron container has restarted. A pod that starts before its
@@ -116,6 +131,7 @@ exercise() {
 run_case() { # run_case <namespace> <helm values args...>
 	ns=$1; shift
 	kubectl -n "$ns" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+	start_client "$ns"
 
 	say "$ns: helm install"
 	# shellcheck disable=SC2046
@@ -199,6 +215,7 @@ for n in "$NS" "$RNS"; do
 	kubectl -n "$n" create secret generic hadron-backup \
 		--from-literal=access-key-id="$S3_KEY" --from-literal=secret-access-key="$S3_SECRET"
 	kubectl -n "$n" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+	start_client "$n"
 done
 kubectl -n "$NS" apply -f - <<'YAML'
 apiVersion: apps/v1
@@ -295,7 +312,7 @@ helm install hadron "$CHART" -n "$RNS" $(common_args) --set postgres.mode=cnpg \
 
 # The restored instance serves the ticket written before the backup, to the original key.
 body=$(call "$RNS" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 \
-	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1")
+	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1") || true
 echo "$body" | grep -q '"title":"Smoke ticket"' \
 	|| { echo "restored instance did not return the ticket: $body" >&2; diagnose "$RNS"; exit 1; }
 echo "restore: the restored instance serves the source's ticket to the source's API key"
