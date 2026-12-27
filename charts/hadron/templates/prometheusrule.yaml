@@ -1,0 +1,18 @@
+{{- if .Values.metrics.prometheusRule.enabled }}
+{{- $job := printf "job=%q, namespace=%q" (include "hadron.fullname" .) .Release.Namespace }}
+# Alert rules over /api/v1/metrics for a Prometheus Operator: rules/hadron-alerts.yaml as it
+# is, read as a file so the alerts' own {{ "{{ }}" }} are not taken for chart templates. One thing
+# is replaced: job="hadron" becomes the job of this release's ServiceMonitor, which is the
+# Service's name, in the release's namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "hadron.fullname" . }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    {{- with .Values.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- .Files.Get "rules/hadron-alerts.yaml" | replace "job=\"hadron\"" $job | trim | nindent 2 }}
+{{- end }}

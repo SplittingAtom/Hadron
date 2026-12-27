@@ -499,6 +499,23 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     page (`PATCH /lanes/{id}`) and the default agent cap in Project Settings
     (`PATCH /projects/{slug}`).
   - The in-app Lanes docs say how to approve a gate and how the key is held.
+- **A Grafana dashboard and Prometheus alert rules in the chart** (HDN-33), over the metrics
+  of `/api/v1/metrics`. Both are off by default and each is switched on by itself, so nothing
+  changes for a cluster without Grafana or the Prometheus Operator.
+  - `metrics.dashboard.enabled` creates a ConfigMap holding the dashboard "Hadron lanes"
+    (`charts/hadron/dashboards/hadron-lanes.json`) with the label `grafana_dashboard: "1"`,
+    for a Grafana sidecar; `metrics.dashboard.labels` and `metrics.dashboard.annotations`
+    change the label and add a folder annotation. The dashboard asks for its Prometheus data
+    source and needs no plugin.
+  - `metrics.prometheusRule.enabled` creates a `PrometheusRule`
+    (`charts/hadron/rules/hadron-alerts.yaml`, also loadable as a plain rule file) with
+    `metrics.prometheusRule.labels` for a Prometheus that selects rules by label. The alerts:
+    `HadronLaneStale`, `HadronAgentRunOverdue`, `HadronAgentsOverCap`,
+    `HadronGateAwaitingOwner` (a day), `HadronDecisionsOpen` (a day), `HadronMetricsDown` and
+    `HadronMetricsScrapeFailing`, each with a `severity` label. The two scrape alerts select
+    the job the chart's `ServiceMonitor` gives the scrape, so enable that as well.
+  - The README's "Dashboard and alerts" says what the cluster's Prometheus and Grafana must
+    select and which namespace the NetworkPolicy must admit.
 
 ### Changed
 

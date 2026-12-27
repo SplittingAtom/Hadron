@@ -1,0 +1,142 @@
+# Alert rules over Hadron's metrics (/api/v1/metrics), as a Prometheus rule file. The chart
+# puts this file, as it is, under `spec` of a PrometheusRule when metrics.prometheusRule.enabled
+# is set; a Prometheus without the operator can load it directly as a rule file.
+#
+# Every API pod answers for the whole instance, so each series arrives once per pod. The rules
+# take the max across pods before they compare or add up, never the sum.
+#
+# The two scrape rules select the scrape job by name, written here as the job "hadron". The
+# chart puts the name and namespace of the release's Service in its place, which is the job a
+# ServiceMonitor gives the scrape; loading this file directly, write your own job name there.
+#
+# No rule reads hadron_agent_run_tokens_total or hadron_agent_run_dollars_total: a correction
+# to a run can lower them, which rate() and increase() take for a counter reset.
+#
+# charts/hadron/tests/alerts_test.yaml holds the unit tests: sh charts/hadron/tests/monitoring.sh
+groups:
+  - name: hadron.lanes
+    rules:
+      - alert: HadronLaneStale
+        # The gauge is already 1 only after the project's lane_stale_minutes (30 unless set)
+        # without a write to the lane, so this fires about 45 minutes after the last one.
+        expr: max by (project, lane) (hadron_lane_stale) == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Lane {{ $labels.lane }} of project {{ $labels.project }} is stale"
+          description: >-
+            Lane {{ $labels.lane }} of project {{ $labels.project }} is active and has had no
+            heartbeat or other write for longer than the project's lane_stale_minutes, and has
+            stayed that way for 15 minutes. Its coordinator has probably stopped. Open the
+            lane's page in Hadron to see its last log entry and what is next, then resume the
+            coordinator session or start one that takes the lane over; abandon the lane if the
+            work is no longer wanted.
+
+      - alert: HadronAgentRunOverdue
+        expr: max by (project, lane, role) (hadron_agent_runs_overdue) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $value }} overdue {{ $labels.role }} run(s) in project {{ $labels.project }},
+            {{ if $labels.lane }}lane {{ $labels.lane }}{{ else }}outside a lane{{ end }}
+          description: >-
+            {{ $value }} agent run(s) with role {{ $labels.role }} in project
+            {{ $labels.project }}, {{ if $labels.lane }}lane {{ $labels.lane }}{{ else }}outside
+            a lane{{ end }}, have been running for longer than the project's
+            run_overdue_minutes for that role, for 15 minutes now. The agent may be stuck or
+            may have stopped without ending its run. Look at the running runs on the lane's
+            page (or in the project's briefing) for each one's last sign of life; end a run
+            whose agent is gone, and raise run_overdue_minutes if runs of this role simply take
+            longer.
+
+      - alert: HadronAgentsOverCap
+        # Running runs are per role: the max across pods of each role, then the sum of the
+        # roles. Runs outside a lane (lane="") have no cap and never match.
+        expr: |-
+          sum by (project, lane) (max by (project, lane, role) (hadron_agent_runs_running))
+            > on (project, lane)
+          max by (project, lane) (hadron_lane_agent_cap)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Lane {{ $labels.lane }} of project {{ $labels.project }} has {{ $value }} agents
+            running, over its cap
+          description: >-
+            Lane {{ $labels.lane }} of project {{ $labels.project }} has had {{ $value }} agent
+            runs running at once for 10 minutes, more than its agent cap. Hadron warns when a
+            run starts over the cap and does not stop it. Check the running runs on the lane's
+            page: end the ones whose agents have finished, tell the coordinator to hold back,
+            or have the owner raise the lane's cap if this many agents is intended.
+
+  - name: hadron.owner
+    rules:
+      - alert: HadronGateAwaitingOwner
+        # The metric counts gates and carries no age, so this is "at least one gate has been
+        # waiting at every evaluation for a day". Two gates that overlap can add up to a day.
+        expr: max by (project) (hadron_gates_awaiting_owner) > 0
+        for: 1d
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Project {{ $labels.project }} has had a gate awaiting the owner for more than a day
+          description: >-
+            Project {{ $labels.project }} has {{ $value }} gate(s) submitted and waiting for
+            the owner's decision, and has had at least one waiting for a day without a break.
+            The lane behind a gate does not move on until it is decided, and a lane that
+            requires it cannot start. The gate names no lane in the metrics: open the Lanes
+            page of the project in Hadron, find the lane at its gate, and approve or reject
+            the gate with an owner key.
+
+      - alert: HadronDecisionsOpen
+        expr: max by (project) (hadron_decisions_open) > 0
+        for: 1d
+        labels:
+          severity: info
+        annotations:
+          summary: >-
+            Project {{ $labels.project }} has had a decision waiting for the owner for more
+            than a day
+          description: >-
+            Project {{ $labels.project }} has {{ $value }} decision(s) asked of the owner and
+            not answered, and has had at least one open for a day without a break. Agents
+            working on the tickets a decision names are told it is open and may be waiting.
+            The decision names no lane in the metrics: read the open decisions in the
+            project's briefing or on its lane pages in Hadron and answer or supersede them.
+
+  - name: hadron.scrape
+    rules:
+      - alert: HadronMetricsDown
+        # No target of the job is up: every scrape fails, or the job has no target at all.
+        expr: absent(up{job="hadron"} == 1)
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No Hadron pod has answered a metrics scrape for 10 minutes"
+          description: >-
+            Prometheus has had no successful scrape of /api/v1/metrics from any Hadron pod for
+            10 minutes, so no project or lane can be named and the other Hadron alerts cannot
+            fire. Check that the API pods are running and ready, that the scrape's target
+            exists (the ServiceMonitor is selected by this Prometheus), that the
+            NetworkPolicy admits the Prometheus namespace (networkPolicy.monitoring.namespace)
+            and that the scrape sends the token if metrics.token.existingSecret is set.
+
+      - alert: HadronMetricsScrapeFailing
+        expr: up{job="hadron"} == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Scrapes of Hadron pod {{ $labels.pod }} ({{ $labels.instance }}) are failing"
+          description: >-
+            Prometheus has failed to scrape /api/v1/metrics on Hadron pod {{ $labels.pod }}
+            ({{ $labels.instance }}) for 15 minutes. The endpoint answers 503 when the
+            database cannot be read within 5 seconds and 401 when it requires a token the
+            scrape does not send. This alert covers the whole instance and names no project or
+            lane. Check the pod's log and its readiness, the database, and the scrape's token.
