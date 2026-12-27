@@ -40,7 +40,7 @@ func (f *laneFixture) closeWave(t *testing.T, wave string) {
 func TestRunWithOnlyATicketJoinsTheTicketsWave(t *testing.T) {
 	f := newLaneFixture(t)
 	var lane laneView
-	f.do(http.MethodPost, "/lanes", map[string]any{"name": "Runs by ticket", "agent_cap": 1}).
+	f.asOwner(http.MethodPost, "/lanes", map[string]any{"name": "Runs by ticket", "agent_cap": 1}).
 		expectStatus(t, http.StatusCreated).decodeData(t, &lane)
 	wave := f.wave(t, lane.DisplayID, "first")
 	ticket := f.ticket(t, "In the wave", nil)
@@ -63,7 +63,7 @@ func TestRunWithOnlyATicketJoinsTheTicketsWave(t *testing.T) {
 
 	// It counts against the cap: the next one, by UUID this time, is over it.
 	second := f.startRun(t, map[string]any{"ticket": ticket.ID, "role": "reviewer"})
-	if second.LaneID != lane.ID || !strings.Contains(second.Warning, "agent cap of 1") {
+	if second.LaneID != lane.ID || !strings.Contains(second.Warning, "over agent cap 2/1") {
 		t.Errorf("the second run = %+v, want it in the lane with the cap warning", second)
 	}
 	if entries := f.log(t, lane.DisplayID, "kind=cap_exceeded"); len(entries) != 1 || entries[0].WaveID != wave.ID {
@@ -413,7 +413,7 @@ func TestIgniteCountsOfOneAreSingular(t *testing.T) {
 	briefing := f.briefing(t)
 	wantLines(t, section(briefing, "Lanes"),
 		"Current wave "+wave.DisplayID+` "only", active, 1 ticket in order:`,
-		"Running: 1 run (agent cap 2)",
+		"Running: 1 run (agent cap 3)",
 	)
 	wantLines(t, section(briefing, "Active specs"), `- "A spec of one ticket" (approved) — 0/1 ticket done`)
 
@@ -424,7 +424,7 @@ func TestIgniteCountsOfOneAreSingular(t *testing.T) {
 	briefing = f.briefing(t)
 	wantLines(t, section(briefing, "Lanes"),
 		"Current wave "+wave.DisplayID+` "only", active, 2 tickets in order:`,
-		"Running: 2 runs (agent cap 2)",
+		"Running: 2 runs (agent cap 3)",
 	)
 	wantLines(t, section(briefing, "Active specs"), `- "A spec of one ticket" (approved) — 0/2 tickets done`)
 }

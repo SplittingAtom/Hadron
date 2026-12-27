@@ -24,7 +24,7 @@ export interface ProjectSettings {
   lane_stale_minutes?: number;
   /** Minutes an agent run may be running before it is overdue, by role. */
   run_overdue_minutes?: RunOverdueMinutes;
-  /** The agent cap a new lane gets. Only an owner key sets it. */
+  /** The agent cap a new lane gets, 3 by default. Only an owner key changes it. */
   default_agent_cap?: number;
 }
 

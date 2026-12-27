@@ -1,0 +1,85 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+const settingsUsage = `usage: hadron settings set <setting> <value>
+  default-agent-cap <N>            The agent cap a lane gets when it is created, 1 to 100.
+                                   Needs an owner key in HADRON_API_KEY. It changes the lanes
+                                   created afterwards only: the cap of a lane that exists is
+                                   changed with 'hadron lane edit <lane> --cap=N'
+  merged-means-done <on|off>       Events move tickets: pr_opened to in_review, merged to done
+  lane-stale-minutes <N>           Minutes after its last heartbeat at which a lane is stale
+  run-overdue-minutes <role> <N>   Minutes a run of the role (implementer, reviewer, chore,
+                                   other) may be running before it is overdue`
+
+// settingsBody reads `<setting> <value>` into the settings of a project
+// update. It returns the setting as the answer names it, and what to print
+// after its new value.
+func settingsBody(args []string) (settings map[string]any, name, note string, err error) {
+	number := func(text string) (int, error) {
+		n, err := strconv.Atoi(text)
+		if err != nil {
+			return 0, fmt.Errorf("%s: expected a whole number, got %q\n%s", args[0], text, settingsUsage)
+		}
+		return n, nil
+	}
+	switch {
+	case len(args) == 2 && args[0] == "default-agent-cap":
+		n, err := number(args[1])
+		if err != nil {
+			return nil, "", "", err
+		}
+		return map[string]any{"default_agent_cap": n}, "default agent cap", " for lanes created from now on", nil
+	case len(args) == 2 && args[0] == "lane-stale-minutes":
+		n, err := number(args[1])
+		if err != nil {
+			return nil, "", "", err
+		}
+		return map[string]any{"lane_stale_minutes": n}, "lane stale minutes", "", nil
+	case len(args) == 2 && args[0] == "merged-means-done":
+		on, known := map[string]bool{"on": true, "true": true, "off": false, "false": false}[strings.ToLower(args[1])]
+		if !known {
+			return nil, "", "", fmt.Errorf("merged-means-done: expected on or off, got %q\n%s", args[1], settingsUsage)
+		}
+		return map[string]any{"merged_means_done": on}, "merged means done", "", nil
+	case len(args) == 3 && args[0] == "run-overdue-minutes":
+		n, err := number(args[2])
+		if err != nil {
+			return nil, "", "", err
+		}
+		// The server says which roles there are.
+		return map[string]any{"run_overdue_minutes": map[string]any{args[1]: n}}, "run overdue minutes for " + args[1], "", nil
+	}
+	return nil, "", "", errors.New(settingsUsage)
+}
+
+// cmdSettings changes one setting of the project. default-agent-cap is the
+// owner's: the server accepts it only from an owner key, so HADRON_API_KEY
+// must be one, and its refusal says so.
+func cmdSettings(c *Client, base string, args []string, out io.Writer) error {
+	if len(args) < 1 || args[0] != "set" {
+		return errors.New(settingsUsage)
+	}
+	settings, name, note, err := settingsBody(args[1:])
+	if err != nil {
+		return err
+	}
+	data, err := c.Patch(base, map[string]any{"settings": settings})
+	if err != nil {
+		return err
+	}
+	project, err := decodeAs[struct {
+		Slug string `json:"slug"`
+	}](data, "the project")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "project %s: %s %s%s\n", project.Slug, name, args[len(args)-1], note)
+	return nil
+}

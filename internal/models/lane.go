@@ -89,9 +89,9 @@ const (
 // lane_log.kind holds the same list.
 var LaneLogKinds = []LaneLogKind{LaneLogKindNote, LaneLogKindPlanChange, LaneLogKindNext, LaneLogKindStatus, LaneLogKindDecision, LaneLogKindCapExceeded}
 
-// DefaultAgentCap is the number of agents a lane may run at once unless the
-// owner sets another.
-const DefaultAgentCap = 2
+// DefaultAgentCap is the agent cap of a new lane in a project whose owner has
+// not set default_agent_cap (ProjectSettings.NewLaneAgentCap).
+const DefaultAgentCap = 3
 
 // Lane is a planned stretch of work made of waves, ending at a gate or a
 // deploy.

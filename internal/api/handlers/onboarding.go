@@ -234,7 +234,8 @@ pipeline:
 - **Agent run**: one record for each sub-agent the coordinator starts: its role, model,
   ticket, worktree and branch, and when it ends its outcome and token usage. A ticket's
   cost includes its ended runs. Starting a run over the lane's agent cap is recorded with
-  a warning, not refused.
+  a warning, not refused. The cap is the owner's: a new lane gets the project's default
+  agent cap, and only an owner key changes either.
 - **Milestone event**: a pipeline step a ticket passed: ` + "`" + `pr_opened` + "`" + `, ` + "`" + `ci` + "`" + `, ` + "`" + `review` + "`" + `,
   ` + "`" + `fix_round` + "`" + `, ` + "`" + `merge_queued` + "`" + `, ` + "`" + `merge_dropped` + "`" + `, ` + "`" + `merged` + "`" + `, ` + "`" + `flaky_test` + "`" + `, ` + "`" + `deployed` + "`" + `.
 - **Stage**: where a ticket stands in the pipeline (` + "`" + `building` + "`" + `, ` + "`" + `in_ci` + "`" + `, ` + "`" + `in_review` + "`" + `,
@@ -247,7 +248,7 @@ pipeline:
 ` + "```" + `bash
 BASE=$HADRON_API_URL/api/v1/projects/my-project
 curl -s -X POST -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/json" \
-  $BASE/lanes -d '{"name": "Auth hardening", "goal": "Rate limits shipped", "agent_cap": 2}'
+  $BASE/lanes -d '{"name": "Auth hardening", "goal": "Rate limits shipped"}'
 curl -s -X POST -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/json" \
   $BASE/lanes/MYP-L1/waves -d '{"name": "Rate limits"}'
 curl -s -X PUT -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/json" \
@@ -416,6 +417,7 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N [--measured]` + "`" + ` | Add a cost report to the ticket's total; --measured says the figures are measured usage, otherwise the report counts as an estimate |
 | ` + "`" + `hadron done <id> --summary="msg" [--commit=SHA] [--verified="how"]` + "`" + ` | Complete with evidence (summary required) |
 | ` + "`" + `hadron reopen <id> --reason="why"` + "`" + ` | Return a done or cancelled ticket to ready (owner key only) |
+| ` + "`" + `hadron settings set <setting> <value>` + "`" + ` | Change a project setting: ` + "`" + `merged-means-done on` + "`" + `, ` + "`" + `lane-stale-minutes 30` + "`" + `, ` + "`" + `run-overdue-minutes reviewer 45` + "`" + `, and ` + "`" + `default-agent-cap 4` + "`" + `, the agent cap of lanes created from now on (owner key only) |
 | ` + "`" + `hadron link <id> <duplicates\|supersedes\|related> <target>` + "`" + ` | Link two tickets |
 | ` + "`" + `hadron unlink <id> <type> <target>` + "`" + ` | Remove a link |
 | ` + "`" + `hadron block <blocker> <blocked>` + "`" + ` | The second ticket cannot start until the first is finished |

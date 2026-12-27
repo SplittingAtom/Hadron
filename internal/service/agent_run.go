@@ -233,13 +233,12 @@ func (s *AgentRunService) Start(ctx context.Context, project *models.Project, re
 
 	s.touch(ctx, run)
 	if running >= lane.AgentCap {
-		out.Warning = fmt.Sprintf("lane %s already had %d running of its agent cap of %d; this run makes %d",
-			lane.DisplayID, running, lane.AgentCap, running+1)
+		out.Warning = overCapWarning(lane, running+1)
 		_ = s.laneLog.Append(ctx, &models.LaneLogEntry{
 			LaneID:  lane.ID,
 			WaveID:  run.WaveID,
 			Kind:    models.LaneLogKindCapExceeded,
-			Message: "Run started over the agent cap: " + out.Warning,
+			Message: fmt.Sprintf("Run started %s: the lane already had %d running", out.Warning, running),
 			Metadata: map[string]any{
 				"run_id": run.ID, "running": running + 1, "agent_cap": lane.AgentCap, "role": run.Role, "label": run.Label,
 			},

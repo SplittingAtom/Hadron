@@ -111,7 +111,7 @@ func TestIgniteResumeLanesSection(t *testing.T) {
 		"- " + r.blocked.DisplayID + " [ready] Work that waits: no milestone yet",
 		"Unfinished in other waves:",
 		"- " + w3 + " (planned): " + r.later.DisplayID + " [backlog]",
-		"Running: no runs (agent cap 2)",
+		"Running: no runs (agent cap 3)",
 		"Next: Merge " + r.inReview.DisplayID + ", deploy, then close wave 1. (said 0 min ago)",
 	}, r.laneHints(lane)...), lanesFooter), "\n")
 	if got != want {

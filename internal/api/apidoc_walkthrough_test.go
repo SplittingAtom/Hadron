@@ -227,6 +227,11 @@ func TestAgentAPILaneWalkthroughRuns(t *testing.T) {
 		Code string `json:"code"`
 	}
 	ts.do(http.MethodGet, base, p.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &project)
+	// The walkthrough's owner set the project's default agent cap to 2, so
+	// the lane its coordinator creates is capped at 2.
+	ts.do(http.MethodPatch, base, ts.newOwnerKey(p, "owner"), map[string]any{
+		"settings": map[string]any{"default_agent_cap": 2},
+	}).expectStatus(t, http.StatusOK)
 	// The walkthrough's tickets are CAT-7, CAT-8 and CAT-9.
 	titles := map[int]string{7: "Rate-limit the login endpoint", 8: "Rate-limit the password reset", 9: "Expire idle sessions"}
 	for i := 1; i <= 9; i++ {

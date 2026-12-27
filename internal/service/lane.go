@@ -96,13 +96,6 @@ func checkLaneName(name string) error {
 	return nil
 }
 
-func checkAgentCap(agentCap *int) error {
-	if agentCap != nil && *agentCap < 1 {
-		return &InvalidFieldError{Field: "agent_cap", Message: fmt.Sprintf("expected 1 or more, got %d", *agentCap)}
-	}
-	return nil
-}
-
 func checkCoordinator(coordinator string) error {
 	if len(coordinator) > maxLaneName {
 		return &InvalidFieldError{Field: "coordinator", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(coordinator))}
@@ -128,13 +121,17 @@ func (s *LaneService) checkSpec(ctx context.Context, projectID uuid.UUID, specID
 	return nil
 }
 
-// CreateLane makes a planned lane. Its number is the project's next.
-func (s *LaneService) CreateLane(ctx context.Context, projectID uuid.UUID, req models.CreateLaneRequest) (*models.Lane, error) {
+// CreateLane makes a planned lane. Its number is the project's next, and its
+// agent cap the project's default_agent_cap unless an owner key names
+// another (newLaneAgentCap).
+func (s *LaneService) CreateLane(ctx context.Context, project *models.Project, req models.CreateLaneRequest, caller LaneCaller) (*models.Lane, error) {
+	projectID := project.ID
 	name := strings.TrimSpace(req.Name)
 	if err := checkLaneName(name); err != nil {
 		return nil, err
 	}
-	if err := checkAgentCap(req.AgentCap); err != nil {
+	agentCap, err := newLaneAgentCap(project, req.AgentCap, caller)
+	if err != nil {
 		return nil, err
 	}
 	coordinator := strings.TrimSpace(req.Coordinator)
@@ -145,16 +142,13 @@ func (s *LaneService) CreateLane(ctx context.Context, projectID uuid.UUID, req m
 		return nil, err
 	}
 
-	lane := &models.Lane{Name: name, Goal: req.Goal, SpecID: req.SpecID, Coordinator: coordinator}
+	lane := &models.Lane{Name: name, Goal: req.Goal, SpecID: req.SpecID, Coordinator: coordinator, AgentCap: agentCap}
 	if strings.TrimSpace(req.RequiresGateID) != "" {
 		gate, err := s.requiredGate(ctx, projectID, nil, req.RequiresGateID)
 		if err != nil {
 			return nil, err
 		}
 		lane.RequiresGateID = &gate.ID
-	}
-	if req.AgentCap != nil {
-		lane.AgentCap = *req.AgentCap
 	}
 	if err := s.lanes.Create(ctx, projectID, lane); err != nil {
 		if errors.Is(err, repository.ErrProjectCodeRequired) {
@@ -215,18 +209,24 @@ func (s *LaneService) WaveDetail(ctx context.Context, wave *models.Wave) (*model
 	return &models.WaveDetail{Wave: *wave, Tickets: tickets[wave.ID]}, nil
 }
 
-// UpdateLane changes the fields the request carries.
-func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req models.UpdateLaneRequest) (*models.Lane, error) {
-	update := repository.LaneUpdate{Goal: req.Goal, SpecID: req.SpecID, ClearSpec: req.DetachSpec, AgentCap: req.AgentCap}
+// UpdateLane changes the fields the request carries. Anyone who may write to
+// the project changes them, except the agent cap: a new cap takes an owner
+// key and is written to the lane log (agentCapChange).
+func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req models.UpdateLaneRequest, caller LaneCaller) (*models.Lane, error) {
+	agentCap, err := agentCapChange(lane, req.AgentCap, caller)
+	if err != nil {
+		return nil, err
+	}
+	update := repository.LaneUpdate{Goal: req.Goal, SpecID: req.SpecID, ClearSpec: req.DetachSpec, AgentCap: agentCap}
+	if agentCap != nil {
+		update.Entry = agentCapEntry(lane, *agentCap, caller)
+	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if err := checkLaneName(name); err != nil {
 			return nil, err
 		}
 		update.Name = &name
-	}
-	if err := checkAgentCap(req.AgentCap); err != nil {
-		return nil, err
 	}
 	if req.Coordinator != nil {
 		coordinator := strings.TrimSpace(*req.Coordinator)
