@@ -37,12 +37,14 @@ const (
 // writeLanes writes the Lanes section: what a coordinator with no other
 // context needs to pick an active lane up. For each active lane that is what
 // it is for, where it is (its waves, and the tickets of the current one with
-// the latest milestone of each), who is working (the running runs) and what
+// its stage and latest milestone), who is working (the running runs) and what
 // to do next.
 //
 // It writes nothing for a project with no active lane. It makes five queries
 // however many lanes are active: lanes, their waves, the current waves'
-// tickets, those tickets' latest events, and the running runs.
+// tickets, those tickets' latest events, and the running runs. A ticket's
+// stage is derived here, as models.DeriveStage does for a ticket read, from
+// what those queries and the open decisions already hold.
 func (s *IgniteService) writeLanes(ctx context.Context, b *strings.Builder, project *models.Project, open []models.Decision, now time.Time) error {
 	if s.laneRepo == nil {
 		return nil
@@ -81,7 +83,9 @@ func (s *IgniteService) writeLanes(ctx context.Context, b *strings.Builder, proj
 			ticketIDs = append(ticketIDs, t.TicketID)
 		}
 	}
-	latest, err := s.eventRepo.LatestByTickets(ctx, ticketIDs)
+	// The latest event that moves a ticket is both its milestone and what its
+	// stage is derived from.
+	latest, err := s.eventRepo.LatestByTickets(ctx, ticketIDs, models.StageNeutralEventTypes...)
 	if err != nil {
 		return fmt.Errorf("latest ticket events: %w", err)
 	}
@@ -151,6 +155,14 @@ func writeLane(b *strings.Builder, l *models.Lane, waves, current []models.Wave,
 		fmt.Fprintf(b, "Goal: %s\n", oneLine(l.Goal, igniteTextLength))
 	}
 
+	// A ticket with an open decision about it is waiting on the owner.
+	waiting := map[uuid.UUID]bool{}
+	for _, d := range open {
+		if d.TicketID != nil {
+			waiting[*d.TicketID] = true
+		}
+	}
+
 	isCurrent := map[uuid.UUID]bool{}
 	for _, w := range current {
 		isCurrent[w.ID] = true
@@ -187,11 +199,17 @@ func writeLane(b *strings.Builder, l *models.Lane, waves, current []models.Wave,
 			if ref == "" {
 				ref = t.TicketID.String()[:8]
 			}
+			state := string(t.Status)
 			milestone := "no milestone yet"
+			var event *models.TicketEvent
 			if e, ok := latest[t.TicketID]; ok {
+				event = &e
 				milestone = fmt.Sprintf("%s, %d min ago", describeEvent(e), minutesSince(now, e.OccurredAt))
 			}
-			fmt.Fprintf(b, "- %s [%s] %s: %s\n", ref, t.Status, oneLine(t.Title, igniteTitleLength), milestone)
+			if stage := models.DeriveStage(t.Status, event, waiting[t.TicketID]); stage != "" {
+				state += ", " + string(stage)
+			}
+			fmt.Fprintf(b, "- %s [%s] %s: %s\n", ref, state, oneLine(t.Title, igniteTitleLength), milestone)
 		}
 	}
 
@@ -310,8 +328,6 @@ func describeEvent(e models.TicketEvent) string {
 		}
 	case models.EventTypeMergeDropped:
 		detail = text("reason")
-	case models.EventTypeFlakyTest:
-		detail = text("test")
 	}
 	if detail == "" {
 		return string(e.Type)

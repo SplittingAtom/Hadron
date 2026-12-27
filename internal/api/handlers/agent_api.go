@@ -253,7 +253,7 @@ curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, hi
 - its display id, name, status, coordinator, and the minutes since its last heartbeat;
 - ` + "`" + `Goal:` + "`" + ` what the lane is for;
 - ` + "`" + `Waves:` + "`" + ` every wave with its status, the current one marked. The current wave is the active one (each, if several are); failing that the first that is merged or deployed and still to be closed; failing that the first planned;
-- ` + "`" + `Current wave` + "`" + `: its tickets in rank order, each with its status and its latest milestone event and how many minutes ago it was (` + "`" + `merged #41, 12 min ago` + "`" + `), or ` + "`" + `no milestone yet` + "`" + `. At most 12 are shown;
+- ` + "`" + `Current wave` + "`" + `: its tickets in rank order, each with its status, its stage when it has one (` + "`" + `[in_progress, in_ci]` + "`" + `), and its latest milestone event and how many minutes ago it was (` + "`" + `merged #41, 12 min ago` + "`" + `), or ` + "`" + `no milestone yet` + "`" + `. A ` + "`" + `flaky_test` + "`" + ` event is not a milestone. At most 12 are shown;
 - ` + "`" + `Running:` + "`" + ` the lane's runs that have not ended, with the agent cap, and for each its role, model, ticket and minutes running. At most 10 are shown;
 - ` + "`" + `Next:` + "`" + ` the lane's ` + "`" + `next` + "`" + ` and when it was said;
 - ` + "`" + `Waiting on open decisions:` + "`" + ` the keys of the unanswered decisions about the lane.

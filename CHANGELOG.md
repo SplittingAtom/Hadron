@@ -56,8 +56,8 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   long they have waited; it is left out when there are none. A decision about a spec carries
   `spec_title`.
 - **A Lanes section in `ignite`** (HDN-15, D4). For each active lane: its goal, its waves, the
-  current wave's tickets with the latest milestone of each, the running runs (role, model,
-  ticket, minutes running), `next`, and the minutes since the last heartbeat. A project with
+  current wave's tickets with the stage and latest milestone of each, the running runs (role,
+  model, ticket, minutes running), `next`, and the minutes since the last heartbeat. A project with
   no active lane gets the same briefing as before.
 - **Lanes and waves** (HDN-12, requirements D1, D4, D7, R4). A lane is a planned stretch of
   work made of waves; a wave is a batch of tickets in rank order. `POST`, `GET /lanes`;

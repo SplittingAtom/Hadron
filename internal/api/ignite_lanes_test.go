@@ -64,8 +64,9 @@ func wantLines(t *testing.T, text string, wants ...string) {
 }
 
 // TestIgniteLanesSection is HDN-15 ac-1: ignite lists each active lane with
-// its current wave, that wave's tickets with their latest milestone, the
-// running runs and next, and leaves out lanes that are not active.
+// its current wave, that wave's tickets with their stage and latest
+// milestone, the running runs and next, and leaves out lanes that are not
+// active.
 func TestIgniteLanesSection(t *testing.T) {
 	f := newLaneFixture(t)
 
@@ -97,6 +98,7 @@ func TestIgniteLanesSection(t *testing.T) {
 	f.exec(t, `UPDATE ticket_events SET occurred_at = occurred_at - (CASE type WHEN 'ci' THEN 7 ELSE 9 END) * INTERVAL '1 minute'
 	            WHERE ticket_id = $1`, inCI.ID)
 
+	f.do(http.MethodPost, "/tickets/"+inCI.DisplayID+"/claim", map[string]any{"agent_id": "impl-1"}).expectStatus(t, http.StatusOK)
 	f.run(t, map[string]any{"role": "implementer", "model": "model-a", "label": "first try", "lane": lane.DisplayID, "ticket": inCI.DisplayID})
 	f.run(t, map[string]any{"role": "reviewer", "wave": current.DisplayID})
 	f.exec(t, `UPDATE agent_runs SET started_at = NOW() - INTERVAL '42 minutes' WHERE ticket_id = $1`, inCI.ID)
@@ -125,8 +127,8 @@ func TestIgniteLanesSection(t *testing.T) {
 		"Goal: A coordinator resumes from ignite alone.",
 		"Waves: " + done.DisplayID + " closed; " + current.DisplayID + " active (current); " + later.DisplayID + " planned",
 		"Current wave " + current.DisplayID + ` "REST", active, 3 tickets in order:`,
-		"- " + merged.DisplayID + " [ready] Merged ticket: merged #41, 0 min ago",
-		"- " + inCI.DisplayID + " [ready] Ticket in CI: ci fail, 7 min ago",
+		"- " + merged.DisplayID + " [ready, merged] Merged ticket: merged #41, 0 min ago",
+		"- " + inCI.DisplayID + " [in_progress, building] Ticket in CI: ci fail, 7 min ago",
 		"- " + untouched.DisplayID + " [backlog] Ticket not started: no milestone yet",
 		"Running: 2 runs (agent cap 3)",
 		"- implementer, model-a, " + inCI.DisplayID + ", running 42 min (first try)",
@@ -194,7 +196,7 @@ func TestIgniteLanesCurrentWave(t *testing.T) {
 }
 
 // TestIgniteLanesMilestones covers how each event type reads as a ticket's
-// latest milestone.
+// stage and latest milestone.
 func TestIgniteLanesMilestones(t *testing.T) {
 	f := newLaneFixture(t)
 	lane := f.lane(t, "Milestones")
@@ -207,14 +209,15 @@ func TestIgniteLanesMilestones(t *testing.T) {
 		data      map[string]any
 		want      string
 	}{
-		{"pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}, "pr_opened #7"},
-		{"ci", map[string]any{"result": "pass", "minutes": 3, "attempt": 1}, "ci pass"},
-		{"fix_round", map[string]any{"round": 2, "reason": "review"}, "fix_round 2"},
-		{"merge_queued", map[string]any{"pr_number": 7}, "merge_queued #7"},
-		{"merge_dropped", map[string]any{"reason": "flaky"}, "merge_dropped flaky"},
-		{"merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}, "merged #7"},
-		{"flaky_test", map[string]any{"test": "TestSometimes"}, "flaky_test TestSometimes"},
-		{"deployed", map[string]any{"deploy_id": "d-1"}, "deployed"},
+		{"pr_opened", map[string]any{"pr_number": 7, "pr_url": "https://example.com/pr/7"}, "[backlog, in_ci] Ticket pr_opened: pr_opened #7, 0 min ago"},
+		{"ci", map[string]any{"result": "pass", "minutes": 3, "attempt": 1}, "[backlog, in_review] Ticket ci: ci pass, 0 min ago"},
+		{"fix_round", map[string]any{"round": 2, "reason": "review"}, "[backlog, building] Ticket fix_round: fix_round 2, 0 min ago"},
+		{"merge_queued", map[string]any{"pr_number": 7}, "[backlog, in_merge_queue] Ticket merge_queued: merge_queued #7, 0 min ago"},
+		{"merge_dropped", map[string]any{"reason": "flaky"}, "[backlog, building] Ticket merge_dropped: merge_dropped flaky, 0 min ago"},
+		{"merged", map[string]any{"pr_number": 7, "commit_sha": "abc1234"}, "[backlog, merged] Ticket merged: merged #7, 0 min ago"},
+		{"deployed", map[string]any{"deploy_id": "d-1"}, "[backlog, deployed] Ticket deployed: deployed, 0 min ago"},
+		// A flaky test is an observation and moves nothing.
+		{"flaky_test", map[string]any{"test": "TestSometimes"}, "[backlog] Ticket flaky_test: no milestone yet"},
 	}
 	var ids []string
 	for _, c := range cases {
@@ -223,9 +226,37 @@ func TestIgniteLanesMilestones(t *testing.T) {
 		f.setTickets(t, wave.DisplayID, "plan", ids...)
 		f.event(t, ticket.DisplayID, c.eventType, c.data)
 	}
+	// A ticket with an open decision about it is waiting on the owner, and
+	// one that is claimed with nothing reported is being built.
+	asked := f.ticket(t, "Ticket with a question", nil)
+	claimed := f.ticket(t, "Ticket claimed", map[string]any{"status": "ready"})
+	f.setTickets(t, wave.DisplayID, "plan", append(ids, asked.DisplayID, claimed.DisplayID)...)
+	f.event(t, asked.DisplayID, "merge_queued", map[string]any{"pr_number": 8})
+	f.ts.ask(f.project, map[string]any{"key": "MQ-1", "question": "Merge it?", "ticket_id": asked.DisplayID})
+	f.do(http.MethodPost, "/tickets/"+claimed.DisplayID+"/claim", map[string]any{"agent_id": "impl-1"}).expectStatus(t, http.StatusOK)
+
 	lanes := section(f.briefing(t), "Lanes")
 	for i, c := range cases {
-		wantLines(t, lanes, fmt.Sprintf("- %s [backlog] Ticket %s: %s, 0 min ago", ids[i], c.eventType, c.want))
+		wantLines(t, lanes, "- "+ids[i]+" "+c.want)
+	}
+	wantLines(t, lanes,
+		"- "+asked.DisplayID+" [backlog, waiting_on_owner] Ticket with a question: merge_queued #8, 0 min ago",
+		"- "+claimed.DisplayID+" [in_progress, building] Ticket claimed: no milestone yet")
+
+	// The stage in the briefing is the stage the ticket's own read gives.
+	for _, id := range append(ids, asked.DisplayID, claimed.DisplayID) {
+		var ticket struct {
+			Status string `json:"status"`
+			Stage  string `json:"stage"`
+		}
+		f.do(http.MethodGet, "/tickets/"+id, nil).expectStatus(t, http.StatusOK).decodeData(t, &ticket)
+		state := ticket.Status
+		if ticket.Stage != "" {
+			state += ", " + ticket.Stage
+		}
+		if !strings.Contains(lanes, "- "+id+" ["+state+"] ") {
+			t.Errorf("%s is [%s] by its own read, and the briefing differs:\n%s", id, state, lanes)
+		}
 	}
 }
 

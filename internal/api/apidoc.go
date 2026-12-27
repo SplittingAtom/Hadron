@@ -329,7 +329,7 @@ var routeDocs = map[string]routeDoc{
 	"GET " + projectPath + "/ignite": {
 		Summary: "The session briefing, as Markdown in data.content",
 		Description: "Project memories, the active lanes, the open decisions, the caller's work in progress, the ready queue, blocked work and recent completions. " +
-			"The Lanes section has, for each active lane, its goal, its waves, the current wave's tickets with the latest milestone of each, the running runs, next and the minutes since the last heartbeat; a project with no active lane has no such section. " +
+			"The Lanes section has, for each active lane, its goal, its waves, the current wave's tickets with the status, stage and latest milestone of each, the running runs, next and the minutes since the last heartbeat; a project with no active lane has no such section. " +
 			"The Open decisions section lists the questions nobody has answered, with what each is about, its options and how long it has waited; it is left out when there are none.",
 		Query: []openapi.Param{{Name: "agent", Description: "The agent asking, so the briefing can show its own work in progress."}},
 		Data:  typeOf[models.Briefing](),
