@@ -499,8 +499,13 @@ func TestLaneLog(t *testing.T) {
 	if note.ID == uuid.Nil || note.At.IsZero() || note.Kind != models.LaneLogKindNote {
 		t.Errorf("appended note = %+v", note)
 	}
-	// decision_id has no foreign key yet, so any id is stored.
-	decision := uuid.New()
+	// decision_id names a decision record: migration 016 added the foreign key.
+	asked, err := repository.NewDecisionRepo(pool(t)).Create(ctx, &models.Decision{
+		ProjectID: project.ID, Key: "LL-1", Question: "Asked the owner?", AskedBy: "test", LaneID: &lane.ID})
+	if err != nil {
+		t.Fatalf("create the decision the log entry names: %v", err)
+	}
+	decision := asked.ID
 	for _, e := range []*models.LaneLogEntry{
 		{LaneID: lane.ID, WaveID: &wave.ID, Kind: models.LaneLogKindPlanChange, Message: "Moved P1-3 to wave 2",
 			Reason: "blocked by review", Metadata: map[string]any{"moved": []any{"P1-3"}, "to": float64(2)}},

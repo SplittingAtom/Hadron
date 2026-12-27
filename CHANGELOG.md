@@ -41,6 +41,15 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `queue_drop` or `flake`; `GET /tickets/{id}/log?kind=` filters by it.
 - **Ticket references** (HDN-69): a display id written in a ticket's text or a log message is
   returned in a `references` list and shown as a link in the web UI.
+- **Decision records** (HDN-76, requirement R7): a question for the owner and its answer, as a
+  record about one ticket, spec or lane instead of a log line. `POST /decisions` asks, or
+  records a decision already made; `POST /decisions/{id}/answer` answers; `GET /decisions`
+  lists and searches (`?q=` matches the key and the text; `?status=`, `?key=`, `?ticket_id=`,
+  `?spec_id=`, `?lane_id=`); `GET /decisions/{id}` returns one with its history. `{id}` is the
+  UUID or the key, such as `CR-4`. Any key may ask and answer; `asked_by`, `recorded_by` and
+  `decided_by` are kept apart. Records are never edited or deleted: a second answer is 409
+  `DECISION_ANSWERED` unless it says `"supersede": true`, which writes a new record and keeps
+  the old one. Project export and import carry decisions.
 - **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
   `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
   drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.

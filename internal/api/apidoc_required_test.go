@@ -77,6 +77,17 @@ func bodySamples() map[string]bodySample {
 		"POST /api/v1/projects/{slug}/memories": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/memories", map[string]any{"body": "a fact", "author": "sampler"}
 		},
+		"POST /api/v1/projects/{slug}/decisions": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/decisions", map[string]any{
+				"key": unique("D"), "question": "Which?", "options": []string{"a", "b"}, "ticket_id": ts.newTicket(p, "A ticket with a decision"),
+				"chosen": "a", "note": "n", "decided_by": "owner", "decided_at": "2026-11-02T10:00:00Z", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/decisions/{decisionID}/answer": func(ts *testServer, p testProject) (string, map[string]any) {
+			key := unique("D")
+			created(ts, p, "/decisions", map[string]any{"key": key, "question": "Which?", "ticket_id": ts.newTicket(p, "A ticket with a question")}, "id")
+			return base(p) + "/decisions/" + key + "/answer", map[string]any{
+				"chosen": "a", "decided_by": "owner", "note": "n", "decided_at": "2026-11-02T10:00:00Z", "agent_id": "sampler"}
+		},
 		"POST /api/v1/suggestions": func(ts *testServer, p testProject) (string, map[string]any) {
 			return "/api/v1/suggestions", map[string]any{"project_slug": p.Slug, "body": "an idea", "author": "sampler"}
 		},
@@ -167,6 +178,8 @@ var oneOfThese = map[string][]string{
 	"POST /api/v1/projects/{slug}/tickets/{ticketID}/dependencies":   {"blocked_by", "blocks"},
 	"DELETE /api/v1/projects/{slug}/tickets/{ticketID}/dependencies": {"blocked_by", "blocks"},
 	"POST /api/v1/projects/{slug}/tickets/bulk/label":                {"add", "remove"},
+	// Exactly one of them, which the server checks and the description says.
+	"POST /api/v1/projects/{slug}/decisions": {"ticket_id", "spec_id", "lane_id"},
 }
 
 // TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires sends requests to
