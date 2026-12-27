@@ -18,7 +18,6 @@ function show(ticket: Partial<Ticket>) {
     priority: "medium",
     status: "done",
     attempts: 1,
-    review_status: "pending",
     created_at: "2026-12-01T10:00:00Z",
     updated_at: "2026-12-01T10:00:00Z",
     ...ticket,

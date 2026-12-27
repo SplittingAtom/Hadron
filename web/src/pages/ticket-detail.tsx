@@ -35,6 +35,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Markdown } from "@/components/shared/markdown";
+import { TextWithReferences } from "@/components/shared/ticket-references";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
@@ -95,7 +96,6 @@ export function TicketDetailPage() {
   const [criteria, setCriteria] = useState<AcceptanceCriterion[]>([]);
   const [subProjectId, setSubProjectId] = useState<string>("");
   const [specId, setSpecId] = useState<string>("none");
-  const [gitIssueUrl, setGitIssueUrl] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
 
@@ -110,7 +110,6 @@ export function TicketDetailPage() {
     setCriteria(ticket.acceptance_criteria ?? []);
     setSubProjectId(ticket.sub_project_id ?? "");
     setSpecId(ticket.spec_id ?? "none");
-    setGitIssueUrl(ticket.git_issue_url ?? "");
     setEditing(true);
   }
 
@@ -131,7 +130,6 @@ export function TicketDetailPage() {
           ...(effort ? { effort } : {}),
           labels: labels.length > 0 ? labels : [],
           acceptance_criteria: criteria,
-          git_issue_url: gitIssueUrl || undefined,
           ...(subProjectId && subProjectId !== "none"
             ? { sub_project_id: subProjectId }
             : { sub_project_id: undefined }),
@@ -416,14 +414,6 @@ export function TicketDetailPage() {
               </Select>
             </div>
           )}
-          <div>
-            <label className="mb-1 block text-sm font-medium">Git Issue URL</label>
-            <Input
-              value={gitIssueUrl}
-              onChange={(e) => setGitIssueUrl(e.target.value)}
-              placeholder="https://github.com/org/repo/issues/123"
-            />
-          </div>
         </div>
       )}
 
@@ -458,7 +448,7 @@ export function TicketDetailPage() {
               placeholder="Describe the ticket..."
             />
           ) : ticket.description ? (
-            <Markdown>{ticket.description}</Markdown>
+            <Markdown slug={slug} references={ticket.references}>{ticket.description}</Markdown>
           ) : (
             <p className="text-sm text-muted-foreground">No description.</p>
           )}
@@ -558,7 +548,7 @@ export function TicketDetailPage() {
             <CardTitle className="text-base">Agent Notes</CardTitle>
           </CardHeader>
           <CardContent>
-            <Markdown>{ticket.agent_notes}</Markdown>
+            <Markdown slug={slug} references={ticket.references}>{ticket.agent_notes}</Markdown>
           </CardContent>
         </Card>
       )}
@@ -585,7 +575,13 @@ export function TicketDetailPage() {
                       {entry.event_type}
                     </Badge>
                     <LogKindBadge kind={entry.kind} />
-                    <span>{entry.message}</span>
+                    <span>
+                      <TextWithReferences
+                        slug={slug!}
+                        text={entry.message}
+                        references={entry.references}
+                      />
+                    </span>
                   </div>
                 ))}
               </div>
@@ -601,11 +597,19 @@ export function TicketDetailPage() {
             <CardTitle className="text-base">Completion Evidence</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {ticket.completion_summary && <Markdown>{ticket.completion_summary}</Markdown>}
+            {ticket.completion_summary && (
+              <Markdown slug={slug} references={ticket.references}>
+                {ticket.completion_summary}
+              </Markdown>
+            )}
             {ticket.verification && (
               <div className="text-sm">
                 <span className="text-muted-foreground">Verification: </span>
-                {ticket.verification}
+                <TextWithReferences
+                  slug={slug!}
+                  text={ticket.verification}
+                  references={ticket.references}
+                />
               </div>
             )}
             {ticket.commit_sha && (
@@ -652,25 +656,12 @@ export function TicketDetailPage() {
       )}
 
       {/* Git Info */}
-      {(ticket.branch || ticket.pull_request_url || ticket.git_issue_url) && (
+      {(ticket.branch || ticket.pull_request_url) && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Git</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            {ticket.git_issue_url && (
-              <div className="flex items-center gap-2">
-                <ExternalLink className="h-4 w-4 text-muted-foreground" />
-                <a
-                  href={ticket.git_issue_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  Issue
-                </a>
-              </div>
-            )}
             {ticket.branch && (
               <div className="flex items-center gap-2">
                 <GitBranch className="h-4 w-4 text-muted-foreground" />

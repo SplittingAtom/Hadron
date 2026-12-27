@@ -225,7 +225,7 @@ func defineTools() []Tool {
 					"tokens_out": {Type: "string", Description: "Output tokens (as string number)"},
 					"dollars":    {Type: "string", Description: "Cost in USD (as string number)"},
 					"model":      {Type: "string", Description: "Model used (e.g. claude-sonnet-4)"},
-					"estimated":  {Type: "string", Description: "Set to true when the figures are an estimate, not measured usage; measured when omitted", Enum: []string{"true", "false"}},
+					"estimated":  {Type: "string", Description: "Set to false when the figures are measured usage; counted as an estimate when omitted or true", Enum: []string{"true", "false"}},
 				},
 				Required: []string{"ticket_id", "tokens_in", "tokens_out", "dollars"},
 			},

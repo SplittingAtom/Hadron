@@ -305,6 +305,10 @@ func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
+	if err := h.svc.AttachReferences(r.Context(), project.ID, ticket); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
 	writeJSON(w, r, http.StatusOK, ticket)
 }
 
@@ -747,6 +751,10 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	entries, total, err := h.svc.GetLog(r.Context(), ticketID, kinds, params)
 	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	if err := h.svc.AttachLogReferences(r.Context(), project.ID, entries); err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}

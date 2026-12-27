@@ -51,9 +51,9 @@ func (c *AgentCost) Add(r ReportCostRequest) {
 		c.Estimated = CostPart{TokensIn: c.TokensIn, TokensOut: c.TokensOut, Dollars: c.Dollars}
 	}
 
-	part := &c.Measured
-	if r.Estimated {
-		part = &c.Estimated
+	part := &c.Estimated
+	if !r.IsEstimated() {
+		part = &c.Measured
 	}
 	part.TokensIn += r.TokensIn
 	part.TokensOut += r.TokensOut

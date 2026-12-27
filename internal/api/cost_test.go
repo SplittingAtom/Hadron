@@ -47,14 +47,14 @@ func TestCostReportsAdd(t *testing.T) {
 		Status string     `json:"status"`
 		Cost   ticketCost `json:"cost"`
 	}
-	l.post(t, id, "cost", map[string]any{"tokens_in": 1000, "tokens_out": 100, "dollars": 0.1, "model": "model-a"}).
+	l.post(t, id, "cost", map[string]any{"tokens_in": 1000, "tokens_out": 100, "dollars": 0.1, "model": "model-a", "estimated": false}).
 		expectStatus(t, http.StatusOK).decodeData(t, &first)
 	if first.Status != "ok" || first.Cost.Dollars != 0.1 || first.Cost.Measured.Dollars != 0.1 {
 		t.Errorf("first report: %+v", first)
 	}
 
 	// A second measured report and an estimated one.
-	l.post(t, id, "cost", map[string]any{"tokens_in": 2000, "tokens_out": 200, "dollars": 0.2}).expectStatus(t, http.StatusOK)
+	l.post(t, id, "cost", map[string]any{"tokens_in": 2000, "tokens_out": 200, "dollars": 0.2, "estimated": false}).expectStatus(t, http.StatusOK)
 	l.post(t, id, "cost", map[string]any{"tokens_in": 500, "tokens_out": 50, "dollars": 1.5, "estimated": true, "model": "model-b"}).
 		expectStatus(t, http.StatusOK)
 
@@ -66,6 +66,15 @@ func TestCostReportsAdd(t *testing.T) {
 	if got := l.cost(t, id); got == nil || *got != want {
 		t.Errorf("ticket cost = %+v\nwant          %+v", got, want)
 	}
+
+	t.Run("a report that does not say is an estimate", func(t *testing.T) {
+		other := l.ticketIn(t, "ready")
+		l.post(t, other, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 2}).
+			expectStatus(t, http.StatusOK)
+		if c := l.cost(t, other); c == nil || c.Estimated.Dollars != 2 || c.Measured.Dollars != 0 || c.Dollars != 2 {
+			t.Errorf("cost = %+v, want it all on the estimated side", c)
+		}
+	})
 
 	t.Run("estimated: false is a measured report", func(t *testing.T) {
 		other := l.ticketIn(t, "ready")
@@ -91,7 +100,7 @@ func TestCostReportsAdd(t *testing.T) {
 	})
 
 	t.Run("an unknown ticket is not found", func(t *testing.T) {
-		l.post(t, "00000000-0000-0000-0000-000000000000", "cost", map[string]any{"dollars": 1}).
+		l.post(t, "00000000-0000-0000-0000-000000000000", "cost", map[string]any{"dollars": 1, "estimated": false}).
 			expectStatus(t, http.StatusNotFound)
 	})
 
@@ -131,7 +140,7 @@ func TestAnalyticsSplitCost(t *testing.T) {
 	// One agent's ticket with both kinds of figure, and an unclaimed ticket
 	// with an estimate only.
 	claimed := l.ticketIn(t, "in_progress")
-	l.post(t, claimed, "cost", map[string]any{"tokens_in": 100, "tokens_out": 10, "dollars": 3}).expectStatus(t, http.StatusOK)
+	l.post(t, claimed, "cost", map[string]any{"tokens_in": 100, "tokens_out": 10, "dollars": 3, "estimated": false}).expectStatus(t, http.StatusOK)
 	l.post(t, claimed, "cost", map[string]any{"tokens_in": 100, "tokens_out": 10, "dollars": 1, "estimated": true}).expectStatus(t, http.StatusOK)
 	unclaimed := l.ticketIn(t, "ready")
 	l.post(t, unclaimed, "cost", map[string]any{"tokens_in": 5, "tokens_out": 5, "dollars": 0.5, "estimated": true}).expectStatus(t, http.StatusOK)
@@ -240,12 +249,12 @@ func TestCostOfADeletedTicket(t *testing.T) {
 	root := "/api/v1/projects/" + s.project.Slug
 	kept := s.create(t, "Kept", nil)
 	gone := s.create(t, "Gone", nil)
-	s.post(kept.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 2}).expectStatus(t, http.StatusOK)
-	s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 5}).expectStatus(t, http.StatusOK)
+	s.post(kept.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 2, "estimated": false}).expectStatus(t, http.StatusOK)
+	s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 5, "estimated": false}).expectStatus(t, http.StatusOK)
 	s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 7, "estimated": true}).expectStatus(t, http.StatusOK)
 	s.delete(t, gone.ID)
 
-	resp := s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 1})
+	resp := s.post(gone.ID, "cost", map[string]any{"tokens_in": 1, "tokens_out": 1, "dollars": 1, "estimated": false})
 	if resp.Status != http.StatusConflict || resp.errorCode(t) != "DELETED" {
 		t.Errorf("status %d, code %q; want 409 DELETED; body: %s", resp.Status, resp.errorCode(t), resp.Body)
 	}
