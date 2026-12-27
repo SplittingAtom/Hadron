@@ -57,7 +57,16 @@ func holdMigrateLock(t *testing.T, dsn string) (release func()) {
 		t.Fatal(err)
 	}
 	var once sync.Once
-	release = func() { once.Do(func() { conn.Close(ctx) }) }
+	// Unlock before closing: a closed connection's locks are freed only when
+	// the server has noticed, which is a moment later.
+	release = func() {
+		once.Do(func() {
+			if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, MigrateLockKey); err != nil {
+				t.Errorf("unlock: %v", err)
+			}
+			conn.Close(ctx)
+		})
+	}
 	t.Cleanup(release)
 	return release
 }
@@ -363,8 +372,14 @@ func TestMigrateLockCancelAndDiscard(t *testing.T) {
 		t.Fatal(err)
 	}
 	giveBack()
-	if lockHeld(t, pool) {
-		t.Fatal("the connection that could not unlock was returned to the pool with a lock")
+	// The connection is closed, and the server frees its lock a moment later.
+	for deadline := time.Now().Add(10 * time.Second); lockHeld(t, pool); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection that could not unlock still holds a lock: it was not closed")
+		}
+	}
+	if pool.Stat().TotalConns() > 1 {
+		t.Fatalf("%d connections in the pool", pool.Stat().TotalConns())
 	}
 	if err := applyPending(ctx, pool, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
