@@ -15,6 +15,10 @@ type table struct {
 
 const projectTickets = `(SELECT id FROM tickets WHERE project_id = $1)`
 
+const projectLanes = `(SELECT id FROM lanes WHERE project_id = $1)`
+
+const projectWaves = `(SELECT w.id FROM waves w JOIN lanes l ON l.id = w.lane_id WHERE l.project_id = $1)`
+
 // tables lists everything a project owns, in the order it must be inserted:
 // a table comes after every table it references.
 //
@@ -45,4 +49,19 @@ var tables = []table{
 	{Name: "project_memories", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	{Name: "project_api_keys", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	{Name: "suggestions", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	// Lanes and what hangs off them (migration 015). An export from a schema
+	// before 015 has none of these tables, and the project arrives with no
+	// lanes.
+	{Name: "lanes", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	{Name: "waves", Where: `t.lane_id IN ` + projectLanes, OrderBy: `t.id`},
+	{
+		Name:         "wave_tickets",
+		Where:        `t.wave_id IN ` + projectWaves + ` AND t.ticket_id IN ` + projectTickets,
+		OrderBy:      `t.wave_id, t.ticket_id`,
+		CrossProject: `(t.wave_id IN ` + projectWaves + `) <> (t.ticket_id IN ` + projectTickets + `)`,
+	},
+	{Name: "lane_log", Where: `t.lane_id IN ` + projectLanes, OrderBy: `t.id`},
+	// parent_run_id and resumed_from point back into this table; see tickets.
+	{Name: "agent_runs", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	{Name: "ticket_events", Where: `t.ticket_id IN ` + projectTickets, OrderBy: `t.id`},
 }
