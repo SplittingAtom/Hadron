@@ -5,10 +5,45 @@ changes in a release is its merged pull requests.
 
 ## Unreleased (v0.2)
 
-Earlier v0.2 changes are described in the merged pull requests; this section starts with the
-change below.
+v0.2 moves Hadron to Kubernetes and makes the API stricter and more complete for agents.
+Entries marked **Breaking** can stop a client that worked against v0.1.
 
 ### Added
+
+- **Status `cancelled`, and `closed_at` / `closed_by` on every ticket** (HDN-56). `transition`
+  to `cancelled` needs a `reason`. Entering `done` or `cancelled` sets `closed_at` and
+  `closed_by`; tickets already done get `closed_at` from their last update. A cancelled
+  blocker no longer blocks.
+- **API keys have a role, an agent label and an expiry** (HDN-58, HDN-20). `POST /keys` takes
+  `role` (`agent`, the default, or `owner`), `agent_id` and `expires_at`. An expired key is 401
+  `KEY_EXPIRED`. Creating an owner key takes an owner key; a project's first one is created on
+  the server with `hadron keys create --project <slug> --name <name> --role owner`. Changes
+  made with a key are recorded under its agent label, or its name.
+- **Deleting a ticket or a spec hides it instead of destroying it** (HDN-60). It leaves lists,
+  search, `next` and `ignite`, can still be read by id with `deleted_at` and `deleted_by`, and
+  any change to it is 409 `DELETED`. Its display id is never reused.
+- **`hadron close <ticket>... [--pr <n>]`** (HDN-72) closes tickets against a merged pull
+  request, reading the merge commit with `gh`. The pull request must name the ticket.
+  `POST /tickets/{id}/complete` on a ticket already `in_review` updates its evidence.
+- **Ticket list filters and sorting** (HDN-65): `label`, `q`, `created_after`,
+  `created_before`, `closed_after`, `closed_before`, `updated_after`, `sort` and `order`.
+  `stage`, `wave` and `lane` are refused as not available yet.
+- **`GET /tickets/count` and `GET /tickets/summary`** (HDN-66) take the list's filters and
+  return a count, or `total`, `by_status` and `by_label`, in one call.
+- **`POST /tickets` sets up a whole ticket in one call** (HDN-64): `status` (`backlog` or
+  `ready`), `blocked_by`, `blocks`, `links` and a parent, by display id or UUID, all or
+  nothing. An error names the field and its index.
+- **`PATCH /tickets/{id}` moves a ticket to another spec** with `spec_id`; `null` takes it out
+  of its spec (HDN-71).
+- **Bulk operations** (HDN-67): `POST /tickets/bulk/transition`, `label`, `link` and `close`,
+  up to 100 tickets, with a result per ticket. One refused ticket does not stop the others.
+- **Log entries have a `kind`** (HDN-68): `info` (default), `warning`, `decision`,
+  `queue_drop` or `flake`; `GET /tickets/{id}/log?kind=` filters by it.
+- **Ticket references** (HDN-69): a display id written in a ticket's text or a log message is
+  returned in a `references` list and shown as a link in the web UI.
+- **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
+  `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
+  drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.
 
 - **Dependencies can be added and removed after a ticket is created** (HDN-70, requirement R5).
   `POST` and `DELETE /projects/{slug}/tickets/{id}/dependencies` take
@@ -42,6 +77,20 @@ change below.
     parameters against the OpenAPI document.
 
 ### Changed
+
+- **Breaking: a cost report adds to the ticket's total** (HDN-73). It used to replace it, so a
+  client that resends its running total now counts it twice: send what was spent since the
+  last report. The total is split into `measured` and `estimated`; a report counts as
+  estimated unless it says `"estimated": false` (`hadron cost --measured`). Costs recorded
+  before v0.2 are marked estimated.
+- **Breaking: `POST /projects` requires `code`** (HDN-62), two to ten capitals and digits
+  starting with a letter. A project update can no longer remove the code, and cannot change
+  it once the project has tickets (409 `PROJECT_CODE_IN_USE`) (HDN-85).
+- **A duplicate project slug or code is 409** `DUPLICATE_PROJECT_SLUG` or
+  `DUPLICATE_PROJECT_CODE`, with a fixed message (HDN-85). It was a 400 carrying
+  database text.
+- **Approving a spec records who approved it**: the web UI asks for a name and sends
+  `approved_by` (HDN-59). The New Spec form requires a description, as the API does (HDN-84).
 
 - **A ticket with an unfinished blocker cannot be moved to `in_progress`** (HDN-70).
   `POST /tickets/{id}/transition` now refuses it, as `claim` already did, so the board does
