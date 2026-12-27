@@ -240,7 +240,10 @@ func TestAgentAPILaneWalkthroughRuns(t *testing.T) {
 	}
 	// The reference writes the project's code as CAT.
 	here := func(s string) string { return strings.ReplaceAll(s, "CAT-", project.Code+"-") }
-	asWritten := func(s string) string { return strings.ReplaceAll(s, project.Code+"-", "CAT-") }
+	// The reference writes the project's code as CAT and its slug as catalyst.
+	asWritten := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, project.Code+"-", "CAT-"), "/projects/"+p.Slug+"/", "/projects/catalyst/")
+	}
 
 	reference := agentAPIReference(t)
 	_, section, found := strings.Cut(reference, "\n## Coordinating a lane\n")

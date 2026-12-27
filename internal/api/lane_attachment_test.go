@@ -239,7 +239,8 @@ func TestEventAfterItsWaveClosedKeepsTheWave(t *testing.T) {
 	}
 
 	// The Lanes section shows the current wave's tickets, and a late event
-	// on a ticket of a closed wave changes none of its lines.
+	// on a ticket of a closed wave changes none of its lines. That ticket is
+	// named once, as unfinished work its closed wave left behind (HDN-101).
 	plain := func(s string) string {
 		lines := strings.Split(s, "\n")
 		for i, line := range lines {
@@ -250,7 +251,7 @@ func TestEventAfterItsWaveClosedKeepsTheWave(t *testing.T) {
 		return strings.Join(lines, "\n")
 	}
 	after := section(f.briefing(t), "Lanes")
-	if plain(after) != plain(before) || strings.Contains(after, ticket.DisplayID) {
+	if plain(after) != plain(before) || strings.Count(after, ticket.DisplayID+" ") != 1 {
 		t.Errorf("late events changed the Lanes section:\n%s\nbefore:\n%s", after, before)
 	}
 
