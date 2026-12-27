@@ -233,6 +233,30 @@ func (r *TicketEventRepo) LatestByTickets(ctx context.Context, ticketIDs []uuid.
 	return latest, nil
 }
 
+// LatestOfTypeByTickets returns each ticket's latest event of one type, in
+// one query. A ticket with no event of the type is absent from the map.
+func (r *TicketEventRepo) LatestOfTypeByTickets(ctx context.Context, ticketIDs []uuid.UUID, eventType models.EventType) (map[uuid.UUID]models.TicketEvent, error) {
+	latest := map[uuid.UUID]models.TicketEvent{}
+	if len(ticketIDs) == 0 {
+		return latest, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT DISTINCT ON (ticket_id) `+ticketEventColumns+` FROM ticket_events
+		  WHERE ticket_id = ANY($1) AND type = $2
+		  ORDER BY ticket_id, `+latestEventOrder, ticketIDs, string(eventType))
+	if err != nil {
+		return nil, err
+	}
+	events, err := collectTicketEvents(rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range events {
+		latest[e.TicketID] = e
+	}
+	return latest, nil
+}
+
 // WaveOf returns the wave an event on the ticket belongs to, and that wave's
 // lane: its open wave, or failing that the closed wave it was put in last (see
 // ticketWave). Both are nil for a ticket with neither.

@@ -443,16 +443,21 @@ A coordinator that starts with an empty context finds the lane again from Hadron
 
 ` + "```" + `
 ## Lanes (1 active)
-### CAT-L1 Auth hardening (active, coordinator coord-1, last heartbeat 3 min ago)
+### CAT-L1 Auth hardening (active)
+Coordinator: coord-1 (you), last heartbeat 3 min ago. This lane is yours to carry on.
 Goal: Rate limits and session expiry shipped
-Waves: CAT-L1-W1 active (current); CAT-L1-W2 planned
+Waves: CAT-L1-W1 active, 1/2 finished, not deployed (current); CAT-L1-W2 planned, 0/1 finished
 Current wave CAT-L1-W1 "Rate limits", active, 2 tickets in order:
-- CAT-7 [done, merged] Rate-limit the login endpoint: merged #41, 9 min ago
+- CAT-7 [done, merged] Rate-limit the login endpoint: merged #41, 9 min ago; not deployed
 - CAT-8 [in_progress, building] Rate-limit the password reset: no milestone yet
+Unfinished in other waves:
+- CAT-L1-W2 (planned): CAT-9 [ready]
 Running: 1 run (agent cap 2)
 - implementer, model not recorded, CAT-8, running 52 min (impl-2)
 Next: Wait for CI on pull request 42 (CAT-8), then queue it (said 4 min ago)
-(Whole plan: GET /lanes/{id}. History: GET /lanes/{id}/log. Say what comes next: POST /lanes/{id}/next. While waiting: POST /lanes/{id}/heartbeat.)
+Read the plan: GET /api/v1/projects/catalyst/lanes/CAT-L1 (hadron lane show CAT-L1). Its history: GET /api/v1/projects/catalyst/lanes/CAT-L1/log (hadron lane log CAT-L1).
+Say what comes next: POST /api/v1/projects/catalyst/lanes/CAT-L1/next {"next":"..."} (hadron lane next CAT-L1 "..."). While waiting: POST /api/v1/projects/catalyst/lanes/CAT-L1/heartbeat (hadron hb CAT-L1).
+(Addresses are paths of the API; ` + "`" + `hadron ...` + "`" + ` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools.)
 ` + "```" + `
 
 ` + "```" + `bash
@@ -466,7 +471,7 @@ curl -s -H "$AUTH" "$BASE/lanes/CAT-L1/log?kind=plan_change,decision" | jq -r '.
 curl -s -H "$AUTH" "$BASE/decisions?status=open" | jq -r '.data.items[] | "\(.key): \(.question)"'
 ` + "```" + `
 
-Start from ` + "`" + `Next:` + "`" + `: it is what the last session meant to do. A run still listed as running whose sub-agent is gone is ended as ` + "`" + `abandoned` + "`" + `, and the run that replaces it names it in ` + "`" + `resumed_from` + "`" + `. A lane that is planned, at its gate or closed is not in the briefing: list those with ` + "`" + `GET /lanes` + "`" + `.
+That briefing was asked for as ` + "`" + `?agent=coord-1` + "`" + `, the lane's coordinator. Asked for under any other id, or none, the ` + "`" + `Coordinator:` + "`" + ` line says whether another coordinator appears to be live (a heartbeat in the last 15 minutes): then confirm with the owner before writing to the lane. Start from ` + "`" + `Next:` + "`" + `: it is what the last session meant to do. A run still listed as running whose sub-agent is gone is ended as ` + "`" + `abandoned` + "`" + `, and the run that replaces it names it in ` + "`" + `resumed_from` + "`" + `. A lane that is planned, at its gate or closed is not in the briefing: list those with ` + "`" + `GET /lanes` + "`" + `.
 
 ### What Hadron checks, and what it leaves to you
 
@@ -582,13 +587,23 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 
 **Lanes** is there when the project has an active lane, and a coordinator can resume a lane from it. For each active lane, in number order:
 
-- its display id, name, status, coordinator, and the minutes since its last heartbeat;
-- ` + "`" + `Goal:` + "`" + ` what the lane is for;
-- ` + "`" + `Waves:` + "`" + ` every wave with its status, the current one marked. The current wave is the active one (each, if several are); failing that the first that is merged or deployed and still to be closed; failing that the first planned;
+- its display id, name and status;
+- ` + "`" + `Coordinator:` + "`" + ` who coordinates it, the minutes since its last heartbeat, and what that means for the session asking (` + "`" + `?agent=` + "`" + `). Asked by the coordinator: the lane is yours to carry on. Asked by anyone else, or with no ` + "`" + `?agent=` + "`" + `, within 15 minutes of the last heartbeat: another coordinator appears to be live, so confirm with the owner before writing to the lane. After 15 minutes, or with no heartbeat: nobody appears to be live, and the line gives the call that names you coordinator. Any write to a lane is a heartbeat, a sub-agent's event included; reading is not;
+- ` + "`" + `Goal:` + "`" + ` what the lane is for, whole. A goal over 2000 characters is cut at the end of a sentence and a line says so;
+- ` + "`" + `Waves:` + "`" + ` every wave with its status, and for a wave that is not closed or cancelled how many of its tickets are finished (done or cancelled) and whether its merged work is deployed (below). The current ones are marked: every active wave, and the earliest open wave that holds an unfinished ticket whatever its status, since a ticket can be in review in a wave nobody started. With neither it is the first wave that is merged or deployed and still to be closed, and failing that the first planned;
+- a line for each open wave that is active with every ticket finished, or merged or deployed with nothing unfinished: Hadron does not move a wave, so the line gives the call that does;
 - ` + "`" + `Current wave` + "`" + `: its tickets in rank order, each with its status, its stage when it has one (` + "`" + `[in_progress, in_ci]` + "`" + `), and its latest milestone event and how many minutes ago it was (` + "`" + `merged #41, 12 min ago` + "`" + `), or ` + "`" + `no milestone yet` + "`" + `. A ` + "`" + `flaky_test` + "`" + ` event is not a milestone. At most 12 are shown;
+- ` + "`" + `Unfinished in other waves:` + "`" + ` the tickets that are neither done nor cancelled in every other wave, by wave, with their status. A closed or cancelled wave is listed for the tickets it left unfinished that no open wave has taken. Every unfinished ticket of the lane is in one of the two lists;
 - ` + "`" + `Running:` + "`" + ` the lane's runs that have not ended, with the agent cap, and for each its role, model, ticket and minutes running. At most 10 are shown;
 - ` + "`" + `Next:` + "`" + ` the lane's ` + "`" + `next` + "`" + ` and when it was said;
-- ` + "`" + `Waiting on open decisions:` + "`" + ` the keys of the unanswered decisions about the lane.
+- ` + "`" + `Waiting on open decisions:` + "`" + ` the keys of the unanswered decisions about the lane;
+- the addresses and the CLI commands that read the lane and its log, set ` + "`" + `next` + "`" + ` and send a heartbeat, with the project and the lane filled in.
+
+**Deployed or not.** Hadron keeps no deploy records yet, so this is read from ` + "`" + `deployed` + "`" + ` events. A ticket's work counts as merged when the ticket is done, or its latest milestone is ` + "`" + `merged` + "`" + ` or ` + "`" + `deployed` + "`" + `. In the current wave such a ticket ends ` + "`" + `; not deployed` + "`" + ` when it has no ` + "`" + `deployed` + "`" + ` event, and otherwise shows the event's ` + "`" + `deploy_id` + "`" + ` and age. A wave says ` + "`" + `not deployed` + "`" + `, ` + "`" + `1 of 2 merged tickets deployed (not CAT-8)` + "`" + `, or the latest ` + "`" + `deploy_id` + "`" + ` and age when all its merged tickets have the event. So ` + "`" + `not deployed` + "`" + ` means nobody recorded a deploy, which is what a "deploy" step in ` + "`" + `next` + "`" + ` is checked against.
+
+**Every address is printed whole**, from ` + "`" + `/api/v1` + "`" + ` with the project's slug and the lane's or wave's display id, and works as printed against the API's host.
+
+**With an active lane the rest of the briefing changes too.** A ticket in a wave of an active lane is marked ` + "`" + `(lane CAT-L1, wave CAT-L1-W2)` + "`" + ` in In progress, Ready now, Blocked, Recently closed and In review. Ready now opens by saying that what to do next is the lane's ` + "`" + `Next:` + "`" + ` line, then lists up to five ready tickets of the lanes' open waves in the order of the plan (a planned or merged wave's too; ` + "`" + `GET /tickets/next` + "`" + ` still ranks only an active wave's first), up to five outside any lane, labelled as not the lane's next step, and the ready tickets labelled ` + "`" + `gate` + "`" + ` apart, as the owner's to approve and not work to claim. The workflow reminders give each call as REST, CLI and MCP tool, and say that lanes, waves, runs, events and decisions have no MCP tools.
 
 A lane that is planned, at its gate, closed or abandoned is not listed, and a project with no active lane gets the briefing it would get without lanes.
 

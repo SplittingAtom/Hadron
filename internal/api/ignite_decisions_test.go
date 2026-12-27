@@ -37,7 +37,7 @@ func TestIgniteOpenDecisions(t *testing.T) {
 		"- CR-1 (ticket " + ticket.DisplayID + "): Keep the v1 export format? Options: keep | drop. Asked by asker, waiting 3d.",
 		`- CR-2 (spec "A spec"): Which storage? Asked by ` + onTicketAsker(ts, p, "CR-2") + ", waiting 5h.",
 		"- CR-3 (lane " + lane.DisplayID + "): Run the lane this week? Options: yes | no. Asked by " + onTicketAsker(ts, p, "CR-3") + ", waiting 0 min.",
-		"(An open question is not decided: do not act on a guess. Record the owner's answer with POST /decisions/{key}/answer.)",
+		"(An open question is not decided: do not act on a guess. Record the owner's answer with POST " + f.base + `/decisions/<key>/answer or hadron decision answer <key> "chosen" --by=WHO.)`,
 	}, "\n")
 	if got != want {
 		t.Errorf("Open decisions section:\n%s\n\nwant:\n%s", got, want)
@@ -75,7 +75,7 @@ func TestIgniteOpenDecisions(t *testing.T) {
 		ts.ask(p, map[string]any{"key": fmt.Sprintf("M-%d", n), "question": strings.Repeat("A long question ", 40), "ticket_id": ticket.DisplayID})
 	}
 	got = section(f.briefing(t), "Open decisions")
-	wantLines(t, got, "## Open decisions (12, waiting for an answer)", "(2 more: GET /decisions?status=open)")
+	wantLines(t, got, "## Open decisions (12, waiting for an answer)", "(2 more: GET "+f.base+"/decisions?status=open)")
 	if n := len(strings.Split(got, "\n")); n != 13 {
 		t.Errorf("the section has %d lines, want 13:\n%s", n, got)
 	}
