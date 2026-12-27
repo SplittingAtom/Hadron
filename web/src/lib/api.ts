@@ -10,6 +10,7 @@ import type {
   SubProject,
   Suggestion,
   Ticket,
+  TicketUpdate,
   ExecutionLogEntry,
   LogKind,
   AnalyticsSummary,
@@ -186,7 +187,7 @@ export const tickets = {
       method: "POST",
       body: JSON.stringify(data),
     }),
-  update: (slug: string, ticketId: string, data: Partial<Ticket>) =>
+  update: (slug: string, ticketId: string, data: TicketUpdate) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}`, {
       method: "PATCH",
       body: JSON.stringify(data),

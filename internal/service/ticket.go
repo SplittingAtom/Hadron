@@ -249,11 +249,84 @@ func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query s
 	return s.repo.Search(ctx, projectID, query, limit)
 }
 
+// Update changes the editable fields of a ticket. A spec_id moves the ticket
+// to another spec of the same project, and DetachSpec takes it out of its
+// spec; either is recorded in the ticket's log with the old and the new spec.
 func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {
-	if _, err := s.live(ctx, projectID, ticketID); err != nil {
+	t, err := s.live(ctx, projectID, ticketID)
+	if err != nil {
 		return nil, err
 	}
-	return s.repo.Update(ctx, projectID, ticketID, req)
+
+	var specChange *models.ExecutionLogEntry
+	if req.SpecID != nil || req.DetachSpec {
+		if specChange, err = s.specChange(ctx, t, req.SpecID); err != nil {
+			return nil, err
+		}
+	}
+
+	updated, err := s.repo.Update(ctx, projectID, ticketID, req)
+	if err != nil {
+		return nil, err
+	}
+	if specChange != nil {
+		_ = s.logRepo.Append(ctx, specChange)
+	}
+	return updated, nil
+}
+
+// specChange checks that a ticket may be moved to the spec `to`, or out of its
+// spec when `to` is nil, and returns the log entry that records the move. It
+// returns no entry when the ticket is already there.
+func (s *TicketService) specChange(ctx context.Context, t *models.Ticket, to *uuid.UUID) (*models.ExecutionLogEntry, error) {
+	if (to == nil && t.SpecID == nil) || (to != nil && t.SpecID != nil && *to == *t.SpecID) {
+		return nil, nil
+	}
+
+	// describe names a spec for the log; the old one may have been deleted.
+	describe := func(id uuid.UUID, ref *repository.SpecRef) string {
+		if ref == nil {
+			return id.String()
+		}
+		return fmt.Sprintf("%q (%s)", ref.Title, id)
+	}
+
+	from, fromID := "no spec", ""
+	if t.SpecID != nil {
+		ref, err := s.repo.GetSpecRef(ctx, t.ProjectID, *t.SpecID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		from, fromID = describe(*t.SpecID, ref), t.SpecID.String()
+	}
+
+	dest, toID := "no spec", ""
+	if to != nil {
+		ref, err := s.repo.GetSpecRef(ctx, t.ProjectID, *to)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, &InvalidFieldError{Field: "spec_id", Message: fmt.Sprintf("no spec %s in this project", *to)}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ref.DeletedAt != nil {
+			return nil, &InvalidFieldError{Field: "spec_id", Message: fmt.Sprintf(
+				"spec %s was deleted on %s: a ticket cannot be moved to a deleted spec", *to, ref.DeletedAt.UTC().Format("2006-01-02"))}
+		}
+		dest, toID = describe(*to, ref), to.String()
+	}
+
+	return &models.ExecutionLogEntry{
+		TicketID:  t.ID,
+		Attempt:   t.Attempts,
+		EventType: "progress",
+		Message:   fmt.Sprintf("Spec changed from %s to %s", from, dest),
+		Metadata: map[string]string{
+			"change":       "spec",
+			"from_spec_id": fromID,
+			"to_spec_id":   toID,
+		},
+	}, nil
 }
 
 // Transition moves a ticket to another status. actor is who asked for it; it
