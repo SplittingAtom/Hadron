@@ -15,9 +15,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/splittingatom/hadron/internal/api"
 	"github.com/splittingatom/hadron/internal/database"
+	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/repository"
 )
 
 // adminDSN is HADRON_TEST_DATABASE_URL. The tests need more than one database
@@ -272,7 +275,8 @@ type seeded struct {
 
 // seed creates a project that uses every table a project owns: sub-project,
 // spec, tickets with a parent, dependencies, links, criteria, cost, evidence
-// and log entries, memories, a second API key and a suggestion. code may be
+// and log entries, memories, a second API key and a suggestion, and (when it
+// has a code) lanes, waves, lane log entries, agent runs and events. code may be
 // empty for a project without display ids, as one created before a code was
 // required: the API no longer creates such a project, so the code it was
 // created with is removed in the database before it has any tickets.
@@ -338,7 +342,71 @@ func seed(t *testing.T, in *instance, slug, code string) seeded {
 	in.must("POST", base+"/keys", key, map[string]any{"name": "second-key"})
 	in.must("POST", "/api/v1/suggestions", key, map[string]any{"project_slug": slug, "body": "A suggestion", "author": "seed"})
 
+	// Lane ids are built from the project's code, so a project without one
+	// has no lanes.
+	if code != "" {
+		seedLanes(t, in.pool, project["id"].(string), spec["id"].(string), parent, child)
+	}
+
 	return seeded{Slug: slug, Key: key, Tickets: 4}
+}
+
+// seedLanes gives the project a row in every table migration 015 added: two
+// lanes, a closed wave and an open one holding the same ticket, log entries,
+// a run with a child run, and events. There is no API for these yet, so they
+// are written through the repositories.
+func seedLanes(t *testing.T, pool *pgxpool.Pool, projectID, specID, parent, child string) {
+	t.Helper()
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("seed lanes: %v", err)
+		}
+	}
+	project, spec := uuid.MustParse(projectID), uuid.MustParse(specID)
+	parentID, childID := uuid.MustParse(parent), uuid.MustParse(child)
+	lanes, waves := repository.NewLaneRepo(pool), repository.NewWaveRepo(pool)
+
+	lane := &models.Lane{Name: "First lane", Goal: "Ship it — ✓", SpecID: &spec, Coordinator: "coordinator-1", AgentCap: 3}
+	must(lanes.Create(ctx, project, lane))
+	must(lanes.Create(ctx, project, &models.Lane{Name: "Second lane"}))
+	_, err := lanes.SetStatus(ctx, project, lane.ID, models.LaneStatusPlanned, models.LaneStatusActive)
+	must(err)
+
+	closed, open := &models.Wave{Name: "Done"}, &models.Wave{Name: "Now"}
+	must(waves.Create(ctx, lane.ID, closed))
+	must(waves.Create(ctx, lane.ID, open))
+	_, err = waves.AddTicket(ctx, closed.ID, parentID, 1)
+	must(err)
+	_, err = waves.SetStatus(ctx, project, closed.ID, models.WaveStatusPlanned, models.WaveStatusCancelled)
+	must(err)
+	_, err = waves.AddTicket(ctx, open.ID, parentID, 1)
+	must(err)
+	_, err = waves.AddTicket(ctx, open.ID, childID, 2)
+	must(err)
+
+	log := repository.NewLaneLogRepo(pool)
+	must(log.Append(ctx, &models.LaneLogEntry{LaneID: lane.ID, Message: "A note"}))
+	must(log.Append(ctx, &models.LaneLogEntry{LaneID: lane.ID, WaveID: &open.ID, Kind: models.LaneLogKindPlanChange,
+		Message: "Moved a ticket", Reason: "it was blocked", Metadata: map[string]any{"added": []string{parent}}}))
+
+	runs := repository.NewAgentRunRepo(pool)
+	run := &models.AgentRun{LaneID: &lane.ID, WaveID: &open.ID, TicketID: &parentID, Model: "test-model",
+		Label: "implementer 1", Worktree: "/work/tree", Branch: "feature", TokensIn: 1000, TokensOut: 200,
+		Dollars: 1.234567, Estimated: true}
+	must(runs.Create(ctx, project, run))
+	must(runs.Create(ctx, project, &models.AgentRun{Role: models.RunRoleReviewer, ParentRunID: &run.ID,
+		ResumedFrom: &run.ID, Status: models.RunStatusSucceeded, Outcome: "approved"}))
+
+	events := repository.NewTicketEventRepo(pool)
+	_, err = events.Create(ctx, &models.TicketEvent{TicketID: parentID, LaneID: &lane.ID, WaveID: &open.ID, RunID: &run.ID,
+		Type: models.EventTypePROpened, Source: models.EventSourceGitHubSync,
+		Data: map[string]any{"pr_number": 1, "pr_url": "https://example.com/pr/1", "branch": "feature"}})
+	must(err)
+	_, err = events.Create(ctx, &models.TicketEvent{TicketID: parentID, Type: models.EventTypeFixRound,
+		Data: map[string]any{"round": 1, "reason": "review"}})
+	must(err)
 }
 
 // rowCounts returns the number of rows in every table the importer writes.

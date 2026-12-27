@@ -183,7 +183,7 @@ func TestImportRefusals(t *testing.T) {
 		doc, _ := sharedExport(t, true)
 		// The last table to be inserted; by then every other table is written.
 		last := doc.Table(tables[len(tables)-1].Name)
-		last.Rows[0]["status"] = json.RawMessage(`null`) // violates NOT NULL
+		last.Rows[0]["id"] = json.RawMessage(`null`) // violates NOT NULL
 		target := newDatabase(t, true)
 		unchanged(t, target, doc, Options{}, "nothing was imported")
 		var n int
@@ -212,9 +212,9 @@ func TestImportRefusals(t *testing.T) {
 
 	t.Run("a table this version does not know", func(t *testing.T) {
 		doc, _ := sharedExport(t, true)
-		doc.Tables = append(doc.Tables, TableData{Name: "lanes", Rows: []Row{{"id": json.RawMessage(`"x"`)}}})
-		doc.Counts["lanes"] = 1
-		unchanged(t, newDatabase(t, true), doc, Options{}, `table "lanes"`)
+		doc.Tables = append(doc.Tables, TableData{Name: "from_the_future", Rows: []Row{{"id": json.RawMessage(`"x"`)}}})
+		doc.Counts["from_the_future"] = 1
+		unchanged(t, newDatabase(t, true), doc, Options{}, `table "from_the_future"`)
 	})
 
 	t.Run("a file that is not an export", func(t *testing.T) {
