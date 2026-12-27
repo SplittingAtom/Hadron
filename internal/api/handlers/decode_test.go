@@ -118,7 +118,7 @@ func TestParseBodyRefuses(t *testing.T) {
 		{`{"items": [[]]}`, "items[0]: expected {name}, got a list"},
 		{`{"spec": "x"}`, `spec: expected the UUID of a spec, got "x"`},
 		{`{"spec": 4}`, "spec: expected the UUID of a spec, got 4"},
-		{`{"stamp": "bad"}`, "the request body could not be read as {"},
+		{`{"stamp": "bad"}`, "stamp: bad stamp"},
 		{`{"note": 1}`, "note: expected a string, got a number"},
 		{`{"lane": 1}`, "lane: not yet"},
 	}

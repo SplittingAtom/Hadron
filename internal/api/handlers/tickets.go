@@ -306,6 +306,10 @@ func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, err, "failed to get ticket")
 		return
 	}
+	if err := h.svc.AttachReferences(r.Context(), project.ID, ticket); err != nil {
+		writeInternal(w, r, err, "failed to resolve ticket references")
+		return
+	}
 	writeJSON(w, r, http.StatusOK, ticket)
 }
 
@@ -701,6 +705,10 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 	entries, total, err := h.svc.GetLog(r.Context(), ticketID, kinds, params)
 	if err != nil {
 		writeInternal(w, r, err, "failed to read the log")
+		return
+	}
+	if err := h.svc.AttachLogReferences(r.Context(), project.ID, entries); err != nil {
+		writeInternal(w, r, err, "failed to resolve ticket references")
 		return
 	}
 	if entries == nil {

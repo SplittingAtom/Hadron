@@ -23,6 +23,8 @@ const baseKey = {
 
 let keys: ApiKey[];
 let posted: Record<string, unknown>[];
+let patched: Record<string, unknown>[];
+let patchReply: () => Response;
 
 function envelope(data: unknown, status = 200) {
   return new Response(JSON.stringify({ data }), {
@@ -54,6 +56,8 @@ beforeEach(() => {
     },
   ];
   posted = [];
+  patched = [];
+  patchReply = () => envelope({ ...project, name: "Renamed" });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -71,6 +75,10 @@ beforeEach(() => {
         return envelope({ ...created, api_key: "hdn_proj_dddddddd_secret" }, 201);
       }
       if (url.endsWith("/projects/demo/keys")) return envelope(keys);
+      if (url.endsWith("/projects/demo") && init?.method === "PATCH") {
+        patched.push(JSON.parse(String(init.body)));
+        return patchReply();
+      }
       return new Response("not found", { status: 404 });
     }),
   );
@@ -193,5 +201,32 @@ describe("ProjectSettingsDialog key creation", () => {
     await keyRow("default");
     fireEvent.keyDown(screen.getByLabelText("New key name"), { key: "Enter" });
     expect(posted).toHaveLength(0);
+  });
+});
+
+describe("ProjectSettingsDialog project fields", () => {
+  it("saves the edited fields and never sends the code", async () => {
+    openDialog();
+    fireEvent.change(screen.getByDisplayValue("Demo"), { target: { value: " Renamed " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(patched).toEqual([
+      { name: "Renamed", description: "", repository: "", default_branch: "main" },
+    ]);
+  });
+
+  it("shows the server's message when the update is refused", async () => {
+    const message = "name is too long: 300 characters, the limit is 255";
+    patchReply = () =>
+      new Response(JSON.stringify({ error: { code: "BAD_REQUEST", message } }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    openDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(await screen.findByText(`Failed to save: ${message}`)).toBeTruthy();
+    expect(screen.queryByText("Saved")).toBeNull();
   });
 });

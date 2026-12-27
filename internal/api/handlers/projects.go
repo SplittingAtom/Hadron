@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -29,7 +31,7 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.svc.Create(r.Context(), req)
 	if err != nil {
-		writeRefusal(w, r, err)
+		writeProjectError(w, r, err, "failed to create project")
 		return
 	}
 
@@ -72,24 +74,40 @@ func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	project, err := h.svc.Update(r.Context(), slug, req)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
-			return
-		}
-		writeInternal(w, r, err, "failed to update project")
+		writeProjectError(w, r, err, "failed to update project")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, project)
 }
 
+// writeProjectError answers a failed project create, update or delete. A
+// refused field is 400, an unknown project 404, and a slug or code that is
+// taken, or a code that tickets already use, 409. Anything else is 500 with
+// fallback as the message: the cause is logged and not sent, because it may be
+// the database's own text.
+func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	var invalid *service.ProjectValidationError
+	var duplicate *repository.DuplicateProjectError
+	var codeInUse *service.ProjectCodeInUseError
+	switch {
+	case errors.As(err, &invalid):
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
+	case errors.As(err, &duplicate):
+		writeError(w, r, http.StatusConflict, "DUPLICATE_PROJECT_"+strings.ToUpper(duplicate.Field), err.Error())
+	case errors.As(err, &codeInUse):
+		writeError(w, r, http.StatusConflict, "PROJECT_CODE_IN_USE", err.Error())
+	default:
+		slog.Error(fallback, "error", err)
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)
+	}
+}
+
 func (h *ProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	if err := h.svc.Delete(r.Context(), slug); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
-			return
-		}
-		writeInternal(w, r, err, "failed to delete project")
+		writeProjectError(w, r, err, "failed to delete project")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

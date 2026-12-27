@@ -50,7 +50,7 @@ func TestProjectLifecycle(t *testing.T) {
 			"name": "Duplicate",
 			"slug": project.Slug,
 			"code": uniqueCode(),
-		}).expectStatus(t, http.StatusBadRequest)
+		}).expectStatus(t, http.StatusConflict)
 	})
 
 	t.Run("missing name is rejected", func(t *testing.T) {

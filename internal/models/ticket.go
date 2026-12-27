@@ -114,6 +114,9 @@ type Ticket struct {
 	Blocks    []uuid.UUID  `json:"blocks,omitempty"`
 	BlockedBy []uuid.UUID  `json:"blocked_by,omitempty"`
 	Links     []TicketLink `json:"links,omitempty"`
+	// References are the tickets named by display id in the ticket's text.
+	// Only GET /tickets/{id} fills them in.
+	References []TicketReference `json:"references,omitempty"`
 
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
@@ -205,9 +208,16 @@ type ReportCostRequest struct {
 	TokensOut int64   `json:"tokens_out"`
 	Dollars   float64 `json:"dollars"`
 	Model     string  `json:"model,omitempty"`
-	// Estimated marks figures that were not measured. A report that does not
-	// send it counts as measured.
-	Estimated bool `json:"estimated,omitempty"`
+	// Estimated says whether the figures are an estimate. A report counts as
+	// measured only when it says so with "estimated": false; one that does
+	// not send the field counts as estimated, because measured is the
+	// stronger claim.
+	Estimated *bool `json:"estimated,omitempty"`
+}
+
+// IsEstimated reports which side of the total the report adds to.
+func (r ReportCostRequest) IsEstimated() bool {
+	return r.Estimated == nil || *r.Estimated
 }
 
 type ReportCriterionRequest struct {

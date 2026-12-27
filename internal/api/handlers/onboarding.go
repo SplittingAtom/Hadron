@@ -328,7 +328,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | ` + "`" + `hadron tickets` + "`" + ` | List tickets |
 | ` + "`" + `hadron note <id> "msg"` + "`" + ` | Post agent notes |
 | ` + "`" + `hadron criterion <id> <cid> pass/fail "notes"` + "`" + ` | Report criterion |
-| ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N [--estimated]` + "`" + ` | Add a cost report to the ticket's total; --estimated marks figures that were not measured |
+| ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N [--measured]` + "`" + ` | Add a cost report to the ticket's total; --measured says the figures are measured usage, otherwise the report counts as an estimate |
 | ` + "`" + `hadron done <id> --summary="msg" [--commit=SHA] [--verified="how"]` + "`" + ` | Complete with evidence (summary required) |
 | ` + "`" + `hadron link <id> <duplicates\|supersedes\|related> <target>` + "`" + ` | Link two tickets |
 | ` + "`" + `hadron unlink <id> <type> <target>` + "`" + ` | Remove a link |

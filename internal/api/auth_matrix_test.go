@@ -14,7 +14,7 @@ type route struct {
 	method  string
 	pattern string // as the router spells it, without a trailing slash
 	path    string // with path parameters filled in
-	group  string // first path segment after the project, or "global"
+	group   string // first path segment after the project, or "global"
 }
 
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)
@@ -93,6 +93,16 @@ func TestAuthMatrix(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("route walk did not find GET %s", want)
+		}
+	}
+	// So are the bulk writes, which must not be taken for a ticket called "bulk".
+	for _, want := range []string{"/tickets/bulk/transition", "/tickets/bulk/label", "/tickets/bulk/link", "/tickets/bulk/close"} {
+		found := false
+		for _, rt := range routes {
+			found = found || (rt.method == http.MethodPost && strings.HasSuffix(rt.path, want))
+		}
+		if !found {
+			t.Fatalf("route walk did not find POST %s", want)
 		}
 	}
 	if writes < 25 {
@@ -201,6 +211,18 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"tickets", http.MethodPatch, base + "/tickets/" + ticketID, func() map[string]any {
 			return map[string]any{"title": "Auth matrix ticket, renamed"}
+		}},
+		{"tickets", http.MethodPost, base + "/tickets/bulk/transition", func() map[string]any {
+			return map[string]any{"tickets": []string{ticketID}, "status": "ready"}
+		}},
+		{"tickets", http.MethodPost, base + "/tickets/bulk/label", func() map[string]any {
+			return map[string]any{"tickets": []string{ticketID}, "add": []string{"matrix"}}
+		}},
+		{"tickets", http.MethodPost, base + "/tickets/bulk/link", func() map[string]any {
+			return map[string]any{"tickets": []string{ticketID}, "ticket_id": ticketID, "link_type": "related"}
+		}},
+		{"tickets", http.MethodPost, base + "/tickets/bulk/close", func() map[string]any {
+			return map[string]any{"tickets": []string{ticketID}, "summary": "s", "commit_sha": "c", "pr_url": "https://example.com/pull/1"}
 		}},
 	}
 

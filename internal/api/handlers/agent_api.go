@@ -122,18 +122,22 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
-| GET /tickets/{id} | — | Full detail incl. criteria, links, evidence |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
+| GET /tickets/{id} | — | Full detail incl. criteria, links, evidence, and references (see "Ticket references" below) |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
 | POST /tickets/{id}/transition | {status*} | See status flow below |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, kind, message*, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
-| GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds |
+| GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
 | POST /tickets/{id}/criteria/{ac-id} | {passed*, notes} | passed is boolean |
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
-| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model, estimated} | Numbers, not strings, zero or more. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: true marks figures that were not measured (default false). Returns the new total in cost, split into measured and estimated |
+| POST /tickets/{id}/cost | {tokens_in*, tokens_out*, dollars*, model, estimated} | Numbers, not strings, zero or more. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
+| POST /tickets/bulk/transition | {tickets*, status*, reason, agent_id} | See "Bulk operations" below |
+| POST /tickets/bulk/label | {tickets*, add, remove} | Adds and removes labels; the other labels stay |
+| POST /tickets/bulk/link | {tickets*, ticket_id*, link_type*} | Links every listed ticket to ticket_id |
+| POST /tickets/bulk/close | {tickets*, summary, branch, pr_url*, commit_sha*, verification, agent_id} | in_progress or in_review -> done, with evidence |
 | GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*} | Max 4000 chars, one fact each |
@@ -204,6 +208,57 @@ A value a filter cannot use is 400, with a message naming the parameter and what
 
 ` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. Counts by lane and by wave are not available yet. Both leave deleted tickets out.
 
+## Ticket references
+
+Write another ticket's display id, such as ` + "`" + `CAT-12` + "`" + `, in a description, notes, a completion summary, a verification or a log message, and Hadron resolves it when the text is read. ` + "`" + `GET /tickets/{id}` + "`" + ` returns a ` + "`" + `references` + "`" + ` list for the ticket's text, and ` + "`" + `GET /tickets/{id}/log` + "`" + ` one on each entry for its message:
+
+` + "`" + `{"display_id": "CAT-12", "ticket_id": "<uuid>", "title": "...", "status": "done"}` + "`" + `
+
+A deleted ticket is listed with ` + "`" + `"deleted": true` + "`" + `. The web UI shows each reference as a link to that ticket. The text itself is returned as it was written, and nothing is stored: a reference is not a typed link (` + "`" + `POST /tickets/{id}/links` + "`" + `).
+
+A reference is the display id in capitals as a whole word: ` + "`" + `CAT-7` + "`" + ` is not found inside ` + "`" + `CAT-72` + "`" + `, ` + "`" + `XCAT-7` + "`" + ` or ` + "`" + `cat-7` + "`" + `, nor inside a URL. Only tickets of this project resolve. A name with no ticket behind it is left out of the list and stays plain text. At most 50 different references are resolved per text. Lists and the other endpoints that return a ticket do not carry ` + "`" + `references` + "`" + `.
+
+## Bulk operations
+
+Four endpoints change up to 100 tickets in one call. Each takes ` + "`" + `tickets` + "`" + `, a list of display ids and UUIDs, and applies the single-ticket operation to each ticket in turn, under the same rules.
+
+` + "```" + `bash
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/bulk/transition" -d '{"tickets": ["CAT-7", "CAT-8", "CAT-9"], "status": "ready"}'
+` + "```" + `
+
+The answer is 200 with one result per ticket, in the order of the request, even when some or all of them were refused. A refusal on one ticket does not stop or undo the others, so read ` + "`" + `failed` + "`" + ` and the results, not the status code:
+
+` + "```" + `json
+{"data": {"succeeded": 2, "failed": 1, "results": [
+  {"ref": "CAT-7", "ticket_id": "<uuid>", "display_id": "CAT-7", "ok": true, "status": "ready"},
+  {"ref": "CAT-8", "ticket_id": "<uuid>", "display_id": "CAT-8", "ok": false,
+   "error": {"code": "BAD_REQUEST", "message": "invalid transition from done to ready: a done ticket is closed"}},
+  {"ref": "CAT-9", "ticket_id": "<uuid>", "display_id": "CAT-9", "ok": true, "status": "ready"}
+]}}
+` + "```" + `
+
+` + "`" + `ref` + "`" + ` is the ticket as you sent it. ` + "`" + `error` + "`" + ` holds the code and message the single-ticket endpoint gives: ` + "`" + `NOT_FOUND` + "`" + ` for a ticket this project does not have, ` + "`" + `DELETED` + "`" + ` for a deleted one, ` + "`" + `BAD_REQUEST` + "`" + ` for anything the rules refuse. A ticket listed twice (by display id, UUID or both) is handled once and has one result. A request that is wrong as a whole is 400 and changes nothing: no tickets, more than 100, an unknown field, or a value no ticket could accept.
+
+| Endpoint | What it does to each ticket |
+|---|---|
+| POST /tickets/bulk/transition | ` + "`" + `{"tickets": [..], "status": "ready"}` + "`" + `. The same as ` + "`" + `POST /tickets/{id}/transition` + "`" + `: only the moves in the status flow, ` + "`" + `reason` + "`" + ` required for ` + "`" + `cancelled` + "`" + `, ` + "`" + `agent_id` + "`" + ` recorded as ` + "`" + `closed_by` + "`" + `. A done or cancelled ticket stays closed |
+| POST /tickets/bulk/label | ` + "`" + `{"tickets": [..], "add": ["p1"], "remove": ["stale"]}` + "`" + `. Adds the labels the ticket lacks and removes the ones it has; its other labels stay, unlike ` + "`" + `PATCH` + "`" + `, which replaces the list. Safe to send twice, and safe beside another label edit. The result carries the ticket's ` + "`" + `labels` + "`" + ` afterwards |
+| POST /tickets/bulk/link | ` + "`" + `{"tickets": [..], "ticket_id": "CAT-1", "link_type": "related"}` + "`" + `. Each listed ticket gets a link of that type to ` + "`" + `ticket_id` + "`" + `, as ` + "`" + `POST /tickets/{id}/links` + "`" + ` does. An unknown ` + "`" + `ticket_id` + "`" + ` is 404 and a deleted one 409 for the whole request |
+| POST /tickets/bulk/close | Takes a ticket that is in_progress or in_review to done with completion evidence, as ` + "`" + `hadron close` + "`" + ` does for one ticket |
+
+Closing in bulk needs evidence for every ticket: ` + "`" + `commit_sha` + "`" + ` (the merge commit) and ` + "`" + `pr_url` + "`" + ` (the pull request, as a URL), and a ` + "`" + `summary` + "`" + ` for a ticket still in_progress. ` + "`" + `branch` + "`" + ` and ` + "`" + `verification` + "`" + ` are optional. Evidence in the body applies to every ticket; a ticket listed as an object carries its own, which wins field by field:
+
+` + "```" + `bash
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/bulk/close" \
+  -d '{"tickets": ["CAT-7", {"ticket": "CAT-8", "summary": "Added the retry; see the pull request"}],
+       "summary": "Merged in pull request #12", "pr_url": "https://github.com/example/app/pull/12",
+       "commit_sha": "abc1234", "agent_id": "my-agent"}'
+` + "```" + `
+
+A ticket without that evidence, or in any other status, is refused on its own and left as it was. Evidence already on the ticket does not count: send the merged pull request's. Hadron cannot read the pull request, so it does not check that it is merged or that it is the ticket's: close only what you have seen merged (` + "`" + `hadron close` + "`" + ` checks both with ` + "`" + `gh` + "`" + `). The close is recorded as a single one is: ` + "`" + `closed_by` + "`" + ` is ` + "`" + `agent_id` + "`" + `, or else the key's name, and the ticket's log gains the completion and the close.
+
 ## Errors and strict inputs
 
 An error is ` + "`" + `{"error": {"code", "message"}}` + "`" + `. A request the server cannot accept is 400 ` + "`" + `BAD_REQUEST` + "`" + `, and the message starts with the field or parameter at fault and says what it expects:
@@ -237,7 +292,7 @@ Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{
 2. Search before creating; link or update near-duplicates instead of filing new ones.
 3. Always send Idempotency-Key when creating tickets.
 4. Completion is an auditable claim: summary required, include commit SHA and how you verified.
-5. Report cost after completing. Reports add up: send each amount once, and mark a guess with "estimated": true.
+5. Report cost after completing. Reports add up: send each amount once, and send "estimated": false only for measured usage; anything else counts as an estimate.
 6. ` + "`" + `remember` + "`" + ` durable conventions and gotchas — future sessions start with them.
 `
 

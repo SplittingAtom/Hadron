@@ -185,8 +185,13 @@ func checkValue(path string, value any, t reflect.Type, explicit bool) error {
 		}
 		return nil
 	}
-	// Any other type that decodes itself is left to do so.
+	// Any other type that decodes itself says what is wrong with a value it
+	// refuses; the path to the value is added here.
 	if ptr := reflect.PointerTo(t); ptr.Implements(jsonUnmarshaler) || ptr.Implements(textUnmarshaler) {
+		encoded, _ := json.Marshal(value)
+		if err := json.Unmarshal(encoded, reflect.New(t).Interface()); err != nil {
+			return &fieldError{Field: path, Message: strings.TrimPrefix(err.Error(), "json: ")}
+		}
 		return nil
 	}
 
@@ -335,12 +340,10 @@ func bodyFields(t reflect.Type) []bodyField {
 		if name == "" {
 			name = f.Name
 		}
-		kind := f.Type.Kind()
 		fields = append(fields, bodyField{
-			Name: name,
-			Type: f.Type,
-			Optional: strings.Contains(options, "omitempty") || kind == reflect.Pointer ||
-				kind == reflect.Slice || kind == reflect.Map,
+			Name:     name,
+			Type:     f.Type,
+			Optional: strings.Contains(options, "omitempty") || f.Type.Kind() == reflect.Pointer,
 			SkipEnum: f.Tag.Get("enum") == "-",
 			Expect:   f.Tag.Get("expect"),
 		})
