@@ -25,6 +25,8 @@ var filterSamples = map[string]string{
 	"updated_after":  "2026-01-31T09:00:00Z",
 	"sort":           ticketSortColumns()[0],
 	"order":          "asc",
+	"lane":           "HDN-L3",
+	"wave":           "11111111-1111-4111-8111-111111111111",
 }
 
 // TestTicketFilterParamsReachTheWholeFilter holds ticketFilterParams, the

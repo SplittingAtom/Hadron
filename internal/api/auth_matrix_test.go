@@ -81,7 +81,7 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	}
 	// Guard against the walk silently finding nothing.
-	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "decisions", "tickets", "analytics", "ignite"} {
+	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "decisions", "lanes", "waves", "tickets", "analytics", "ignite"} {
 		if !groups[want] {
 			t.Fatalf("route walk found no %q routes; groups: %v", want, groups)
 		}
@@ -178,6 +178,13 @@ func TestAuthMatrix(t *testing.T) {
 	// project's key, and keyless from the web UI. Bodies are valid so that a
 	// 2xx proves the request reached the handler and did its work.
 	base := "/api/v1/projects/" + project.Slug
+	var matrixLane, matrixWave struct {
+		DisplayID string `json:"display_id"`
+	}
+	ts.do(http.MethodPost, base+"/lanes", project.APIKey, map[string]any{"name": "Auth matrix lane"}).
+		expectStatus(t, http.StatusCreated).decodeData(t, &matrixLane)
+	ts.do(http.MethodPost, base+"/lanes/"+matrixLane.DisplayID+"/waves", project.APIKey, map[string]any{}).
+		expectStatus(t, http.StatusCreated).decodeData(t, &matrixWave)
 	representative := []struct {
 		group, method, path string
 		body                func() map[string]any
@@ -207,6 +214,21 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"decisions", http.MethodPost, base + "/decisions", func() map[string]any {
 			return map[string]any{"key": unique("M"), "question": "Asked by the auth matrix?", "ticket_id": ticketID}
+		}},
+		{"lanes", http.MethodPost, base + "/lanes", func() map[string]any {
+			return map[string]any{"name": "Matrix lane"}
+		}},
+		{"lanes", http.MethodPost, base + "/lanes/" + matrixLane.DisplayID + "/next", func() map[string]any {
+			return map[string]any{"next": "set by the auth matrix"}
+		}},
+		{"lanes", http.MethodPost, base + "/lanes/" + matrixLane.DisplayID + "/heartbeat", func() map[string]any {
+			return nil
+		}},
+		{"waves", http.MethodPut, base + "/waves/" + matrixWave.DisplayID + "/tickets", func() map[string]any {
+			return map[string]any{"tickets": []string{ticketID}, "reason": "planned by the auth matrix"}
+		}},
+		{"waves", http.MethodPatch, base + "/waves/" + matrixWave.DisplayID, func() map[string]any {
+			return map[string]any{"name": "Renamed by the auth matrix"}
 		}},
 		{"tickets", http.MethodPost, base + "/tickets", func() map[string]any {
 			return map[string]any{"title": "Matrix ticket", "description": "d"}

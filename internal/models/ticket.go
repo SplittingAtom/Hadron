@@ -163,6 +163,10 @@ type CreateTicketRequest struct {
 	BlockedBy      []string            `json:"blocked_by,omitempty"`
 	Links          []LinkTicketRequest `json:"links,omitempty"`
 	IdempotencyKey string              `json:"idempotency_key,omitempty"`
+	// Wave places the new ticket in a wave that is not closed, and
+	// WavePosition says where: 1 is first. Left out, the ticket goes last.
+	Wave         string `json:"wave,omitempty" doc:"A wave of this project to place the ticket in: its display id, such as HDN-L3-W2, or its UUID. The wave must not be closed or cancelled."`
+	WavePosition *int   `json:"wave_position,omitempty" doc:"The ticket's rank in the wave, from 1; the tickets at and after it move down. Last when left out. It needs wave."`
 }
 
 type UpdateTicketRequest struct {
@@ -282,9 +286,14 @@ type TicketFilter struct {
 	UpdatedAfter  *time.Time
 	Sort          string
 	Order         string
+	// Lane selects the tickets held by any wave of a lane, and Wave the
+	// tickets held by one wave, whatever the wave's status. A lane or wave
+	// that does not exist selects nothing.
+	Lane *LaneRef
+	Wave *WaveRef
 }
 
-// TicketSummary counts the tickets a filter selects, grouped two ways.
+// TicketSummary counts the tickets a filter selects, grouped four ways.
 type TicketSummary struct {
 	Total int `json:"total"`
 	// ByStatus has an entry for every status, zero included.
@@ -292,6 +301,13 @@ type TicketSummary struct {
 	// ByLabel has an entry for each label in use. A ticket with several
 	// labels is counted under each, so the entries do not add up to Total.
 	ByLabel map[string]int `json:"by_label"`
+	// ByLane and ByWave are keyed by display id (HDN-L3, HDN-L3-W2) and have
+	// an entry for each lane and wave that holds one of the tickets. A ticket
+	// is counted under every wave that holds it, closed waves included, and
+	// once under each of their lanes; a ticket in no wave is in neither. Both
+	// are empty for a project without lanes.
+	ByLane map[string]int `json:"by_lane"`
+	ByWave map[string]int `json:"by_wave"`
 }
 
 // TicketCount is the answer of GET /tickets/count.

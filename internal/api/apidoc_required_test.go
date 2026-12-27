@@ -74,6 +74,41 @@ func bodySamples() map[string]bodySample {
 		"POST /api/v1/projects/{slug}/specs/{specID}/transition": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/specs/" + created(ts, p, "/specs", specBody, "id") + "/transition", map[string]any{"status": "review"}
 		},
+		"POST /api/v1/projects/{slug}/lanes": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/lanes", map[string]any{"name": "A lane", "goal": "g", "agent_cap": 3, "coordinator": "sampler"}
+		},
+		"PATCH /api/v1/projects/{slug}/lanes/{laneID}": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/lanes/" + created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id"), map[string]any{"name": "Renamed"}
+		},
+		"POST /api/v1/projects/{slug}/lanes/{laneID}/transition": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/lanes/" + created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id") + "/transition",
+				map[string]any{"status": "active", "reason": "starting", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/lanes/{laneID}/next": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/lanes/" + created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id") + "/next",
+				map[string]any{"next": "plan the first wave", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/lanes/{laneID}/log": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/lanes/" + created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id") + "/log",
+				map[string]any{"message": "a note", "kind": "note", "agent_id": "sampler"}
+		},
+		"POST /api/v1/projects/{slug}/lanes/{laneID}/waves": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/lanes/" + created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id") + "/waves", map[string]any{"name": "A wave"}
+		},
+		"PATCH /api/v1/projects/{slug}/waves/{waveID}": func(ts *testServer, p testProject) (string, map[string]any) {
+			lane := created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id")
+			return base(p) + "/waves/" + created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id"), map[string]any{"name": "Renamed"}
+		},
+		"POST /api/v1/projects/{slug}/waves/{waveID}/transition": func(ts *testServer, p testProject) (string, map[string]any) {
+			lane := created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id")
+			return base(p) + "/waves/" + created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id") + "/transition",
+				map[string]any{"status": "active", "reason": "starting", "agent_id": "sampler"}
+		},
+		"PUT /api/v1/projects/{slug}/waves/{waveID}/tickets": func(ts *testServer, p testProject) (string, map[string]any) {
+			lane := created(ts, p, "/lanes", map[string]any{"name": "A lane"}, "id")
+			return base(p) + "/waves/" + created(ts, p, "/lanes/"+lane+"/waves", map[string]any{}, "id") + "/tickets",
+				map[string]any{"tickets": []string{ts.newTicket(p, "One of a wave")}, "reason": "planned", "agent_id": "sampler"}
+		},
 		"POST /api/v1/projects/{slug}/memories": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/memories", map[string]any{"body": "a fact", "author": "sampler"}
 		},

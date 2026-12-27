@@ -121,10 +121,10 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 |---|---|---|
 | GET /ignite?agent= | — | Briefing markdown in data.content |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
-| GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked |
-| GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
+| GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
+| GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
 | GET /tickets/count | Every filter of GET /tickets | {count} |
-| GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label} for the tickets selected |
+| GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label, by_lane, by_wave} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
@@ -156,6 +156,19 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /decisions | ?q= ?status= ?key= ?ticket_id= ?spec_id= ?lane_id= ?page= ?per_page= | Newest first. q searches key, question, options, chosen and note. status: open, decided, superseded |
 | GET /decisions/{id} | — | One decision by key or UUID, with history: the records it replaced |
 | POST /decisions/{id}/answer | {chosen*, decided_by*, note, decided_at, supersede, agent_id} | Record the answer. 409 DECISION_ANSWERED if it has one, unless supersede is true |
+| POST /lanes | {name*, goal, spec_id, agent_cap, coordinator} | A lane: a planned stretch of work made of waves. Starts planned; display id CODE-Ln. agent_cap is 2 when left out |
+| GET /lanes | ?status= ?page= ?per_page= | Lanes in number order, without their waves. status: planned, active, at_gate, closed, abandoned (comma-separated) |
+| GET /lanes/{id} | — | The lane with its waves, each with its tickets in rank order, and its current next |
+| PATCH /lanes/{id} | {name, goal, spec_id, agent_cap, coordinator} | Only the fields sent change. spec_id null takes the lane out of its spec |
+| POST /lanes/{id}/transition | {status*, reason, agent_id} | planned -> active -> at_gate -> closed, or abandoned. 400 naming the allowed statuses otherwise. Closing or abandoning needs every wave closed or cancelled |
+| POST /lanes/{id}/next | {next*, agent_id} | What the coordinator will do next. The earlier values stay in the lane log as entries of kind next |
+| POST /lanes/{id}/heartbeat | — | No body. Says the coordinator is alive; every other write on the lane or its waves does too |
+| POST /lanes/{id}/log | {kind, message*, reason, wave, decision_id, metadata, agent_id} | kind: note (default), plan_change (needs reason) or decision (needs decision_id, a decision's key or UUID) |
+| GET /lanes/{id}/log | ?kind= ?page= ?per_page= | Newest first. kind: note, plan_change, next, status, decision, cap_exceeded (comma-separated) |
+| POST /lanes/{id}/waves | {name} | Adds a planned, empty wave at the end of the lane; display id CODE-Ln-Wm. Send {} for no name |
+| PATCH /waves/{id} | {name} | Rename a wave |
+| POST /waves/{id}/transition | {status*, reason, agent_id} | planned -> active -> merged -> deployed -> closed, or cancelled from planned or active. 400 naming the allowed statuses otherwise |
+| PUT /waves/{id}/tickets | {tickets*, reason*, agent_id} | The whole wave in rank order, by display id or UUID. A ticket in another open wave moves here. Writes a plan_change entry with what was added, removed and moved |
 
 ## Everything else
 
@@ -252,7 +265,7 @@ curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
 
 ## Creating a ticket
 
-One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criteria, status, links and dependencies. Only ` + "`" + `title` + "`" + ` and ` + "`" + `description` + "`" + ` are required; this body shows every field:
+One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criteria, status, links, dependencies and wave. Only ` + "`" + `title` + "`" + ` and ` + "`" + `description` + "`" + ` are required; this body shows every field:
 
 ` + "```" + `json
 {
@@ -275,7 +288,9 @@ One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criter
   "links": [{"ticket_id": "CAT-4", "link_type": "related"}],
   "target_branch": "main",
   "repository": "example/app",
-  "idempotency_key": "login-rate-limit"
+  "idempotency_key": "login-rate-limit",
+  "wave": "CAT-L1-W1",
+  "wave_position": 1
 }
 ` + "```" + `
 
@@ -289,10 +304,11 @@ One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criter
 | parent_ticket_id, blocked_by, blocks, links[].ticket_id | Tickets of this project, each by display id (` + "`" + `CAT-7` + "`" + `) or UUID |
 | links[].link_type | duplicates, supersedes, related. The link goes from the new ticket to the one named |
 | idempotency_key | Or the ` + "`" + `Idempotency-Key` + "`" + ` header, which wins. Sending the same key again returns the ticket it created, with 200, and writes nothing |
+| wave, wave_position | A wave of this project that is not closed, by display id (` + "`" + `CAT-L1-W1` + "`" + `) or UUID, and the ticket's rank in it from 1. Last when wave_position is left out. The lane log gets a plan_change entry |
 
 The create is all or nothing. A ticket named in ` + "`" + `parent_ticket_id` + "`" + `, ` + "`" + `blocked_by` + "`" + `, ` + "`" + `blocks` + "`" + ` or ` + "`" + `links` + "`" + ` that does not exist in this project is 400, and a deleted one is 409 ` + "`" + `DELETED` + "`" + `; the message starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. So is a ticket listed in both ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + `. So is a new ticket that would close a cycle: one that blocks a ticket which already blocks, directly or through others, a ticket it is blocked by. After any error no ticket, link or dependency exists and no display id was used, so fix the body and send it again, with the same idempotency key if it had one.
 
-Placing a ticket in a wave (` + "`" + `wave` + "`" + `, ` + "`" + `wave_id` + "`" + `, ` + "`" + `wave_position` + "`" + `, ` + "`" + `lane` + "`" + `, ` + "`" + `lane_id` + "`" + `) is not available yet and is refused with 400 rather than ignored.
+A wave that does not exist, or is closed or cancelled, is 400 and no ticket is created. ` + "`" + `wave_id` + "`" + `, ` + "`" + `lane` + "`" + ` and ` + "`" + `lane_id` + "`" + ` are not fields: the wave is named in ` + "`" + `wave` + "`" + `, and a wave belongs to one lane.
 
 ## Listing tickets
 
@@ -306,14 +322,15 @@ Filters on ` + "`" + `GET /tickets` + "`" + ` combine with AND. Deleted tickets 
 | q | Free text, matched the way ` + "`" + `/tickets/search` + "`" + ` matches it: a similar title or description, or the start of a display id. The list is not ranked by score; use ` + "`" + `/tickets/search` + "`" + ` for that |
 | created_after, closed_after, updated_after | At or after the time (inclusive) |
 | created_before, closed_before | Before the time (exclusive) |
+| lane, wave | Tickets held by any wave of the lane, or by the wave, whatever its status: a display id (` + "`" + `CAT-L1` + "`" + `, ` + "`" + `CAT-L1-W2` + "`" + `) or a UUID. One the project does not have matches nothing |
 
 A time is an RFC 3339 timestamp (` + "`" + `2026-01-31T09:00:00Z` + "`" + `) or a date (` + "`" + `2026-01-31` + "`" + `, meaning midnight UTC). ` + "`" + `closed_at` + "`" + ` is set when a ticket becomes done or cancelled, so an open ticket never matches a closed filter. Closed today is one call: ` + "`" + `GET /tickets?closed_after=2026-01-31` + "`" + ` with today's date. One whole day is ` + "`" + `closed_after=2026-01-31&closed_before=2026-02-01` + "`" + `.
 
 ` + "`" + `sort` + "`" + ` is created_at (default), updated_at, closed_at, started_at, completed_at, priority, status, ticket_type, display_id or title. ` + "`" + `order` + "`" + ` is desc (default) or asc. Tickets without the sorted timestamp come last.
 
-A value a filter cannot use is 400, with a message naming the parameter and what it expects. ` + "`" + `stage` + "`" + `, ` + "`" + `wave` + "`" + ` and ` + "`" + `lane` + "`" + ` are not available yet and are refused with 400 rather than ignored.
+A value a filter cannot use is 400, with a message naming the parameter and what it expects. ` + "`" + `stage` + "`" + ` is not available yet and is refused with 400 rather than ignored.
 
-` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. Counts by lane and by wave are not available yet. Both leave deleted tickets out.
+` + "`" + `GET /tickets/count` + "`" + ` takes the same filters and returns ` + "`" + `{"count": n}` + "`" + `: how many were closed today is ` + "`" + `GET /tickets/count?closed_after=2026-01-31` + "`" + `. ` + "`" + `GET /tickets/summary` + "`" + ` returns, in one call, ` + "`" + `total` + "`" + `, ` + "`" + `by_status` + "`" + ` (every status, zero included) and ` + "`" + `by_label` + "`" + ` (each label in use; a ticket with two labels counts under both). It takes the same filters too, so ` + "`" + `/tickets/summary?label=p1` + "`" + ` summarises one label's tickets. ` + "`" + `by_lane` + "`" + ` and ` + "`" + `by_wave` + "`" + ` count the same tickets by the lanes and waves that hold them, keyed by display id: open by wave is ` + "`" + `GET /tickets/summary?status=ready,in_progress,in_review` + "`" + `. A ticket in no wave is in neither, and both are empty for a project without lanes. Both leave deleted tickets out.
 
 ## Ticket references
 

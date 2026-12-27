@@ -9,7 +9,8 @@ import (
 )
 
 // ListReadyUnblocked returns the top ready tickets that have no unfinished
-// blockers, in priority order, plus the total count of such tickets.
+// blockers, in the order they are offered (readyOrder: the active wave's
+// position, then priority, then age), plus the total count of such tickets.
 func (r *TicketRepo) ListReadyUnblocked(ctx context.Context, projectID uuid.UUID, limit int) ([]models.Ticket, int, error) {
 	where := "project_id = $1 AND deleted_at IS NULL AND status = 'ready' AND " + noOpenBlockersClause
 
@@ -21,9 +22,8 @@ func (r *TicketRepo) ListReadyUnblocked(ctx context.Context, projectID uuid.UUID
 	}
 
 	rows, err := r.pool.Query(ctx,
-		fmt.Sprintf(`SELECT %s FROM tickets WHERE %s
-			ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END,
-			created_at ASC LIMIT $2`, ticketColumns, where),
+		fmt.Sprintf(`SELECT %s FROM tickets %s WHERE %s ORDER BY %s LIMIT $2`,
+			ticketColumns, activeWaveJoin, where, readyOrder),
 		projectID, limit,
 	)
 	if err != nil {

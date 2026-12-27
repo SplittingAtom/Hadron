@@ -599,6 +599,9 @@ export interface TicketSummary {
   total: number;
   by_status: Record<TicketStatus, number>;
   by_label: Record<string, number>;
+  // Keyed by display id (HDN-L3, HDN-L3-W2); empty without lanes.
+  by_lane: Record<string, number>;
+  by_wave: Record<string, number>;
 }
 
 export interface ProjectCreateResponse {

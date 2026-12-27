@@ -40,6 +40,8 @@ const (
 	projectPath  = apiPrefix + "/projects/{slug}"
 	ticketPath   = projectPath + "/tickets/{ticketID}"
 	decisionPath = projectPath + "/decisions/{decisionID}"
+	lanePath     = projectPath + "/lanes/{laneID}"
+	wavePath     = projectPath + "/waves/{waveID}"
 )
 
 // routeDoc is what the document says about one route beyond what the router
@@ -126,6 +128,8 @@ var ticketFilterQuery = []openapi.Param{
 	{Name: "updated_after", Type: typeOf[time.Time](), Description: "Updated at or after this time."},
 	{Name: "sort", Enum: ticketSortColumns(), Description: "The column to sort by; created_at when left out. Tickets without the sorted timestamp come last."},
 	{Name: "order", Enum: []string{"asc", "desc"}, Description: "desc when left out."},
+	{Name: "lane", Description: "Tickets held by any wave of this lane: its display id, such as HDN-L3, or its UUID. A lane the project does not have selects nothing."},
+	{Name: "wave", Description: "Tickets held by this wave, whatever its status: its display id, such as HDN-L3-W2, or its UUID."},
 }
 
 // ticketSortColumns lists the columns GET /tickets can sort by.
@@ -386,6 +390,94 @@ var routeDocs = map[string]routeDoc{
 		Errors:      []int{http.StatusConflict},
 	},
 
+	// Lanes and waves.
+	"POST " + projectPath + "/lanes": {
+		Summary:     "Create a lane: a planned stretch of work made of waves",
+		Description: "The lane starts planned, with the project's next lane number: its display id is <CODE>-L<n>. The project needs a code.",
+		Body:        typeOf[models.CreateLaneRequest](),
+		Data:        typeOf[models.Lane](), Status: http.StatusCreated,
+	},
+	"GET " + projectPath + "/lanes": {
+		Summary:     "List lanes, in number order",
+		Description: "Each lane without its waves; GET /lanes/{id} has them.",
+		Query: withPagination(
+			openapi.Param{Name: "status", Type: typeOf[models.LaneStatus](), List: true, Description: "Lanes in any of these statuses."},
+		),
+		Data: typeOf[models.Lane](), Page: true,
+	},
+	"GET " + lanePath: {
+		Summary:     "A lane with its waves, each with its tickets in rank order, and its current next",
+		Description: "Deleted tickets are left out of a wave's tickets.",
+		Data:        typeOf[models.LaneDetail](),
+	},
+	"PATCH " + lanePath: {
+		Summary:     "Change a lane's name, goal, spec, agent cap or coordinator",
+		Description: "Only the fields sent change. spec_id null takes the lane out of its spec. The status is changed by a transition and next by POST /lanes/{id}/next.",
+		Body:        typeOf[models.UpdateLaneRequest](),
+		Data:        typeOf[models.Lane](),
+	},
+	"POST " + lanePath + "/transition": {
+		Summary: "Move a lane to another status",
+		Description: "planned -> active -> at_gate -> closed; active may also close, at_gate may return to active, and any of the three may be abandoned. closed and abandoned are final. " +
+			"A move the flow does not allow is 400, naming the statuses the lane can move to. " +
+			"A lane is closed or abandoned only when each of its waves is closed or cancelled: 400 names the waves that are not. The move is written to the lane log as an entry of kind status.",
+		Body: typeOf[models.TransitionLaneRequest](),
+		Data: typeOf[models.Lane](),
+	},
+	"POST " + lanePath + "/next": {
+		Summary:     "Say what the lane's coordinator will do next",
+		Description: "Replaces the lane's next and writes the value to the lane log as an entry of kind next, so GET /lanes/{id}/log?kind=next is its history. A closed or abandoned lane is refused.",
+		Body:        typeOf[models.SetLaneNextRequest](),
+		Data:        typeOf[models.Lane](),
+	},
+	"POST " + lanePath + "/heartbeat": {
+		Summary:     "Set a lane's heartbeat, for a wait in which nothing else is written",
+		Description: "Takes no body. Every write on a lane or one of its waves sets last_heartbeat_at too.",
+		Data:        typeOf[models.Lane](),
+	},
+	"GET " + lanePath + "/log": {
+		Summary: "The lane's log, newest first",
+		Query: withPagination(
+			openapi.Param{Name: "kind", Type: typeOf[models.LaneLogKind](), List: true, Description: "Only entries of these kinds."},
+		),
+		Data: typeOf[models.LaneLogEntry](), Page: true,
+	},
+	"POST " + lanePath + "/log": {
+		Summary: "Append a note, a plan change or a decision to the lane's log",
+		Description: "kind is note (when left out), plan_change, which needs a reason, or decision, which needs decision_id: a decision record of the project, by UUID or key. " +
+			"The server writes next, status and cap_exceeded entries itself and refuses them here. wave names a wave of this lane the entry is about.",
+		Body: typeOf[models.AppendLaneLogRequest](),
+		Data: typeOf[models.LaneLogEntry](), Status: http.StatusCreated,
+	},
+	"POST " + lanePath + "/waves": {
+		Summary:     "Add a wave at the end of a lane",
+		Description: "The wave starts planned and empty, with the lane's next seq: its display id is <CODE>-L<n>-W<m>. Send {} for a wave without a name. A closed or abandoned lane is refused.",
+		Body:        typeOf[models.CreateWaveRequest](),
+		Data:        typeOf[models.WaveDetail](), Status: http.StatusCreated,
+	},
+	"PATCH " + wavePath: {
+		Summary: "Rename a wave",
+		Body:    typeOf[models.UpdateWaveRequest](),
+		Data:    typeOf[models.WaveDetail](),
+	},
+	"POST " + wavePath + "/transition": {
+		Summary: "Move a wave to another status",
+		Description: "planned -> active -> merged -> deployed -> closed; merged may also close, and planned or active may be cancelled. closed and cancelled are final. " +
+			"A move the flow does not allow is 400, naming the statuses the wave can move to. The move is written to the lane log as an entry of kind status. " +
+			"The tickets of an active wave are offered first by GET /tickets/next, in the wave's order.",
+		Body: typeOf[models.TransitionWaveRequest](),
+		Data: typeOf[models.WaveDetail](),
+	},
+	"PUT " + wavePath + "/tickets": {
+		Summary: "Replace a wave's tickets and their order",
+		Description: "tickets is the whole wave in rank order; a ticket left out leaves the wave. A ticket that is in another open wave moves here and leaves that wave: a ticket is in one open wave at most. " +
+			"What changed is written to the lane log as an entry of kind plan_change with the reason and, in metadata, the tickets added, removed and moved; a request that changes nothing writes no entry. " +
+			"A closed or cancelled wave is refused.",
+		Body:   typeOf[models.SetWaveTicketsRequest](),
+		Data:   typeOf[models.WaveDetail](),
+		Errors: []int{http.StatusConflict},
+	},
+
 	// Analytics.
 	"GET " + projectPath + "/analytics": {
 		Summary: "Counts, velocity, cost and agent figures for the project",
@@ -420,8 +512,8 @@ var routeDocs = map[string]routeDoc{
 
 	// Tickets.
 	"POST " + projectPath + "/tickets": {
-		Summary:     "Create a ticket with its labels, criteria, status, links and dependencies",
-		Description: "All or nothing: after an error no ticket, link or dependency exists. Sending an idempotency key again returns the ticket it created, with 200, and writes nothing.",
+		Summary:     "Create a ticket with its labels, criteria, status, links, dependencies and wave",
+		Description: "All or nothing: after an error no ticket, link, dependency or wave placement exists. wave places the ticket in a wave that is not closed, last or at wave_position, and writes a plan_change entry to the lane log. Sending an idempotency key again returns the ticket it created, with 200, and writes nothing.",
 		Headers:     []openapi.Param{{Name: "Idempotency-Key", Description: "A stable name for this logical ticket. It wins over idempotency_key in the body."}},
 		Body:        typeOf[models.CreateTicketRequest](),
 		Data:        ticketType, Status: http.StatusCreated, AlsoSuccess: []int{http.StatusOK},
@@ -439,13 +531,13 @@ var routeDocs = map[string]routeDoc{
 		Data:    typeOf[models.TicketCount](),
 	},
 	"GET " + projectPath + "/tickets/summary": {
-		Summary: "Count the tickets a filter selects, by status and by label",
+		Summary: "Count the tickets a filter selects, by status, by label, by lane and by wave",
 		Query:   append(append([]openapi.Param{}, ticketFilterQuery...), ignoredPageQuery...),
 		Data:    typeOf[models.TicketSummary](),
 	},
 	"GET " + projectPath + "/tickets/next": {
-		Summary:     "The next ready ticket, highest priority first",
-		Description: "Blocked tickets are skipped. 404 when the queue is empty.",
+		Summary:     "The next ready ticket: the active wave's order first, then priority, then age",
+		Description: "A ready ticket in an active wave comes before one that is not, in the wave's rank order; the rest follow by priority and then by age, which is the whole order for a project without lanes. Blocked tickets are skipped. 404 when the queue is empty.",
 		Query: []openapi.Param{
 			{Name: "type", Description: "Only a ticket of this type."},
 			{Name: "priority", Description: "Only a ticket of this priority."},
@@ -648,6 +740,8 @@ var pathParams = map[string]string{
 	"keyID":       "The key's UUID.",
 	"memoryID":    "The memory's UUID.",
 	"decisionID":  "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
+	"laneID":      "A lane of the project: its display id, such as HDN-L3, or its UUID.",
+	"waveID":      "A wave of the project: its display id, such as HDN-L3-W2, or its UUID.",
 }
 
 // errorCodes are the values of error.code. A test reads the handlers and the

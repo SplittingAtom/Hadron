@@ -19,8 +19,6 @@ import (
 // answer instead of a missing feature.
 var deferredTicketFilters = [][2]string{
 	{"stage", "pipeline stages"},
-	{"wave", "lanes and waves"},
-	{"lane", "lanes and waves"},
 }
 
 // DeferredTicketFilter reports whether name is a ticket filter that is
@@ -45,7 +43,8 @@ var ticketFilterParams = params(
 	"label", "search", "q",
 	"created_after", "created_before", "closed_after", "closed_before", "updated_after",
 	"sort", "order",
-	"stage", "wave", "lane",
+	"lane", "wave",
+	"stage",
 )
 
 // ticketSortColumns lists the columns GET /tickets can sort by, in
@@ -116,6 +115,10 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 		if *target, err = timeParam(q, name); err != nil {
 			return filter, err
 		}
+	}
+
+	if err := laneFilters(strings.TrimSpace(q.Get("lane")), strings.TrimSpace(q.Get("wave")), &filter); err != nil {
+		return filter, err
 	}
 
 	filter.Sort = q.Get("sort")
