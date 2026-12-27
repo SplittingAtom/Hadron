@@ -1,19 +1,28 @@
 #!/bin/sh
-# Install the chart on a real cluster in both database modes and exercise the running API.
+# Install the chart on a real cluster in both database modes and exercise the running API,
+# then back up and restore with both backup methods.
 # CI runs this on a throwaway kind cluster with the image built from the pull request.
 #
 #   IMAGE_REPOSITORY=hadron IMAGE_TAG=ci sh charts/hadron/tests/install.sh
 #
 # Needs kubectl and helm pointed at a cluster you can throw away, the image already loaded
-# into it, and (for the cnpg case) the CloudNativePG operator installed. It creates and
-# deletes the namespaces hadron-test-external, hadron-test-cnpg, hadron-test-backup and
-# hadron-test-restore, and nothing else.
+# into it, and (for the cnpg cases) the CloudNativePG operator installed in cnpg-system.
+# It creates and deletes the namespaces hadron-test-external, hadron-test-cnpg,
+# hadron-test-backup, hadron-test-restore, hadron-test-plugin-backup and
+# hadron-test-plugin-restore. For the plugin backup method it also installs cert-manager and
+# the Barman Cloud plugin, cluster-wide, when the cluster does not have them, and leaves them.
+#
+#   ONLY_BACKUP=1                        skip the two install-and-upgrade cases
+#   BACKUP_METHODS="barmanObjectStore"   the backup methods to test (default: both)
 set -eu
 
 CHART=charts/hadron
 REPO=${IMAGE_REPOSITORY:?set IMAGE_REPOSITORY}
 TAG=${IMAGE_TAG:?set IMAGE_TAG}
 HOST=hadron.example.com
+BACKUP_METHODS=${BACKUP_METHODS:-barmanObjectStore plugin}
+CERT_MANAGER_MANIFEST=${CERT_MANAGER_MANIFEST:-https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml}
+BARMAN_PLUGIN_MANIFEST=${BARMAN_PLUGIN_MANIFEST:-https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -291,23 +300,67 @@ run_case "$NS" --set postgres.mode=cnpg
 fi
 
 # --- Backup to object storage, then restore into a fresh cluster ------------------------------
-# A MinIO pod stands in for the S3 store. The source instance backs up to it; a second
-# release in another namespace is created from that backup and must serve the same data,
-# including the original API key.
-NS=hadron-test-backup
-RNS=hadron-test-restore
-kubectl delete namespace "$NS" "$RNS" --ignore-not-found --wait > /dev/null
-kubectl create namespace "$NS"
-kubectl create namespace "$RNS"
-S3_KEY=$(openssl rand -hex 8)
-S3_SECRET=$(openssl rand -hex 20)
-for n in "$NS" "$RNS"; do
-	kubectl -n "$n" create secret generic hadron-backup \
-		--from-literal=access-key-id="$S3_KEY" --from-literal=secret-access-key="$S3_SECRET"
-	kubectl -n "$n" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
-	start_client "$n"
-done
-kubectl -n "$NS" apply -f - <<'YAML'
+
+# ensure_plugin: the Barman Cloud plugin, and cert-manager, which issues the certificates the
+# operator and the plugin talk over. Both are installed only if the cluster lacks them.
+ensure_plugin() {
+	if ! kubectl get crd certificates.cert-manager.io > /dev/null 2>&1; then
+		say "installing cert-manager"
+		kubectl apply -f "$CERT_MANAGER_MANIFEST" > /dev/null
+		for d in cert-manager cert-manager-cainjector cert-manager-webhook; do
+			kubectl -n cert-manager rollout status "deploy/$d" --timeout=180s
+		done
+	fi
+	if ! kubectl get crd objectstores.barmancloud.cnpg.io > /dev/null 2>&1; then
+		say "installing the Barman Cloud plugin"
+		# The manifest holds Certificates, which cert-manager's webhook must admit: it can
+		# refuse for a few seconds after its pod reports ready.
+		i=0
+		until kubectl apply -f "$BARMAN_PLUGIN_MANIFEST" > "$WORK/plugin.out" 2>&1; do
+			i=$((i + 1))
+			[ "$i" -lt 20 ] || { cat "$WORK/plugin.out" >&2; echo "the Barman Cloud plugin did not install" >&2; return 1; }
+			sleep 3
+		done
+	fi
+	kubectl wait --for=condition=Established crd/objectstores.barmancloud.cnpg.io --timeout=60s > /dev/null
+	kubectl -n cnpg-system rollout status deploy/barman-cloud --timeout=180s
+}
+
+# wait_backups <namespace> <count>: until that many backups have completed.
+wait_backups() {
+	i=0
+	while [ "$i" -lt 90 ]; do
+		done_=$(kubectl -n "$1" get backups.postgresql.cnpg.io \
+			-o jsonpath='{range .items[*]}{.status.phase}{"\n"}{end}' 2>/dev/null | grep -c '^completed$' || true)
+		[ "$done_" -ge "$2" ] && return 0
+		i=$((i + 1)); sleep 4
+	done
+	kubectl -n "$1" get backups.postgresql.cnpg.io -o wide >&2 || true
+	kubectl -n "$1" get objectstores.barmancloud.cnpg.io -o yaml >&2 2> /dev/null || true
+	kubectl -n "$1" logs hadron-pg-1 --all-containers --tail=40 >&2 || true
+	return 1
+}
+
+# backup_restore <method> <backup namespace> <restore namespace>: a MinIO pod stands in for
+# the S3 store. The source instance backs up to it with the given method; a second release in
+# another namespace is created from that backup with the same method and must serve the same
+# data, including the original API key.
+backup_restore() {
+	METHOD=$1
+	NS=$2
+	RNS=$3
+	kubectl delete namespace "$NS" "$RNS" --ignore-not-found --wait > /dev/null
+	kubectl create namespace "$NS"
+	kubectl create namespace "$RNS"
+	S3_KEY=$(openssl rand -hex 8)
+	S3_SECRET=$(openssl rand -hex 20)
+	for n in "$NS" "$RNS"; do
+		kubectl -n "$n" create secret generic hadron-backup \
+			--from-literal=access-key-id="$S3_KEY" --from-literal=secret-access-key="$S3_SECRET"
+		kubectl -n "$n" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+		start_client "$n"
+	done
+	kubectl -n "$NS" apply -f - <<'YAML'
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: minio }
@@ -346,71 +399,98 @@ spec:
   selector: { app: minio }
   ports: [{ port: 9000 }]
 YAML
-kubectl -n "$NS" rollout status deploy/minio --timeout=180s
-S3_ENDPOINT="http://minio.$NS.svc:9000"
+	kubectl -n "$NS" rollout status deploy/minio --timeout=180s
+	S3_ENDPOINT="http://minio.$NS.svc:9000"
 
-store_args() { # store_args <backup|recovery>
-	echo "--set postgres.cnpg.$1.enabled=true \
-		--set postgres.cnpg.$1.objectStore.destinationPath=s3://backups/hadron \
-		--set postgres.cnpg.$1.objectStore.endpointURL=$S3_ENDPOINT \
-		--set postgres.cnpg.$1.objectStore.existingSecret=hadron-backup"
-}
+	say "$NS: helm install with backups on, method $METHOD"
+	# shellcheck disable=SC2046
+	helm install hadron "$CHART" -n "$NS" $(common_args) --set postgres.mode=cnpg $(store_args backup) \
+		|| { diagnose "$NS"; exit 1; }
+	# The schedule takes one backup immediately.
+	wait_backups "$NS" 1 || { echo "the scheduled backup did not complete" >&2; diagnose "$NS"; exit 1; }
+	echo "backup ($METHOD): the scheduled backup completed"
+	got=$(kubectl -n "$NS" get backups.postgresql.cnpg.io -o jsonpath='{.items[0].spec.method}')
+	[ "$got" = "$METHOD" ] || { echo "the scheduled backup used method '$got', want $METHOD" >&2; exit 1; }
 
-# wait_backups <namespace> <count>: until that many backups have completed.
-wait_backups() {
-	i=0
-	while [ "$i" -lt 90 ]; do
-		done_=$(kubectl -n "$1" get backups.postgresql.cnpg.io \
-			-o jsonpath='{range .items[*]}{.status.phase}{"\n"}{end}' 2>/dev/null | grep -c '^completed$' || true)
-		[ "$done_" -ge "$2" ] && return 0
-		i=$((i + 1)); sleep 4
-	done
-	kubectl -n "$1" get backups.postgresql.cnpg.io -o wide >&2 || true
-	kubectl -n "$1" logs hadron-pg-1 --tail=40 >&2 || true
-	return 1
-}
-
-say "$NS: helm install with backups on"
-# shellcheck disable=SC2046
-helm install hadron "$CHART" -n "$NS" $(common_args) --set postgres.mode=cnpg $(store_args backup) \
-	|| { diagnose "$NS"; exit 1; }
-# The schedule takes one backup immediately.
-wait_backups "$NS" 1 || { echo "the scheduled backup did not complete" >&2; diagnose "$NS"; exit 1; }
-echo "backup: the scheduled backup completed"
-
-# Write data after that backup, then take a second one on demand.
-exercise "$NS" BKP || { diagnose "$NS"; exit 1; }
-SRC_KEY=$key
-SRC_SLUG=$slug
-kubectl -n "$NS" apply -f - <<'YAML'
+	# Write data after that backup, then take a second one on demand.
+	exercise "$NS" BKP || { diagnose "$NS"; exit 1; }
+	SRC_KEY=$key
+	SRC_SLUG=$slug
+	if [ "$METHOD" = plugin ]; then
+		kubectl -n "$NS" apply -f - <<'YAML'
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: { name: on-demand }
+spec:
+  cluster: { name: hadron-pg }
+  method: plugin
+  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
+YAML
+	else
+		kubectl -n "$NS" apply -f - <<'YAML'
 apiVersion: postgresql.cnpg.io/v1
 kind: Backup
 metadata: { name: on-demand }
 spec:
   cluster: { name: hadron-pg }
 YAML
-wait_backups "$NS" 2 || { echo "the on-demand backup did not complete" >&2; diagnose "$NS"; exit 1; }
-echo "backup: the on-demand backup completed"
+	fi
+	wait_backups "$NS" 2 || { echo "the on-demand backup did not complete" >&2; diagnose "$NS"; exit 1; }
+	echo "backup ($METHOD): the on-demand backup completed"
+	# WAL archiving works too: a restore needs the WAL written after the base backup.
+	kubectl -n "$NS" wait --for=condition=ContinuousArchiving clusters.postgresql.cnpg.io/hadron-pg --timeout=120s \
+		> /dev/null || { echo "WAL archiving is not working" >&2; diagnose "$NS"; exit 1; }
+	echo "backup ($METHOD): WAL is being archived"
 
-say "$RNS: helm install from the backup"
-# The restored database keeps backing up, to its own folder.
-# shellcheck disable=SC2046
-helm install hadron "$CHART" -n "$RNS" $(common_args) --set postgres.mode=cnpg \
-	$(store_args recovery) --set postgres.cnpg.recovery.objectStore.serverName=hadron-pg \
-	$(store_args backup) --set postgres.cnpg.backup.objectStore.serverName=hadron-pg-restored \
-	|| { diagnose "$RNS"; exit 1; }
+	say "$RNS: helm install from the backup, method $METHOD"
+	# The restored database keeps backing up, to its own folder.
+	# shellcheck disable=SC2046
+	helm install hadron "$CHART" -n "$RNS" $(common_args) --set postgres.mode=cnpg \
+		$(store_args recovery) --set postgres.cnpg.recovery.objectStore.serverName=hadron-pg \
+		$(store_args backup) --set postgres.cnpg.backup.objectStore.serverName=hadron-pg-restored \
+		|| { diagnose "$RNS"; exit 1; }
 
-# The restored instance serves the ticket written before the backup, to the original key.
-body=$(call "$RNS" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 \
-	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1") || true
-echo "$body" | grep -q '"title":"Smoke ticket"' \
-	|| { echo "restored instance did not return the ticket: $body" >&2; diagnose "$RNS"; exit 1; }
-echo "restore: the restored instance serves the source's ticket to the source's API key"
-wait_backups "$RNS" 1 || { echo "the restored database did not back up" >&2; diagnose "$RNS"; exit 1; }
-echo "restore: the restored database backs up to its own folder"
+	# The restored instance serves the ticket written before the backup, to the original key.
+	body=$(call "$RNS" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 \
+		-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1") || true
+	echo "$body" | grep -q '"title":"Smoke ticket"' \
+		|| { echo "restored instance did not return the ticket: $body" >&2; diagnose "$RNS"; exit 1; }
+	echo "restore ($METHOD): the restored instance serves the source's ticket to the source's API key"
+	wait_backups "$RNS" 1 || { echo "the restored database did not back up" >&2; diagnose "$RNS"; exit 1; }
+	echo "restore ($METHOD): the restored database backs up to its own folder"
 
-helm uninstall hadron -n "$RNS" --wait > /dev/null
-helm uninstall hadron -n "$NS" --wait > /dev/null
-kubectl delete namespace "$NS" "$RNS" --wait=false > /dev/null
+	helm uninstall hadron -n "$RNS" --wait > /dev/null
+	helm uninstall hadron -n "$NS" --wait > /dev/null
+	kubectl delete namespace "$NS" "$RNS" --wait=false > /dev/null
+}
 
-say "chart installs in both database modes, backs up and restores"
+store_args() { # store_args <backup|recovery>: reads METHOD and S3_ENDPOINT
+	echo "--set postgres.cnpg.backup.method=$METHOD \
+		--set postgres.cnpg.$1.enabled=true \
+		--set postgres.cnpg.$1.objectStore.destinationPath=s3://backups/hadron \
+		--set postgres.cnpg.$1.objectStore.endpointURL=$S3_ENDPOINT \
+		--set postgres.cnpg.$1.objectStore.existingSecret=hadron-backup"
+}
+
+# The methods run side by side, each in its own two namespaces and its own subshell, so that
+# the second adds little to the time the test takes. Each writes to a log, printed in turn.
+pids=
+for method in $BACKUP_METHODS; do
+	case "$method" in
+		barmanObjectStore) set -- hadron-test-backup hadron-test-restore ;;
+		plugin) ensure_plugin; set -- hadron-test-plugin-backup hadron-test-plugin-restore ;;
+		*) echo "unknown backup method: $method" >&2; exit 1 ;;
+	esac
+	( backup_restore "$method" "$1" "$2" ) > "$WORK/backup-$method.log" 2>&1 &
+	pids="$pids $method:$!"
+done
+failed=
+for entry in $pids; do
+	method=${entry%%:*}
+	wait "${entry##*:}" || failed="$failed $method"
+	say "backup and restore, method $method"
+	cat "$WORK/backup-$method.log"
+done
+[ -z "$failed" ] || { echo "backup and restore failed with:$failed" >&2; exit 1; }
+
+say "chart installs in both database modes; backs up and restores with: $BACKUP_METHODS"

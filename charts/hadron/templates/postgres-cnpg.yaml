@@ -2,6 +2,10 @@
 {{- $c := .Values.postgres.cnpg }}
 {{- $backup := $c.backup }}
 {{- $recovery := $c.recovery }}
+{{- $plugin := eq $backup.method "plugin" }}
+{{- if and $plugin (or $backup.enabled $recovery.enabled) (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1") (not (.Capabilities.APIVersions.Has "barmancloud.cnpg.io/v1/ObjectStore")) }}
+{{- fail "postgres.cnpg.backup.method is plugin, but this cluster has no ObjectStore resource (barmancloud.cnpg.io/v1): install the Barman Cloud plugin beside the CloudNativePG operator first (it needs CloudNativePG 1.30 or later and cert-manager), or set postgres.cnpg.backup.method to barmanObjectStore. See docs/backup-restore.md" }}
+{{- end }}
 {{- if $backup.enabled }}
 {{- if not $backup.objectStore.destinationPath }}{{ fail "postgres.cnpg.backup.objectStore.destinationPath is required when backups are enabled, e.g. s3://my-bucket/hadron" }}{{ end }}
 {{- if not $backup.objectStore.existingSecret }}{{ fail "postgres.cnpg.backup.objectStore.existingSecret is required when backups are enabled: a Secret with the object store's access key id and secret access key" }}{{ end }}
@@ -35,7 +39,15 @@ spec:
   resources:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  {{- if $backup.enabled }}
+  {{- if and $backup.enabled $plugin }}
+  # WAL archiving and base backups through the Barman Cloud plugin, to the ObjectStore below.
+  plugins:
+    - name: {{ include "hadron.barmanPluginName" . }}
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ include "hadron.backupObjectStoreName" . }}
+        serverName: {{ include "hadron.backupServerName" . | quote }}
+  {{- else if $backup.enabled }}
   backup:
     retentionPolicy: {{ $backup.retentionPolicy | quote }}
     barmanObjectStore:
@@ -60,9 +72,46 @@ spec:
   {{- if $recovery.enabled }}
   externalClusters:
     - name: restore-source
+      {{- if $plugin }}
+      plugin:
+        name: {{ include "hadron.barmanPluginName" . }}
+        parameters:
+          barmanObjectName: {{ include "hadron.recoveryObjectStoreName" . }}
+          serverName: {{ $recovery.objectStore.serverName | quote }}
+      {{- else }}
       barmanObjectStore:
         {{- include "hadron.barmanObjectStore" (dict "store" $recovery.objectStore "serverName" $recovery.objectStore.serverName) | nindent 8 }}
+      {{- end }}
   {{- end }}
+{{- if and $plugin $backup.enabled }}
+---
+# Where the Barman Cloud plugin archives WAL and writes base backups. The folder under
+# destinationPath is the serverName parameter of the Cluster's plugin entry.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ include "hadron.backupObjectStoreName" . }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+spec:
+  retentionPolicy: {{ $backup.retentionPolicy | quote }}
+  configuration:
+    {{- include "hadron.barmanObjectStore" (dict "store" $backup.objectStore) | nindent 4 }}
+{{- end }}
+{{- if and $plugin $recovery.enabled }}
+---
+# Where the backup this database was restored from is. Read only; no retention policy, so
+# nothing is ever deleted through it.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ include "hadron.recoveryObjectStoreName" . }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+spec:
+  configuration:
+    {{- include "hadron.barmanObjectStore" (dict "store" $recovery.objectStore) | nindent 4 }}
+{{- end }}
 {{- if $backup.enabled }}
 ---
 apiVersion: postgresql.cnpg.io/v1
@@ -77,5 +126,10 @@ spec:
   backupOwnerReference: self
   cluster:
     name: {{ include "hadron.cnpgClusterName" . }}
+  {{- if $plugin }}
+  method: plugin
+  pluginConfiguration:
+    name: {{ include "hadron.barmanPluginName" . }}
+  {{- end }}
 {{- end }}
 {{- end }}
