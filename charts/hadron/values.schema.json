@@ -104,6 +104,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 3600
+        },
+        "shutdownDrainSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300
         }
       }
     },

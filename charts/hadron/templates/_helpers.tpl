@@ -118,3 +118,19 @@ wal:
 {{- define "hadron.backupServerName" -}}
 {{- default (include "hadron.cnpgClusterName" .) .Values.postgres.cnpg.backup.objectStore.serverName }}
 {{- end }}
+
+{{/*
+How long a stopping pod waits for requests in flight once it has stopped listening. The
+server's write timeout is 30 seconds; a request that is still running after this is cut off.
+*/}}
+{{- define "hadron.shutdownTimeoutSeconds" -}}
+10
+{{- end -}}
+
+{{/*
+Drain, shutdown timeout and five seconds of margin: the kubelet kills the container when
+this has passed, so it must be longer than the server takes to stop by itself.
+*/}}
+{{- define "hadron.terminationGracePeriodSeconds" -}}
+{{- add (int .Values.config.shutdownDrainSeconds) (int (include "hadron.shutdownTimeoutSeconds" .)) 5 -}}
+{{- end -}}

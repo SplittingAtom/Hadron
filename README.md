@@ -73,6 +73,23 @@ with [`hadron project import`](#moving-a-project-between-instances).
 
 To upgrade, run `helm upgrade` with the new `image.digest`.
 
+An upgrade is a rolling update that is meant to drop no requests:
+
+- A new pod is started and must be ready before an old one is told to stop
+  (`maxUnavailable: 0`, `maxSurge: 1`), with any number of replicas.
+- A pod that is told to stop keeps serving for `config.shutdownDrainSeconds` (default 5)
+  while it reports not ready, because the nodes and the ingress controller stop sending to it
+  a moment after Kubernetes removes it from the Service, not at the same instant. Then it
+  stops listening and gives requests in flight up to 10 seconds to finish. Raise the value if
+  your ingress controller or an external load balancer takes longer than that to notice.
+- What this does not cover: a request that runs for more than 10 seconds after the drain is
+  cut off, and a client that reuses an idle kept-alive connection at the instant the pod
+  closes it sees that one request fail (during the drain the server asks clients to close
+  their connections, which makes this rare).
+- With `replicas: 1` an upgrade is still served throughout, but there is no second pod for
+  anything else: a node drain, a node failure or a crash is an outage until the replacement
+  is ready. Use 2 or more (the default) if that matters.
+
 ### Running two instances side by side
 
 A project lives on exactly one instance. When you move to a new instance you do not have to
@@ -444,13 +461,15 @@ Environment variables for the API server:
 | `AUTO_MIGRATE` | true | Apply pending migrations when `serve` starts |
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
 | `LOG_LEVEL` | info | Log level |
+| `SHUTDOWN_DRAIN` | `0` | How long `serve` keeps serving after SIGTERM or an interrupt before it shuts down, as a duration (`5s`). During it `/ready` answers 503 and responses ask clients to close their connections. The chart sets it from `config.shutdownDrainSeconds` (default 5) |
+| `SHUTDOWN_TIMEOUT` | `10s` | How long requests in flight get to finish once the server has stopped listening; after that they are cut off. The chart sets `10s` and a termination grace period of drain + 15 seconds |
 
 ### Health endpoints
 
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /health` | Liveness. Answers 200 whenever the process is serving; does not touch the database. Reports `version` and `commit`. |
-| `GET /ready` | Readiness. 200 when the database answers and no migration is pending; otherwise 503 with a `reason`. |
+| `GET /ready` | Readiness. 200 when the database answers and no migration is pending; otherwise 503 with a `reason`. Also 503 (`shutting down`) from the moment the server is told to stop. |
 | `GET /api/v1/version` | The running build's `version` and `commit`. |
 
 Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):

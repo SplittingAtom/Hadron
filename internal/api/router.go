@@ -159,6 +159,8 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/", cfg.TicketHandler.List)
 				r.Get("/next", cfg.TicketHandler.GetNext)
 				r.Get("/search", cfg.TicketHandler.Search)
+				r.Get("/count", cfg.TicketHandler.Count)
+				r.Get("/summary", cfg.TicketHandler.Summary)
 				r.Get("/{ticketID}", cfg.TicketHandler.Get)
 				r.Patch("/{ticketID}", cfg.TicketHandler.Update)
 				r.Post("/{ticketID}/transition", cfg.TicketHandler.Transition)

@@ -35,27 +35,122 @@ common_args() {
 		--set ingress.host=$HOST --set ingress.tls.secretName=hadron-tls --wait --timeout 6m"
 }
 
-# call <namespace> <curl args...>: run curl in a pod inside the namespace, the way an
-# in-cluster client reaches the Service. Prints the response body.
+# start_client <namespace>: one long-lived pod per namespace from which every request of the
+# test is made, the way an in-cluster client reaches the Service. It carries none of the
+# chart's labels, so the API's NetworkPolicy admits it as it admits any pod of the namespace,
+# and it is removed with the namespace.
+CLIENT=test-client
+start_client() {
+	kubectl -n "$1" apply -f - <<'YAML' > /dev/null
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-client
+  labels: { app: test-client }
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: curl
+      image: curlimages/curl:8.10.1
+      command: ["sleep", "3600"]
+YAML
+	kubectl -n "$1" wait --for=condition=Ready "pod/$CLIENT" --timeout=180s > /dev/null || {
+		echo "the test client pod did not become ready in $1" >&2
+		kubectl -n "$1" describe pod "$CLIENT" >&2 || true
+		return 1
+	}
+}
+
+# call <namespace> <curl args...>: run curl in the namespace's client pod. Prints the response
+# body and returns curl's exit status.
 #
-# `kubectl run --rm -i` now and then returns before it has relayed the pod's output, so a
-# read that comes back empty is tried again. A request that writes (-X) is sent once.
+# The request is made with `kubectl exec`, which returns only when the command's output has
+# been read. `kubectl run --rm -i` with a pod per request did not: now and then it returned
+# before relaying the output, and a request that had succeeded looked like an empty answer.
 call() {
 	ns=$1; shift
-	try=0
-	tries=3
-	case " $* " in *" -X "*) tries=1 ;; esac
-	while [ "$try" -lt "$tries" ]; do
-		name="curl-$(date +%s%N | tail -c 9)"
-		out=$(kubectl -n "$ns" run "$name" --quiet --rm -i --restart=Never \
-			--image=curlimages/curl:8.10.1 --command -- curl -sS --max-time 20 "$@") || true
-		if [ -n "$out" ]; then
-			printf '%s' "$out"
-			return 0
-		fi
-		try=$((try + 1))
+	kubectl -n "$ns" exec "$CLIENT" -- curl -sS --max-time 20 "$@"
+}
+
+# api_pods <namespace>: the names of the API pods, on one line.
+api_pods() {
+	kubectl -n "$1" get pods -l app.kubernetes.io/name=hadron,app.kubernetes.io/component=api \
+		-o jsonpath='{.items[*].metadata.name}'
+}
+
+# pods_replaced <namespace> <pod names>: wait until none of the named pods exists any more.
+# `helm upgrade --wait` returns when the new pods are ready, which can be before the last old
+# pod has been told to stop, so the roll is over only when the old pods are gone.
+pods_replaced() {
+	i=0
+	while [ "$i" -lt 120 ]; do
+		left=
+		now=" $(api_pods "$1") "
+		for p in $2; do
+			case "$now" in *" $p "*) left="$left $p" ;; esac
+		done
+		[ -z "$left" ] && return 0
+		i=$((i + 1)); sleep 1
 	done
+	echo "API pods from before the upgrade still exist:$left" >&2
 	return 1
+}
+
+# start_poll <namespace>: request the API through the Service, over and over, from the client
+# pod, until stop_poll. Every request is a new connection, so each one is routed afresh to one
+# of the pods the Service lists at that moment. The request is a read that goes to the
+# database. Returns once the first request has been answered, so the poll is known to be
+# running before the caller goes on.
+POLL_URL=http://hadron/api/v1/projects
+start_poll() {
+	: > "$WORK/poll.out"
+	kubectl -n "$1" exec "$CLIENT" -- sh -c '
+		rm -f /tmp/poll.stop
+		n=0; failed=0; start=$(date +%s)
+		while [ ! -e /tmp/poll.stop ]; do
+			n=$((n + 1))
+			code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 "$0") \
+				|| code="$code (curl exit $?)"
+			if [ "$code" != 200 ]; then
+				failed=$((failed + 1))
+				echo "poll: request $n at $(date +%T) failed: status $code"
+			fi
+			[ "$n" -eq 1 ] && echo "poll: first request answered with status $code"
+			sleep 0.05
+		done
+		echo "poll: requests=$n failed=$failed seconds=$(($(date +%s) - start))"
+	' "$POLL_URL" > "$WORK/poll.out" 2>&1 &
+	POLL_PID=$!
+	i=0
+	until grep -q '^poll: first request' "$WORK/poll.out"; do
+		i=$((i + 1))
+		[ "$i" -le 30 ] || { echo "the poll did not start" >&2; cat "$WORK/poll.out" >&2; return 1; }
+		sleep 1
+	done
+}
+
+# stop_poll <namespace>: stop the poll and judge it. Fails if any request failed, and also if
+# the poll cannot show that it ran: no summary line, or too few requests to have covered a
+# rollout (it makes several a second, and a rollout takes many seconds).
+stop_poll() {
+	kubectl -n "$1" exec "$CLIENT" -- touch /tmp/poll.stop
+	wait "$POLL_PID" || { echo "the poll ended with an error" >&2; cat "$WORK/poll.out" >&2; return 1; }
+	summary=$(grep '^poll: requests=' "$WORK/poll.out" | tail -1)
+	requests=$(echo "$summary" | sed -n 's/.*requests=\([0-9][0-9]*\).*/\1/p')
+	failures=$(echo "$summary" | sed -n 's/.*failed=\([0-9][0-9]*\).*/\1/p')
+	seconds=$(echo "$summary" | sed -n 's/.*seconds=\([0-9][0-9]*\).*/\1/p')
+	if [ -z "$requests" ] || [ -z "$failures" ]; then
+		echo "the poll reported no result" >&2; cat "$WORK/poll.out" >&2; return 1
+	fi
+	echo "poll: $requests requests to $POLL_URL in ${seconds}s during the upgrade, $failures failed"
+	if [ "$requests" -lt 50 ]; then
+		echo "the poll made only $requests requests: too few to have covered the rollout" >&2; return 1
+	fi
+	if [ "$failures" -ne 0 ]; then
+		grep 'failed: status' "$WORK/poll.out" | head -40 >&2
+		echo "$failures of $requests requests failed during the upgrade" >&2; return 1
+	fi
 }
 
 # no_restarts <namespace>: no Hadron container has restarted. A pod that starts before its
@@ -77,8 +172,8 @@ exercise() {
 	ready=$(kubectl -n "$ns" get deploy hadron -o jsonpath='{.status.readyReplicas}')
 	[ "$ready" = "2" ] || { echo "expected 2 ready replicas, got '$ready'" >&2; return 1; }
 
-	# Retried: right after a rollout the cluster's NetworkPolicy rules for the new pods can
-	# lag their readiness by a few seconds.
+	# The first request is retried: right after an install the node's rules for the Service can
+	# lag the pods' readiness.
 	body=$(call "$ns" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 http://hadron/ready)
 	echo "ready: $body"
 	echo "$body" | grep -q '"status":"ready"' || return 1
@@ -116,6 +211,7 @@ exercise() {
 run_case() { # run_case <namespace> <helm values args...>
 	ns=$1; shift
 	kubectl -n "$ns" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+	start_client "$ns"
 
 	say "$ns: helm install"
 	# shellcheck disable=SC2046
@@ -123,13 +219,23 @@ run_case() { # run_case <namespace> <helm values args...>
 	exercise "$ns" SMA || { diagnose "$ns"; exit 1; }
 	no_restarts "$ns" || { diagnose "$ns"; exit 1; }
 
-	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods without downtime.
-	say "$ns: helm upgrade"
+	# An upgrade runs migrations as a pre-upgrade hook and rolls the pods: the annotation
+	# changes the pod template, so every pod is replaced. The API is polled through the Service
+	# from before the upgrade until the old pods are gone, and no request may fail.
+	say "$ns: helm upgrade, polling the API throughout"
+	before=$(api_pods "$ns")
+	[ "$(echo "$before" | wc -w)" -eq 2 ] || { echo "expected 2 API pods before the upgrade, got: $before" >&2; exit 1; }
+	start_poll "$ns" || { diagnose "$ns"; exit 1; }
 	# shellcheck disable=SC2046
 	helm upgrade hadron "$CHART" -n "$ns" $(common_args) "$@" \
 		--set-string podAnnotations.test/rollout="$(date +%s)" || { diagnose "$ns"; exit 1; }
 	kubectl -n "$ns" get job hadron-migrate -o jsonpath='{.status.succeeded}' | grep -q 1 \
 		|| { echo "the pre-upgrade migrate hook did not succeed" >&2; diagnose "$ns"; exit 1; }
+	pods_replaced "$ns" "$before" || { diagnose "$ns"; exit 1; }
+	echo "pods replaced: $before -> $(api_pods "$ns")"
+	# A little longer, so the poll also covers the moments after the last old pod went.
+	sleep 3
+	stop_poll "$ns" || { diagnose "$ns"; exit 1; }
 	exercise "$ns" SMB || { diagnose "$ns"; exit 1; }
 	no_restarts "$ns" || { diagnose "$ns"; exit 1; }
 
@@ -199,6 +305,7 @@ for n in "$NS" "$RNS"; do
 	kubectl -n "$n" create secret generic hadron-backup \
 		--from-literal=access-key-id="$S3_KEY" --from-literal=secret-access-key="$S3_SECRET"
 	kubectl -n "$n" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
+	start_client "$n"
 done
 kubectl -n "$NS" apply -f - <<'YAML'
 apiVersion: apps/v1
@@ -295,7 +402,7 @@ helm install hadron "$CHART" -n "$RNS" $(common_args) --set postgres.mode=cnpg \
 
 # The restored instance serves the ticket written before the backup, to the original key.
 body=$(call "$RNS" --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 5 \
-	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1")
+	-H "X-API-Key: $SRC_KEY" "http://hadron/api/v1/projects/$SRC_SLUG/tickets/BKP-1") || true
 echo "$body" | grep -q '"title":"Smoke ticket"' \
 	|| { echo "restored instance did not return the ticket: $body" >&2; diagnose "$RNS"; exit 1; }
 echo "restore: the restored instance serves the source's ticket to the source's API key"

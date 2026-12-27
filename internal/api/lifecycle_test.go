@@ -465,14 +465,14 @@ func TestCancelledIsClosed(t *testing.T) {
 	t.Run("the CSV export carries the close fields", func(t *testing.T) {
 		resp := ts.do(http.MethodGet, root+"/analytics/export", project.APIKey, nil).expectStatus(t, http.StatusOK)
 		lines := strings.Split(strings.TrimSpace(string(resp.Body)), "\n")
-		if !strings.HasSuffix(strings.TrimSpace(lines[0]), "completed_at,closed_at,closed_by") {
+		if !strings.Contains(lines[0], "completed_at,closed_at,closed_by") {
 			t.Fatalf("header = %s", lines[0])
 		}
 		found := false
 		for _, line := range lines[1:] {
 			if strings.Contains(line, "Dropped work") {
 				found = true
-				if !strings.Contains(line, ",cancelled,") || !strings.HasSuffix(strings.TrimSpace(line), ",owner") {
+				if !strings.Contains(line, ",cancelled,") || !strings.Contains(line, ",owner,") {
 					t.Errorf("row = %s", line)
 				}
 			}

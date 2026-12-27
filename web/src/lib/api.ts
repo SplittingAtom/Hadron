@@ -1,4 +1,5 @@
 import type {
+  AgentCost,
   ApiKey,
   ApiKeyCreateRequest,
   ApiKeyWithSecret,
@@ -9,7 +10,9 @@ import type {
   SubProject,
   Suggestion,
   Ticket,
+  TicketUpdate,
   ExecutionLogEntry,
+  LogKind,
   AnalyticsSummary,
   ActivityFeed,
 } from "./types";
@@ -184,7 +187,7 @@ export const tickets = {
       method: "POST",
       body: JSON.stringify(data),
     }),
-  update: (slug: string, ticketId: string, data: Partial<Ticket>) =>
+  update: (slug: string, ticketId: string, data: TicketUpdate) =>
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}`, {
       method: "PATCH",
       body: JSON.stringify(data),
@@ -210,8 +213,8 @@ export const tickets = {
     request<Ticket>(`/projects/${slug}/tickets/${ticketId}/complete`, {
       method: "POST",
     }),
-  reportCost: (slug: string, ticketId: string, cost: { tokens_in: number; tokens_out: number; dollars: number; model?: string }) =>
-    request<Ticket>(`/projects/${slug}/tickets/${ticketId}/cost`, {
+  reportCost: (slug: string, ticketId: string, cost: { tokens_in: number; tokens_out: number; dollars: number; model?: string; estimated?: boolean }) =>
+    request<{ status: string; cost: AgentCost }>(`/projects/${slug}/tickets/${ticketId}/cost`, {
       method: "POST",
       body: JSON.stringify(cost),
     }),
@@ -230,7 +233,7 @@ export const tickets = {
     ),
   getLog: (slug: string, ticketId: string) =>
     requestList<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`),
-  appendLog: (slug: string, ticketId: string, entry: { event_type: string; message: string; metadata?: Record<string, unknown> }) =>
+  appendLog: (slug: string, ticketId: string, entry: { event_type: string; kind?: LogKind; message: string; metadata?: Record<string, unknown> }) =>
     request<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`, {
       method: "POST",
       body: JSON.stringify(entry),

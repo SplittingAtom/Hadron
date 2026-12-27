@@ -9,6 +9,7 @@ import { PriorityIndicator } from "./priority-indicator";
 import { TicketStatusStrip } from "./ticket-status-strip";
 import { CancelTicketDialog } from "./cancel-ticket-dialog";
 import { Markdown } from "./markdown";
+import { LogKindBadge } from "./log-kind-badge";
 import type { Ticket } from "@/lib/types";
 
 beforeEach(() => {
@@ -159,5 +160,20 @@ describe("Markdown", () => {
     const { container } = render(<Markdown>{"# Title\n\nSome **bold** text."}</Markdown>);
     expect(container.querySelector(".prose")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Title" })).toBeTruthy();
+  });
+});
+
+describe("LogKindBadge", () => {
+  it("labels a kind in words, coloured from the tone tokens", () => {
+    render(<LogKindBadge kind="queue_drop" />);
+    expect(screen.getByText("queue drop").className).toContain("text-status-error");
+    cleanup();
+    render(<LogKindBadge kind="warning" />);
+    expect(screen.getByText("warning").className).toContain("text-status-warning");
+  });
+
+  it("shows nothing for info, or for an entry from a server that sends no kind", () => {
+    expect(render(<LogKindBadge kind="info" />).container.innerHTML).toBe("");
+    expect(render(<LogKindBadge />).container.innerHTML).toBe("");
   });
 });
