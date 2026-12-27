@@ -123,7 +123,7 @@ Bodies shown are complete; fields marked * are required.
 | GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. Not status: use transition |
 | GET /tickets/{id} | — | Full detail incl. criteria, links, evidence |
-| POST /tickets | {title*, description*, ticket_type, priority, spec_id, acceptance_criteria, effort, labels} + Idempotency-Key header | 201 created / 200 idempotent replay |
+| POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 if blocked or not claimable |
 | POST /tickets/{id}/transition | {status*} | See status flow below |
 | POST /tickets/{id}/notes | {notes*} | Markdown; overwrites agent_notes |
@@ -138,6 +138,50 @@ Bodies shown are complete; fields marked * are required.
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*} | Max 4000 chars, one fact each |
 | GET /memories | — | List project memories |
+
+## Creating a ticket
+
+One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criteria, status, links and dependencies. Only ` + "`" + `title` + "`" + ` and ` + "`" + `description` + "`" + ` are required; this body shows every field:
+
+` + "```" + `json
+{
+  "title": "Rate-limit the login endpoint",
+  "description": "What to build and why. Markdown.",
+  "ticket_type": "feature",
+  "priority": "high",
+  "effort": "small",
+  "status": "ready",
+  "labels": ["auth", "backend"],
+  "acceptance_criteria": [
+    {"id": "ac-1", "description": "The sixth attempt in a minute is refused with 429"},
+    {"id": "ac-2", "description": "The limit is per account, not per address"}
+  ],
+  "spec_id": "11111111-1111-4111-8111-111111111111",
+  "sub_project_id": "22222222-2222-4222-8222-222222222222",
+  "parent_ticket_id": "CAT-1",
+  "blocked_by": ["CAT-2"],
+  "blocks": ["CAT-3"],
+  "links": [{"ticket_id": "CAT-4", "link_type": "related"}],
+  "target_branch": "main",
+  "repository": "example/app",
+  "idempotency_key": "login-rate-limit"
+}
+` + "```" + `
+
+| Field | Values |
+|---|---|
+| ticket_type | feature (default), enhancement, optimization, bug |
+| priority | critical, high, medium (default), low |
+| effort | trivial, small, medium, large, epic |
+| status | backlog (default) or ready. Every later status is reached by claim and transition |
+| spec_id, sub_project_id | The UUID of a spec or sub-project of this project |
+| parent_ticket_id, blocked_by, blocks, links[].ticket_id | Tickets of this project, each by display id (` + "`" + `CAT-7` + "`" + `) or UUID |
+| links[].link_type | duplicates, supersedes, related. The link goes from the new ticket to the one named |
+| idempotency_key | Or the ` + "`" + `Idempotency-Key` + "`" + ` header, which wins. Sending the same key again returns the ticket it created, with 200, and writes nothing |
+
+The create is all or nothing. A ticket named in ` + "`" + `parent_ticket_id` + "`" + `, ` + "`" + `blocked_by` + "`" + `, ` + "`" + `blocks` + "`" + ` or ` + "`" + `links` + "`" + ` that does not exist in this project is 400, and a deleted one is 409 ` + "`" + `DELETED` + "`" + `; the message starts with the field and its index, as in ` + "`" + `blocked_by[1]: no ticket CAT-999` + "`" + `. So is a ticket listed in both ` + "`" + `blocks` + "`" + ` and ` + "`" + `blocked_by` + "`" + `. After any error no ticket, link or dependency exists and no display id was used, so fix the body and send it again, with the same idempotency key if it had one.
+
+Placing a ticket in a wave (` + "`" + `wave` + "`" + `, ` + "`" + `wave_id` + "`" + `, ` + "`" + `wave_position` + "`" + `, ` + "`" + `lane` + "`" + `, ` + "`" + `lane_id` + "`" + `) is not available yet and is refused with 400 rather than ignored.
 
 ## Listing tickets
 

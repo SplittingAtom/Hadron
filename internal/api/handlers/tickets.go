@@ -33,6 +33,13 @@ func (h *TicketHandler) resolveTicketID(r *http.Request, projectID uuid.UUID) (u
 	return h.svc.ResolveDisplayID(r.Context(), projectID, strings.ToUpper(raw))
 }
 
+// deferredCreateFields are the fields that would place a new ticket in a wave,
+// which waits for lanes and waves. The v0.2 spec names wave placement for
+// POST /tickets, and tickets have no wave yet. They are refused rather than
+// ignored: a ticket created without the placement that was asked for reads as
+// a ticket that was placed.
+var deferredCreateFields = []string{"wave", "wave_id", "wave_position", "lane", "lane_id"}
+
 func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 	project := middleware.GetProject(r.Context())
 	if project == nil {
@@ -40,8 +47,23 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The body is decoded twice: once for its fields, once for their names,
+	// so that a field which cannot be honoured yet is refused, not dropped.
+	var raw json.RawMessage
 	var req models.CreateTicketRequest
-	if err := decodeJSON(r, &req); err != nil {
+	var sent map[string]json.RawMessage
+	if err := decodeJSON(r, &raw); err != nil || json.Unmarshal(raw, &sent) != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+		return
+	}
+	for _, field := range deferredCreateFields {
+		if _, present := sent[field]; present {
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST",
+				field+": placing a ticket in a wave is not available yet; it arrives with lanes and waves. Leave the field out to create the ticket")
+			return
+		}
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
 		return
 	}
