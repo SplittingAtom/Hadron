@@ -114,6 +114,9 @@ type Ticket struct {
 	Blocks    []uuid.UUID  `json:"blocks,omitempty"`
 	BlockedBy []uuid.UUID  `json:"blocked_by,omitempty"`
 	Links     []TicketLink `json:"links,omitempty"`
+	// References are the tickets named by display id in the ticket's text.
+	// Only GET /tickets/{id} fills them in.
+	References []TicketReference `json:"references,omitempty"`
 
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
