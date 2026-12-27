@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/openapi"
 )
 
 // deferredTicketFilters are filters the v0.2 spec names whose data does not
@@ -24,6 +25,41 @@ var deferredTicketFilters = [][2]string{
 }
 
 const maxTicketQuery = 500
+
+// TicketFilterParams are the query parameters parseTicketFilter reads. The
+// OpenAPI document lists them for GET /tickets, /tickets/count and
+// /tickets/summary, and a test holds the list to the parser: every parameter
+// here changes the filter, and together they reach every field of it.
+var TicketFilterParams = []openapi.Param{
+	{Name: "status", Type: openapi.TypeOf[models.TicketStatus](), List: true, Description: "Tickets in any of these statuses."},
+	{Name: "type", Type: openapi.TypeOf[models.TicketType](), List: true, Description: "Tickets of any of these types."},
+	{Name: "ticket_type", Type: openapi.TypeOf[models.TicketType](), List: true, Description: "Another name for type."},
+	{Name: "priority", Type: openapi.TypeOf[models.Priority](), List: true, Description: "Tickets of any of these priorities."},
+	{Name: "spec_id", Type: openapi.TypeOf[uuid.UUID](), Description: "Tickets of this spec."},
+	{Name: "sub_project_id", Type: openapi.TypeOf[uuid.UUID](), Description: "Tickets of this sub-project."},
+	{Name: "assigned_to", Description: "Tickets assigned to exactly this agent."},
+	{Name: "label", List: true, Description: "Tickets carrying every one of these labels."},
+	{Name: "search", Description: "A plain substring of the title, the display id or the description."},
+	{Name: "q", Description: "Free text, matched the way /tickets/search matches it. The list is not ranked by score."},
+	{Name: "created_after", Type: openapi.TypeOf[time.Time](), Description: "Created at or after this time. A time is an RFC 3339 timestamp or a date (2026-01-31, midnight UTC)."},
+	{Name: "created_before", Type: openapi.TypeOf[time.Time](), Description: "Created before this time."},
+	{Name: "closed_after", Type: openapi.TypeOf[time.Time](), Description: "Closed (done or cancelled) at or after this time."},
+	{Name: "closed_before", Type: openapi.TypeOf[time.Time](), Description: "Closed before this time."},
+	{Name: "updated_after", Type: openapi.TypeOf[time.Time](), Description: "Updated at or after this time."},
+	{Name: "sort", Enum: ticketSortColumns(), Description: "The column to sort by; created_at when left out. Tickets without the sorted timestamp come last."},
+	{Name: "order", Enum: []string{"asc", "desc"}, Description: "desc when left out."},
+}
+
+// ticketSortColumns lists the columns GET /tickets can sort by, in
+// alphabetical order.
+func ticketSortColumns() []string {
+	columns := make([]string, 0, len(models.TicketSortColumns))
+	for c := range models.TicketSortColumns {
+		columns = append(columns, c)
+	}
+	sort.Strings(columns)
+	return columns
+}
 
 // parseTicketFilter reads the ticket filters and the sort from the query
 // string. GET /tickets, /tickets/count and /tickets/summary share it. An error
@@ -86,12 +122,7 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 
 	filter.Sort = q.Get("sort")
 	if _, ok := models.TicketSortColumns[filter.Sort]; filter.Sort != "" && !ok {
-		columns := make([]string, 0, len(models.TicketSortColumns))
-		for c := range models.TicketSortColumns {
-			columns = append(columns, c)
-		}
-		sort.Strings(columns)
-		return filter, fmt.Errorf("sort: expected one of %s, got %q", strings.Join(columns, ", "), filter.Sort)
+		return filter, fmt.Errorf("sort: expected one of %s, got %q", strings.Join(ticketSortColumns(), ", "), filter.Sort)
 	}
 	filter.Order = q.Get("order")
 	if filter.Order != "" && filter.Order != "asc" && filter.Order != "desc" {

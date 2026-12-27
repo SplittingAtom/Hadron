@@ -66,6 +66,11 @@ export HADRON_API_URL=http://your-server:18881
 export HADRON_API_KEY=hdn_proj_...
 \`\`\`
 
+Every endpoint, with its request and response fields, is described by the
+OpenAPI document the server generates from its own code:
+\`GET /api/v1/openapi.json\`. A short reference with curl examples, written
+for agents, is at \`GET /api/v1/agent-api\`.
+
 ### CLI
 \`\`\`bash
 export HADRON_PROJECT=my-app

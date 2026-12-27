@@ -76,6 +76,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	// current. Kubernetes stops routing to a pod that fails it.
 	r.Get("/ready", cfg.ReadyHandler.Get)
 
+	// The OpenAPI document describes this router, so it is built from it, on
+	// the first request for it.
+	openAPI := handlers.NewOpenAPIHandler(func() ([]byte, error) { return documentJSON(r) })
+
 	r.Route("/api/v1", func(r chi.Router) {
 		// A credential sent in a header the server does not read is an error,
 		// not a keyless request.
@@ -86,6 +90,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Get("/projects", cfg.ProjectHandler.List)
 		r.Get("/onboarding", cfg.OnboardingHandler.Get)
 		r.Get("/agent-api", cfg.AgentAPIHandler.Get)
+		r.Get("/openapi.json", openAPI.Get)
 		r.Get("/activity", cfg.ActivityHandler.Get)
 		r.Get("/suggestions", cfg.SuggestionHandler.List)
 

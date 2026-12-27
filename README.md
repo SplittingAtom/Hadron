@@ -405,6 +405,14 @@ profile, so misconfigured agents fail loudly rather than silently.
 
 All endpoints are under `/api/v1` and require an `X-API-Key` header (except project creation).
 
+The server describes its own API in two documents, both served without a key:
+
+- `GET /api/v1/openapi.json` is the OpenAPI 3.0 document: every endpoint with its request and
+  response schemas, enum values, status codes, error codes and who may call it. It is
+  generated from the router and the Go structs of the running build, not written by hand.
+- `GET /api/v1/agent-api` is a short Markdown reference with curl examples, for agents. CI
+  checks it against the OpenAPI document.
+
 | Resource | Endpoints |
 |----------|-----------|
 | Projects | CRUD, key rotation |

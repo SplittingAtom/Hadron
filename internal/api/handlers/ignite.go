@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/splittingatom/hadron/internal/api/middleware"
+	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -29,5 +30,5 @@ func (h *IgniteHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to build briefing")
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]string{"content": content})
+	writeJSON(w, r, http.StatusOK, models.Briefing{Content: content})
 }

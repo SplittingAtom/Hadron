@@ -8,6 +8,23 @@ changes in a release is its merged pull requests.
 Earlier v0.2 changes are described in the merged pull requests; this section starts with the
 change below.
 
+### Added
+
+- **`GET /api/v1/openapi.json`: an OpenAPI 3.0.3 document of every endpoint** (HDN-1, requirement
+  A8). It is generated from the running build: paths and methods from the router, schemas from
+  the Go structs the handlers decode and encode, enum values from the enum types. It needs no
+  key and is not wrapped in the `{data, meta}` envelope. `info.version` and `info.x-commit` are
+  the build's version and commit.
+  - Each operation carries `x-hadron-access`: `public`, `read` (keyless unless
+    `REQUIRE_API_KEY=true`), `write` (a key, or the web UI) or `owner`.
+  - `error.code` lists every error code the API answers with.
+  - A request schema marks a field required only where the server refuses a request without
+    it. `GET /api/v1/agent-api` now follows the same rule: `*` is off `notes`, `message`,
+    `passed`, `tokens_in`, `tokens_out` and `dollars`, which the server has never insisted on.
+  - `GET /api/v1/agent-api` names every endpoint (a new "Everything else" table lists the ones
+    outside the agent work loop), and CI checks its endpoints, body fields and query
+    parameters against the OpenAPI document.
+
 ### Removed
 
 - **Ticket fields `review_status`, `tests_passed` and `git_issue_url`** (HDN-61, requirement F7

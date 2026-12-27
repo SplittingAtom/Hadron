@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/openapi"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -60,6 +61,12 @@ func writePaginated(w http.ResponseWriter, r *http.Request, items any, total int
 func decodeJSON(r *http.Request, v any) error {
 	defer r.Body.Close()
 	return json.NewDecoder(r.Body).Decode(v)
+}
+
+// PaginationQuery are the query parameters parsePagination reads.
+var PaginationQuery = []openapi.Param{
+	{Name: "page", Type: openapi.TypeOf[int](), Description: "The page to return, from 1. 1 when left out."},
+	{Name: "per_page", Type: openapi.TypeOf[int](), Description: "Items per page, 1 to 200. 50 when left out."},
 }
 
 func parsePagination(r *http.Request) models.PaginationParams {
