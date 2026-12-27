@@ -1,0 +1,6 @@
+{
+  "title": "A ticket's status buttons match the moves that are allowed",
+  "summary": "Blocked and changes-requested tickets can go back to ready from their page, and a ready ticket no longer offers backlog, a move that was always refused. A refused move says why.",
+  "area": "Tickets",
+  "icon": "ticket"
+}

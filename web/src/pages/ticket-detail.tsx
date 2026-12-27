@@ -188,6 +188,10 @@ export function TicketDetailPage() {
 
   // A deleted ticket is shown as it was and offers nothing that would change it.
   const deleted = Boolean(ticket.deleted_at);
+  // The moves offered are the ones the server allows from this status
+  // (ticketTransitions is the server's table). The server still decides: what
+  // it refuses, for a ticket that changed meanwhile or a blocker this page has
+  // not seen, is shown below the header.
   const nextStatuses = deleted ? [] : (ticketTransitions[ticket.status] ?? []);
   // A ticket with unfinished blockers cannot be started; the server refuses it too.
   const openBlockers = (ticket.dependencies ?? []).filter(
@@ -247,20 +251,24 @@ export function TicketDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {nextStatuses.map((s) => (
-            <Button
-              key={s}
-              size="sm"
-              variant="outline"
-              onClick={() => handleTransition(s)}
-              disabled={
-                transitionMutation.isPending || (s === "in_progress" && openBlockers.length > 0)
-              }
-            >
-              <ArrowRight className="mr-1 h-3 w-3" />
-              {s === "cancelled" ? "cancel" : statusLabel(s)}
-            </Button>
-          ))}
+          {nextStatuses.length > 0 && (
+            <div role="group" aria-label="Move ticket" className="flex flex-wrap items-center gap-2">
+              {nextStatuses.map((s) => (
+                <Button
+                  key={s}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleTransition(s)}
+                  disabled={
+                    transitionMutation.isPending || (s === "in_progress" && openBlockers.length > 0)
+                  }
+                >
+                  <ArrowRight className="mr-1 h-3 w-3" />
+                  {s === "cancelled" ? "cancel" : statusLabel(s)}
+                </Button>
+              ))}
+            </div>
+          )}
           <CancelTicketDialog
             open={cancelOpen}
             onOpenChange={setCancelOpen}

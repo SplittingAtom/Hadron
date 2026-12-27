@@ -56,6 +56,15 @@ func Import(ctx context.Context, pool *pgxpool.Pool, doc *Document, opts Options
 	}
 	defer tx.Rollback(ctx)
 
+	// Two tables may point at each other: a lane names the gate it requires,
+	// and that gate names its own lane. The foreign key of the first is
+	// deferrable, and deferring it here lets lanes be inserted before gates.
+	// It is checked at commit, like every other, so a reference to a row the
+	// export does not hold still fails the whole import.
+	if _, err := tx.Exec(ctx, `SET CONSTRAINTS ALL DEFERRED`); err != nil {
+		return nil, fmt.Errorf("defer constraints: %w", err)
+	}
+
 	rows, _ := tx.Query(ctx, `SELECT version FROM schema_migrations`)
 	applied, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
@@ -109,7 +118,7 @@ func Import(ctx context.Context, pool *pgxpool.Pool, doc *Document, opts Options
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit: %w", err)
+		return nil, fmt.Errorf("commit: %w; nothing was imported", err)
 	}
 	return result, nil
 }

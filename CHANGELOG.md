@@ -213,6 +213,18 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 - **Run answers name their lane, wave and ticket by display id** (HDN-16):
   `lane_display_id`, `wave_display_id` and `ticket_display_id`, beside the UUIDs, on every
   answer of `POST /runs`, `PATCH /runs/{id}`, `POST /runs/{id}/end` and `GET /runs`.
+- **Schema for deploy records, lane gates and gate checklist items** (HDN-19, migration 017).
+  Three tables, `deploys`, `gates` and `gate_items`, and the foreign key behind
+  `lanes.requires_gate_id`. No endpoint uses them yet: the deploy and gate endpoints follow.
+  For an operator:
+  - A lane has one gate at a time, named `<lane>-G<n>`, for example `HDN-L2-G1`. A rejected
+    gate is the same record submitted again; the lane's log keeps every round.
+  - A lane requires a gate of another lane of its own project, and a gate a lane waits on
+    cannot be deleted from under it.
+  - The migration clears any value already in `lanes.requires_gate_id`: no gate existed, so
+    the value named nothing. `hadron project import` does the same for an export from an older
+    schema, and now moves a project whose lanes and gates refer to each other.
+  - `migrate down` drops the three tables with their rows, and clears `lanes.requires_gate_id`.
 
 ### Changed
 
@@ -347,6 +359,20 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   left. `migrate status` and `--dry-run` take no lock. Each migration is now applied and
   recorded in one transaction. **`migrate` must reach PostgreSQL directly or through a pooler
   in session mode**: the lock is a session lock and does not work through transaction pooling.
+- **The ticket page offers the moves the server allows** (HDN-100). The web UI's table of
+  status moves was written by hand and had three wrong: it offered ready to backlog, which
+  the server refuses, and left out blocked to ready and changes_requested to ready, which it
+  allows. The table is now `web/src/lib/ticket-transitions.json`, written from
+  `models.ValidTicketTransitions`, and a Go test fails when the two differ. No endpoint,
+  status or transition changed.
+  - For a contributor: the web tests' stand-in server (`web/src/test/strict-server.ts`) now
+    reads the routes, query parameters and body fields the server accepts from
+    `web/src/test/server-routes.json`, generated from the OpenAPI document and held to it by a
+    Go test. It had not known the `stage`, `lane` and `wave` ticket filters, `wave` and
+    `wave_position` on `POST /tickets`, or the lane, wave, run, event, memory and bulk routes.
+    After a change to a route, a query parameter, a request struct or the transitions,
+    `HADRON_UPDATE_WEB=1 go test ./internal/models ./internal/api -run TestWeb` writes both
+    files again.
 
 ### Removed
 

@@ -20,7 +20,9 @@ const projectLanes = `(SELECT id FROM lanes WHERE project_id = $1)`
 const projectWaves = `(SELECT w.id FROM waves w JOIN lanes l ON l.id = w.lane_id WHERE l.project_id = $1)`
 
 // tables lists everything a project owns, in the order it must be inserted:
-// a table comes after every table it references.
+// a table comes after every table it references. The one exception is a
+// reference whose foreign key is deferrable, which the import checks at
+// commit: lanes.requires_gate_id.
 //
 // A migration that adds a project-owned table must add it here. Export skips
 // a table the source database does not have, so a binary newer than the source
@@ -60,6 +62,13 @@ var tables = []table{
 		OrderBy:      `t.wave_id, t.ticket_id`,
 		CrossProject: `(t.wave_id IN ` + projectWaves + `) <> (t.ticket_id IN ` + projectTickets + `)`,
 	},
+	// Gates, their checklist items and deploy records (migration 017). A lane
+	// may require a gate of another lane, so lanes and gates point at each
+	// other: lanes go first, and the import defers the check of
+	// lanes.requires_gate_id until the gates are in (see Import).
+	{Name: "gates", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	{Name: "gate_items", Where: `t.gate_id IN (SELECT id FROM gates WHERE project_id = $1)`, OrderBy: `t.id`},
+	{Name: "deploys", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	// A decision is about a ticket, a spec or a lane, so it comes after lanes,
 	// and a lane log entry names a decision, so lane_log comes after it.
 	// supersedes_id points back into this table; see tickets.

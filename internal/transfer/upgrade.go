@@ -30,6 +30,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"014_cost_measured_estimated":    markCostsEstimated,
 	"015_lanes_waves_runs_events":    nil, // new tables and a counter; an older project has no lanes and starts numbering them at 1
 	"016_decisions":                  nil, // new table; an older export has no decisions
+	"017_deploys_gates":              clearRequiredGates,
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the

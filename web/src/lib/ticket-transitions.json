@@ -1,0 +1,11 @@
+{
+  "backlog": ["ready", "cancelled"],
+  "ready": ["assigned", "cancelled"],
+  "assigned": ["in_progress", "ready", "cancelled"],
+  "in_progress": ["in_review", "blocked", "cancelled"],
+  "in_review": ["done", "changes_requested", "cancelled"],
+  "done": [],
+  "blocked": ["in_progress", "ready", "cancelled"],
+  "changes_requested": ["in_progress", "ready", "cancelled"],
+  "cancelled": []
+}
