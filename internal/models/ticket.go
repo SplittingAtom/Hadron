@@ -138,10 +138,15 @@ type Ticket struct {
 	DeletedBy string     `json:"deleted_by,omitempty"`
 }
 
+// CreateTicketRequest is the body of POST /tickets. Everything it describes
+// is written together or not at all.
+//
+// ParentID, Blocks, BlockedBy and the links name tickets of the same project,
+// each by UUID or by display id such as HDN-12.
 type CreateTicketRequest struct {
 	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
 	SpecID             *uuid.UUID            `json:"spec_id,omitempty"`
-	ParentID           *uuid.UUID            `json:"parent_ticket_id,omitempty"`
+	ParentID           string                `json:"parent_ticket_id,omitempty"`
 	Title              string                `json:"title"`
 	Description        string                `json:"description"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
@@ -151,9 +156,13 @@ type CreateTicketRequest struct {
 	Labels             []string              `json:"labels,omitempty"`
 	TargetBranch       string                `json:"target_branch,omitempty"`
 	Repository         string                `json:"repository,omitempty"`
-	Blocks             []uuid.UUID           `json:"blocks,omitempty"`
-	BlockedBy          []uuid.UUID           `json:"blocked_by,omitempty"`
-	IdempotencyKey     string                `json:"idempotency_key,omitempty"`
+	// Status is backlog (the default) or ready. Every later status is
+	// reached by a claim or a transition.
+	Status         TicketStatus        `json:"status,omitempty"`
+	Blocks         []string            `json:"blocks,omitempty"`
+	BlockedBy      []string            `json:"blocked_by,omitempty"`
+	Links          []LinkTicketRequest `json:"links,omitempty"`
+	IdempotencyKey string              `json:"idempotency_key,omitempty"`
 }
 
 type UpdateTicketRequest struct {

@@ -215,7 +215,29 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 	return tickets, nil
 }
 
-func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.Ticket) error {
+// NewTicketLink is a typed link from a ticket being created to an existing
+// one, with the line that records it in the new ticket's log.
+type NewTicketLink struct {
+	TargetID   uuid.UUID
+	Type       models.TicketLinkType
+	LogMessage string
+}
+
+// NewTicketRelations are the dependencies and links written with a new ticket.
+type NewTicketRelations struct {
+	Blocks    []uuid.UUID // tickets the new one blocks
+	BlockedBy []uuid.UUID // tickets that block the new one
+	Links     []NewTicketLink
+}
+
+// Create writes a new ticket with its dependencies, its links and their log
+// entries in one transaction: all of it is written, or none of it is.
+//
+// The display id (such as "CAT-1", when the project has a code) is numbered
+// from a counter on the project that only goes up, so a number is never given
+// out twice, whatever happens to the ticket that had it. The counter moves in
+// the same transaction, so a create that fails does not use a number up.
+func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.Ticket, rel NewTicketRelations) error {
 	t.ProjectID = projectID
 	acJSON, _ := json.Marshal(t.AcceptanceCriteria)
 	labelsJSON, _ := json.Marshal(t.Labels)
@@ -226,26 +248,78 @@ func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.
 		effortPtr = &s
 	}
 
-	var displayID *string
-	if t.DisplayID != "" {
-		displayID = &t.DisplayID
-	}
-
 	var idempotencyKey *string
 	if t.IdempotencyKey != "" {
 		idempotencyKey = &t.IdempotencyKey
 	}
 
-	return r.pool.QueryRow(ctx,
-		`INSERT INTO tickets (project_id, sub_project_id, spec_id, parent_ticket_id,
-			title, description, acceptance_criteria, ticket_type, priority, effort, labels,
-			target_branch, repository, display_id, idempotency_key)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-		 RETURNING id, status, attempts, review_status, created_at, updated_at`,
-		projectID, t.SubProjectID, t.SpecID, t.ParentID,
-		t.Title, t.Description, acJSON, string(t.TicketType), string(t.Priority), effortPtr, labelsJSON,
-		t.TargetBranch, t.Repository, displayID, idempotencyKey,
-	).Scan(&t.ID, &t.Status, &t.Attempts, &t.ReviewStatus, &t.CreatedAt, &t.UpdatedAt)
+	status := t.Status
+	if status == "" {
+		status = models.TicketStatusBacklog
+	}
+
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var seq int
+		var code *string
+		if err := tx.QueryRow(ctx,
+			`UPDATE projects SET ticket_seq = ticket_seq + 1 WHERE id = $1 RETURNING ticket_seq, code`,
+			projectID,
+		).Scan(&seq, &code); err != nil {
+			return fmt.Errorf("allocate ticket number: %w", err)
+		}
+		var displayID *string
+		if code != nil && *code != "" {
+			id := fmt.Sprintf("%s-%d", *code, seq)
+			displayID = &id
+		}
+
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO tickets (project_id, sub_project_id, spec_id, parent_ticket_id,
+				title, description, acceptance_criteria, ticket_type, priority, effort, labels,
+				target_branch, repository, display_id, idempotency_key, status)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			 RETURNING id, COALESCE(display_id, ''), status, attempts, review_status, created_at, updated_at`,
+			projectID, t.SubProjectID, t.SpecID, t.ParentID,
+			t.Title, t.Description, acJSON, string(t.TicketType), string(t.Priority), effortPtr, labelsJSON,
+			t.TargetBranch, t.Repository, displayID, idempotencyKey, string(status),
+		).Scan(&t.ID, &t.DisplayID, &t.Status, &t.Attempts, &t.ReviewStatus, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return err
+		}
+
+		const addDependency = `INSERT INTO ticket_dependencies (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+		for _, blockedID := range rel.Blocks {
+			if _, err := tx.Exec(ctx, addDependency, t.ID, blockedID); err != nil {
+				return err
+			}
+		}
+		for _, blockerID := range rel.BlockedBy {
+			if _, err := tx.Exec(ctx, addDependency, blockerID, t.ID); err != nil {
+				return err
+			}
+		}
+		for _, link := range rel.Links {
+			tag, err := tx.Exec(ctx,
+				`INSERT INTO ticket_links (source_id, target_id, link_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				t.ID, link.TargetID, string(link.Type),
+			)
+			if err != nil {
+				return err
+			}
+			// The same link named twice is written, and logged, once.
+			if tag.RowsAffected() == 0 {
+				continue
+			}
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO execution_log (ticket_id, attempt, event_type, message, metadata)
+				 VALUES ($1, 0, 'progress', $2, 'null')`,
+				t.ID, link.LogMessage,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return err
 }
 
 // GetByIdempotencyKey returns the ticket previously created with the given
@@ -262,6 +336,7 @@ func (r *TicketRepo) GetByIdempotencyKey(ctx context.Context, projectID uuid.UUI
 
 	t.Blocks, _ = r.getBlocks(ctx, t.ID)
 	t.BlockedBy, _ = r.getBlockedBy(ctx, t.ID)
+	t.Links, _ = r.getLinks(ctx, t.ID)
 
 	return t, nil
 }
