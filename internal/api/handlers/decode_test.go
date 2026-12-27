@@ -224,7 +224,7 @@ func TestTicketFilterParamsAreDeclared(t *testing.T) {
 	for _, name := range []string{
 		"status", "type", "ticket_type", "priority", "spec_id", "sub_project_id", "assigned_to", "label",
 		"search", "q", "created_after", "created_before", "closed_after", "closed_before", "updated_after",
-		"sort", "order",
+		"sort", "order", "lane", "wave", "stage",
 	} {
 		if !declared[name] {
 			t.Errorf("%s is not declared", name)
@@ -235,11 +235,6 @@ func TestTicketFilterParamsAreDeclared(t *testing.T) {
 		filter, err := parseTicketFilter(r)
 		if err == nil && reflect.DeepEqual(filter, models.TicketFilter{}) {
 			t.Errorf("%s is declared but parseTicketFilter does not read it", name)
-		}
-	}
-	for _, deferred := range deferredTicketFilters {
-		if !declared[deferred[0]] {
-			t.Errorf("the deferred filter %s is not declared, so it would be called unknown", deferred[0])
 		}
 	}
 }

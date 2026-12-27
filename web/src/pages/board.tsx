@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TypeBadge } from "@/components/shared/type-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
+import { StageBadge } from "@/components/shared/stage-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { hasCost } from "@/lib/cost";
 import { Loading } from "@/components/shared/loading";
@@ -298,6 +299,7 @@ function TicketCard({ ticket, slug, subProjects }: { ticket: Ticket; slug: strin
           <p className="text-sm font-medium leading-tight">{ticket.title}</p>
           <div className="flex flex-wrap items-center gap-2">
             <TypeBadge type={ticket.ticket_type} />
+            <StageBadge stage={ticket.stage} />
             {subProjectName && (
               <Badge variant="outline" className="text-xs">{subProjectName}</Badge>
             )}

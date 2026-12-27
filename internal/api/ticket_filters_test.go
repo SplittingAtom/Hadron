@@ -318,9 +318,9 @@ func TestTicketListRejectsBadFilters(t *testing.T) {
 		{"updated_after=2026-01-01T10:00", "updated_after", "RFC 3339"},
 		{"sort=deleted_at", "sort", "closed_at"},
 		{"order=up", "order", "asc or desc"},
-		// Named by the spec, but its data arrives in a later phase.
-		{"stage=in_ci", "stage", "not available yet"},
-		{"label=backend&stage=merged", "stage", "not available yet"},
+		// A stage is one of the enum's values.
+		{"stage=testing", "stage", "in_merge_queue"},
+		{"label=backend&stage=merged,none", "stage", "waiting_on_owner"},
 		// A lane or a wave is a display id or a UUID.
 		{"wave=1", "wave", "HDN-L3-W2"},
 		{"lane=auth", "lane", "HDN-L3"},

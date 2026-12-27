@@ -332,7 +332,7 @@ func (r *TicketRepo) GetByIdempotencyKey(ctx context.Context, projectID uuid.UUI
 	t.Dependencies, _ = r.getDependencies(ctx, t.ID)
 	t.Links, _ = r.getLinks(ctx, t.ID)
 
-	return t, nil
+	return t, r.fillStages(ctx, t)
 }
 
 func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {
@@ -350,6 +350,9 @@ func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID)
 	t.BlockedBy, _ = r.getBlockedBy(ctx, ticketID)
 	t.Dependencies, _ = r.getDependencies(ctx, ticketID)
 	t.Links, _ = r.getLinks(ctx, ticketID)
+	if err := r.fillStages(ctx, t); err != nil {
+		return nil, err
+	}
 
 	return t, nil
 }
@@ -420,6 +423,8 @@ func ticketWhere(projectID uuid.UUID, filter models.TicketFilter) (string, []any
 	bound("closed_at", ">=", filter.ClosedAfter)
 	bound("closed_at", "<", filter.ClosedBefore)
 	bound("updated_at", ">=", filter.UpdatedAfter)
+	// The stage is not a column: it is derived per ticket, here in SQL.
+	in(ticketStageSQL, toStrings(filter.Stage))
 
 	// A ticket is in a lane when any of the lane's waves holds it, and in a
 	// wave when that wave holds it, whatever the wave's status.
@@ -557,6 +562,9 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 
 	tickets, err := scanTicketRows(rows)
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := r.fillStagesOf(ctx, tickets); err != nil {
 		return nil, 0, err
 	}
 
@@ -934,7 +942,11 @@ func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, tick
 		ticketColumns, activeWaveJoin, whereClause, readyOrder)
 
 	row := r.pool.QueryRow(ctx, query, args...)
-	return scanTicket(row)
+	t, err := scanTicket(row)
+	if err != nil {
+		return nil, err
+	}
+	return t, r.fillStages(ctx, t)
 }
 
 func (r *TicketRepo) ListBySpec(ctx context.Context, projectID, specID uuid.UUID) ([]models.Ticket, error) {
@@ -951,7 +963,7 @@ func (r *TicketRepo) ListBySpec(ctx context.Context, projectID, specID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	return tickets, nil
+	return tickets, r.fillStagesOf(ctx, tickets)
 }
 
 // Delete marks a ticket as deleted and reports whether this call did it. The

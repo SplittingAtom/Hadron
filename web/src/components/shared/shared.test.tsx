@@ -10,6 +10,8 @@ import { TicketStatusStrip } from "./ticket-status-strip";
 import { CancelTicketDialog } from "./cancel-ticket-dialog";
 import { Markdown } from "./markdown";
 import { LogKindBadge } from "./log-kind-badge";
+import { StageBadge } from "./stage-badge";
+import { stageLabel } from "@/lib/stage";
 import type { Ticket } from "@/lib/types";
 
 beforeEach(() => {
@@ -175,5 +177,35 @@ describe("LogKindBadge", () => {
   it("shows nothing for info, or for an entry from a server that sends no kind", () => {
     expect(render(<LogKindBadge kind="info" />).container.innerHTML).toBe("");
     expect(render(<LogKindBadge />).container.innerHTML).toBe("");
+  });
+});
+
+describe("StageBadge", () => {
+  it("names the stage in words, coloured from the tone tokens", () => {
+    render(<StageBadge stage="in_merge_queue" />);
+    const badge = screen.getByLabelText("Stage: in merge queue");
+    expect(badge.textContent).toBe("in merge queue");
+    expect(badge.className).toContain("text-status-info");
+    cleanup();
+
+    render(<StageBadge stage="waiting_on_owner" />);
+    expect(screen.getByLabelText("Stage: waiting on owner").className).toContain("text-status-warning");
+    cleanup();
+
+    render(<StageBadge stage="in_ci" />);
+    expect(screen.getByText("in CI").getAttribute("title")).toContain("Derived");
+  });
+
+  it("has a label for every stage, and words for one this build does not know", () => {
+    const stages = ["building", "in_ci", "in_review", "in_merge_queue", "merged", "deployed", "waiting_on_owner"] as const;
+    expect(stages.map(stageLabel)).toEqual([
+      "building", "in CI", "in review", "in merge queue", "merged", "deployed", "waiting on owner",
+    ]);
+    render(<StageBadge stage={"in_canary" as never} />);
+    expect(screen.getByLabelText("Stage: in canary").className).toContain("text-muted-foreground");
+  });
+
+  it("shows nothing for a ticket with no stage", () => {
+    expect(render(<StageBadge />).container.innerHTML).toBe("");
   });
 });
