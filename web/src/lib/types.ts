@@ -651,6 +651,22 @@ export interface TicketTransitionRequest {
   agent_id?: string;
 }
 
+// ReopenTicketRequest. Sent with an owner key.
+export interface TicketReopenRequest {
+  reason: string;
+}
+
+// DecideGateRequest. Sent with an owner key. A rejection needs notes.
+export interface GateDecideRequest {
+  decision: "approve" | "reject";
+  notes?: string;
+}
+
+// The one field of UpdateLaneRequest the web UI sends, with an owner key.
+export interface LaneCapRequest {
+  agent_cap: number;
+}
+
 // DependencyRequest: tickets by UUID or display id.
 export interface TicketDependencyRequest {
   blocked_by?: string[];

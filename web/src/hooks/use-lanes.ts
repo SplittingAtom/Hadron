@@ -1,7 +1,7 @@
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { decisions, lanes, runs } from "@/lib/api";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { decisions, gates, lanes, runs } from "@/lib/api";
 import { LANE_REFRESH_MS } from "@/lib/lanes";
-import type { DecisionListParams, LaneListParams, RunListParams } from "@/lib/types";
+import type { DecisionListParams, GateDecideRequest, LaneListParams, RunListParams } from "@/lib/types";
 
 // The lane pages show work in progress, so their queries ask again every
 // LANE_REFRESH_MS while the tab is visible and stop while it is hidden.
@@ -65,5 +65,26 @@ export function useLiveDecisions(slug: string, params?: DecisionListParams) {
     queryFn: () => decisions.listAll(slug, params),
     enabled: !!slug,
     ...live,
+  });
+}
+
+// The owner's decision on a submitted gate, sent with the owner key the tab
+// holds. A decision moves the gate and its lane, so every read of the
+// project's lanes is asked for again before the mutation settles: the page
+// shows the result without a reload.
+export function useDecideGate(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ gateId, data }: { gateId: string; data: GateDecideRequest }) => gates.decide(slug, gateId, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["lanes", slug] }),
+  });
+}
+
+// The owner's change to a lane's agent cap, sent with the owner key.
+export function useSetLaneAgentCap(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ laneId, cap }: { laneId: string; cap: number }) => lanes.setAgentCap(slug, laneId, cap),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["lanes", slug] }),
   });
 }

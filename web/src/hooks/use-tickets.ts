@@ -154,3 +154,14 @@ export function useChangeDependency() {
       qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
   });
 }
+
+// The owner's reopen of a done or cancelled ticket, sent with the owner key
+// the tab holds. The ticket returns to ready.
+export function useReopenTicket(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, reason }: { ticketId: string; reason: string }) =>
+      tickets.reopen(slug, ticketId, reason),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["tickets", slug] }),
+  });
+}

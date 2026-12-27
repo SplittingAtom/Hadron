@@ -605,7 +605,7 @@ export const lanes = `
 
 A lane is how Hadron follows a larger piece of work that one agent coordinates and several agents build. The **Lanes** tab of a project shows every lane and how far it has come; a lane's own page shows its plan, the agents at work, its log, its gate and the questions waiting for you.
 
-Nothing on these pages starts or stops anything. A coordinating agent plans and runs a lane through the API or the \`hadron\` command line, and Hadron records what it reports. The pages refresh by themselves every 15 seconds while the tab is visible.
+A coordinating agent plans and runs a lane through the API or the \`hadron\` command line, and Hadron records what it reports. The pages show that record and refresh by themselves every 15 seconds while the tab is visible. What they let a person change is what belongs to the owner: approving or rejecting a gate (see **Approving a gate** below) and changing an agent cap, each with the owner key.
 
 ## The words
 
@@ -638,6 +638,8 @@ Wave statuses follow the work: **planned**, **active**, **merged** (every ticket
 
 Lanes in progress come first, then lanes at a gate, then planned ones. Closed and abandoned lanes are hidden behind the **Show closed and abandoned** button, which says how many there are.
 
+When a gate waits for the owner, the page starts with **Awaiting the owner**: each waiting gate, the longest wait first, with a link to where it is decided. The **Lanes** tab shows how many wait.
+
 Each lane shows:
 
 - its status, goal and coordinator, and how long ago the coordinator was last heard from;
@@ -654,8 +656,30 @@ Click a lane to open it. The top of the page repeats the facts above; below it a
 - **Plan**: each wave with its tickets in rank order. A ticket shows its status, its stage, its last milestone and its pull request, and links to the ticket. Under a wave are its deploy records, newest first.
 - **Runs**: the agents running now, the longest running first, then the runs that ended, with how they ended, how long they took and what they cost. A cost is marked measured or estimated.
 - **Log**: what the coordinator recorded, newest first, under the current Next line. Each entry is a note, a plan change, a new next, a status change, a decision or a warning that an agent was started over the cap.
-- **Gate**: the checklist with each item's state (open, done or waived), who submitted the gate and in which round, the evidence, and what the owner decided and said.
+- **Gate**: the checklist with each item's state (open, done or waived), who submitted the gate and in which round, the evidence, and what the owner decided and said A gate that waits for the owner has **Approve** and **Reject** here.
 - **Decisions**: the questions asked about the lane or its tickets. Answer them on the project's **Decisions** tab.
 
 The address of a lane's page holds its display id and the open tab, so a link to it can be shared.
+
+## Approving a gate
+
+A gate is decided by the project's owner, a person, and by nobody else: the server accepts the decision only with an **owner key** of the project, and refuses an agent key and a request with no key. A coordinator never holds an owner key.
+
+1. Open the gate: from **Awaiting the owner** on the Lanes page, or the **Gate** tab of the lane.
+2. Read the evidence and the checklist. An item is done or waived; a waived item has a note saying why the gate may pass without it.
+3. Choose **Approve** or **Reject**. The first time, Hadron asks for the owner key. Paste it and choose **Use this key**. The server checks it at once: a wrong key, an expired key and an agent key are refused there, with the reason, and are not kept.
+4. Check the summary: the lane, the gate, the round and the checklist. A rejection needs a comment saying what has to change; an approval may carry one.
+5. Confirm. The page shows the result without a reload.
+
+**Approving** closes the lane, for good, and lets any lane that was waiting on this gate start. If something is still going on in the lane (an open wave, a running agent or deploy, an open decision), the server refuses the approval and the dialog shows its answer, which names what is in the way. **Rejecting** returns the lane to active: the coordinator reads the comment, makes the changes and submits the same gate again as the next round, and it appears under **Awaiting the owner** again.
+
+### The owner key in the browser
+
+The first owner key is created on the server (Project settings, under API keys, shows the command). Keep it like a password.
+
+- The key you enter is held **in this tab's memory only**. It is never saved in the browser, so it is gone when you reload or close the tab or leave the page, and after 30 minutes without use. Entering it again is the price of that.
+- While a key is held, the header shows **Owner key held** with the key's name and a **Forget the key** button. On a computer you share, choose it when you are done, and decline if the browser offers to save the key as a password.
+- The key is never shown after you enter it, and it is sent only to this Hadron server, only with the actions that need it.
+
+The same key, entered the same way, lets the owner **reopen** a done or cancelled ticket (on the ticket's page), change a lane's **agent cap** (at the top of the lane's page) and change the default agent cap of new lanes (in Project settings).
 `;

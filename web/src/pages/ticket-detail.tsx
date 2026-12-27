@@ -38,6 +38,7 @@ import {
 import { Markdown } from "@/components/shared/markdown";
 import { TextWithReferences } from "@/components/shared/ticket-references";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
+import { ReopenTicket } from "@/components/shared/reopen-ticket";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { TicketDependencies } from "@/components/shared/ticket-dependencies";
 import { TargetDecisions } from "@/components/shared/decisions";
@@ -203,14 +204,9 @@ export function TicketDetailPage() {
       {ticket.deleted_at && (
         <DeletedNotice kind="ticket" deletedAt={ticket.deleted_at} deletedBy={ticket.deleted_by} />
       )}
-      {/* The web UI has no API key, so it cannot reopen a closed ticket. */}
+      {/* Reopening is the owner's: the notice asks for the owner key. */}
       {!deleted && (ticket.status === "done" || ticket.status === "cancelled") && (
-        <p role="note" className="text-sm text-muted-foreground">
-          This ticket is closed. Reopening it needs an owner API key:{" "}
-          <code className="font-mono text-xs">
-            hadron reopen {ticket.display_id ?? ticket.id} --reason="..."
-          </code>
-        </p>
+        <ReopenTicket slug={slug!} ticket={ticket} />
       )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">

@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { Loading } from "@/components/shared/loading";
 import { LaneStatusBadge, StaleFlag } from "@/components/lanes/badges";
+import { GatesAwaitingOwner } from "@/components/lanes/gates-awaiting";
 import { LaneFacts, LaneNext } from "@/components/lanes/lane-facts";
 import { WaveStrip } from "@/components/lanes/wave-strip";
 import { useLaneDetails, useLanes, useLiveDecisions, useRuns } from "@/hooks/use-lanes";
@@ -75,8 +76,9 @@ function LaneCard({
 
 // LanesPage lists the project's lanes: the ones in progress first, then those
 // waiting at a gate and those planned. Closed and abandoned lanes are counted
-// and shown on request. The page only reads: lanes are coordinated through
-// the API.
+// and shown on request, and the gates that wait for the owner are listed
+// first. The page only reads: lanes are coordinated through the API, and a
+// gate is decided on its lane's page.
 export function LanesPage() {
   const { slug } = useParams<{ slug: string }>();
   const [showFinished, setShowFinished] = useState(false);
@@ -124,6 +126,8 @@ export function LanesPage() {
           )}
         </div>
       </div>
+
+      <GatesAwaitingOwner slug={slug!} lanes={details.flatMap((d) => (d.data ? [d.data] : []))} />
 
       {sorted.length === 0 ? (
         <Card>

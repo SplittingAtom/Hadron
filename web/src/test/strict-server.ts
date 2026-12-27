@@ -58,6 +58,9 @@ export interface Call {
   params: Record<string, string>;
   query: URLSearchParams;
   body?: unknown;
+  // The request's headers, their names in lower case. A test reads these to
+  // check which requests carried an API key.
+  headers: Record<string, string>;
 }
 
 // What a test answers a route with: the response's `data`, or a function of
@@ -162,6 +165,14 @@ function checkBody(body: unknown, spec: BodySpec, at = ""): string | undefined {
   return undefined;
 }
 
+function headersOf(init?: RequestInit): Record<string, string> {
+  const headers: Record<string, string> = {};
+  new Headers(init?.headers).forEach((value, name) => {
+    headers[name.toLowerCase()] = value;
+  });
+  return headers;
+}
+
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status });
 }
@@ -188,7 +199,14 @@ export function strictServer(answers: Record<string, Answer> = {}) {
         refusals.push(`${request}: no such route`);
         return respond(404, { error: { code: "NOT_FOUND", message: "not found" } });
       }
-      calls.push({ method, path: url.pathname, route: request, params: {}, query: url.searchParams });
+      calls.push({
+        method,
+        path: url.pathname,
+        route: request,
+        params: {},
+        query: url.searchParams,
+        headers: headersOf(init),
+      });
       return respond(200, answers[request] ?? { id: "build-under-test" });
     }
     const path = url.pathname.replace(/^\/api\/v1/, "");
@@ -212,7 +230,15 @@ export function strictServer(answers: Record<string, Answer> = {}) {
       if (badBody) return refused(request, badBody);
     }
 
-    const call: Call = { method, path, route: matched.route, params: matched.params, query: url.searchParams, body };
+    const call: Call = {
+      method,
+      path,
+      route: matched.route,
+      params: matched.params,
+      query: url.searchParams,
+      body,
+      headers: headersOf(init),
+    };
     calls.push(call);
 
     const answer = answers[`${method} ${path}`] ?? answers[matched.route];
