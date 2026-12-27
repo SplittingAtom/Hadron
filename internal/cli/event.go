@@ -35,6 +35,12 @@ type eventView struct {
 	OccurredAt time.Time       `json:"occurred_at"`
 	Source     string          `json:"source"`
 	Data       json.RawMessage `json:"data"`
+	// Transition is the move the event made on its ticket, in a project
+	// with merged_means_done on.
+	Transition *struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	} `json:"transition"`
 }
 
 // cmdEvent records a milestone event on a ticket, or with no type lists the
@@ -96,6 +102,9 @@ func cmdEvent(c *Client, base string, args []string, out io.Writer) error {
 	line := fmt.Sprintf("%s %s %s", refName(ticket), event.Type, verb)
 	if fields := eventDataLine(event.Type, event.Data); fields != "" {
 		line += ": " + fields
+	}
+	if event.Transition != nil {
+		line += fmt.Sprintf("; ticket moved %s -> %s (merged_means_done)", event.Transition.From, event.Transition.To)
 	}
 	fmt.Fprintln(out, line)
 	return nil

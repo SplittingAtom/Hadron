@@ -13,7 +13,8 @@ import (
 )
 
 // EventType is the kind of a milestone event: a pipeline stage a ticket
-// passed through. Events never change a ticket's status by themselves.
+// passed through. Events change a ticket's status only in a project that has
+// merged_means_done on (ProjectSettings.ClosesOnMerge).
 type EventType string
 
 const (
@@ -60,6 +61,11 @@ type TicketEvent struct {
 	Data       EventData   `json:"data"`
 	CreatedAt  time.Time   `json:"created_at"`
 
+	// Transition is the move this event made on its ticket, in the answer
+	// to the request that recorded it. It is not stored with the event: the
+	// ticket's log has the move.
+	Transition *EventTransition `json:"transition,omitempty" doc:"Only in the answer to POST /tickets/{id}/events, and only when recording the event moved the ticket: the status it left and the one it entered. Events move tickets only in a project whose merged_means_done setting is on."`
+
 	// QueueRound places a merge_queued or merge_dropped event in the
 	// ticket's history of queueing and dropping, for DedupeKey. The
 	// repository fills it in when it stores the event:
@@ -69,6 +75,13 @@ type TicketEvent struct {
 	//   - for merge_dropped, the number of the ticket's merge_queued events
 	//     that occurred at or before it.
 	QueueRound int `json:"-"`
+}
+
+// EventTransition is a ticket's move from one status to another, made by an
+// event.
+type EventTransition struct {
+	From TicketStatus `json:"from"`
+	To   TicketStatus `json:"to"`
 }
 
 // DedupeKey says what makes an event the same event as another of its type on

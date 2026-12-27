@@ -20,8 +20,8 @@ import (
 const EventClockSkew = time.Minute
 
 // TicketEventService records and reads milestone events: the pipeline stages
-// a ticket passes through. Recording an event never changes the ticket's
-// status.
+// a ticket passes through. Recording an event changes the ticket's status
+// only in a project that has merged_means_done on; see eventMover.decide.
 type TicketEventService struct {
 	tickets *TicketService
 	events  *repository.TicketEventRepo
@@ -45,6 +45,15 @@ func NewTicketEventService(tickets *TicketService, events *repository.TicketEven
 // deployed) still reaches that lane's telemetry. The event is mirrored into
 // the ticket's execution log, and counts as a heartbeat for the lane.
 func (s *TicketEventService) Record(ctx context.Context, projectID, ticketID uuid.UUID, req models.CreateTicketEventRequest) (*models.TicketEvent, bool, error) {
+	return s.RecordAs(ctx, projectID, ticketID, req, "")
+}
+
+// RecordAs is Record with the name of who reports the event. In a project
+// that has merged_means_done on, a pr_opened or merged event also moves the
+// ticket, in the transaction that stores it; the event returned then carries
+// the move, and actor is recorded as closed_by when the move closes the
+// ticket. A duplicate event moves nothing.
+func (s *TicketEventService) RecordAs(ctx context.Context, projectID, ticketID uuid.UUID, req models.CreateTicketEventRequest, actor string) (*models.TicketEvent, bool, error) {
 	event := &models.TicketEvent{TicketID: ticketID, Type: req.Type, Source: req.Source, RunID: req.RunID, Data: req.Data}
 	if req.OccurredAt != nil {
 		if ahead := req.OccurredAt.Sub(s.now()); ahead > EventClockSkew {
@@ -69,7 +78,7 @@ func (s *TicketEventService) Record(ctx context.Context, projectID, ticketID uui
 	if event.LaneID, event.WaveID, err = s.events.WaveOf(ctx, ticketID); err != nil {
 		return nil, false, err
 	}
-	created, err := s.events.Record(ctx, event, func(stored *models.TicketEvent) *models.ExecutionLogEntry {
+	mirror := func(stored *models.TicketEvent) *models.ExecutionLogEntry {
 		return &models.ExecutionLogEntry{
 			Attempt:   ticket.Attempts,
 			EventType: models.MilestoneLogEventType,
@@ -77,7 +86,25 @@ func (s *TicketEventService) Record(ctx context.Context, projectID, ticketID uui
 			Message:   milestoneMessage(stored),
 			Metadata:  map[string]any{"event": stored},
 		}
-	})
+	}
+	var mover *eventMover
+	if on, err := s.closesOnMerge(ctx, projectID); err != nil {
+		return nil, false, err
+	} else if on {
+		if mover, err = s.mover(ctx, ticket, event, actor); err != nil {
+			return nil, false, err
+		}
+	}
+	var created bool
+	if mover == nil {
+		created, err = s.events.Record(ctx, event, mirror)
+	} else {
+		var move *repository.TicketMove
+		created, move, err = s.events.RecordAndMove(ctx, projectID, event, mirror, mover.decide)
+		if move != nil {
+			event.Transition = &models.EventTransition{From: move.From, To: move.To}
+		}
+	}
 	if err != nil {
 		return nil, false, err
 	}

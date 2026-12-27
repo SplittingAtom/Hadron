@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useUpdateProject,
@@ -28,6 +29,12 @@ import {
   ownerKeyCommand,
   todayDateInput,
 } from "@/lib/api-keys";
+import {
+  RUN_ROLES,
+  workflowForm,
+  workflowSettings,
+  type RunRole,
+} from "@/lib/project-settings";
 import { pill } from "@/lib/tones";
 import { cn } from "@/lib/utils";
 import type { ApiKeyWithSecret, Project } from "@/lib/types";
@@ -37,12 +44,20 @@ import {
   Copy,
   KeyRound,
   Bot,
+  GitMerge,
   Plus,
   RotateCw,
   Trash2,
 } from "lucide-react";
 
 const MAX_KEYS = 10;
+
+const RUN_ROLE_LABELS: Record<RunRole, string> = {
+  implementer: "Implementer",
+  reviewer: "Reviewer",
+  chore: "Chore",
+  other: "Other",
+};
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -60,6 +75,10 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const [defaultBranch, setDefaultBranch] = useState(project.default_branch);
   const [saved, setSaved] = useState(false);
 
+  // Workflow settings: closing on merge and the thresholds
+  const [workflow, setWorkflow] = useState(() => workflowForm(project.settings));
+  const [workflowSaved, setWorkflowSaved] = useState(false);
+
   // API keys
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyAgent, setNewKeyAgent] = useState("");
@@ -76,6 +95,10 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const contentRef = useRef<HTMLDivElement>(null);
 
   const updateMutation = useUpdateProject(project.slug);
+  // A mutation of its own, so that a refused setting is shown beside the
+  // settings and not beside the project's name.
+  const workflowMutation = useUpdateProject(project.slug);
+  const workflowToSend = workflowSettings(workflow);
   const keysQuery = useProjectKeys(project.slug, open);
   const createKeyMutation = useCreateKey(project.slug);
   const rotateKeyMutation = useRotateKey(project.slug);
@@ -92,6 +115,9 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
       setRepository(project.repository ?? "");
       setDefaultBranch(project.default_branch);
       setSaved(false);
+      setWorkflow(workflowForm(project.settings));
+      setWorkflowSaved(false);
+      workflowMutation.reset();
       setNewKeyName("");
       setNewKeyAgent("");
       setNewKeyExpiry("");
@@ -116,6 +142,20 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
       },
       { onSuccess: () => setSaved(true) },
     );
+  }
+
+  function handleSaveWorkflow() {
+    if (!workflowToSend) return;
+    setWorkflowSaved(false);
+    workflowMutation.mutate(
+      { settings: workflowToSend },
+      { onSuccess: () => setWorkflowSaved(true) },
+    );
+  }
+
+  function changeWorkflow(change: Partial<typeof workflow>) {
+    setWorkflow((current) => ({ ...current, ...change }));
+    setWorkflowSaved(false);
   }
 
   function handleCreateKey() {
@@ -255,6 +295,112 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             >
               {updateMutation.isPending ? "Saving..." : "Save Changes"}
             </Button>
+          </div>
+
+          <Separator />
+
+          {/* Closing on merge, and when lanes and runs count as late */}
+          <div className="space-y-3">
+            <p className="flex items-center gap-1.5 text-sm font-medium">
+              <GitMerge className="h-4 w-4" />
+              Workflow
+            </p>
+            <div className="flex items-start gap-3">
+              <Switch
+                id="merged-means-done"
+                className="mt-0.5"
+                aria-labelledby="merged-means-done-label"
+                aria-describedby="merged-means-done-help"
+                checked={workflow.mergedMeansDone}
+                onCheckedChange={(checked) => changeWorkflow({ mergedMeansDone: checked })}
+              />
+              <div>
+                <p id="merged-means-done-label" className="text-sm font-medium">
+                  Close tickets when their pull request merges
+                </p>
+                <p id="merged-means-done-help" className="text-xs text-muted-foreground">
+                  When on, a reported pull request moves its ticket from in
+                  progress to in review and a reported merge closes it as
+                  done; a ticket closed by mistake is reopened with an owner
+                  key (<span className="font-mono">hadron reopen</span>).
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="lane-stale-minutes" className="mb-1 block text-sm font-medium">
+                Lane is stale after (minutes)
+              </label>
+              <Input
+                id="lane-stale-minutes"
+                className="w-32"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                value={workflow.laneStale}
+                onChange={(e) => changeWorkflow({ laneStale: e.target.value })}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                How long after a lane's last heartbeat its coordinator stops
+                counting as live.
+              </p>
+            </div>
+
+            <div>
+              <p className="mb-1 text-sm font-medium">Agent run is overdue after (minutes)</p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {RUN_ROLES.map((role) => (
+                  <div key={role}>
+                    <label
+                      htmlFor={`run-overdue-${role}`}
+                      className="mb-1 block text-xs text-muted-foreground"
+                    >
+                      {RUN_ROLE_LABELS[role]}
+                    </label>
+                    <Input
+                      id={`run-overdue-${role}`}
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      step={1}
+                      value={workflow.overdue[role]}
+                      onChange={(e) =>
+                        changeWorkflow({
+                          overdue: { ...workflow.overdue, [role]: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {!workflowToSend && (
+              <p className="text-sm text-destructive">
+                Every threshold needs a number of minutes.
+              </p>
+            )}
+            {workflowMutation.isError && (
+              <p className="text-sm text-destructive">
+                Failed to save: {workflowMutation.error.message}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              {workflowSaved && (
+                <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                  <Check className="h-4 w-4" /> Workflow saved
+                </span>
+              )}
+              <Button
+                variant="outline"
+                onClick={handleSaveWorkflow}
+                disabled={workflowMutation.isPending || !workflowToSend}
+              >
+                {workflowMutation.isPending ? "Saving..." : "Save Workflow"}
+              </Button>
+            </div>
           </div>
 
           <Separator />

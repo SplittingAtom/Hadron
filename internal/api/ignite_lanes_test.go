@@ -63,7 +63,7 @@ func noRunIDs(briefing string) string { return runID.ReplaceAllString(briefing, 
 
 const (
 	lanesFooter   = "(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools.)"
-	liveElsewhere = "Another coordinator appears to be live (a heartbeat within 15 min): confirm with the owner before writing to this lane."
+	liveElsewhere = "Another coordinator appears to be live (a heartbeat within 30 min): confirm with the owner before writing to this lane."
 )
 
 // section returns one "## " section of a briefing, heading included, or ""

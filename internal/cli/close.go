@@ -18,6 +18,23 @@ type closeTicket struct {
 	Status         string `json:"status"`
 	Branch         string `json:"branch"`
 	PullRequestURL string `json:"pull_request_url"`
+	CommitSHA      string `json:"commit_sha"`
+	ClosedBy       string `json:"closed_by"`
+}
+
+// alreadyDone is the line for a ticket that was done before `hadron close`
+// reached it: in a project with merged_means_done on, the merged event
+// closes the ticket first. The command wanted the ticket done and it is, so
+// this is a success and nothing is written.
+func alreadyDone(name string, t closeTicket) string {
+	line := name + " already done"
+	if t.ClosedBy != "" {
+		line += ", closed by " + t.ClosedBy
+	}
+	if t.CommitSHA != "" {
+		line += " (" + shortSHA(t.CommitSHA) + ")"
+	}
+	return line + ": nothing to do"
 }
 
 // cmdClose closes one or more tickets, each from its merged pull request.
@@ -74,7 +91,8 @@ func closeOne(c *Client, base, ticketRef, prRef string, prs prReader, out io.Wri
 	switch t.Status {
 	case "in_progress", "in_review":
 	case "done":
-		return fmt.Errorf("%s is already done", name)
+		fmt.Fprintln(out, alreadyDone(name, t))
+		return nil
 	default:
 		return fmt.Errorf("%s is %s: only a ticket that is in progress or in review can be closed", name, t.Status)
 	}
@@ -120,9 +138,15 @@ func closeOne(c *Client, base, ticketRef, prRef string, prs prReader, out io.Wri
 		"verification": fmt.Sprintf("Pull request #%d is merged (read with gh pr view).", pr.Number),
 	})
 	if err != nil {
+		if closedMeanwhile(c, ticketPath, name, out) {
+			return nil
+		}
 		return err
 	}
 	if _, err := c.Post(ticketPath+"/transition", map[string]string{"status": "done"}); err != nil {
+		if closedMeanwhile(c, ticketPath, name, out) {
+			return nil
+		}
 		return err
 	}
 	_, err = c.Post(ticketPath+"/log", map[string]any{
@@ -141,6 +165,20 @@ func closeOne(c *Client, base, ticketRef, prRef string, prs prReader, out io.Wri
 
 	fmt.Fprintf(out, "%s done (PR #%d, %s)\n", name, pr.Number, shortSHA(pr.MergeCommit))
 	return nil
+}
+
+// closedMeanwhile is asked when a write of the close was refused. A merged
+// event may have closed the ticket between the command's first read and that
+// write, in a project with merged_means_done on. That is the outcome asked
+// for, not a failure: it prints the already-done line and reports true.
+func closedMeanwhile(c *Client, ticketPath, name string, out io.Writer) bool {
+	var now closeTicket
+	data, err := c.Get(ticketPath)
+	if err != nil || json.Unmarshal(data, &now) != nil || now.Status != "done" {
+		return false
+	}
+	fmt.Fprintln(out, alreadyDone(name, now))
+	return true
 }
 
 // parseCloseArgs reads `<ticket>... [--pr <n>]`. The flag is accepted as

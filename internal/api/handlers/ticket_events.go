@@ -73,7 +73,7 @@ func (h *TicketEventHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Data = data
 
-	event, created, err := h.svc.Record(r.Context(), project.ID, ticketID, req)
+	event, created, err := h.svc.RecordAs(r.Context(), project.ID, ticketID, req, requestActor(r, ""))
 	if err != nil {
 		var invalid *service.InvalidFieldError
 		switch {

@@ -36,10 +36,16 @@ type fakePRs struct {
 	pr   *pullRequest
 	err  error
 	refs []string
+	// onRead runs when the pull request is read: what happens elsewhere
+	// while the command is at work.
+	onRead func()
 }
 
 func (f *fakePRs) ReadPullRequest(ref string) (*pullRequest, error) {
 	f.refs = append(f.refs, ref)
+	if f.onRead != nil {
+		f.onRead()
+	}
 	return f.pr, f.err
 }
 
@@ -179,9 +185,10 @@ func (in *instance) newTicket(status string) ticketState {
 }
 
 type logEntry struct {
-	EventType string            `json:"event_type"`
-	Message   string            `json:"message"`
-	Metadata  map[string]string `json:"metadata"`
+	EventType string `json:"event_type"`
+	Message   string `json:"message"`
+	// A milestone entry's metadata holds the event, an object.
+	Metadata map[string]any `json:"metadata"`
 }
 
 func (in *instance) log(id string) []logEntry {
@@ -341,7 +348,6 @@ func TestCloseRefusesAndChangesNothing(t *testing.T) {
 			pr.Title, pr.Branch = "feat: longer number ("+id+"2)", strings.ToLower(id)+"2-slug"
 		}), "does not name", true},
 		{"no pull request known", "in_progress", nil, merged, "no pull request or branch recorded: pass --pr", false},
-		{"ticket already done", "done", []string{"--pr", "7"}, merged, "is already done", false},
 		{"ticket not started", "ready", []string{"--pr", "7"}, merged, "is ready: only a ticket that is in progress or in review", false},
 	}
 	for _, tc := range cases {
@@ -372,6 +378,82 @@ func TestCloseRefusesAndChangesNothing(t *testing.T) {
 				t.Errorf("log grew from %d to %d entries", logBefore, n)
 			}
 		})
+	}
+}
+
+// A ticket that is done already is what the command wanted: it says so in one
+// line, succeeds, reads no pull request and writes nothing.
+func TestCloseTicketAlreadyDone(t *testing.T) {
+	in := newInstance(t)
+	before := in.newTicket("done")
+	logBefore := len(in.log(before.ID))
+	prs := &fakePRs{pr: mergedPR(before.DisplayID)}
+	var out bytes.Buffer
+
+	if err := cmdClose(in.client, in.base, []string{before.DisplayID, "--pr", "7"}, prs, &out); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if want := before.DisplayID + " already done, closed by " + before.ClosedBy + " (feedbeef): nothing to do\n"; out.String() != want {
+		t.Errorf("output = %q, want %q", out.String(), want)
+	}
+	if len(prs.refs) != 0 {
+		t.Errorf("pull request read %v, want none", prs.refs)
+	}
+	if after := in.ticket(before.ID); after != before {
+		t.Errorf("ticket changed:\n before %+v\n after  %+v", before, after)
+	}
+	if n := len(in.log(before.ID)); n != logBefore {
+		t.Errorf("log grew from %d to %d entries", logBefore, n)
+	}
+}
+
+// With merged_means_done on, the merged event closes the ticket. hadron close
+// run afterwards, or while the event arrives, reports the ticket as already
+// done and leaves the close the event made as it is.
+func TestCloseAfterMergedMeansDone(t *testing.T) {
+	merge := func(in *instance, id string) {
+		in.post("/tickets/"+id+"/events", map[string]any{
+			"type": "merged", "data": map[string]any{"pr_number": 7, "commit_sha": mergeSHA},
+		})
+	}
+	for _, status := range []string{"in_progress", "in_review"} {
+		for _, when := range []string{"before the command", "while the command reads the pull request"} {
+			t.Run(status+" merged "+when, func(t *testing.T) {
+				in := newInstance(t)
+				if _, err := in.client.Patch("/api/v1/projects/"+in.slug, map[string]any{
+					"settings": map[string]any{"merged_means_done": true},
+				}); err != nil {
+					t.Fatalf("turn merged_means_done on: %v", err)
+				}
+				tk := in.newTicket(status)
+				prs := &fakePRs{pr: mergedPR(tk.DisplayID)}
+				if when == "before the command" {
+					merge(in, tk.ID)
+				} else {
+					prs.onRead = func() { merge(in, tk.ID) }
+				}
+				closed := in.ticket(tk.ID)
+				var out bytes.Buffer
+
+				if err := cmdClose(in.client, in.base, []string{tk.DisplayID, "--pr", "7"}, prs, &out); err != nil {
+					t.Fatalf("close: %v", err)
+				}
+				after := in.ticket(tk.ID)
+				want := fmt.Sprintf("%s already done, closed by %s (%s): nothing to do\n", tk.DisplayID, after.ClosedBy, mergeSHA[:12])
+				if out.String() != want {
+					t.Errorf("output = %q, want %q", out.String(), want)
+				}
+				if after.Status != "done" || after.ClosedBy == "" || after.CommitSHA != mergeSHA {
+					t.Errorf("ticket = %+v, want done by the event with the merge commit", after)
+				}
+				if when == "before the command" && after != closed {
+					t.Errorf("the command changed a ticket the event had closed:\n before %+v\n after  %+v", closed, after)
+				}
+				if in.closeLogged(tk.ID) != nil {
+					t.Error("hadron close logged a close it did not make")
+				}
+			})
+		}
 	}
 }
 

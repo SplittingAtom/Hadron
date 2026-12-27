@@ -89,11 +89,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openDialog() {
+function openDialog(shown: Project = project) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ProjectSettingsDialog project={project} />
+      <ProjectSettingsDialog project={shown} />
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
@@ -228,5 +228,109 @@ describe("ProjectSettingsDialog project fields", () => {
 
     expect(await screen.findByText(`Failed to save: ${message}`)).toBeTruthy();
     expect(screen.queryByText("Saved")).toBeNull();
+  });
+});
+
+describe("ProjectSettingsDialog workflow settings", () => {
+  const closeOnMerge = () =>
+    screen.getByRole("switch", { name: "Close tickets when their pull request merges" });
+  const minutes = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+
+  it("shows the defaults for a project that has set nothing", () => {
+    openDialog();
+    expect(closeOnMerge().getAttribute("aria-checked")).toBe("false");
+    expect(minutes("Lane is stale after (minutes)").value).toBe("30");
+    expect(minutes("Implementer").value).toBe("120");
+    expect(minutes("Reviewer").value).toBe("45");
+    expect(minutes("Chore").value).toBe("30");
+    expect(minutes("Other").value).toBe("60");
+  });
+
+  it("says what closing on merge does and how a wrong close is undone", () => {
+    openDialog();
+    const help = screen.getByText(/a reported merge closes it as\s+done/);
+    expect(help.textContent).toMatch(/from in\s+progress to in review/);
+    expect(help.textContent).toMatch(/reopened with an owner\s+key \(hadron reopen\)/);
+    // The switch is described by that sentence.
+    expect(closeOnMerge().getAttribute("aria-describedby")).toBe(help.id);
+  });
+
+  it("shows the project's own settings", () => {
+    openDialog({
+      ...project,
+      settings: {
+        merged_means_done: true,
+        lane_stale_minutes: 12,
+        run_overdue_minutes: { implementer: 200, reviewer: 20, chore: 5, other: 9 },
+      },
+    });
+    expect(closeOnMerge().getAttribute("aria-checked")).toBe("true");
+    expect(minutes("Lane is stale after (minutes)").value).toBe("12");
+    expect(minutes("Implementer").value).toBe("200");
+    expect(minutes("Other").value).toBe("9");
+  });
+
+  it("saves the switch and every threshold, and nothing else", async () => {
+    openDialog();
+    fireEvent.click(closeOnMerge());
+    fireEvent.change(minutes("Lane is stale after (minutes)"), { target: { value: "20" } });
+    fireEvent.change(minutes("Reviewer"), { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Workflow" }));
+
+    expect(await screen.findByText("Workflow saved")).toBeTruthy();
+    expect(patched).toEqual([
+      {
+        settings: {
+          merged_means_done: true,
+          lane_stale_minutes: 20,
+          run_overdue_minutes: { implementer: 120, reviewer: 90, chore: 30, other: 60 },
+        },
+      },
+    ]);
+    // Saving the settings is not saving the project's fields.
+    expect(screen.queryByText("Saved")).toBeNull();
+
+    // A further edit takes the confirmation away.
+    fireEvent.click(closeOnMerge());
+    expect(screen.queryByText("Workflow saved")).toBeNull();
+  });
+
+  it("shows the server's refusal beside the settings", async () => {
+    const message =
+      "settings.lane_stale_minutes: expected a whole number of minutes from 1 to 10080, got 0";
+    patchReply = () =>
+      new Response(JSON.stringify({ error: { code: "BAD_REQUEST", message } }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    openDialog();
+    fireEvent.change(minutes("Lane is stale after (minutes)"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Workflow" }));
+
+    expect(await screen.findByText(`Failed to save: ${message}`)).toBeTruthy();
+    expect(patched).toHaveLength(1);
+    expect(screen.queryByText("Workflow saved")).toBeNull();
+  });
+
+  it("does not send a threshold that is empty", () => {
+    openDialog();
+    fireEvent.change(minutes("Chore"), { target: { value: "" } });
+    const save = screen.getByRole("button", { name: "Save Workflow" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText("Every threshold needs a number of minutes.")).toBeTruthy();
+    fireEvent.click(save);
+    expect(patched).toHaveLength(0);
+
+    fireEvent.change(minutes("Chore"), { target: { value: "15" } });
+    expect(save.disabled).toBe(false);
+    expect(screen.queryByText("Every threshold needs a number of minutes.")).toBeNull();
+  });
+
+  it("starts again from the project's settings when it is reopened", () => {
+    openDialog();
+    fireEvent.change(minutes("Other"), { target: { value: "5" } });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
+    expect(minutes("Other").value).toBe("60");
   });
 });
