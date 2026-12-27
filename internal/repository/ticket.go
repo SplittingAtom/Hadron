@@ -293,60 +293,77 @@ func (r *TicketRepo) GetIDByDisplayID(ctx context.Context, projectID uuid.UUID, 
 	return id, err
 }
 
-func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+// ticketWhere builds the WHERE clause for a filter, with its arguments. The
+// list, the count and the summary all use it, so a filter selects the same
+// tickets everywhere. Deleted tickets are never selected.
+func ticketWhere(projectID uuid.UUID, filter models.TicketFilter) (string, []any) {
 	where := []string{"project_id = $1", "deleted_at IS NULL"}
 	args := []any{projectID}
-	argIdx := 2
 
-	if len(filter.Status) > 0 {
-		placeholders := make([]string, len(filter.Status))
-		for i, s := range filter.Status {
-			placeholders[i] = fmt.Sprintf("$%d", argIdx)
-			args = append(args, string(s))
-			argIdx++
-		}
-		where = append(where, fmt.Sprintf("status IN (%s)", strings.Join(placeholders, ",")))
+	// arg records a value and returns its placeholder.
+	arg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
 	}
-	if len(filter.TicketType) > 0 {
-		placeholders := make([]string, len(filter.TicketType))
-		for i, t := range filter.TicketType {
-			placeholders[i] = fmt.Sprintf("$%d", argIdx)
-			args = append(args, string(t))
-			argIdx++
+	in := func(column string, values []string) {
+		if len(values) == 0 {
+			return
 		}
-		where = append(where, fmt.Sprintf("ticket_type IN (%s)", strings.Join(placeholders, ",")))
-	}
-	if len(filter.Priority) > 0 {
-		placeholders := make([]string, len(filter.Priority))
-		for i, p := range filter.Priority {
-			placeholders[i] = fmt.Sprintf("$%d", argIdx)
-			args = append(args, string(p))
-			argIdx++
+		placeholders := make([]string, len(values))
+		for i, v := range values {
+			placeholders[i] = arg(v)
 		}
-		where = append(where, fmt.Sprintf("priority IN (%s)", strings.Join(placeholders, ",")))
+		where = append(where, fmt.Sprintf("%s IN (%s)", column, strings.Join(placeholders, ",")))
 	}
+	bound := func(column, op string, t *time.Time) {
+		if t != nil {
+			where = append(where, fmt.Sprintf("%s %s %s", column, op, arg(*t)))
+		}
+	}
+
+	in("status", toStrings(filter.Status))
+	in("ticket_type", toStrings(filter.TicketType))
+	in("priority", toStrings(filter.Priority))
 	if filter.SpecID != nil {
-		where = append(where, fmt.Sprintf("spec_id = $%d", argIdx))
-		args = append(args, *filter.SpecID)
-		argIdx++
+		where = append(where, "spec_id = "+arg(*filter.SpecID))
 	}
 	if filter.SubProjectID != nil {
-		where = append(where, fmt.Sprintf("sub_project_id = $%d", argIdx))
-		args = append(args, *filter.SubProjectID)
-		argIdx++
+		where = append(where, "sub_project_id = "+arg(*filter.SubProjectID))
 	}
 	if filter.AssignedTo != nil {
-		where = append(where, fmt.Sprintf("assigned_to = $%d", argIdx))
-		args = append(args, *filter.AssignedTo)
-		argIdx++
+		where = append(where, "assigned_to = "+arg(*filter.AssignedTo))
+	}
+	if len(filter.Labels) > 0 {
+		// labels is a JSONB array; @> holds when it contains every label asked for.
+		labels, _ := json.Marshal(filter.Labels)
+		where = append(where, fmt.Sprintf("labels @> %s::jsonb", arg(string(labels))))
 	}
 	if filter.Search != "" {
-		where = append(where, fmt.Sprintf("(title ILIKE $%d OR display_id ILIKE $%d OR description ILIKE $%d)", argIdx, argIdx, argIdx))
-		args = append(args, "%"+filter.Search+"%")
-		argIdx++
+		p := arg("%" + filter.Search + "%")
+		where = append(where, fmt.Sprintf("(title ILIKE %s OR display_id ILIKE %s OR description ILIKE %s)", p, p, p))
 	}
+	if filter.Query != "" {
+		where = append(where, ticketSearchMatch(arg(filter.Query)))
+	}
+	bound("created_at", ">=", filter.CreatedAfter)
+	bound("created_at", "<", filter.CreatedBefore)
+	bound("closed_at", ">=", filter.ClosedAfter)
+	bound("closed_at", "<", filter.ClosedBefore)
+	bound("updated_at", ">=", filter.UpdatedAfter)
 
-	whereClause := strings.Join(where, " AND ")
+	return strings.Join(where, " AND "), args
+}
+
+func toStrings[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
+}
+
+func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter models.TicketFilter, params models.PaginationParams) ([]models.Ticket, int, error) {
+	whereClause, args := ticketWhere(projectID, filter)
 
 	var total int
 	err := r.pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM tickets WHERE %s`, whereClause), args...).Scan(&total)
@@ -355,24 +372,25 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 	}
 
 	orderBy := "created_at"
-	if filter.Sort != "" {
-		allowed := map[string]bool{"priority": true, "created_at": true, "updated_at": true, "status": true, "ticket_type": true, "display_id": true, "title": true, "closed_at": true}
-		if allowed[filter.Sort] {
-			orderBy = filter.Sort
-		}
+	nullable, known := models.TicketSortColumns[filter.Sort]
+	if known {
+		orderBy = filter.Sort
 	}
 	order := "DESC"
 	if filter.Order == "asc" {
 		order = "ASC"
 	}
-	if orderBy == "closed_at" {
-		// Open tickets have no closed_at; they sort after the closed ones.
+	if nullable {
+		// A ticket with no value, such as an open one sorted by closed_at,
+		// sorts after the tickets that have one, in either direction.
 		order += " NULLS LAST"
 	}
 
+	// id breaks ties, so pages do not overlap when the sort column repeats.
+	limit, offset := len(args)+1, len(args)+2
 	args = append(args, params.PerPage, params.Offset())
-	query := fmt.Sprintf(`SELECT %s FROM tickets WHERE %s ORDER BY %s %s LIMIT $%d OFFSET $%d`,
-		ticketColumns, whereClause, orderBy, order, argIdx, argIdx+1)
+	query := fmt.Sprintf(`SELECT %s FROM tickets WHERE %s ORDER BY %s %s, id LIMIT $%d OFFSET $%d`,
+		ticketColumns, whereClause, orderBy, order, limit, offset)
 
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -388,9 +406,21 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 	return tickets, total, nil
 }
 
+// ticketSearchMatch is the condition that decides whether a ticket matches a
+// free-text query held in the given placeholder: trigram similarity on the
+// title, word similarity on the description, a substring of the title, or the
+// start of the display id. GET /tickets/search and the q filter both use it.
+// Built by concatenation (not Sprintf) because it contains literal % operators.
+func ticketSearchMatch(p string) string {
+	return `(title % ` + p + `
+		OR ` + p + ` <% description
+		OR title ILIKE '%' || ` + p + ` || '%'
+		OR display_id ILIKE ` + p + ` || '%')`
+}
+
 // ticketSearchQuery ranks tickets by trigram similarity against the query.
 // Built by concatenation (not Sprintf) because it contains literal % operators.
-const ticketSearchQuery = `SELECT ` + ticketColumns + `,
+var ticketSearchQuery = `SELECT ` + ticketColumns + `,
 	GREATEST(
 		similarity(title, $2),
 		word_similarity($2, description) * 0.85,
@@ -403,12 +433,7 @@ const ticketSearchQuery = `SELECT ` + ticketColumns + `,
 	FROM tickets
 	WHERE project_id = $1
 	  AND deleted_at IS NULL
-	  AND (
-		title % $2
-		OR $2 <% description
-		OR title ILIKE '%' || $2 || '%'
-		OR display_id ILIKE $2 || '%'
-	  )
+	  AND ` + ticketSearchMatch("$2") + `
 	ORDER BY score DESC, created_at DESC
 	LIMIT $3`
 
