@@ -297,15 +297,15 @@ func TestLaneStaleMinutesDecidesWhoIsLive(t *testing.T) {
 	}
 
 	r.exec(t, `UPDATE lanes SET last_heartbeat_at = NOW() - INTERVAL '20 minutes' WHERE id = $1`, r.lane.ID)
-	if got := line(t); !strings.Contains(got, "Another coordinator appears to be live (a heartbeat within 30 min)") {
+	if got := line(t); !strings.Contains(got, "a coordinator was here within 30 min and may be gone") {
 		t.Errorf("with the default, 20 minutes after a heartbeat: %s", got)
 	}
 	setStale(10)
-	if got := line(t); !strings.Contains(got, "No coordinator appears to be live (no heartbeat for over 10 min)") {
+	if got := line(t); !strings.Contains(got, "No coordinator appears to be live (no write for over 10 min)") {
 		t.Errorf("with lane_stale_minutes 10, 20 minutes after a heartbeat: %s", got)
 	}
 	setStale(60)
-	if got := line(t); !strings.Contains(got, "Another coordinator appears to be live (a heartbeat within 60 min)") {
+	if got := line(t); !strings.Contains(got, "a coordinator was here within 60 min and may be gone") {
 		t.Errorf("with lane_stale_minutes 60, 20 minutes after a heartbeat: %s", got)
 	}
 }

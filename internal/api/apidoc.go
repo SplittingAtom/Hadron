@@ -359,10 +359,14 @@ var routeDocs = map[string]routeDoc{
 	"GET " + projectPath + "/ignite": {
 		Summary: "The session briefing, as Markdown in data.content",
 		Description: "Project memories, the active lanes, the gates awaiting the owner, the open decisions, the caller's work in progress, the ready queue, blocked work and recent completions. " +
-			"The Lanes section has, for each active lane, its goal, its waves, the current wave's tickets with the status, stage and latest milestone of each, the running runs, next and the minutes since the last heartbeat; a project with no active lane has no such section. " +
+			"The Lanes section has, for each active lane, its goal, its waves, the tickets of the waves being worked on with the status, stage and latest milestone of each, the running runs with the last sign of life of each, next and the minutes since the lane was last written to, and closes with the coordinator's write calls; a project with no active lane has no such section. " +
 			"The Open decisions section lists the questions nobody has answered, with what each is about, its options and how long it has waited; it is left out when there are none.",
-		Query: []openapi.Param{{Name: "agent", Description: "The agent asking, so the briefing can show its own work in progress."}},
+		Query: []openapi.Param{
+			{Name: "agent", Description: "The agent asking, so the briefing can show its own work in progress."},
+			{Name: "format", Enum: []string{"json", "text", "markdown"}, Description: "text, or markdown, returns the briefing alone, as a Markdown body, instead of in the JSON envelope as data.content. Left out, or anything else, it is the envelope."},
+		},
 		Data:  typeOf[models.Briefing](),
+		Media: []openapi.Media{markdownMedia},
 	},
 	"POST " + projectPath + "/memories": {
 		Summary: "Store a memory: one durable fact, shown in every later briefing",

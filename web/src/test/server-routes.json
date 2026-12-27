@@ -94,7 +94,8 @@
   "GET /projects/{slug}/gates/{gateID}": {},
   "GET /projects/{slug}/ignite": {
     "query": {
-      "agent": true
+      "agent": true,
+      "format": true
     }
   },
   "GET /projects/{slug}/keys": {},

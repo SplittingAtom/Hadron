@@ -436,7 +436,7 @@ func TestDeployFailed(t *testing.T) {
 	wave := f.wave.DisplayID
 
 	d := f.start(t, map[string]any{"environment": "production", "version": "v1.4.0"})
-	wantLines(t, section(f.briefing(t), "Lanes"), "Last deploys: "+wave+" v1.4.0 to production running for 0 min")
+	wantLines(t, section(f.briefing(t), "Lanes"), "Last deploys (open waves, and waves closed in the last 24h): "+wave+" v1.4.0 to production running for 0 min")
 
 	failed := f.finish(t, d.ID, map[string]any{"status": "failed", "browser_failed": 3, "notes": "Health check\ntimed out", "agent_id": "coord-1"})
 	if failed.Status != "failed" || failed.WaveStatus != "merged" || len(failed.DeployedTickets) != 0 || failed.FinishedAt == nil {
@@ -464,7 +464,7 @@ func TestDeployFailed(t *testing.T) {
 		t.Errorf("lane log entry of the failed deploy = %+v", entry)
 	}
 	wantLines(t, section(f.briefing(t), "Lanes"),
-		"Last deploys: "+wave+" v1.4.0 to production FAILED 0 min ago (wave still merged): Health check timed out")
+		"Last deploys (open waves, and waves closed in the last 24h): "+wave+" v1.4.0 to production FAILED 0 min ago (wave still merged): Health check timed out")
 
 	// A finished deploy: the same status again is the record; another is refused.
 	if again := f.finish(t, d.ID, map[string]any{"status": "failed"}); again.Status != "failed" || again.Notes != "Health check\ntimed out" {
@@ -484,7 +484,7 @@ func TestDeployFailed(t *testing.T) {
 	if ok.WaveStatus != "deployed" || strings.Join(ok.DeployedTickets, ",") != tickets[0].DisplayID {
 		t.Errorf("the second deploy = %+v", ok)
 	}
-	wantLines(t, section(f.briefing(t), "Lanes"), "Last deploys: "+wave+" v1.4.1 to production succeeded 0 min ago")
+	wantLines(t, section(f.briefing(t), "Lanes"), "Last deploys (open waves, and waves closed in the last 24h): "+wave+" v1.4.1 to production succeeded 0 min ago")
 
 	// Rolled back afterwards: notes only, the record and the log say so, and
 	// the wave and the events stay.
@@ -506,7 +506,7 @@ func TestDeployFailed(t *testing.T) {
 		t.Errorf("the ticket has %d deployed events after the rollback, want the one it had", n)
 	}
 	wantLines(t, section(f.briefing(t), "Lanes"),
-		"Last deploys: "+wave+" v1.4.1 to production ROLLED BACK 0 min ago (wave still deployed): Error rate doubled")
+		"Last deploys (open waves, and waves closed in the last 24h): "+wave+" v1.4.1 to production ROLLED BACK 0 min ago (wave still deployed): Error rate doubled")
 	f.finish(t, retry.ID, map[string]any{"status": "rolled_back"})
 	if n := f.count(t, `SELECT count(*) FROM lane_log WHERE lane_id = $1`, f.lane.ID); n != logged+1 {
 		t.Errorf("the rollback and its repeat wrote %d lane log entries, want 1", n-logged)
@@ -532,9 +532,13 @@ func TestDeployFailed(t *testing.T) {
 		t.Errorf("a deploy finished after its wave closed = %+v", late)
 	}
 	conflict(t, f.do(http.MethodPost, "/waves/"+wave+"/deploys", map[string]any{"environment": "production"}), "WAVE_NOT_MERGED", "is closed")
-	// A closed wave is not in the briefing's line of deploys.
-	if lanes := section(f.briefing(t), "Lanes"); strings.Contains(lanes, "Last deploys:") {
-		t.Errorf("the briefing lists the deploy of a closed wave:\n%s", lanes)
+	// A wave closed in the last day is still in the briefing's line of
+	// deploys, as closed (HDN-101, round 3); one closed before that is not.
+	wantLines(t, section(f.briefing(t), "Lanes"),
+		"Last deploys (open waves, and waves closed in the last 24h): "+wave+" (closed 0 min ago) v1.5.0 to production succeeded 0 min ago")
+	f.exec(t, `UPDATE waves SET closed_at = NOW() - INTERVAL '25 hours' WHERE lane_id = $1`, f.lane.ID)
+	if lanes := section(f.briefing(t), "Lanes"); strings.Contains(lanes, "Last deploys") {
+		t.Errorf("the briefing lists the deploy of a wave closed over a day ago:\n%s", lanes)
 	}
 }
 

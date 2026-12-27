@@ -85,6 +85,40 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - A `deployed` event written for a deploy record reads `deployed v1.4.0 to production`,
     not the record's UUID, and a wave with a deploy record leaves which deploy and when to
     `Last deploys:`.
+
+  A third resume test guessed no address and still could not act, because the briefing printed
+  no write call. These lines changed again:
+  - **Write calls, once for the Lanes section**: a line for each thing a coordinator does, the
+    REST call and its body beside the CLI command. A milestone event (every type with its data
+    fields, required ones marked `*`), a run started and ended with `tokens_in`, `tokens_out`
+    and `dollars`, a wave moved to `active`, `merged`, `closed` or `cancelled`, a deploy
+    started and finished, and a ticket closed (`POST /tickets/bulk/close`, or `hadron close`
+    and what it does). Tests send every printed call and run every printed command. The line
+    that ended a run is gone: the call is among these.
+  - **`Coordinator:` says what the lane's last write was**, where it said `last heartbeat`:
+    `last write to the lane 4 min ago (it set Next)`, `(a status entry in the lane log)`, or
+    `(a heartbeat call, or a run or ticket-event write)`. Any write is the heartbeat, so a
+    coordinator that set `next` and stopped no longer reads as live: within
+    `lane_stale_minutes` the line says a coordinator was here and may be gone. It gives the
+    call that takes a lane over in that case too, and says a heartbeat names nobody and never
+    changes the coordinator.
+  - **Each running run has its last sign of life**: `last sign 3 min ago: ci pass`, from the
+    newest of an event that carries the run's id, an entry in its ticket's log since the run
+    started, and an update of the run; `no sign since it started` otherwise.
+  - **Blocked drops nothing without saying so** with a lane active: the lanes' blocked tickets
+    first, up to 12, then five others, then `(and N more blocked: GET ...)`. A blocked ticket
+    of a lane says `blocked by ...` in its wave's list and under `Unfinished in other waves:`.
+  - **`[status in_progress, stage in_review]`** where a wave's ticket had `[in_progress,
+    in_review]`. In progress says `claimed 43 min ago`, where `started` read as the run's
+    start.
+  - **`Last deploys (open waves, and waves closed in the last 24h):`** keeps a wave that was
+    deployed and closed a moment ago. A wave with no deploy record says `2 of 2 merged tickets
+    carry a deployed event (last deployed rev-10, 3 min ago; the wave has no deploy record)`.
+  - Ready now heads the tickets in no wave `Not yet planned into a wave (a lane's goal may
+    name them):`, and the section ends by naming this reference's "Coordinating a lane".
+  - **`GET /ignite?format=text`** (or `markdown`) answers with the briefing alone, as
+    `text/markdown`; it was 400. Any other value gets the JSON envelope, as before without
+    the parameter.
 - **Status `cancelled`, and `closed_at` / `closed_by` on every ticket** (HDN-56). `transition`
   to `cancelled` needs a `reason`. Entering `done` or `cancelled` sets `closed_at` and
   `closed_by`; tickets already done get `closed_at` from their last update. A cancelled
