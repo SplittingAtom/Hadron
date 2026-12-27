@@ -409,8 +409,8 @@ var routeDocs = map[string]routeDoc{
 		Data: typeOf[models.Lane](), Page: true,
 	},
 	"GET " + lanePath: {
-		Summary:     "A lane with its waves, each with its tickets in rank order, and its current next",
-		Description: "Deleted tickets are left out of a wave's tickets.",
+		Summary:     "A lane with its waves, each with its tickets in rank order, its deploy history and its current next",
+		Description: "Deleted tickets are left out of a wave's tickets. deploys is every deploy of the lane's waves, newest first, failed ones included.",
 		Data:        typeOf[models.LaneDetail](),
 	},
 	"PATCH " + lanePath: {
@@ -478,6 +478,49 @@ var routeDocs = map[string]routeDoc{
 			"A closed or cancelled wave is refused.",
 		Body:   typeOf[models.SetWaveTicketsRequest](),
 		Data:   typeOf[models.WaveDetail](),
+		Errors: []int{http.StatusConflict},
+	},
+	// Deploy records.
+	"POST " + wavePath + "/deploys": {
+		Summary: "Record that a deploy of a wave has begun",
+		Description: "The deploy starts as running, with started_by from agent_id or the key. A deploy has no display id: keep the id from the answer, or finish it by its wave. " +
+			"The wave must be merged, or deployed already (a redeploy, or another environment): any other status is 409 WAVE_NOT_MERGED. " +
+			"A wave has one running deploy for each environment at most: a second is 409 DEPLOY_RUNNING, naming the one that runs. " +
+			"The start is written to the lane log as an entry of kind status with metadata.event deploy_started, and is a heartbeat of the lane.",
+		Body: typeOf[models.StartDeployRequest](),
+		Data: typeOf[models.DeployDetail](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + wavePath + "/deploys": {
+		Summary: "A wave's deploys, newest first",
+		Query: withPagination(
+			openapi.Param{Name: "status", Description: "Only deploys in one of these statuses, comma-separated: running, succeeded, failed, rolled_back."},
+		),
+		Data: typeOf[models.Deploy](), Page: true,
+	},
+	"GET " + lanePath + "/deploys": {
+		Summary:     "A lane's deploy history: the deploys of its waves, newest first",
+		Description: "GET /lanes/{id} carries the same list, whole, as deploys.",
+		Query: withPagination(
+			openapi.Param{Name: "status", Description: "Only deploys in one of these statuses, comma-separated: running, succeeded, failed, rolled_back."},
+		),
+		Data: typeOf[models.Deploy](), Page: true,
+	},
+	"GET " + projectPath + "/deploys/{deployID}": {
+		Summary:     "One deploy, by its UUID",
+		Description: "With wave_status, the wave's status now, and deployed_tickets, the tickets that hold a deployed event for this deploy.",
+		Data:        typeOf[models.DeployDetail](),
+	},
+	"POST " + projectPath + "/deploys/{deployID}/finish": {
+		Summary: "Finish a deploy: succeeded, failed or rolled_back",
+		Description: "The path names the deploy by its UUID, or the wave whose deploy is running by its display id (with environment in the body when the wave has running deploys to several). " +
+			"succeeded moves a merged wave to deployed and writes a deployed event, with the deploy's UUID as deploy_id and its environment, version and commit_sha, on each merged ticket of the wave: a ticket of the wave that is not deleted and is done or has a merged event. A wave that is not merged stays where it is, and the tickets get their events all the same. " +
+			"failed and rolled_back leave the wave and the tickets as they are. " +
+			"The deploy, the wave, the events and the lane log entry (kind status; metadata.event deploy_succeeded, deploy_failed or deploy_rolled_back; the notes as its reason when the deploy did not succeed) are one transaction, and the write is a heartbeat of the lane. " +
+			"A deploy is finished once. Finishing it again with the status it already has is 200 with the record as it is and writes nothing, so a finish whose answer was lost can be sent again by the deploy's UUID. " +
+			"A succeeded deploy can still be marked rolled_back, with notes only: the lane log says so, and the wave stays deployed and the tickets keep their events. Any other finish of a finished deploy is 409 DEPLOY_FINISHED; a wave with no running deploy is 409 DEPLOY_NOT_RUNNING.",
+		Body:   typeOf[models.FinishDeployRequest](),
+		Data:   typeOf[models.DeployDetail](),
 		Errors: []int{http.StatusConflict},
 	},
 
@@ -806,6 +849,10 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "KEY_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has as many keys as it may hold."},
 	{Code: "LAST_KEY", Status: http.StatusConflict, Meaning: "The project's only key cannot be revoked."},
 	{Code: "RUN_ENDED", Status: http.StatusConflict, Meaning: "The agent run has already ended. A run ends once."},
+	{Code: "WAVE_NOT_MERGED", Status: http.StatusConflict, Meaning: "A deploy is started on a wave that is merged or deployed, and this wave is neither."},
+	{Code: "DEPLOY_RUNNING", Status: http.StatusConflict, Meaning: "The wave already has a running deploy to this environment. The message names it; finish it first."},
+	{Code: "DEPLOY_NOT_RUNNING", Status: http.StatusConflict, Meaning: "The wave named in place of a deploy has no running deploy to finish."},
+	{Code: "DEPLOY_FINISHED", Status: http.StatusConflict, Meaning: "The deploy has finished with another status. A deploy is finished once; only a succeeded one can still be marked rolled_back."},
 	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
 	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
 	{Code: "DECISION_SUPERSEDED", Status: http.StatusConflict, Meaning: "The decision record has been replaced by a newer one and cannot be changed."},

@@ -75,7 +75,9 @@ type laneBriefing struct {
 	tickets  map[uuid.UUID][]models.WaveTicketRef // by wave
 	latest   map[uuid.UUID]models.TicketEvent     // a ticket's latest event that moves it
 	deployed map[uuid.UUID]models.TicketEvent     // a ticket's latest deployed event
-	runs     map[uuid.UUID][]repository.LaneRun
+	// lastDeploy is the deploy record each wave started last.
+	lastDeploy map[uuid.UUID]models.Deploy
+	runs       map[uuid.UUID][]repository.LaneRun
 	// marks names the lane and wave of each ticket that is in a wave of an
 	// active lane: its open wave, failing that the last closed one.
 	marks map[uuid.UUID]string
@@ -97,9 +99,10 @@ func (lb *laneBriefing) mark(ticketID uuid.UUID) string {
 }
 
 // loadLanes reads the active lanes with everything the briefing says about
-// them. It makes six queries however many lanes are active: lanes, their
-// waves, the waves' tickets, those tickets' latest events and latest deployed
-// events, and the running runs. A project with no active lane costs one.
+// them. It makes seven queries however many lanes are active: lanes, their
+// waves, the waves' tickets, the waves' last deploys, those tickets' latest
+// events and latest deployed events, and the running runs. A project with no
+// active lane costs one.
 func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, agent string) (*laneBriefing, error) {
 	lb := &laneBriefing{base: "/api/v1/projects/" + project.Slug, agent: agent, recent: s.heartbeatRecent(project),
 		marks: map[uuid.UUID]string{}, inOpenWave: map[uuid.UUID]int{}}
@@ -129,6 +132,9 @@ func (s *IgniteService) loadLanes(ctx context.Context, project *models.Project, 
 	}
 	if lb.tickets, err = s.waveRepo.ListTicketRefs(ctx, waveIDs); err != nil {
 		return nil, fmt.Errorf("list wave tickets: %w", err)
+	}
+	if lb.lastDeploy, err = s.lastDeploys(ctx, waveIDs); err != nil {
+		return nil, fmt.Errorf("last deploys: %w", err)
 	}
 	var ticketIDs []uuid.UUID
 	// Closed waves first, so that the open wave a ticket is in now wins.
@@ -408,6 +414,9 @@ func (lb *laneBriefing) writeLane(b *strings.Builder, l *models.Lane, open []mod
 			}
 		}
 		fmt.Fprintf(b, "Waves: %s\n", strings.Join(parts, "; "))
+		if line := lb.deployLine(waves, now); line != "" {
+			b.WriteString(line + "\n")
+		}
 		if len(current) == 0 {
 			b.WriteString("Every wave is closed or cancelled: plan another wave or close the lane.\n")
 		}

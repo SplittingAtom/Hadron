@@ -31,6 +31,7 @@ type RouterConfig struct {
 	DecisionHandler   *handlers.DecisionHandler
 	LaneHandler       *handlers.LaneHandler
 	WaveHandler       *handlers.WaveHandler
+	DeployHandler     *handlers.DeployHandler
 	OnboardingHandler *handlers.OnboardingHandler
 	AgentAPIHandler   *handlers.AgentAPIHandler
 	SuggestionHandler *handlers.SuggestionHandler
@@ -186,11 +187,20 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/{laneID}/log", cfg.LaneHandler.GetLog)
 				r.Post("/{laneID}/log", cfg.LaneHandler.AppendLog)
 				r.Post("/{laneID}/waves", cfg.WaveHandler.Create)
+				r.Get("/{laneID}/deploys", cfg.DeployHandler.ListByLane)
 			})
 			r.Route("/waves", func(r chi.Router) {
 				r.Patch("/{waveID}", cfg.WaveHandler.Update)
 				r.Post("/{waveID}/transition", cfg.WaveHandler.Transition)
 				r.Put("/{waveID}/tickets", cfg.WaveHandler.SetTickets)
+				r.Post("/{waveID}/deploys", cfg.DeployHandler.Start)
+				r.Get("/{waveID}/deploys", cfg.DeployHandler.ListByWave)
+			})
+			// Deploy records. A deploy is named by its UUID; a finish may name
+			// the wave whose deploy is running.
+			r.Route("/deploys", func(r chi.Router) {
+				r.Get("/{deployID}", cfg.DeployHandler.Get)
+				r.Post("/{deployID}/finish", cfg.DeployHandler.Finish)
 			})
 
 			// Analytics

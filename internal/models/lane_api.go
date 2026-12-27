@@ -123,10 +123,12 @@ type WaveDetail struct {
 	Tickets []WaveTicketRef `json:"tickets"`
 }
 
-// LaneDetail is a lane with its waves in order, each with its tickets.
+// LaneDetail is a lane with its waves in order, each with its tickets, and
+// its deploy history: every deploy of its waves, newest first.
 type LaneDetail struct {
 	Lane
-	Waves []WaveDetail `json:"waves"`
+	Waves   []WaveDetail `json:"waves"`
+	Deploys []Deploy     `json:"deploys"`
 }
 
 // LaneRef names a lane in a ticket filter: by ID, or by the project code and

@@ -77,6 +77,8 @@ func Run(args []string) error {
 		return cmdWave(client, base, args[1:], os.Stdout)
 	case "run":
 		return cmdRun(client, base, args[1:], os.Stdout)
+	case "deploy":
+		return cmdDeploy(client, base, args[1:], os.Stdout)
 	case "event":
 		return cmdEvent(client, base, args[1:], os.Stdout)
 	case "hb":
@@ -143,6 +145,12 @@ Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its U
   wave rename <wave> "name"
   wave start|merged|close|cancel <wave> [--reason=R]
                                     planned -> active -> merged -> closed; cancel from planned or active
+  deploy start <wave> --env=E [--version=V] [--commit=SHA] [--notes=N]
+                                    Record that a merged wave is being deployed; prints the deploy's id
+  deploy finish <deploy|wave> <succeeded|failed|rolled_back> [--browser-passed=N] [--browser-failed=N]
+            [--notes=N] [--env=E]   succeeded moves a merged wave to deployed and writes its tickets' deployed events
+  deploy ls <lane|wave> [--status=S]
+  deploy show <deploy>
   run start [<ticket>] [--lane=L] [--wave=W] [--role=R] [--model=M] [--label=L] [--branch=B]
             [--worktree=P] [--resumed-from=RUN] [--parent=RUN] [--measured]
                                     Record the launch of a sub-agent; prints the run's id

@@ -23,6 +23,13 @@ type LaneService struct {
 	log       *repository.LaneLogRepo
 	tickets   *repository.TicketRepo
 	decisions *repository.DecisionRepo
+	deploys   *repository.DeployRepo
+}
+
+// WithDeploys gives a lane's detail its deploy history.
+func (s *LaneService) WithDeploys(deploys *repository.DeployRepo) *LaneService {
+	s.deploys = deploys
+	return s
 }
 
 func NewLaneService(lanes *repository.LaneRepo, waves *repository.WaveRepo, log *repository.LaneLogRepo, tickets *repository.TicketRepo, decisions *repository.DecisionRepo) *LaneService {
@@ -158,7 +165,7 @@ func (s *LaneService) ListLanes(ctx context.Context, projectID uuid.UUID, status
 }
 
 // LaneDetail returns a lane with its waves in order, each with its tickets in
-// rank order.
+// rank order, and the deploys of its waves, newest first.
 func (s *LaneService) LaneDetail(ctx context.Context, lane *models.Lane) (*models.LaneDetail, error) {
 	waves, err := s.waves.ListByLane(ctx, lane.ID)
 	if err != nil {
@@ -172,9 +179,14 @@ func (s *LaneService) LaneDetail(ctx context.Context, lane *models.Lane) (*model
 	if err != nil {
 		return nil, err
 	}
-	detail := &models.LaneDetail{Lane: *lane, Waves: make([]models.WaveDetail, len(waves))}
+	detail := &models.LaneDetail{Lane: *lane, Waves: make([]models.WaveDetail, len(waves)), Deploys: []models.Deploy{}}
 	for i, w := range waves {
 		detail.Waves[i] = models.WaveDetail{Wave: w, Tickets: tickets[w.ID]}
+	}
+	if s.deploys != nil {
+		if detail.Deploys, err = s.deploys.ListByLane(ctx, lane.ID); err != nil {
+			return nil, err
+		}
 	}
 	return detail, nil
 }

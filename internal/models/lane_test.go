@@ -2,6 +2,7 @@ package models
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -155,7 +156,11 @@ func TestTicketEventDedupeKey(t *testing.T) {
 		{"merge_dropped after the second queueing", EventTypeMergeDropped, map[string]any{"reason": "flaky"}, 2, "queue:2"},
 		{"the round is for the merge queue only", EventTypeMerged, map[string]any{"pr_number": 41}, 3, "pr:41"},
 		{"flaky_test", EventTypeFlakyTest, map[string]any{"test": "TestX"}, 0, ""},
-		{"deployed", EventTypeDeployed, map[string]any{"deploy_id": "d"}, 0, ""},
+		{"deployed", EventTypeDeployed, map[string]any{"deploy_id": " d-17 ", "environment": "production"}, 0, "deploy:d-17"},
+		{"deployed without a deploy", EventTypeDeployed, map[string]any{"deploy_id": "  "}, 0, ""},
+		{"deployed with a deploy that is not text", EventTypeDeployed, map[string]any{"deploy_id": 17}, 0, ""},
+		{"deployed with an id too long for the column", EventTypeDeployed, map[string]any{"deploy_id": strings.Repeat("d", 200)}, 0,
+			"deploy:sha256:20cf3bf2a752e844ce2db98a159617ccad0583a054d7e5dd771557b3295e3751"},
 	} {
 		if got := (TicketEvent{Type: tc.typ, Data: tc.data, QueueRound: tc.round}).DedupeKey(); got != tc.want {
 			t.Errorf("%s: key = %q, want %q", tc.name, got, tc.want)

@@ -26,6 +26,7 @@ type IgniteService struct {
 	runRepo      *repository.AgentRunRepo
 	eventRepo    *repository.TicketEventRepo
 	decisionRepo *repository.DecisionRepo
+	deployRepo   *repository.DeployRepo
 }
 
 func NewIgniteService(ticketRepo *repository.TicketRepo, analyticsRepo *repository.AnalyticsRepo, memoryRepo *repository.MemoryRepo) *IgniteService {
