@@ -273,15 +273,23 @@ type seeded struct {
 // seed creates a project that uses every table a project owns: sub-project,
 // spec, tickets with a parent, dependencies, links, criteria, cost, evidence
 // and log entries, memories, a second API key and a suggestion. code may be
-// empty to create a project without display ids.
+// empty for a project without display ids, as one created before a code was
+// required: the API no longer creates such a project, so the code it was
+// created with is removed in the database before it has any tickets.
 func seed(t *testing.T, in *instance, slug, code string) seeded {
 	t.Helper()
 	body := map[string]any{"name": "Seeded " + slug, "slug": slug, "description": "Ünïcode — and \"quotes\"",
 		"repository": "https://example.com/org/repo"}
-	if code != "" {
-		body["code"] = code
+	body["code"] = code
+	if code == "" {
+		body["code"] = "TEMP"
 	}
 	project := in.must("POST", "/api/v1/projects", "", body)
+	if code == "" {
+		if _, err := in.pool.Exec(context.Background(), `UPDATE projects SET code = NULL WHERE slug = $1`, slug); err != nil {
+			t.Fatalf("remove the seeded project's code: %v", err)
+		}
+	}
 	key := project["api_key"].(string)
 	base := "/api/v1/projects/" + slug
 

@@ -161,7 +161,7 @@ func TestAuthMatrix(t *testing.T) {
 	}{
 		{"global", http.MethodPost, "/api/v1/projects", func() map[string]any {
 			s := unique("matrix")
-			return map[string]any{"name": s, "slug": s}
+			return map[string]any{"name": s, "slug": s, "code": uniqueCode()}
 		}},
 		{"global", http.MethodPost, "/api/v1/suggestions", func() map[string]any {
 			return map[string]any{"project_slug": project.Slug, "body": "a suggestion", "author": "matrix"}
@@ -174,7 +174,7 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"sub-projects", http.MethodPost, base + "/sub-projects", func() map[string]any {
 			s := unique("sub")
-			return map[string]any{"name": s, "slug": s}
+			return map[string]any{"name": s, "slug": s, "code": uniqueCode()}
 		}},
 		{"specs", http.MethodPost, base + "/specs", func() map[string]any {
 			return map[string]any{"title": "Matrix spec", "description": "d", "author": "matrix"}

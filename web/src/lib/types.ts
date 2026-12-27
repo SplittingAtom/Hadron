@@ -287,6 +287,7 @@ export interface Suggestion {
 export interface ProjectCreateRequest {
   name: string;
   slug: string;
+  code: string;
   description?: string;
   repository?: string;
   default_branch?: string;

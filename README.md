@@ -187,8 +187,9 @@ DATABASE_URL=postgres://... hadron project import my-project.hadron-export.json
   error leaves the target unchanged.
 - **Across versions:** the file records the source's schema version, and the import upgrades
   the data to the target's schema. Exports from v0.1.0 (migration 009) onward are supported.
-- **Projects without a code:** `hadron project import <file> --code ABC` gives the project a
-  code and numbers its tickets `ABC-1`, `ABC-2`, ... in creation order.
+- **Projects without a code** (created before a code was required):
+  `hadron project import <file> --code ABC` gives the project a code and numbers its tickets
+  `ABC-1`, `ABC-2`, ... in creation order.
 - **In a cluster:** `-` reads or writes the file on a standard stream, for example
   `kubectl exec -i deploy/hadron -- hadron project import - < my-project.hadron-export.json`.
 
@@ -210,6 +211,9 @@ Project
 ```
 
 Tickets have display IDs like `HDN-1`, `CAT-19` for easy reference across all APIs, CLI output, and web URLs.
+The prefix is the project's `code`, which is required when a project is created (in the web UI
+or with `POST /api/v1/projects`): 2 to 10 capital letters and digits, starting with a letter.
+A project created before the code was required gets one from `hadron project import --code`.
 
 ## Agent Integration
 

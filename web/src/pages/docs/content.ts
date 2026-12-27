@@ -9,14 +9,13 @@ From the home screen, click **New Project** and fill in:
 
 - **Name** — A human-readable name (e.g. "My App")
 - **Slug** — A URL-friendly identifier (e.g. "my-app")
-- **Repository** *(optional)* — Your Git repository URL
-- **Default Branch** *(optional)* — Defaults to \`main\`
+- **Code** — A short prefix for ticket IDs (e.g. "APP"): 2 to 10 capital letters and digits, starting with a letter
 
 After creation you'll receive an **API key** (starts with \`hdn_proj_\`). Save this — it's only shown once. This key authenticates agents and CLI tools against your project.
 
-## 2. Set a Project Code
+## 2. The Project Code
 
-Go to your project and set a short **code** (e.g. "APP"). This becomes the prefix for ticket display IDs like \`APP-1\`, \`APP-2\`, etc. Display IDs make it easy for agents and humans to reference tickets.
+Every project has a **code**, chosen when it is created. It is the prefix for ticket display IDs like \`APP-1\`, \`APP-2\`, etc. Display IDs make it easy for agents and humans to reference tickets.
 
 ## 3. Create Sub-Projects (Optional)
 
