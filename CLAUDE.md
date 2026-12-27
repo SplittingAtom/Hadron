@@ -23,6 +23,7 @@ git-ignored.
 | `internal/transfer` | `hadron project export` and `import`: move a project between instances |
 | `migrations/` | Numbered `NNN_name.up.sql` and `.down.sql` pairs |
 | `web/` | React UI (Vite, Tailwind, shadcn/ui); embedded with the `embedspa` build tag |
+| `web/release-notes` | One JSON file per user-visible change, shown in the UI's What's new dialog |
 | `charts/hadron` | Helm chart, the only supported deployment |
 
 ## Rules
@@ -35,6 +36,14 @@ git-ignored.
   database). New Go and web code meets 80% coverage; CI checks the lines a pull request
   changes. `cmd/hadron/main.go` is exempt, so keep it to dispatch and wiring and put logic
   in `internal/`.
+- **Release notes.** A pull request that changes what a person sees in the web UI adds a note
+  in the same pull request: one file, `web/release-notes/<YYYY-MM-DD>-<HHMM>-<slug>.json` (UTC,
+  the time you write it), with a `title` (one line, 80 characters), a `summary` (one line, 240),
+  an `area`, and optionally a `link` into the in-app docs and an `icon`. Write it for the person
+  using the UI: what they can now do or see, no endpoints, no ticket ids. The What's new dialog
+  shows it after the next deploy. `web/release-notes/README.md` has the fields and the allowed
+  values; the web build and tests fail on an invalid note. `CHANGELOG.md` is still where an API
+  client or an operator reads about a change.
 - **Migrations** are additive and reversible, with up and down files. Each new migration needs
   an entry in `dataUpgrades` (`internal/transfer/upgrade.go`) saying how an export from an
   older schema is brought past it, and a new project-owned table goes in

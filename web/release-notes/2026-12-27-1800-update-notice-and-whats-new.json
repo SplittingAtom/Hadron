@@ -1,0 +1,7 @@
+{
+  "title": "Hadron tells you when it was updated",
+  "summary": "An open page shows a notice with a Reload button when a new version is deployed. After the reload this dialog lists what changed, and the gift button in the header opens it again at any time.",
+  "area": "Hadron",
+  "link": "/docs",
+  "icon": "bell"
+}

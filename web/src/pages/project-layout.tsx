@@ -4,6 +4,7 @@ import { useDecisions } from "@/hooks/use-decisions";
 import { Badge } from "@/components/ui/badge";
 import { pill } from "@/lib/tones";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { WhatsNewButton } from "@/components/shared/whats-new";
 import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
 import {
   LayoutDashboard,
@@ -70,6 +71,7 @@ export function ProjectLayout() {
               <BookOpen className="h-4 w-4" />
               Docs
             </Link>
+            <WhatsNewButton />
             <ThemeToggle />
             {project && <ProjectSettingsDialog project={project} />}
           </div>

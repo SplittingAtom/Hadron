@@ -1,0 +1,7 @@
+{
+  "title": "Ask and answer on a ticket or a spec",
+  "summary": "A ticket's page and a spec's page list the decisions about them with their history, and a new question can be asked from either page.",
+  "area": "Decisions",
+  "link": "/docs/specs-and-tickets",
+  "icon": "question"
+}

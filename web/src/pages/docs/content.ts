@@ -573,4 +573,7 @@ A key is an \`agent\` key or an \`owner\` key. Keys made in Project Settings are
 
 ### Display IDs
 Tickets use human-friendly IDs like \`HDN-1\` based on the project code. These work in the API, CLI, MCP tools, and web UI wherever a ticket ID is needed.
+
+### Updates and What's New
+When a new version of Hadron is deployed while a page is open, a notice at the top of the page says so and offers a **Reload** button. Nothing reloads by itself, so finish what you are writing first. After the reload, a **What's new** dialog lists the changes this browser has not shown you yet. The gift button in the header opens it again at any time; it then shows the latest changes. What you have seen is remembered in this browser, not on the server.
 `;

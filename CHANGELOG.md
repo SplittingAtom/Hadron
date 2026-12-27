@@ -10,6 +10,22 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 
 ### Added
 
+- **The web UI tells an open page that Hadron was updated, and shows release notes after the
+  reload** (HDN-99). The web build gives itself an id, a digest of the files it emits, written
+  to a meta tag in `index.html` and to `build.json`, which the server hands out at
+  `GET /build.json` with `Cache-Control: no-store`. An open page asks for it when its tab becomes
+  visible or focused, every ten minutes, and when one of its scripts or stylesheets fails to
+  load; when the id differs, a notice offers a reload. It never reloads by itself. After the
+  reload a **What's new** dialog lists the release notes that browser has not seen, kept in its
+  `localStorage`; the gift button in the header reopens it. Notes are files in
+  `web/release-notes/`, checked when the UI is built. For an operator:
+  - `index.html` is now served with `Cache-Control: no-cache` and an `ETag`, files under
+    `/assets/` with `public, max-age=31536000, immutable`, and a path under `/assets/` that
+    names no file is a 404; it used to answer with `index.html`. A proxy in front of Hadron
+    must not cache `/build.json` or `index.html`.
+  - During a rolling upgrade a page may reach a pod of the other build. Any id that differs
+    from the page's own shows the notice, and a reload made before the rollout finishes can
+    land on the old build, which shows the notice again once a new pod answers.
 - **Status `cancelled`, and `closed_at` / `closed_by` on every ticket** (HDN-56). `transition`
   to `cancelled` needs a `reason`. Entering `done` or `cancelled` sets `closed_at` and
   `closed_by`; tickets already done get `closed_at` from their last update. A cancelled

@@ -1,0 +1,7 @@
+{
+  "title": "Closed tickets say how to reopen them",
+  "summary": "A done or cancelled ticket shows the command that reopens it. Reopening needs an owner API key, so it is done from the command line and not from the page.",
+  "area": "Tickets",
+  "link": "/docs/specs-and-tickets",
+  "icon": "ticket"
+}

@@ -1,0 +1,6 @@
+{
+  "title": "Ticket ids in text are links",
+  "summary": "A ticket id such as HDN-12 written in a ticket's description or in a log message is now a link to that ticket.",
+  "area": "Tickets",
+  "icon": "link"
+}
