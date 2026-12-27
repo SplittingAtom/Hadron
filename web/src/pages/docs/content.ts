@@ -92,7 +92,7 @@ toolset to the agent's role (see Specs and Tickets → MCP Toolset Profiles).
 The typical agent workflow is:
 
 1. **Ignite** — One call briefs the agent: remembered notes, its in-progress work, the ready queue
-2. **Get next ticket** — The highest-priority ready ticket (blocked tickets are skipped)
+2. **Get next ticket** — The next ready ticket: a ticket of an active wave first, then by priority, then the oldest (blocked tickets are skipped)
 3. **Search before creating** — Check for similar existing tickets to avoid duplicates
 4. **Claim it** — Moves to \`in_progress\`, increments attempt counter (fails if blocked)
 5. **Read the spec** — Get full context from the linked spec
@@ -264,7 +264,7 @@ The endpoint validates that the transition is legal (see the Valid Transitions t
 Agents interact with tickets through a standard workflow:
 
 1. \`hadron ignite\` — Session briefing: your in-progress work, ready queue, recent activity
-2. \`hadron next\` — Gets the highest-priority \`ready\` ticket (skips blocked tickets)
+2. \`hadron next\` — Gets the next \`ready\` ticket: a ticket of an active wave first, then by priority, then the oldest (skips blocked tickets)
 3. \`hadron search "query"\` — Checks for similar existing tickets before creating one
 4. \`hadron claim HDN-42\` — Claims it, status moves to \`in_progress\`
 5. \`hadron note HDN-42 "approach: ..."\` — Posts working notes
@@ -279,7 +279,8 @@ Agents interact with tickets through a standard workflow:
 \`hadron ignite\` (CLI), the \`hadron_ignite\` MCP tool, or
 \`GET /projects/{slug}/ignite\` returns a compact markdown briefing:
 remembered project notes, the agent's in-progress work, the unblocked
-ready queue by priority, blocked tickets and what blocks them, recent
+ready queue (tickets of an active wave first, then by priority, then the
+oldest), blocked tickets and what blocks them, recent
 completions with their evidence, work awaiting review, and active spec
 progress. Agents should call it first every session — one call replaces
 several list queries and keeps context usage low. Drop it into a
@@ -370,6 +371,32 @@ Create them with \`hadron link HDN-2 duplicates HDN-1\`, the
 \`hadron_link_tickets\` MCP tool, or \`POST /tickets/{id}/links\`. Links show
 up on both tickets' detail pages. When a similarity search surfaces
 overlapping work, link it instead of leaving the connection implicit.
+
+### Lanes, Waves, Runs and Stage
+
+A coordinator that runs several agents through a batch of tickets can record
+its plan and the pipeline in Hadron. All of it is optional: a project that
+uses none of it works as before.
+
+- A **lane** is a planned stretch of work with a goal, an agent cap and a
+  \`next\` line saying what its coordinator will do next (\`HDN-L1\`).
+- A **wave** is a batch of a lane's tickets, in rank order, built and merged
+  together (\`HDN-L1-W1\`). While a wave is active, \`next\` hands out its
+  tickets first, in the wave's order.
+- An **agent run** records one launch of a sub-agent: its role, model, ticket,
+  worktree and branch, and when it ends its outcome and token usage. A
+  ticket's cost includes its ended runs. A run started over the lane's agent
+  cap is recorded with a warning.
+- A **milestone event** records a pipeline step a ticket passed: pull request
+  opened, CI, review, fix round, merge queued or dropped, merged, flaky test,
+  deployed. Events show in the ticket's log and never change its status.
+- The **stage** of a ticket (\`building\`, \`in_ci\`, \`in_review\`,
+  \`in_merge_queue\`, \`merged\`, \`deployed\`, \`waiting_on_owner\`) is
+  derived from its latest event and its open decisions. Nobody sets it.
+
+These are worked through the API. The agent API reference
+(\`GET /api/v1/agent-api\`, section "Coordinating a lane") walks one lane from
+planning to closed, call by call.
 
 ### Decisions
 
@@ -522,7 +549,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron ticket HDN-1\` | View ticket details |
 | \`hadron note HDN-1 "..."\` | Post agent notes |
 | \`hadron criterion HDN-1 ac-1 pass\` | Report criterion result |
-| \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N [--estimated]\` | Add a cost report to the ticket's total; \`--estimated\` marks figures that were not measured |
+| \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N [--measured]\` | Add a cost report to the ticket's total; \`--measured\` says the figures are measured usage, otherwise the report counts as an estimate |
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
 | \`hadron reopen HDN-1 --reason="..."\` | Return a done or cancelled ticket to ready (owner key only) |
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |

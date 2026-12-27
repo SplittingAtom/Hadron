@@ -23,9 +23,13 @@ Hadron is an AI Agent Work Management system — Jira reimagined for AI coding a
 
 ### 1. Create a Project
 
+The first project of an instance is created in the web UI (**New Project**), because no API
+key exists yet. After that, a key of any project can create another:
+
 ` + "```" + `bash
 curl -X POST http://localhost:18881/api/v1/projects \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: $HADRON_API_KEY" \
   -d '{
     "name": "My Project",
     "slug": "my-project",
@@ -155,8 +159,8 @@ This project uses Hadron for work management.
 
 1. Start every session with ` + "`" + `hadron ignite` + "`" + ` — it briefs you on remembered
    project notes, your in-progress work, and the ready queue
-2. Run ` + "`" + `hadron next` + "`" + ` to get the highest-priority ready ticket (blocked
-   tickets are skipped automatically)
+2. Run ` + "`" + `hadron next` + "`" + ` to get the next ready ticket: a ticket of an active
+   wave first, then by priority, then the oldest (blocked tickets are skipped)
 3. Run ` + "`" + `hadron claim <ticket-id>` + "`" + ` to claim it
 4. Run ` + "`" + `hadron spec <spec-id>` + "`" + ` to read the full specification
 5. Work on the ticket, reporting progress with ` + "`" + `hadron note <ticket-id> "message"` + "`" + `
@@ -203,7 +207,7 @@ Once configured, an agent follows this flow:
 
 ` + "```" + `
 1. GET  /ignite                → Session briefing (notes, your work, ready queue)
-2. GET  /tickets/next          → Get highest-priority ready ticket (skips blocked)
+2. GET  /tickets/next          → Next ready ticket: active wave, then priority, then age (skips blocked)
 3. POST /tickets/{id}/claim    → Claim the ticket (status → in_progress)
 4. GET  /specs/{id}            → Read the full spec for context
 5. POST /tickets/{id}/notes    → Report progress notes
@@ -216,7 +220,46 @@ Once configured, an agent follows this flow:
 Before creating tickets: ` + "`" + `GET /tickets/search?q=...` + "`" + ` for duplicates, then
 ` + "`" + `POST /tickets` + "`" + ` with an ` + "`" + `Idempotency-Key` + "`" + ` header so retries never double-file.
 
-### 7. Monitor in the Web UI
+### 7. Coordinate a Lane (optional)
+
+One agent working one ticket needs nothing more than the workflow above. When a coordinator
+runs several sub-agents through a batch of tickets, Hadron also records the plan and the
+pipeline:
+
+- **Lane**: a planned stretch of work with a goal, an agent cap and a ` + "`" + `next` + "`" + ` line saying
+  what the coordinator will do next. Display id ` + "`" + `MYP-L1` + "`" + `.
+- **Wave**: a batch of a lane's tickets, in rank order, that is built and merged together.
+  Display id ` + "`" + `MYP-L1-W1` + "`" + `. While a wave is active its tickets are handed out first by
+  ` + "`" + `GET /tickets/next` + "`" + `.
+- **Agent run**: one record for each sub-agent the coordinator starts: its role, model,
+  ticket, worktree and branch, and when it ends its outcome and token usage. A ticket's
+  cost includes its ended runs. Starting a run over the lane's agent cap is recorded with
+  a warning, not refused.
+- **Milestone event**: a pipeline step a ticket passed: ` + "`" + `pr_opened` + "`" + `, ` + "`" + `ci` + "`" + `, ` + "`" + `review` + "`" + `,
+  ` + "`" + `fix_round` + "`" + `, ` + "`" + `merge_queued` + "`" + `, ` + "`" + `merge_dropped` + "`" + `, ` + "`" + `merged` + "`" + `, ` + "`" + `flaky_test` + "`" + `, ` + "`" + `deployed` + "`" + `.
+- **Stage**: where a ticket stands in the pipeline (` + "`" + `building` + "`" + `, ` + "`" + `in_ci` + "`" + `, ` + "`" + `in_review` + "`" + `,
+  ` + "`" + `in_merge_queue` + "`" + `, ` + "`" + `merged` + "`" + `, ` + "`" + `deployed` + "`" + `, ` + "`" + `waiting_on_owner` + "`" + `). Nobody sets it: Hadron
+  reads it off the ticket's latest event and its open decisions. It is separate from the
+  status.
+- **Decision**: a question for the owner and, once answered, the answer, kept as a record
+  on a ticket, a spec or a lane. Answer it in the **Decisions** tab or through the API.
+
+` + "```" + `bash
+BASE=$HADRON_API_URL/api/v1/projects/my-project
+curl -s -X POST -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/json" \
+  $BASE/lanes -d '{"name": "Auth hardening", "goal": "Rate limits shipped", "agent_cap": 2}'
+curl -s -X POST -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/json" \
+  $BASE/lanes/MYP-L1/waves -d '{"name": "Rate limits"}'
+curl -s -X PUT -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/json" \
+  $BASE/waves/MYP-L1-W1/tickets -d '{"tickets": ["MYP-1", "MYP-2"], "reason": "First batch"}'
+` + "```" + `
+
+The whole loop, call by call with every body (plan, start, runs, events, ` + "`" + `next` + "`" + `,
+heartbeat, decisions, merged, close, and how a fresh session resumes), is the
+"Coordinating a lane" section of the agent API reference:
+` + "`" + `curl -s $HADRON_API_URL/api/v1/agent-api` + "`" + `.
+
+### 8. Monitor in the Web UI
 
 Open **http://localhost:18881** in your browser:
 
@@ -224,9 +267,10 @@ Open **http://localhost:18881** in your browser:
 - **Specs** — View and edit specifications; each spec card shows a color-coded status strip of its tickets
 - **Board** — Kanban view of all tickets by status
 - **Activity** — Real-time feed of agent actions
+- **Decisions** — Open questions for the owner, and the decisions already made
 - **Analytics** — Velocity charts, cost tracking, agent performance, spec progress
 
-### 8. Export Data
+### 9. Export Data
 
 Export ticket data as CSV:
 
@@ -246,6 +290,12 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 | **Ticket** | An atomic unit of work. The unit of execution. |
 | **Execution Log** | Timestamped agent action log per ticket. |
 | **Project Memory** | Durable insight/convention shown at the top of every ignite briefing. |
+| **Lane** | A planned stretch of work with a goal, made of waves. Run by a coordinator. |
+| **Wave** | A batch of a lane's tickets, in rank order, built and merged together. |
+| **Agent Run** | One launch of a sub-agent: role, model, ticket, outcome and token usage. |
+| **Milestone Event** | A pipeline step a ticket passed (pull request opened, CI, review, merged, deployed). |
+| **Stage** | Where a ticket stands in the pipeline, derived from its events and open decisions. |
+| **Decision** | A question for the owner and its answer, on a ticket, spec or lane. |
 | **Dependency** | Blocking relationship — a blocked ticket cannot be started by next, claim, transition or the board. |
 | **Link** | Informational relationship: duplicates, supersedes, related. |
 | **Completion Evidence** | Required summary + optional commit SHA and verification on completion. |
@@ -279,6 +329,8 @@ draft → review → approved → in_progress → complete
 ## API Reference
 
 All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints require ` + "`" + `X-API-Key` + "`" + ` header.
+This table is an overview. The agent API reference (` + "`" + `GET /api/v1/agent-api` + "`" + `) has every
+endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every field.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -299,7 +351,7 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | GET | /projects/{slug}/specs/{id}/tickets | List spec's tickets |
 | POST | /projects/{slug}/tickets | Create ticket (idempotent with Idempotency-Key header) |
 | GET | /projects/{slug}/tickets | List tickets (filterable, text search) |
-| GET | /projects/{slug}/tickets/next | Get next ready ticket (skips blocked) |
+| GET | /projects/{slug}/tickets/next | Get next ready ticket: active wave first, then priority, then age (skips blocked) |
 | GET | /projects/{slug}/tickets/search?q= | Similarity search, ranked with scores |
 | GET | /projects/{slug}/tickets/{id} | Get ticket |
 | PATCH | /projects/{slug}/tickets/{id} | Update ticket |
@@ -317,6 +369,23 @@ All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints r
 | POST | /projects/{slug}/tickets/{id}/log | Append log entry |
 | POST | /projects/{slug}/tickets/{id}/links | Link tickets (duplicates/supersedes/related) |
 | DELETE | /projects/{slug}/tickets/{id}/links/{type}/{target} | Remove a link |
+| POST, GET | /projects/{slug}/tickets/{id}/events | Record and list milestone events; the ticket's stage follows |
+| POST, GET | /projects/{slug}/lanes | Create and list lanes |
+| GET, PATCH | /projects/{slug}/lanes/{id} | Read a lane with its waves and tickets; update it |
+| POST | /projects/{slug}/lanes/{id}/transition | Change lane status |
+| POST | /projects/{slug}/lanes/{id}/next | Say what the coordinator will do next |
+| POST | /projects/{slug}/lanes/{id}/heartbeat | Say the coordinator is alive |
+| POST, GET | /projects/{slug}/lanes/{id}/log | Append to and read the lane log |
+| POST | /projects/{slug}/lanes/{id}/waves | Add a wave to a lane |
+| PATCH | /projects/{slug}/waves/{id} | Rename a wave |
+| POST | /projects/{slug}/waves/{id}/transition | Change wave status |
+| PUT | /projects/{slug}/waves/{id}/tickets | Set a wave's tickets in rank order, with a reason |
+| POST, GET | /projects/{slug}/runs | Start an agent run; list runs |
+| PATCH | /projects/{slug}/runs/{id} | Update a run and its usage so far |
+| POST | /projects/{slug}/runs/{id}/end | End a run with its status and usage |
+| POST, GET | /projects/{slug}/decisions | Ask the owner a question; list and search decisions |
+| GET | /projects/{slug}/decisions/{id} | One decision with its history |
+| POST | /projects/{slug}/decisions/{id}/answer | Record the answer |
 | GET | /projects/{slug}/ignite | Agent session briefing |
 | POST | /projects/{slug}/memories | Store a project memory |
 | GET | /projects/{slug}/memories | List project memories |

@@ -286,7 +286,13 @@ Project
 │       ├── Cost Tracking
 │       ├── Completion Evidence (summary, commit SHA, verification)
 │       ├── Dependencies (blocks / blocked-by — enforced)
-│       └── Links (duplicates / supersedes / related)
+│       ├── Links (duplicates / supersedes / related)
+│       ├── Milestone Events (PR opened, CI, review, merged, deployed) → derived Stage
+│       └── Decisions (questions for the owner, and their answers)
+├── Lane (a planned stretch of work with a goal; optional)
+│   ├── Wave (a batch of tickets in rank order, merged together)
+│   ├── Lane Log (plan changes, next, status changes, decisions)
+│   └── Agent Runs (one per sub-agent launch: role, model, usage)
 ├── Memories (durable notes agents carry between sessions)
 └── API Key (per-project auth)
 ```
@@ -328,7 +334,7 @@ linux/darwin × amd64/arm64 into `bin/release/` with checksums.
 export HADRON_API_KEY=hdn_proj_...
 export HADRON_API_URL=http://localhost:18881
 
-# Get next ready ticket
+# Get next ready ticket (a ticket of an active wave first, then by priority, then the oldest)
 curl -H "X-API-Key: $HADRON_API_KEY" $HADRON_API_URL/api/v1/projects/myproject/tickets/next
 
 # Get ticket by display ID
@@ -375,6 +381,31 @@ creation with `POST` and `DELETE /tickets/{id}/dependencies`, or `hadron block`
 and `hadron unblock`. Tickets can also carry informational links — `duplicates`,
 `supersedes`, `related` — via `POST /tickets/{id}/links`; use them when a
 search turns up overlapping work.
+
+### Lanes, waves, runs, events, stage and decisions
+
+A coordinator that runs several sub-agents through a batch of tickets records its plan and the
+pipeline in Hadron. None of it is required: a project without lanes works as before.
+
+- **Lanes and waves.** A lane (`HDN-L1`) is a planned stretch of work with a goal, an agent
+  cap and a `next` line. Its waves (`HDN-L1-W1`) are batches of tickets in rank order. While
+  a wave is active, `GET /tickets/next` hands out its tickets first.
+- **Agent runs.** One record per sub-agent launch (`POST /runs`), ended with its outcome and
+  token usage (`POST /runs/{id}/end`). A ticket's cost includes its ended runs. Starting a
+  run over the lane's agent cap succeeds with a warning.
+- **Milestone events and stage.** `POST /tickets/{id}/events` records a pipeline step
+  (`pr_opened`, `ci`, `review`, `fix_round`, `merge_queued`, `merge_dropped`, `merged`,
+  `flaky_test`, `deployed`). Every ticket read carries a `stage` derived from them:
+  `building`, `in_ci`, `in_review`, `in_merge_queue`, `merged`, `deployed`, or
+  `waiting_on_owner` while a decision about the ticket is open. Nobody sets the stage.
+- **Decisions.** `POST /decisions` asks the owner a question about a ticket, a spec or a
+  lane; `POST /decisions/{id}/answer`, or the Decisions tab of the web UI, records the
+  answer. Records are superseded, never edited.
+
+The "Coordinating a lane" section of `GET /api/v1/agent-api` is the whole loop, call by call
+with every body: plan a lane and its waves, start runs, report events, set `next`, heartbeat,
+ask and answer a decision, move a wave to merged and close the lane, and resume in a fresh
+session. CI runs that walkthrough against the server.
 
 ### CLI
 
@@ -431,7 +462,8 @@ profile, so misconfigured agents fail loudly rather than silently.
 
 ## API Overview
 
-All endpoints are under `/api/v1` and require an `X-API-Key` header (except project creation).
+All endpoints are under `/api/v1`. Writes need an `X-API-Key` header; reads do not unless
+`REQUIRE_API_KEY=true` (see [Access Control](#access-control)).
 
 The server describes its own API in two documents, both served without a key:
 
@@ -446,7 +478,12 @@ The server describes its own API in two documents, both served without a key:
 | Projects | CRUD, key rotation |
 | Sub-Projects | CRUD under project |
 | Specs | CRUD, status transitions, list tickets |
-| Tickets | CRUD, transitions, next, search, claim, complete, cost, notes, criteria, log, links |
+| Tickets | CRUD, transitions, next, search, count, summary, claim, complete, cost, notes, criteria, log, links, dependencies, reopen, bulk transition/label/link/close |
+| Milestone events | Record and list a ticket's pipeline events; every ticket read carries the derived `stage` |
+| Lanes | Create, list, read with waves and tickets, update, transitions, `next`, heartbeat, lane log |
+| Waves | Add to a lane, rename, transitions, set tickets in rank order |
+| Agent runs | Start, update usage, end, list by status, lane, wave or ticket |
+| Decisions | Ask, answer, supersede, list and search, read with history |
 | Ignite | Agent session briefing |
 | Memories | Store, list, delete durable project notes |
 | Analytics | Overview, velocity, costs, agents, CSV export |

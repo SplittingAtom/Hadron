@@ -21,6 +21,17 @@ const agentAPIMarkdown = `# Hadron Agent REST API — Compact Reference
 Work Hadron tickets with plain HTTP. Same capabilities as the MCP server,
 zero tool-schema overhead: fetch this document only when you need it.
 
+## Contents
+
+- Setup, Conventions
+- The work loop: ignite, next, claim, log, complete, cost
+- Filing new work: search, create, link, remember
+- Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions, in the order of the calls
+- Endpoint reference: every endpoint of the work loop and of lanes, with its body
+- Everything else: projects, keys, sub-projects, specs, analytics
+- By topic: Decisions, Dependencies, Creating a ticket, Listing tickets, Ticket references, Bulk operations, Milestone events and Stage, Errors and strict inputs, Status flow
+- Rules
+
 ## Setup
 
 ` + "```" + `bash
@@ -35,10 +46,10 @@ Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` +
 
 ## Conventions
 
-- Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `.
+- Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `. Two do not: ` + "`" + `GET /tickets/search` + "`" + ` answers ` + "`" + `{"data": {"query": "...", "results": [...]}}` + "`" + `, and ` + "`" + `GET /specs/{uuid}/tickets` + "`" + ` a plain array in ` + "`" + `data` + "`" + `.
 - Errors: non-2xx with ` + "`" + `{"error": {"code": "...", "message": "..."}}` + "`" + ` — the message states what to fix (e.g. names the blockers preventing a claim).
 - Auth: send the key as ` + "`" + `X-API-Key` + "`" + ` and nothing else. Every write (POST, PATCH, DELETE) without a valid key is 401. A credential in any other header, such as ` + "`" + `Authorization: Bearer` + "`" + `, is 401 too. Reads work without a key.
-- Ticket IDs: display IDs (` + "`" + `CAT-7` + "`" + `) and UUIDs are interchangeable in every path below.
+- Ids: a ticket's display id (` + "`" + `CAT-7` + "`" + `), a lane's (` + "`" + `CAT-L1` + "`" + `) and a wave's (` + "`" + `CAT-L1-W1` + "`" + `) work wherever the UUID does, in paths and in bodies. ` + "`" + `{id}` + "`" + ` in a path below takes either (for a decision, its key or its UUID); ` + "`" + `{uuid}` + "`" + ` takes a UUID only.
 - Schemas: ` + "`" + `GET /api/v1/openapi.json` + "`" + ` is the OpenAPI 3.0 description of every endpoint, generated from the server's own router and structs: the exact request and response fields, the enum values, the status codes and who may call what. This reference is checked against it.
 - Ticket JSON is large. Trim with jq to keep your context lean:
   ` + "`" + `| jq '.data | {display_id, title, status, priority, description, acceptance_criteria, spec_id}'` + "`" + `
@@ -47,11 +58,13 @@ Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` +
 
 ` + "```" + `bash
 # 1. Orient — start EVERY session here. Markdown briefing: project memories,
-#    your in-progress work, ready queue, blocked work, recent completions.
+#    active lanes, your in-progress work, ready queue, blocked work, recent
+#    completions.
 curl -s -H "$AUTH" "$BASE/ignite?agent=my-agent" | jq -r .data.content
 
-# 2. Next ready ticket, highest priority first. Blocked tickets are skipped.
-#    404 = queue empty. Optional filters: ?type=bug&priority=high
+# 2. Next ready ticket: a ticket of an active wave first, then by priority,
+#    then the oldest. Blocked tickets are skipped. 404 = queue empty.
+#    Optional filters: ?type=bug&priority=high
 curl -s -H "$AUTH" "$BASE/tickets/next" \
   | jq '.data | {display_id, title, priority, description, acceptance_criteria, spec_id}'
 
@@ -94,7 +107,7 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 # ALWAYS search first — score >= 0.5 usually means the work already exists;
 # update or link the existing ticket instead of duplicating.
 curl -s -H "$AUTH" "$BASE/tickets/search?q=login+redirect+loop&limit=5" \
-  | jq '.data.items[] | {display_id, title, status, score}'
+  | jq '.data.results[] | {display_id, title, status, score}'
 
 # Create with an Idempotency-Key (stable slug for this logical ticket) so
 # retries return the original (200) instead of duplicating (201 on create).
@@ -113,25 +126,256 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/memories" -d '{"body": "Migrations run via docker compose exec api hadron migrate up"}'
 ` + "```" + `
 
+## Coordinating a lane
+
+A lane is a planned stretch of work with a goal. It is made of waves, and a wave is a batch of tickets in rank order that are built, reviewed and merged together. The coordinator is the agent that plans the lane, starts a sub-agent for each ticket and records what happens: an agent run for each sub-agent, a milestone event for each pipeline step a ticket passes, the lane's ` + "`" + `next` + "`" + `, and a decision for each question only the owner can answer. Hadron records these and starts nothing itself. A project without lanes needs none of this: the work loop above is the whole of it.
+
+A lane's display id is ` + "`" + `CAT-L1` + "`" + ` and a wave's is ` + "`" + `CAT-L1-W1` + "`" + `. Both work wherever the UUID does.
+
+The calls below are one lane from planning to closed, in the order a coordinator makes them. Wave 1 holds CAT-7 and CAT-8, and CAT-7 is followed from planned to merged; CAT-8 takes the same calls. Every field of every body is in the endpoint reference.
+
+### 1. Plan the lane and its waves
+
+` + "```" + `bash
+# A lane starts planned. agent_cap is how many runs it should have going at once.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes" -d '{"name": "Auth hardening", "goal": "Rate limits and session expiry shipped",
+       "agent_cap": 2, "coordinator": "coord-1"}'
+
+# Add the waves, one call each. A wave starts planned and empty, at the end of the lane.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/waves" -d '{"name": "Rate limits"}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/waves" -d '{"name": "Session expiry"}'
+
+# Set each wave's tickets: the whole wave, in rank order. reason is required.
+curl -s -X PUT -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W1/tickets" \
+  -d '{"tickets": ["CAT-7", "CAT-8"], "reason": "Both change the limiter and neither waits on the other", "agent_id": "coord-1"}'
+curl -s -X PUT -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W2/tickets" \
+  -d '{"tickets": ["CAT-9"], "reason": "Needs the limiter from wave 1", "agent_id": "coord-1"}'
+` + "```" + `
+
+The lane's answer carries ` + "`" + `display_id` + "`" + ` (` + "`" + `CAT-L1` + "`" + `), and each wave's its own (` + "`" + `CAT-L1-W1` + "`" + `, ` + "`" + `CAT-L1-W2` + "`" + `). To change the plan later, send the wave's new list with the reason: a ticket in another open wave moves, and the lane log gets a ` + "`" + `plan_change` + "`" + ` entry with what was added, removed and moved. A ticket filed mid-lane goes straight into a wave with ` + "`" + `wave` + "`" + ` on ` + "`" + `POST /tickets` + "`" + `.
+
+### 2. Start the lane, then its first wave
+
+` + "```" + `bash
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/transition" -d '{"status": "active", "agent_id": "coord-1"}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W1/transition" -d '{"status": "active", "agent_id": "coord-1"}'
+` + "```" + `
+
+While the wave is active, ` + "`" + `GET /tickets/next` + "`" + ` hands out CAT-7, then CAT-8, ahead of every other ready ticket of the project.
+
+### 3. Start a run for each sub-agent
+
+` + "```" + `bash
+# The sub-agent claims its ticket as in the work loop; you record its launch.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/claim" -d '{"agent_id": "impl-1", "agent_provider": "claude-code"}'
+RUN=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/runs" -d '{"role": "implementer", "model": "claude-sonnet-4-5", "label": "impl-1",
+       "ticket": "CAT-7", "wave": "CAT-L1-W1", "worktree": "../wt/cat-7", "branch": "cat-7-rate-limit",
+       "estimated": false}' | jq -r .data.id)
+
+# The second ticket of the wave, in parallel.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-8/claim" -d '{"agent_id": "impl-2", "agent_provider": "claude-code"}'
+RUN2=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/runs" -d '{"role": "implementer", "label": "impl-2", "ticket": "CAT-8", "wave": "CAT-L1-W1"}' | jq -r .data.id)
+` + "```" + `
+
+- Keep the run's ` + "`" + `id` + "`" + `: ending the run and reporting its usage need it.
+- **Name the wave.** A run belongs to a lane only through ` + "`" + `wave` + "`" + ` or ` + "`" + `lane` + "`" + `. ` + "`" + `ticket` + "`" + ` alone does not place it, even when the ticket is in a wave, and a run outside the lane is not counted against the agent cap or listed by ` + "`" + `GET /runs?lane=` + "`" + `.
+- ` + "`" + `"estimated": false` + "`" + ` promises measured figures. Left out, as for impl-2, the run's figures count as an estimate.
+
+### 4. Report each milestone, and read the stage
+
+` + "```" + `bash
+# impl-1 opened its pull request.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/events" \
+  -d '{"type": "pr_opened", "data": {"pr_number": 41, "pr_url": "https://github.com/example/app/pull/41", "branch": "cat-7-rate-limit"}, "run_id": "'"$RUN"'"}'
+
+# CI passed on the first attempt.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/events" -d '{"type": "ci", "data": {"result": "pass", "minutes": 7, "attempt": 1}}'
+
+# Where the ticket stands. Nobody sets the stage: it follows the events.
+curl -s -H "$AUTH" "$BASE/tickets/CAT-7" | jq -r .data.stage    # in_review
+
+# A reviewer is a run too. With two implementers going this is the third run of a lane capped at 2.
+REVIEW=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/runs" -d '{"role": "reviewer", "model": "claude-opus-4-5", "label": "review-1", "ticket": "CAT-7", "wave": "CAT-L1-W1"}' | jq -r .data.id)
+` + "```" + `
+
+A run started at or over the agent cap is recorded all the same: 201, with a ` + "`" + `warning` + "`" + ` beside the run's fields, and a ` + "`" + `cap_exceeded` + "`" + ` entry in the lane log. Nothing is refused, so read the warning:
+
+` + "```" + `json
+{"data": {"id": "<uuid>", "role": "reviewer", "status": "running",
+  "warning": "lane CAT-L1 already had 2 running of its agent cap of 2; this run makes 3"}}
+` + "```" + `
+
+` + "```" + `bash
+# The review, with the reviewer's run in data, then the end of that run with its usage.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/events" \
+  -d '{"type": "review", "data": {"verdict": "approved", "run_id": "'"$REVIEW"'", "fix_now": 0, "follow_up": 1, "dropped": 2}}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/runs/$REVIEW/end" -d '{"status": "succeeded", "outcome": "Approved; one follow-up filed", "tokens_in": 90000, "tokens_out": 4000, "dollars": 0.35}'
+
+# Queued, then merged.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/events" -d '{"type": "merge_queued", "data": {"pr_number": 41}}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/events" -d '{"type": "merged", "data": {"pr_number": 41, "commit_sha": "abc1234"}}'
+` + "```" + `
+
+The stage after each of these is in_ci, in_review, in_review, in_merge_queue and merged. The other types (` + "`" + `fix_round` + "`" + `, ` + "`" + `merge_dropped` + "`" + `, ` + "`" + `flaky_test` + "`" + `, ` + "`" + `deployed` + "`" + `) and each type's ` + "`" + `data` + "`" + ` are under "Milestone events". An event never changes the ticket's status.
+
+### 5. End the run with its usage, and close the ticket
+
+` + "```" + `bash
+# While a run is going, PATCH its totals so far. They replace what the run held.
+curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/runs/$RUN" -d '{"tokens_in": 120000, "tokens_out": 8000, "dollars": 0.61}'
+
+# When the sub-agent stops, end its run with the final figures.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/runs/$RUN/end" \
+  -d '{"status": "succeeded", "outcome": "Pull request 41 merged", "tokens_in": 310000, "tokens_out": 21000, "dollars": 1.42, "estimated": false}'
+
+# The pull request is merged: close the ticket with its evidence.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/bulk/close" \
+  -d '{"tickets": ["CAT-7"], "summary": "Login is limited to five attempts a minute per account",
+       "pr_url": "https://github.com/example/app/pull/41", "commit_sha": "abc1234", "agent_id": "coord-1"}'
+` + "```" + `
+
+Ending a run recomputes its ticket's cost: ` + "`" + `cost.runs` + "`" + ` on the ticket is the sum of its ended runs. Do not also send the same figures to ` + "`" + `POST /tickets/{id}/cost` + "`" + `: the ticket's total is the runs plus the cost reports, and they would count twice. A run ends once (409 ` + "`" + `RUN_ENDED` + "`" + ` after that); correct its figures later with PATCH.
+
+### 6. Say what comes next, and stay alive
+
+` + "```" + `bash
+# Set next whenever your plan for the lane changes. It is what a fresh session reads first.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/next" -d '{"next": "Wait for CI on pull request 42 (CAT-8), then queue it", "agent_id": "coord-1"}'
+
+# Every write above counted as a heartbeat. While you only wait, send one. It takes no body.
+curl -s -X POST -H "$AUTH" "$BASE/lanes/CAT-L1/heartbeat"
+
+# Anything else worth keeping goes in the lane log.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/log" -d '{"message": "CI queue is slow today: 20 minutes a run", "wave": "CAT-L1-W1", "agent_id": "coord-1"}'
+` + "```" + `
+
+### 7. Ask the owner, and record the answer
+
+` + "```" + `bash
+# A question you must not settle yourself. Its target is one ticket, spec or lane.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions" -d '{"key": "CR-4", "question": "Limit per account or per address?", "options": ["account", "address"], "ticket_id": "CAT-8", "agent_id": "coord-1"}'
+curl -s -H "$AUTH" "$BASE/tickets/CAT-8" | jq -r .data.stage    # waiting_on_owner
+
+# The owner answered. decided_by is who decided, never you by default.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/decisions/CR-4/answer" -d '{"chosen": "account", "decided_by": "owner", "note": "Offices share an address", "agent_id": "coord-1"}'
+
+# Tie the decision to the lane's record.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/log" -d '{"kind": "decision", "message": "Rate limit is per account", "decision_id": "CR-4", "wave": "CAT-L1-W1", "agent_id": "coord-1"}'
+` + "```" + `
+
+While the decision is open the ticket's stage is waiting_on_owner; once it is answered the stage is again the one its events give. The owner can answer in the web UI instead, and ` + "`" + `GET /decisions?status=open` + "`" + ` lists what still waits.
+
+### 8. Move the wave to merged and on
+
+` + "```" + `bash
+# Every ticket of the wave is merged: CAT-8 took the calls of steps 4 and 5 as well.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/runs/$RUN2/end" -d '{"status": "succeeded", "outcome": "Pull request 42 merged"}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W1/transition" -d '{"status": "merged", "reason": "Pull requests 41 and 42 are on main", "agent_id": "coord-1"}'
+
+# Deployed, when the project deploys its waves: an event for each ticket, then the wave.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/tickets/CAT-7/events" -d '{"type": "deployed", "data": {"deploy_id": "deploy-17"}}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W1/transition" -d '{"status": "deployed", "agent_id": "coord-1"}'
+
+# Close the wave and start the next one.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W1/transition" -d '{"status": "closed", "agent_id": "coord-1"}'
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W2/transition" -d '{"status": "active", "agent_id": "coord-1"}'
+` + "```" + `
+
+A wave that is not deployed goes from merged straight to closed. Wave 2 then takes steps 3 to 8.
+
+### 9. Close the lane
+
+` + "```" + `bash
+# Wave 2 is done, or will not run: a wave is cancelled from planned or active.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/waves/CAT-L1-W2/transition" -d '{"status": "cancelled", "reason": "Session expiry moved to the next lane", "agent_id": "coord-1"}'
+
+# Every wave is closed or cancelled, so the lane can close.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/lanes/CAT-L1/transition" -d '{"status": "closed", "reason": "Rate limits shipped", "agent_id": "coord-1"}'
+
+# The record of the lane: its waves and tickets, its log, its runs.
+curl -s -H "$AUTH" "$BASE/lanes/CAT-L1" | jq '.data | {status, waves: [.waves[] | {display_id, status, tickets: [.tickets[].display_id]}]}'
+curl -s -H "$AUTH" "$BASE/lanes/CAT-L1/log?kind=plan_change,status,decision,cap_exceeded" | jq -r '.data.items[] | "\(.kind): \(.message)"'
+curl -s -H "$AUTH" "$BASE/runs?lane=CAT-L1" | jq -r '.data.items[] | "\(.role) \(.status) \(.duration_seconds)s $\(.dollars)"'
+` + "```" + `
+
+### Resuming in a fresh session
+
+A coordinator that starts with an empty context finds the lane again from Hadron, not from its own notes:
+
+` + "```" + `bash
+curl -s -H "$AUTH" "$BASE/ignite?agent=coord-1" | jq -r .data.content
+curl -s -H "$AUTH" "$BASE/lanes?status=active" | jq -r '.data.items[] | "\(.display_id) \(.name): next: \(.next)"'
+curl -s -H "$AUTH" "$BASE/lanes/CAT-L1" | jq '.data | {next, next_updated_at, last_heartbeat_at, waves: [.waves[] | {display_id, status, tickets: [.tickets[] | {display_id, status}]}]}'
+curl -s -H "$AUTH" "$BASE/runs?status=running&lane=CAT-L1" | jq '.data.items[] | {id, role, label, ticket_id, branch, duration_seconds}'
+curl -s -H "$AUTH" "$BASE/tickets?wave=CAT-L1-W1" | jq -r '.data.items[] | "\(.display_id) \(.status) \(.stage)"'
+curl -s -H "$AUTH" "$BASE/decisions?status=open" | jq -r '.data.items[] | "\(.key): \(.question)"'
+` + "```" + `
+
+Read ` + "`" + `next` + "`" + ` first: it is what the last session meant to do. A run still listed as running whose sub-agent is gone is ended as ` + "`" + `abandoned` + "`" + `, and the run that replaces it names it in ` + "`" + `resumed_from` + "`" + `.
+
+### What Hadron checks, and what it leaves to you
+
+- **Lane statuses.** planned -> active -> at_gate -> closed. An active lane may close without stopping at a gate, a lane at its gate may go back to active, and any lane that is not closed can be abandoned. closed and abandoned are final. Closing or abandoning is refused (400, naming the waves) while a wave is neither closed nor cancelled.
+- **Wave statuses.** planned -> active -> merged -> deployed -> closed. merged may go straight to closed, and a planned or active wave can be cancelled. closed and cancelled are final, and such a wave's tickets can no longer be changed. A move outside these is 400 and names the statuses allowed.
+- **A ticket is in one open wave at a time.** Putting it in another moves it. It stays listed in a wave that closed.
+- **Not checked.** Hadron does not start, merge or deploy anything, and it does not hold a lane to its own record: a wave can be started in a lane that is not active, moved to merged while its tickets are not, and closed with runs still running. Move a wave when you have seen the work done, and end your runs.
+- **The agent cap warns and never refuses.** Any key can change it with ` + "`" + `PATCH /lanes/{id}` + "`" + `.
+- **Heartbeat.** ` + "`" + `last_heartbeat_at` + "`" + ` on the lane is the last write that touched it: a change to the lane or one of its waves, a log entry, ` + "`" + `next` + "`" + `, a run of the lane starting, changing or ending, an event on a ticket of one of its open waves, or ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + `.
+- **The lane log** is written by Hadron for ` + "`" + `plan_change` + "`" + ` (wave tickets), ` + "`" + `next` + "`" + `, ` + "`" + `status` + "`" + ` (every lane and wave transition, with its reason) and ` + "`" + `cap_exceeded` + "`" + `. You add ` + "`" + `note` + "`" + `, ` + "`" + `plan_change` + "`" + ` and ` + "`" + `decision` + "`" + ` entries with ` + "`" + `POST /lanes/{id}/log` + "`" + `.
+
 ## Endpoint reference
 
 Bodies shown are complete: every field the endpoint takes. A request without a field marked * is refused with 400. The server does not insist on the others, and a call that leaves out the one that carries its content (a log's message, a cost's figures) records nothing useful.
 
 | Endpoint | Body / params | Notes |
 |---|---|---|
-| GET /ignite?agent= | — | Briefing markdown in data.content |
+| GET /ignite?agent= | — | Briefing Markdown in data.content |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
-| GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
+| GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?stage= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
 | GET /tickets/count | Every filter of GET /tickets | {count} |
 | GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label, by_lane, by_wave} for the tickets selected |
-| GET /tickets/search | ?q=* ?limit= (max 50) | Items ranked by score 0-1 |
+| GET /tickets/search | ?q=* ?limit= (max 50) | {query, results}: the tickets in data.results (not data.items), each with a score 0-1, best first. Not paginated |
 | PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, and references (see "Ticket references" below) |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
 | POST /tickets/{id}/transition | {status*, reason, agent_id} | See status flow below. reason is required to cancel; agent_id names who made the change. 400 BLOCKED naming the blockers when the move is to in_progress and a blocker is unfinished |
-| POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display IDs or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
+| POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display ids or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
 | DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes} | Markdown; overwrites agent_notes |
 | POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused |
@@ -169,6 +413,10 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | PATCH /waves/{id} | {name} | Rename a wave |
 | POST /waves/{id}/transition | {status*, reason, agent_id} | planned -> active -> merged -> deployed -> closed, or cancelled from planned or active. 400 naming the allowed statuses otherwise |
 | PUT /waves/{id}/tickets | {tickets*, reason*, agent_id} | The whole wave in rank order, by display id or UUID. A ticket in another open wave moves here. Writes a plan_change entry with what was added, removed and moved |
+| POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
+| PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
+| POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
+| GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one |
 
 ## Everything else
 
@@ -206,10 +454,6 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
 | POST /api/v1/suggestions | {project_slug*, body*, author} | File a suggestion against a project |
 | PATCH /api/v1/suggestions | ?id= {status*} | Set a suggestion's status |
-| POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (HDN-L3, HDN-L3-W2, HDN-12) or a UUID of this project; a wave without a lane puts the run in the wave's lane. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer |
-| PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
-| POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
-| GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one |
 
 ## Decisions
 
@@ -233,7 +477,7 @@ curl -s -H "$AUTH" "$BASE/decisions?q=export"
 curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, history: [.history[].chosen]}'
 ` + "```" + `
 
-- **Target.** Exactly one of ` + "`" + `ticket_id` + "`" + ` (display ID or UUID), ` + "`" + `spec_id` + "`" + ` (UUID) and ` + "`" + `lane_id` + "`" + ` (display ID or UUID). None or more than one: 400. A deleted ticket or spec: 409 ` + "`" + `DELETED` + "`" + `.
+- **Target.** Exactly one of ` + "`" + `ticket_id` + "`" + ` (display id or UUID), ` + "`" + `spec_id` + "`" + ` (UUID) and ` + "`" + `lane_id` + "`" + ` (display id or UUID). None or more than one: 400. A deleted ticket or spec: 409 ` + "`" + `DELETED` + "`" + `.
 - **Key.** Letters, digits, dots, hyphens and underscores, up to 64 characters. One current decision per key in a project, whatever its case: a taken key is 409 ` + "`" + `DUPLICATE_DECISION_KEY` + "`" + `. ` + "`" + `{id}` + "`" + ` in a path is the key or the UUID; a key names the current record.
 - **Who.** Any key may ask and answer, and so may the web UI. ` + "`" + `asked_by` + "`" + ` is who created the record and ` + "`" + `recorded_by` + "`" + ` who entered the answer: ` + "`" + `agent_id` + "`" + ` when sent, otherwise the key's agent label or name, and ` + "`" + `web_ui` + "`" + ` for the web UI. ` + "`" + `decided_by` + "`" + ` is who made the decision and is always required with an answer; it is never guessed.
 - **Asking with the answer.** ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `chosen` + "`" + ` and ` + "`" + `decided_by` + "`" + ` records a decision that is already made. ` + "`" + `note` + "`" + `, ` + "`" + `decided_by` + "`" + ` and ` + "`" + `decided_at` + "`" + ` without ` + "`" + `chosen` + "`" + ` are refused. ` + "`" + `decided_at` + "`" + ` is now when left out. ` + "`" + `chosen` + "`" + ` is free text and need not be one of ` + "`" + `options` + "`" + `.
@@ -260,7 +504,7 @@ curl -s -H "$AUTH" "$BASE/tickets/CAT-9" \
 curl -s -X DELETE -H "$AUTH" "$BASE/tickets/CAT-9/dependencies?blocked_by=CAT-7"
 ` + "```" + `
 
-- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display IDs or UUIDs; send either or both. A request is one transaction: every dependency in it is added (or removed), or none is. Both calls answer with the ticket.
+- **Request.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of display ids or UUIDs; send either or both. A request is one transaction: every dependency in it is added (or removed), or none is. Both calls answer with the ticket.
 - **On the ticket.** ` + "`" + `blocked_by` + "`" + ` and ` + "`" + `blocks` + "`" + ` are lists of UUIDs, as before. ` + "`" + `dependencies` + "`" + ` describes the same tickets: ` + "`" + `{direction: "blocked_by" | "blocks", ticket_id, display_id, title, status, blocking, deleted}` + "`" + `. ` + "`" + `blocking` + "`" + ` is true while that dependency holds the blocked ticket up. A list (` + "`" + `GET /tickets` + "`" + `) does not carry dependencies; read the ticket.
 - **What blocks.** A blocker holds a ticket up until it is ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + `. A deleted blocker does not block. The dependency stays on both tickets afterwards, with ` + "`" + `blocking: false` + "`" + `.
 - **What a blocked ticket cannot do.** It cannot be started: ` + "`" + `next` + "`" + ` skips it, and ` + "`" + `claim` + "`" + ` and a transition to ` + "`" + `in_progress` + "`" + ` answer 400 ` + "`" + `BLOCKED` + "`" + ` with a message naming the unfinished blockers and their statuses. It can still move between ` + "`" + `backlog` + "`" + `, ` + "`" + `ready` + "`" + ` and ` + "`" + `assigned` + "`" + `, and be cancelled. A ticket already in progress when it gains a blocker carries on.
@@ -398,7 +642,7 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/tickets/CAT-7/events" -d '{"type": "pr_opened", "data": {"pr_number": 41, "pr_url": "https://example.com/pulls/41", "branch": "cat-7-auth"}}'
 ` + "```" + `
 
-data holds the fields of the event's type and no others. A field marked * is required; a wrong or unknown one is 400 naming it, as in ` + "`data.pr_number: expected an integer, got a string`" + `.
+` + "`" + `data` + "`" + ` holds the fields of the event's type and no others. A field marked * is required; a wrong or unknown one is 400 naming it, as in ` + "`data.pr_number: expected an integer, got a string`" + `.
 
 | type | data | Notes |
 |---|---|---|
@@ -412,15 +656,15 @@ data holds the fields of the event's type and no others. A field marked * is req
 | flaky_test | test*, ticket | ticket is the follow-up ticket: a display id or UUID of this project |
 | deployed | deploy_id* | |
 
-- occurred_at is when it happened: now when left out, an earlier RFC 3339 time when you report late, never a time in the future (400; a clock up to a minute ahead of the server is let through).
-- source is coordinator (default) or github_sync. run_id is the agent run the event belongs to and must be a run of this project (400 otherwise).
-- The event takes lane_id and wave_id from the wave the ticket is in, and counts as a heartbeat for that lane.
-- Each event is also written to the ticket's log as an entry with event_type milestone (kind queue_drop for merge_dropped, flake for flaky_test, otherwise info), so it shows in GET /tickets/{id}/log and in the activity feed. The entry's metadata.event is the event.
+- ` + "`" + `occurred_at` + "`" + ` is when it happened: now when left out, an earlier RFC 3339 time when you report late, never a time in the future (400; a clock up to a minute ahead of the server is let through).
+- ` + "`" + `source` + "`" + ` is coordinator (default) or github_sync. ` + "`" + `run_id` + "`" + ` is the agent run the event belongs to and must be a run of this project (400 otherwise).
+- The event takes ` + "`" + `lane_id` + "`" + ` and ` + "`" + `wave_id` + "`" + ` from the open wave the ticket is in, and counts as a heartbeat for that lane. A ticket in no open wave gets an event without them.
+- Each event is also written to the ticket's log as an entry with event_type milestone (kind queue_drop for merge_dropped, flake for flaky_test, otherwise info), so it shows in ` + "`" + `GET /tickets/{id}/log` + "`" + ` and in the activity feed. The entry's ` + "`" + `metadata.event` + "`" + ` is the event.
 - Reporting an event the ticket already has stores nothing and answers 200 with the event stored first, so a coordinator and a GitHub sync can both report. The same event is: pr_opened or merged for the same pr_number; ci for the same attempt; merge_queued for the same pr_number with no merge_dropped in between (queueing again after a drop is a new event); merge_dropped with no merge_queued in between. Anything else is always stored.
 
 ### Stage
 
-A ticket's ` + "`" + `stage` + "`" + ` says where it stands in the pipeline. Nobody sets it: Hadron derives it each time the ticket is read, so a create or a PATCH that sends ` + "`" + `stage` + "`" + ` is refused as an unknown field. Report milestone events and the stage follows. It is on the ticket wherever a ticket is returned, and GET /tickets, /tickets/count and /tickets/summary filter by it (` + "`" + `stage=in_review,in_merge_queue` + "`" + `).
+A ticket's ` + "`" + `stage` + "`" + ` says where it stands in the pipeline. Nobody sets it: Hadron derives it each time the ticket is read, so a create or a PATCH that sends ` + "`" + `stage` + "`" + ` is refused as an unknown field. Report milestone events and the stage follows. It is on the ticket wherever a ticket is returned, and ` + "`" + `GET /tickets` + "`" + `, ` + "`" + `/tickets/count` + "`" + ` and ` + "`" + `/tickets/summary` + "`" + ` filter by it (` + "`" + `stage=in_review,in_merge_queue` + "`" + `).
 
 | stage | The ticket's latest milestone event is |
 |---|---|
@@ -472,8 +716,9 @@ Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{
 2. Search before creating; link or update near-duplicates instead of filing new ones.
 3. Always send Idempotency-Key when creating tickets.
 4. Completion is an auditable claim: summary required, include commit SHA and how you verified.
-5. Report cost after completing. Reports add up: send each amount once, and send "estimated": false only for measured usage; anything else counts as an estimate.
+5. Report cost after completing. Reports add up: send each amount once, and send "estimated": false only for measured usage; anything else counts as an estimate. When a coordinator records your work as an agent run, the run carries the cost: do not report it a second time.
 6. ` + "`" + `remember` + "`" + ` durable conventions and gotchas — future sessions start with them.
+7. Coordinating a lane: record as you go (runs, milestone events, ` + "`" + `next` + "`" + `), so that a session with no memory can carry on from ` + "`" + `ignite` + "`" + `. Ask the owner with a decision instead of guessing.
 `
 
 func (h *AgentAPIHandler) Get(w http.ResponseWriter, r *http.Request) {
