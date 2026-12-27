@@ -326,7 +326,10 @@ func TestAgentAPILaneWalkthroughRuns(t *testing.T) {
 	lanes, _, _ = strings.Cut(lanes, "\n## ")
 	// Minutes pass in the reference's example and not in the test.
 	minutes := regexp.MustCompile(`\d+ min`)
-	plain := func(s string) string { return strings.TrimSpace(minutes.ReplaceAllString(s, "N min")) }
+	// A run's id is its own in every run of the walkthrough.
+	plain := func(s string) string {
+		return strings.TrimSpace(runID.ReplaceAllString(minutes.ReplaceAllString(s, "N min"), "run ID"))
+	}
 	if got := plain(asWritten(lanes)); !found || got != plain(shown) {
 		t.Errorf("after step 6 the briefing's Lanes section is:\n%s\nand the reference shows:\n%s", got, plain(shown))
 	}
