@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { GateStatusBadge, OverdueFlag, StaleFlag } from "@/components/lanes/badges";
+import { GateStatusBadge, OverdueFlag } from "@/components/lanes/badges";
 import { ProgressBar } from "@/components/lanes/progress";
 import { ago, currentGate, exact, laneProgress } from "@/lib/lanes";
 import type { AgentRun, Lane, LaneDetail } from "@/lib/types";
@@ -62,7 +62,6 @@ export function LaneFacts({
         ) : (
           <span className="text-muted-foreground">never</span>
         )}
-        <StaleFlag stale={lane.stale} />
       </Fact>
       <Fact label="Tickets done">
         {!progress ? (

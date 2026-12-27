@@ -246,7 +246,7 @@ describe("Lanes page", () => {
     const card = await screen.findByRole("article", { name: /Lanes in the web UI/ });
     expect(await within(card).findByText("4 of 3")).toBeTruthy();
     expect(within(card).getByText("over the cap")).toBeTruthy();
-    expect(within(card).getAllByText("stale").length).toBeGreaterThan(0);
+    expect(within(card).getByText("stale").getAttribute("title")).toContain("heartbeat");
     expect(within(card).getByText("1 overdue")).toBeTruthy();
     expect(within(card).getByText("2 h ago")).toBeTruthy();
   });
