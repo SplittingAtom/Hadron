@@ -19,6 +19,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Plus, Pencil, Trash2, FolderTree } from "lucide-react";
+import { isValidSubProjectSlug, slugFromName, SUB_PROJECT_SLUG_RULE } from "@/lib/sub-project-slug";
 import type { SubProject } from "@/lib/types";
 
 export function SubProjectsPage() {
@@ -37,6 +38,11 @@ export function SubProjectsPage() {
   const [description, setDescription] = useState("");
   const [path, setPath] = useState("");
 
+  // A sub-project has a name and, when it is created, a slug of the server's
+  // shape. A form that lacks either is not sent.
+  const nameGiven = name.trim() !== "";
+  const slugValid = isValidSubProjectSlug(spSlug);
+
   function resetForm() {
     setName("");
     setSpSlug("");
@@ -45,6 +51,7 @@ export function SubProjectsPage() {
   }
 
   function openEdit(sp: SubProject) {
+    updateMutation.reset();
     setName(sp.name);
     setSpSlug(sp.slug);
     setDescription(sp.description ?? "");
@@ -53,8 +60,9 @@ export function SubProjectsPage() {
   }
 
   function handleCreate() {
+    if (!nameGiven || !slugValid) return;
     createMutation.mutate(
-      { slug: slug!, data: { name, slug: spSlug, description, path } },
+      { slug: slug!, data: { name: name.trim(), slug: spSlug, description, path } },
       {
         onSuccess: () => {
           setCreateOpen(false);
@@ -65,9 +73,9 @@ export function SubProjectsPage() {
   }
 
   function handleUpdate() {
-    if (!editItem) return;
+    if (!editItem || !nameGiven) return;
     updateMutation.mutate(
-      { slug: slug!, subSlug: editItem.slug, data: { name, description, path } },
+      { slug: slug!, subSlug: editItem.slug, data: { name: name.trim(), description, path } },
       {
         onSuccess: () => {
           setEditItem(null);
@@ -90,12 +98,7 @@ export function SubProjectsPage() {
   function autoSlug(value: string) {
     setName(value);
     if (!editItem) {
-      setSpSlug(
-        value
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/(^-|-$)/g, ""),
-      );
+      setSpSlug(slugFromName(value));
     }
   }
 
@@ -106,7 +109,7 @@ export function SubProjectsPage() {
           <FolderTree className="h-5 w-5" />
           <h2 className="text-xl font-semibold">Sub-Projects</h2>
         </div>
-        <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) resetForm(); }}>
+        <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); createMutation.reset(); if (!open) resetForm(); }}>
           <DialogTrigger asChild>
             <Button size="sm">
               <Plus className="mr-2 h-4 w-4" />
@@ -127,10 +130,11 @@ export function SubProjectsPage() {
               onDescriptionChange={setDescription}
               onPathChange={setPath}
               slugEditable
+              error={createMutation.isError ? createMutation.error.message : undefined}
             />
             <Button
               onClick={handleCreate}
-              disabled={!name || !spSlug || createMutation.isPending}
+              disabled={!nameGiven || !slugValid || createMutation.isPending}
               className="w-full"
             >
               {createMutation.isPending ? "Creating..." : "Create"}
@@ -167,11 +171,23 @@ export function SubProjectsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => openEdit(sp)}>
-                    <Pencil className="h-4 w-4" />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={`Edit ${sp.name || sp.slug}`}
+                    title="Edit"
+                    onClick={() => openEdit(sp)}
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
                   </Button>
-                  <Button size="sm" variant="destructive" onClick={() => setDeleteItem(sp)}>
-                    <Trash2 className="h-4 w-4" />
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    aria-label={`Delete ${sp.name || sp.slug}`}
+                    title="Delete"
+                    onClick={() => { deleteMutation.reset(); setDeleteItem(sp); }}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </div>
               </CardContent>
@@ -196,10 +212,11 @@ export function SubProjectsPage() {
             onDescriptionChange={setDescription}
             onPathChange={setPath}
             slugEditable={false}
+            error={updateMutation.isError ? updateMutation.error.message : undefined}
           />
           <Button
             onClick={handleUpdate}
-            disabled={!name || updateMutation.isPending}
+            disabled={!nameGiven || updateMutation.isPending}
             className="w-full"
           >
             {updateMutation.isPending ? "Saving..." : "Save"}
@@ -217,6 +234,11 @@ export function SubProjectsPage() {
             Are you sure you want to delete "{deleteItem?.name}"? Tickets assigned to this
             sub-project will have their sub-project unset.
           </p>
+          {deleteMutation.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {deleteMutation.error.message}
+            </p>
+          )}
           <div className="flex justify-end gap-2 pt-4">
             <Button variant="ghost" onClick={() => setDeleteItem(null)}>
               Cancel
@@ -245,6 +267,7 @@ function SubProjectForm({
   onDescriptionChange,
   onPathChange,
   slugEditable,
+  error,
 }: {
   name: string;
   spSlug: string;
@@ -255,31 +278,58 @@ function SubProjectForm({
   onDescriptionChange: (v: string) => void;
   onPathChange: (v: string) => void;
   slugEditable: boolean;
+  // The server's refusal of the last attempt, in its own words.
+  error?: string;
 }) {
+  const slugRefused = slugEditable && spSlug !== "" && !isValidSubProjectSlug(spSlug);
   return (
     <div className="space-y-4">
       <div>
-        <label className="mb-1 block text-sm font-medium">Name</label>
-        <Input value={name} onChange={(e) => onNameChange(e.target.value)} placeholder="Backend API" />
+        <label htmlFor="sub-project-name" className="mb-1 block text-sm font-medium">Name</label>
+        <Input
+          id="sub-project-name"
+          value={name}
+          onChange={(e) => onNameChange(e.target.value)}
+          placeholder="Backend API"
+          maxLength={255}
+          required
+        />
       </div>
       <div>
-        <label className="mb-1 block text-sm font-medium">Slug</label>
+        <label htmlFor="sub-project-slug" className="mb-1 block text-sm font-medium">Slug</label>
         <Input
+          id="sub-project-slug"
+          aria-invalid={slugRefused}
+          aria-describedby="sub-project-slug-rule"
+          required
           value={spSlug}
           onChange={(e) => onSlugChange(e.target.value)}
           placeholder="backend-api"
           disabled={!slugEditable}
-          className={!slugEditable ? "opacity-60" : ""}
+          className={!slugEditable ? "font-mono opacity-60" : "font-mono"}
         />
+        <p
+          id="sub-project-slug-rule"
+          className={slugRefused ? "mt-1 text-xs text-destructive" : "mt-1 text-xs text-muted-foreground"}
+        >
+          {slugEditable
+            ? `Required. The sub-project's address in the API. ${SUB_PROJECT_SLUG_RULE}`
+            : "A sub-project keeps the slug it was created with."}
+        </p>
       </div>
       <div>
-        <label className="mb-1 block text-sm font-medium">Description (optional)</label>
-        <Input value={description} onChange={(e) => onDescriptionChange(e.target.value)} placeholder="Go API server" />
+        <label htmlFor="sub-project-description" className="mb-1 block text-sm font-medium">Description (optional)</label>
+        <Input id="sub-project-description" value={description} onChange={(e) => onDescriptionChange(e.target.value)} placeholder="Go API server" />
       </div>
       <div>
-        <label className="mb-1 block text-sm font-medium">Path (optional)</label>
-        <Input value={path} onChange={(e) => onPathChange(e.target.value)} placeholder="internal/" />
+        <label htmlFor="sub-project-path" className="mb-1 block text-sm font-medium">Path (optional)</label>
+        <Input id="sub-project-path" value={path} onChange={(e) => onPathChange(e.target.value)} placeholder="internal/" maxLength={500} />
       </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -220,6 +220,21 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - 500 responses carry a fixed message. The cause, which could include database text, is in
     the server log with the request id.
 
+- **Breaking: a sub-project needs a name and a well-formed slug** (HDN-92). `POST /sub-projects`
+  answers 400 naming the field when `name` is missing or blank, when `slug` is missing, and
+  when the slug is not lower-case letters and digits in words joined by single hyphens, 100
+  characters at most (`backend-api`). A slug the project already has is 409
+  `DUPLICATE_SUB_PROJECT_SLUG`; it was a 400. `PATCH /sub-projects/{slug}` answers 400 for an
+  empty name. Names are stored without surrounding spaces. Sub-projects that already exist are
+  not touched, whatever their slug: they still read, change and delete.
+- **A claim without `agent_id` is recorded under the key** (HDN-92): its agent label, or else
+  its name, as other writes are. It used to leave the ticket assigned to nobody, which showed
+  as a nameless agent in analytics. A client that sends `agent_id` sees no change, except that
+  spaces around it are dropped and one longer than 255 characters is a 400.
+- **Breaking: a ticket log entry needs a message or metadata** (HDN-92). `POST
+  /tickets/{id}/log` with neither (or with a blank message and empty metadata) is 400; it used
+  to store an empty entry. The CLI and the MCP tool always send a message.
+
 ### Fixed
 
 - **The agent API reference's search example read `data.items`** (HDN-17); `GET /tickets/search`
@@ -237,6 +252,10 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   out changes nothing. Before, there was no way to clear it, and choosing "No sub-project" in
   the web UI saved without changing anything.
 - A save the server refuses is now shown on the ticket's edit form (HDN-91).
+- **A sub-project could be created with no name and no slug** (HDN-92): `POST /sub-projects`
+  with `{}` answered 201. See "Changed" for the rule. The web form no longer sends a blank name
+  or a slug the server would refuse, shows the server's answer when a create, a save or a
+  delete is refused, and its edit and delete buttons now have names a screen reader can say.
 - **A cost reported as tokens only no longer reads as `$0.00`** (HDN-94). The web UI shows tokens
   beside dollars wherever it shows a cost (`$4.10 · 302k tokens`), and tokens alone when the
   dollars are zero. `GET /projects/{slug}/analytics` adds token totals (tokens in plus out) next

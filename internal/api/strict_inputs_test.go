@@ -434,20 +434,18 @@ func TestQueryRanges(t *testing.T) {
 	})
 }
 
-// A rule the database holds is answered in fixed words, never in its own.
+// A rule the database holds is answered in fixed words, never in its own. (A
+// duplicate sub-project slug has an answer of its own, 409: see
+// TestSubProjectCreateValidation.)
 func TestDatabaseTextIsNotSent(t *testing.T) {
 	ts := newTestServer(t)
 	project := ts.newProject()
 	base := "/api/v1/projects/" + project.Slug
 
-	sub := map[string]any{"name": "Twice", "slug": unique("twice")}
-	ts.do(http.MethodPost, base+"/sub-projects", project.APIKey, sub).expectStatus(t, http.StatusCreated)
-
 	cases := []struct {
 		name, path string
 		body       map[string]any
 	}{
-		{"a duplicate sub-project", base + "/sub-projects", sub},
 		{"a ticket in a sub-project that does not exist", base + "/tickets", map[string]any{
 			"title": "t", "description": "d", "sub_project_id": "00000000-0000-4000-8000-000000000000"}},
 		{"a spec in a sub-project that does not exist", base + "/specs", map[string]any{

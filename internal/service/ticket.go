@@ -591,10 +591,18 @@ func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID
 		TicketID:  ticketID,
 		Attempt:   t.Attempts + 1,
 		EventType: "started",
-		Message:   fmt.Sprintf("Agent %s (%s) claimed ticket", req.AgentID, req.AgentProvider),
+		Message:   claimMessage(req),
 	})
 
 	return s.repo.GetByID(ctx, projectID, ticketID)
+}
+
+// claimMessage is the log line of a claim. The provider is optional.
+func claimMessage(req models.ClaimTicketRequest) string {
+	if req.AgentProvider == "" {
+		return fmt.Sprintf("Agent %s claimed ticket", req.AgentID)
+	}
+	return fmt.Sprintf("Agent %s (%s) claimed ticket", req.AgentID, req.AgentProvider)
 }
 
 // Complete records what was done on a ticket in progress and moves it to
@@ -758,6 +766,9 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(req.Message) == "" && emptyMetadata(req.Metadata) {
+		return nil, ErrEmptyLogEntry
+	}
 
 	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
@@ -778,6 +789,26 @@ func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.
 	}
 
 	return entry, nil
+}
+
+// ErrEmptyLogEntry is returned for a log entry that says nothing: no message
+// and no metadata. Handlers answer it with 400.
+var ErrEmptyLogEntry = errors.New("message is required: a log entry needs at least one of message and metadata, and this one has neither")
+
+// emptyMetadata reports whether a log entry's metadata carries nothing: it
+// was left out, or is null, an empty object, an empty list or an empty string.
+func emptyMetadata(metadata any) bool {
+	switch v := metadata.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		return len(v) == 0
+	case []any:
+		return len(v) == 0
+	case string:
+		return strings.TrimSpace(v) == ""
+	}
+	return false
 }
 
 // GetLog returns a ticket's log, newest first. kinds narrows it to entries of

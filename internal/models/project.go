@@ -57,6 +57,20 @@ func ValidProjectCode(code string) bool {
 	return projectCodePattern.MatchString(code)
 }
 
+// subProjectSlugPattern is the one definition of a valid sub-project slug.
+// The web UI's form repeats it in web/src/lib/sub-project-slug.ts.
+var subProjectSlugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// SubProjectSlugRule says what a valid sub-project slug is, for error
+// messages.
+const SubProjectSlugRule = "use lower-case letters and digits, in words joined by single hyphens, 100 characters at most"
+
+// ValidSubProjectSlug reports whether slug can be a new sub-project's slug:
+// its address in /sub-projects/{slug}. Its length is checked apart from this.
+func ValidSubProjectSlug(slug string) bool {
+	return subProjectSlugPattern.MatchString(slug)
+}
+
 // CreateProjectRequest is the input for creating a project.
 type CreateProjectRequest struct {
 	Name          string           `json:"name" openapi:"required"`
@@ -78,12 +92,14 @@ type UpdateProjectRequest struct {
 }
 
 type CreateSubProjectRequest struct {
-	Name        string `json:"name"`
-	Slug        string `json:"slug"`
+	Name        string `json:"name" openapi:"required"`
+	Slug        string `json:"slug" openapi:"required"`
 	Description string `json:"description,omitempty"`
 	Path        string `json:"path,omitempty"`
 }
 
+// UpdateSubProjectRequest has no slug: a sub-project keeps the slug it was
+// created with, as a project does.
 type UpdateSubProjectRequest struct {
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`

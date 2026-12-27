@@ -9,14 +9,35 @@ import (
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
+	"github.com/splittingatom/hadron/internal/service"
 )
 
 type SubProjectHandler struct {
+	svc  *service.SubProjectService
 	repo *repository.SubProjectRepo
 }
 
-func NewSubProjectHandler(repo *repository.SubProjectRepo) *SubProjectHandler {
-	return &SubProjectHandler{repo: repo}
+func NewSubProjectHandler(svc *service.SubProjectService, repo *repository.SubProjectRepo) *SubProjectHandler {
+	return &SubProjectHandler{svc: svc, repo: repo}
+}
+
+// writeSubProjectError answers a failed sub-project create or update. A
+// refused field is 400, an unknown sub-project 404 and a slug that is taken
+// 409. Anything else is 500 with fallback as the message: the cause is logged
+// and not sent, because it may be the database's own text.
+func writeSubProjectError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	var invalid *service.SubProjectValidationError
+	var duplicate *repository.DuplicateSubProjectError
+	switch {
+	case errors.As(err, &invalid):
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "sub-project not found")
+	case errors.As(err, &duplicate):
+		writeError(w, r, http.StatusConflict, "DUPLICATE_SUB_PROJECT_SLUG", err.Error())
+	default:
+		writeInternal(w, r, err, fallback)
+	}
 }
 
 func (h *SubProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -31,15 +52,9 @@ func (h *SubProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sp := &models.SubProject{
-		Name:        req.Name,
-		Slug:        req.Slug,
-		Description: req.Description,
-		Path:        req.Path,
-	}
-
-	if err := h.repo.Create(r.Context(), project.ID, sp); err != nil {
-		writeRefusal(w, r, err)
+	sp, err := h.svc.Create(r.Context(), project.ID, req)
+	if err != nil {
+		writeSubProjectError(w, r, err, "failed to create sub-project")
 		return
 	}
 
@@ -98,13 +113,9 @@ func (h *SubProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sp, err := h.repo.Update(r.Context(), project.ID, subSlug, req)
+	sp, err := h.svc.Update(r.Context(), project.ID, subSlug, req)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "sub-project not found")
-			return
-		}
-		writeInternal(w, r, err, "failed to update sub-project")
+		writeSubProjectError(w, r, err, "failed to update sub-project")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, sp)
