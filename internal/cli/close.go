@@ -1,0 +1,151 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+const closeUsage = "usage: hadron close <ticket-id> [--pr <number|url>]"
+
+// closeTicket is the part of a ticket that `hadron close` reads.
+type closeTicket struct {
+	ID             string `json:"id"`
+	DisplayID      string `json:"display_id"`
+	Status         string `json:"status"`
+	Branch         string `json:"branch"`
+	PullRequestURL string `json:"pull_request_url"`
+}
+
+// cmdClose closes a ticket from its merged pull request: it completes the
+// ticket with the merge commit and the pull request URL as evidence, moves it
+// to done and logs the close.
+//
+// Everything that can refuse is checked before the first write, so a pull
+// request that is not merged, or a ticket that cannot be closed, changes
+// nothing. The writes that follow are separate API calls. If one fails after
+// an earlier one succeeded the ticket is left in review, and running the
+// command again finishes the close.
+func cmdClose(c *Client, base string, args []string, prs prReader, out io.Writer) error {
+	ticketRef, prRef, err := parseCloseArgs(args)
+	if err != nil {
+		return err
+	}
+
+	data, err := c.Get(base + "/tickets/" + ticketRef)
+	if err != nil {
+		return err
+	}
+	var t closeTicket
+	if err := json.Unmarshal(data, &t); err != nil {
+		return fmt.Errorf("read ticket %s: %w", ticketRef, err)
+	}
+	name := t.DisplayID
+	if name == "" {
+		name = ticketRef
+	}
+
+	switch t.Status {
+	case "in_progress", "in_review":
+	case "done":
+		return fmt.Errorf("%s is already done", name)
+	default:
+		return fmt.Errorf("%s is %s: only a ticket that is in progress or in review can be closed", name, t.Status)
+	}
+
+	// Without --pr, the pull request is the one recorded on the ticket when it
+	// was completed, or else the one opened from the ticket's branch.
+	if prRef == "" {
+		prRef = t.PullRequestURL
+	}
+	if prRef == "" {
+		prRef = t.Branch
+	}
+	if prRef == "" {
+		return fmt.Errorf("%s has no pull request or branch recorded: pass --pr <number>", name)
+	}
+
+	pr, err := prs.ReadPullRequest(prRef)
+	if err != nil {
+		return err
+	}
+	if pr.State != "MERGED" {
+		return fmt.Errorf("pull request #%d is %s, not merged: %s was not changed", pr.Number, strings.ToLower(pr.State), name)
+	}
+	if pr.MergeCommit == "" || pr.URL == "" {
+		return fmt.Errorf("pull request #%d is merged but gh gave no merge commit or URL: %s was not changed", pr.Number, name)
+	}
+
+	ticketPath := base + "/tickets/" + ticketRef
+	if t.Status == "in_progress" {
+		_, err := c.Post(ticketPath+"/complete", map[string]string{
+			"summary":      fmt.Sprintf("Merged in pull request #%d: %s", pr.Number, pr.Title),
+			"branch":       pr.Branch,
+			"pr_url":       pr.URL,
+			"commit_sha":   pr.MergeCommit,
+			"verification": fmt.Sprintf("Pull request #%d is merged (read with gh pr view).", pr.Number),
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := c.Post(ticketPath+"/transition", map[string]string{"status": "done"}); err != nil {
+		return err
+	}
+	_, err = c.Post(ticketPath+"/log", map[string]any{
+		"event_type": "completed",
+		"message":    fmt.Sprintf("Closed by hadron close: pull request #%d merged as %s (%s)", pr.Number, pr.MergeCommit, pr.URL),
+		"metadata": map[string]string{
+			"pr_number":  fmt.Sprint(pr.Number),
+			"pr_url":     pr.URL,
+			"commit_sha": pr.MergeCommit,
+			"merged_at":  pr.MergedAt,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("%s is done, but the close was not logged: %w", name, err)
+	}
+
+	fmt.Fprintf(out, "%s done (PR #%d, %s)\n", name, pr.Number, shortSHA(pr.MergeCommit))
+	return nil
+}
+
+// parseCloseArgs reads `<ticket> [--pr <n>]`. The flag is accepted as
+// `--pr <n>` and `--pr=<n>`, before or after the ticket.
+func parseCloseArgs(args []string) (ticket, pr string, err error) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--pr":
+			i++
+			if i >= len(args) || args[i] == "" {
+				return "", "", errors.New(closeUsage)
+			}
+			pr = args[i]
+		case strings.HasPrefix(arg, "--pr="):
+			pr = strings.TrimPrefix(arg, "--pr=")
+			if pr == "" {
+				return "", "", errors.New(closeUsage)
+			}
+		case strings.HasPrefix(arg, "-"):
+			return "", "", fmt.Errorf("unknown flag %s; %s", arg, closeUsage)
+		case ticket == "":
+			ticket = arg
+		default:
+			return "", "", errors.New(closeUsage)
+		}
+	}
+	if ticket == "" {
+		return "", "", errors.New(closeUsage)
+	}
+	return ticket, pr, nil
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}

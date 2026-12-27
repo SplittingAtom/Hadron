@@ -1,0 +1,528 @@
+package cli
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/splittingatom/hadron/internal/api"
+)
+
+const (
+	mergeSHA = "0123456789abcdef0123456789abcdef01234567"
+	prURL    = "https://github.com/example/repo/pull/7"
+)
+
+func mergedPR() *pullRequest {
+	return &pullRequest{
+		Number: 7, State: "MERGED", URL: prURL, Title: "Add the thing",
+		Branch: "hdn-1-thing", MergeCommit: mergeSHA, MergedAt: "2026-12-26T10:00:00Z",
+	}
+}
+
+// fakePRs stands in for gh. It records the references it was asked for.
+type fakePRs struct {
+	pr   *pullRequest
+	err  error
+	refs []string
+}
+
+func (f *fakePRs) ReadPullRequest(ref string) (*pullRequest, error) {
+	f.refs = append(f.refs, ref)
+	return f.pr, f.err
+}
+
+// instance is the real router on the test database, with one project and a
+// client holding its key.
+type instance struct {
+	t      *testing.T
+	url    string
+	client *Client
+	slug   string
+	apiKey string
+	base   string
+}
+
+var seq atomic.Int64
+
+func newInstance(t *testing.T) *instance {
+	t.Helper()
+	if testPool == nil {
+		t.Skip("HADRON_TEST_DATABASE_URL not set; skipping CLI integration test")
+	}
+	srv := httptest.NewServer(api.BuildRouter(testPool, nil))
+	t.Cleanup(srv.Close)
+
+	// The first key comes from creating a project the way the web UI does: a
+	// same-origin browser request.
+	slug := fmt.Sprintf("cli-%d-%d", os.Getpid(), seq.Add(1))
+	body, _ := json.Marshal(map[string]string{"name": "Test " + slug, "slug": slug, "code": uniqueCode()})
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/projects", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", srv.URL)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var created struct {
+		Data struct {
+			APIKey string `json:"api_key"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &created); err != nil || created.Data.APIKey == "" {
+		t.Fatalf("create project: status %d, body %s", resp.StatusCode, raw)
+	}
+
+	return &instance{
+		t: t, url: srv.URL, slug: slug, apiKey: created.Data.APIKey,
+		client: NewClientWithConfig(srv.URL, created.Data.APIKey),
+		base:   "/api/v1/projects/" + slug,
+	}
+}
+
+func uniqueCode() string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	raw := make([]byte, 9)
+	if _, err := rand.Read(raw); err != nil {
+		panic(err)
+	}
+	code := []byte("C")
+	for _, b := range raw {
+		code = append(code, alphabet[int(b)%len(alphabet)])
+	}
+	return string(code)
+}
+
+func (in *instance) post(path string, body any) json.RawMessage {
+	in.t.Helper()
+	data, err := in.client.Post(in.base+path, body)
+	if err != nil {
+		in.t.Fatalf("POST %s: %v", path, err)
+	}
+	return data
+}
+
+type ticketState struct {
+	ID                string `json:"id"`
+	DisplayID         string `json:"display_id"`
+	Status            string `json:"status"`
+	Branch            string `json:"branch"`
+	PullRequestURL    string `json:"pull_request_url"`
+	CommitSHA         string `json:"commit_sha"`
+	CompletionSummary string `json:"completion_summary"`
+	Verification      string `json:"verification"`
+	UpdatedAt         string `json:"updated_at"`
+	ClosedAt          string `json:"closed_at"`
+	ClosedBy          string `json:"closed_by"`
+}
+
+func (in *instance) ticket(id string) ticketState {
+	in.t.Helper()
+	data, err := in.client.Get(in.base + "/tickets/" + id)
+	if err != nil {
+		in.t.Fatalf("read ticket: %v", err)
+	}
+	var s ticketState
+	if err := json.Unmarshal(data, &s); err != nil {
+		in.t.Fatalf("decode ticket: %v", err)
+	}
+	return s
+}
+
+// newTicket creates a ticket and takes it to the wanted status.
+func (in *instance) newTicket(status string) ticketState {
+	in.t.Helper()
+	var created ticketState
+	if err := json.Unmarshal(in.post("/tickets", map[string]string{
+		"title": "Close me", "description": "created by the CLI tests",
+	}), &created); err != nil {
+		in.t.Fatalf("decode created ticket: %v", err)
+	}
+	id := created.ID
+	if created.Status == "backlog" && status != "backlog" {
+		in.post("/tickets/"+id+"/transition", map[string]string{"status": "ready"})
+	}
+	if status == "in_progress" || status == "in_review" || status == "done" {
+		in.post("/tickets/"+id+"/claim", map[string]string{"agent_id": "tester", "agent_provider": "test"})
+	}
+	if status == "in_review" || status == "done" {
+		in.post("/tickets/"+id+"/complete", map[string]string{
+			"summary": "built on the branch", "branch": "hdn-1-thing",
+			"pr_url": prURL, "commit_sha": "feedbeef",
+		})
+	}
+	if status == "done" {
+		in.post("/tickets/"+id+"/transition", map[string]string{"status": "done"})
+	}
+	got := in.ticket(id)
+	if got.Status != status {
+		in.t.Fatalf("ticket is %s, want %s", got.Status, status)
+	}
+	return got
+}
+
+type logEntry struct {
+	EventType string            `json:"event_type"`
+	Message   string            `json:"message"`
+	Metadata  map[string]string `json:"metadata"`
+}
+
+func (in *instance) log(id string) []logEntry {
+	in.t.Helper()
+	data, err := in.client.Get(in.base + "/tickets/" + id + "/log")
+	if err != nil {
+		in.t.Fatalf("read log: %v", err)
+	}
+	var page struct {
+		Items []logEntry `json:"items"`
+	}
+	if err := json.Unmarshal(data, &page); err != nil || page.Items == nil {
+		var bare []logEntry
+		if err := json.Unmarshal(data, &bare); err != nil {
+			in.t.Fatalf("decode log: %v; %s", err, data)
+		}
+		return bare
+	}
+	return page.Items
+}
+
+func (in *instance) closeLogged(id string) *logEntry {
+	for _, e := range in.log(id) {
+		if strings.HasPrefix(e.Message, "Closed by hadron close") {
+			return &e
+		}
+	}
+	return nil
+}
+
+func TestCloseInProgressTicket(t *testing.T) {
+	in := newInstance(t)
+	tk := in.newTicket("in_progress")
+	prs := &fakePRs{pr: mergedPR()}
+	var out bytes.Buffer
+
+	if err := cmdClose(in.client, in.base, []string{tk.DisplayID, "--pr", "7"}, prs, &out); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	want := tk.DisplayID + " done (PR #7, 0123456789ab)\n"
+	if out.String() != want {
+		t.Errorf("output = %q, want %q", out.String(), want)
+	}
+	if len(prs.refs) != 1 || prs.refs[0] != "7" {
+		t.Errorf("pull request read as %v, want [7]", prs.refs)
+	}
+
+	got := in.ticket(tk.ID)
+	if got.Status != "done" {
+		t.Errorf("status = %s, want done", got.Status)
+	}
+	if got.ClosedAt == "" || got.ClosedBy == "" {
+		t.Errorf("closed_at = %q, closed_by = %q; want both set by the move to done", got.ClosedAt, got.ClosedBy)
+	}
+	if got.CommitSHA != mergeSHA || got.PullRequestURL != prURL {
+		t.Errorf("evidence = commit %q, url %q; want the merge commit and the pull request URL", got.CommitSHA, got.PullRequestURL)
+	}
+	if got.Branch != "hdn-1-thing" || !strings.Contains(got.CompletionSummary, "#7: Add the thing") || got.Verification == "" {
+		t.Errorf("completion = branch %q, summary %q, verification %q", got.Branch, got.CompletionSummary, got.Verification)
+	}
+
+	entry := in.closeLogged(tk.ID)
+	if entry == nil {
+		t.Fatal("the close was not logged")
+	}
+	if entry.EventType != "completed" || entry.Metadata["commit_sha"] != mergeSHA || entry.Metadata["pr_url"] != prURL || entry.Metadata["pr_number"] != "7" {
+		t.Errorf("log entry = %+v", *entry)
+	}
+}
+
+func TestCloseInReviewTicketFindsThePullRequestOnTheTicket(t *testing.T) {
+	in := newInstance(t)
+	tk := in.newTicket("in_review")
+	prs := &fakePRs{pr: mergedPR()}
+	var out bytes.Buffer
+
+	// By UUID and without --pr: the URL recorded at completion is used.
+	if err := cmdClose(in.client, in.base, []string{tk.ID}, prs, &out); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if len(prs.refs) != 1 || prs.refs[0] != prURL {
+		t.Errorf("pull request read as %v, want the ticket's URL", prs.refs)
+	}
+	if strings.Count(out.String(), "\n") != 1 || !strings.HasPrefix(out.String(), tk.DisplayID+" done") {
+		t.Errorf("output = %q, want one line naming the ticket", out.String())
+	}
+
+	got := in.ticket(tk.ID)
+	if got.Status != "done" {
+		t.Errorf("status = %s, want done", got.Status)
+	}
+	// The API has no way to rewrite the evidence of a completed ticket, so the
+	// merge commit is recorded in the log.
+	entry := in.closeLogged(tk.ID)
+	if entry == nil || entry.Metadata["commit_sha"] != mergeSHA || !strings.Contains(entry.Message, mergeSHA) {
+		t.Errorf("log entry = %+v, want one naming the merge commit", entry)
+	}
+}
+
+func TestCloseFallsBackToTheTicketBranch(t *testing.T) {
+	in := newInstance(t)
+	tk := in.newTicket("in_progress")
+	if _, err := testPool.Exec(t.Context(), `UPDATE tickets SET branch = 'hdn-9-branch' WHERE id = $1`, tk.ID); err != nil {
+		t.Fatalf("set branch: %v", err)
+	}
+	prs := &fakePRs{pr: mergedPR()}
+
+	if err := cmdClose(in.client, in.base, []string{tk.ID}, prs, io.Discard); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if len(prs.refs) != 1 || prs.refs[0] != "hdn-9-branch" {
+		t.Errorf("pull request read as %v, want the ticket's branch", prs.refs)
+	}
+}
+
+func TestCloseRefusesAndChangesNothing(t *testing.T) {
+	open := &pullRequest{Number: 7, State: "OPEN", URL: prURL, Title: "Add the thing", Branch: "hdn-1-thing"}
+	noCommit := mergedPR()
+	noCommit.MergeCommit = ""
+
+	cases := []struct {
+		name    string
+		status  string
+		args    []string // after the ticket id
+		prs     *fakePRs
+		wantErr string
+		readsPR bool
+	}{
+		{"open pull request, ticket in progress", "in_progress", []string{"--pr=7"}, &fakePRs{pr: open}, "pull request #7 is open, not merged", true},
+		{"open pull request, ticket in review", "in_review", nil, &fakePRs{pr: open}, "pull request #7 is open, not merged", true},
+		{"closed pull request", "in_review", nil, &fakePRs{pr: &pullRequest{Number: 7, State: "CLOSED", URL: prURL}}, "is closed, not merged", true},
+		{"merged without a merge commit", "in_progress", []string{"--pr", "7"}, &fakePRs{pr: noCommit}, "no merge commit", true},
+		{"pull request cannot be read", "in_progress", []string{"--pr", "7"}, &fakePRs{err: errors.New("gh pr view 7: no pull requests found")}, "no pull requests found", true},
+		{"no pull request known", "in_progress", nil, &fakePRs{pr: mergedPR()}, "no pull request or branch recorded: pass --pr", false},
+		{"ticket already done", "done", []string{"--pr", "7"}, &fakePRs{pr: mergedPR()}, "is already done", false},
+		{"ticket not started", "ready", []string{"--pr", "7"}, &fakePRs{pr: mergedPR()}, "is ready: only a ticket that is in progress or in review", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := newInstance(t)
+			before := in.newTicket(tc.status)
+			logBefore := len(in.log(before.ID))
+			var out bytes.Buffer
+
+			err := cmdClose(in.client, in.base, append([]string{before.DisplayID}, tc.args...), tc.prs, &out)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
+			}
+			if strings.Contains(err.Error(), "\n") {
+				t.Errorf("error is more than one line: %q", err)
+			}
+			if out.Len() != 0 {
+				t.Errorf("output = %q, want none", out.String())
+			}
+			if (len(tc.prs.refs) > 0) != tc.readsPR {
+				t.Errorf("pull request read %v, want read = %v", tc.prs.refs, tc.readsPR)
+			}
+			if after := in.ticket(before.ID); after != before {
+				t.Errorf("ticket changed:\n before %+v\n after  %+v", before, after)
+			}
+			if n := len(in.log(before.ID)); n != logBefore {
+				t.Errorf("log grew from %d to %d entries", logBefore, n)
+			}
+		})
+	}
+}
+
+func TestCloseUnknownTicket(t *testing.T) {
+	in := newInstance(t)
+	prs := &fakePRs{pr: mergedPR()}
+	err := cmdClose(in.client, in.base, []string{"NOPE-999", "--pr", "7"}, prs, io.Discard)
+	if err == nil {
+		t.Fatal("closing a ticket that does not exist succeeded")
+	}
+	if len(prs.refs) != 0 {
+		t.Errorf("pull request read for a ticket that does not exist")
+	}
+}
+
+func TestParseCloseArgs(t *testing.T) {
+	good := []struct {
+		args       []string
+		ticket, pr string
+	}{
+		{[]string{"HDN-1"}, "HDN-1", ""},
+		{[]string{"HDN-1", "--pr", "12"}, "HDN-1", "12"},
+		{[]string{"--pr=12", "HDN-1"}, "HDN-1", "12"},
+		{[]string{"HDN-1", "--pr", prURL}, "HDN-1", prURL},
+	}
+	for _, tc := range good {
+		ticket, pr, err := parseCloseArgs(tc.args)
+		if err != nil || ticket != tc.ticket || pr != tc.pr {
+			t.Errorf("parseCloseArgs(%v) = %q, %q, %v", tc.args, ticket, pr, err)
+		}
+	}
+	bad := [][]string{nil, {"--pr", "12"}, {"HDN-1", "--pr"}, {"HDN-1", "--pr="}, {"HDN-1", "--pr", ""}, {"HDN-1", "HDN-2"}, {"HDN-1", "--force"}}
+	for _, args := range bad {
+		if _, _, err := parseCloseArgs(args); err == nil {
+			t.Errorf("parseCloseArgs(%v) succeeded", args)
+		}
+	}
+}
+
+// fakeGH puts a `gh` script on PATH that prints stdout, or fails with stderr.
+func fakeGH(t *testing.T, script string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	return dir
+}
+
+func TestGHReader(t *testing.T) {
+	t.Run("merged", func(t *testing.T) {
+		dir := fakeGH(t, `echo "$@" > "${0%/*}/args"
+echo '{"number":7,"state":"MERGED","url":"`+prURL+`","title":"Add the thing","headRefName":"hdn-1-thing","mergedAt":"2026-12-26T10:00:00Z","mergeCommit":{"oid":"`+mergeSHA+`"}}'`)
+		pr, err := ghReader{}.ReadPullRequest("7")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *pr != *mergedPR() {
+			t.Errorf("pull request = %+v", *pr)
+		}
+		args, _ := os.ReadFile(filepath.Join(dir, "args"))
+		if !strings.HasPrefix(string(args), "pr view 7 --json ") {
+			t.Errorf("gh called with %q", args)
+		}
+	})
+	t.Run("open has no merge commit", func(t *testing.T) {
+		fakeGH(t, `echo '{"number":7,"state":"OPEN","url":"`+prURL+`","mergeCommit":null}'`)
+		pr, err := ghReader{}.ReadPullRequest("7")
+		if err != nil || pr.State != "OPEN" || pr.MergeCommit != "" {
+			t.Errorf("pull request = %+v, %v", pr, err)
+		}
+	})
+	t.Run("gh fails", func(t *testing.T) {
+		fakeGH(t, `echo 'no pull requests found for branch "x"' >&2
+echo 'second line' >&2
+exit 1`)
+		_, err := ghReader{}.ReadPullRequest("x")
+		if err == nil || err.Error() != `gh pr view x: no pull requests found for branch "x"` {
+			t.Errorf("error = %v", err)
+		}
+	})
+	t.Run("gh fails silently", func(t *testing.T) {
+		fakeGH(t, `exit 3`)
+		_, err := ghReader{}.ReadPullRequest("7")
+		if err == nil || !strings.Contains(err.Error(), "exit status 3") {
+			t.Errorf("error = %v", err)
+		}
+	})
+	t.Run("unreadable output", func(t *testing.T) {
+		fakeGH(t, `echo 'not json'`)
+		_, err := ghReader{}.ReadPullRequest("7")
+		if err == nil || !strings.Contains(err.Error(), "unreadable output") {
+			t.Errorf("error = %v", err)
+		}
+	})
+	t.Run("gh missing", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		_, err := ghReader{}.ReadPullRequest("7")
+		if err == nil || !strings.Contains(err.Error(), "gh is not on PATH") {
+			t.Errorf("error = %v", err)
+		}
+	})
+}
+
+// The whole command as `hadron close` runs it: environment, dispatch and gh.
+func TestRunClose(t *testing.T) {
+	in := newInstance(t)
+	tk := in.newTicket("in_progress")
+	t.Setenv("HADRON_API_URL", in.url)
+	t.Setenv("HADRON_API_KEY", in.apiKey)
+	t.Setenv("HADRON_PROJECT", in.slug)
+
+	fakeGH(t, `echo '{"number":7,"state":"OPEN","url":"`+prURL+`","mergeCommit":null}'`)
+	if err := Run([]string{"close", tk.DisplayID, "--pr", "7"}); err == nil || !strings.Contains(err.Error(), "not merged") {
+		t.Fatalf("close on an open pull request: %v", err)
+	}
+	if got := in.ticket(tk.ID); got.Status != "in_progress" {
+		t.Fatalf("status = %s after a refused close", got.Status)
+	}
+
+	fakeGH(t, `echo '{"number":7,"state":"MERGED","url":"`+prURL+`","title":"Add the thing","headRefName":"hdn-1-thing","mergeCommit":{"oid":"`+mergeSHA+`"}}'`)
+	if err := Run([]string{"close", tk.DisplayID, "--pr", "7"}); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if got := in.ticket(tk.ID); got.Status != "done" || got.CommitSHA != mergeSHA {
+		t.Errorf("ticket = %+v", got)
+	}
+}
+
+// A write that fails part-way is reported, and names what was left undone.
+func TestCloseReportsAFailedWrite(t *testing.T) {
+	cases := []struct {
+		failOn  string
+		status  string
+		wantErr string
+		calls   []string
+	}{
+		{"/complete", "in_progress", "INTERNAL: boom", []string{"/complete"}},
+		{"/transition", "in_progress", "INTERNAL: boom", []string{"/complete", "/transition"}},
+		{"/log", "in_review", "HDN-1 is done, but the close was not logged", []string{"/transition", "/log"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.failOn, func(t *testing.T) {
+			var calls []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					fmt.Fprintf(w, `{"data":{"id":"x","display_id":"HDN-1","status":%q}}`, tc.status)
+					return
+				}
+				step := r.URL.Path[strings.LastIndex(r.URL.Path, "/"):]
+				calls = append(calls, step)
+				if step == tc.failOn {
+					w.WriteHeader(http.StatusInternalServerError)
+					fmt.Fprint(w, `{"error":{"code":"INTERNAL","message":"boom"}}`)
+					return
+				}
+				fmt.Fprint(w, `{"data":{}}`)
+			}))
+			defer srv.Close()
+
+			var out bytes.Buffer
+			err := cmdClose(NewClientWithConfig(srv.URL, "key"), "/api/v1/projects/p", []string{"HDN-1", "--pr", "7"}, &fakePRs{pr: mergedPR()}, &out)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("error = %v, want one containing %q", err, tc.wantErr)
+			}
+			if out.Len() != 0 {
+				t.Errorf("output = %q, want none", out.String())
+			}
+			if strings.Join(calls, " ") != strings.Join(tc.calls, " ") {
+				t.Errorf("writes = %v, want %v", calls, tc.calls)
+			}
+		})
+	}
+}
+
+func TestShortSHA(t *testing.T) {
+	if got := shortSHA("abc"); got != "abc" {
+		t.Errorf("shortSHA(abc) = %q", got)
+	}
+}

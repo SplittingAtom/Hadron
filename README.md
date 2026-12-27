@@ -310,6 +310,7 @@ hadron criterion HDN-1 ac-1 pass "All tests passing"
 hadron cost HDN-1 1000 500 0.05 claude-sonnet-4
 hadron done HDN-1 --summary="Added login endpoint with tests" \
   --commit=abc1234 --verified="go test ./... — 42/42 passed"
+hadron close HDN-1 --pr 12     # Merged pull request -> evidence, done, logged (reads it with gh)
 hadron link HDN-2 duplicates HDN-1   # Mark HDN-2 as a duplicate of HDN-1
 hadron remember "Deploys go through docker compose; no Go on the host"
 hadron log HDN-1 progress "Implemented login endpoint"
