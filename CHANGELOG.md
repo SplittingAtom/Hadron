@@ -185,6 +185,18 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 - **Run answers name their lane, wave and ticket by display id** (HDN-16):
   `lane_display_id`, `wave_display_id` and `ticket_display_id`, beside the UUIDs, on every
   answer of `POST /runs`, `PATCH /runs/{id}`, `POST /runs/{id}/end` and `GET /runs`.
+- **Schema for deploy records, lane gates and gate checklist items** (HDN-19, migration 017).
+  Three tables, `deploys`, `gates` and `gate_items`, and the foreign key behind
+  `lanes.requires_gate_id`. No endpoint uses them yet: the deploy and gate endpoints follow.
+  For an operator:
+  - A lane has one gate at a time, named `<lane>-G<n>`, for example `HDN-L2-G1`. A rejected
+    gate is the same record submitted again; the lane's log keeps every round.
+  - A lane requires a gate of another lane of its own project, and a gate a lane waits on
+    cannot be deleted from under it.
+  - The migration clears any value already in `lanes.requires_gate_id`: no gate existed, so
+    the value named nothing. `hadron project import` does the same for an export from an older
+    schema, and now moves a project whose lanes and gates refer to each other.
+  - `migrate down` drops the three tables with their rows, and clears `lanes.requires_gate_id`.
 
 ### Changed
 

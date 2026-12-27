@@ -32,9 +32,7 @@ func TestLaneCreateAndRead(t *testing.T) {
 		project.ID).Scan(&specID); err != nil {
 		t.Fatal(err)
 	}
-	gate := uuid.New() // gates do not exist yet; the column takes any id
-
-	first := &models.Lane{Name: "Schema", Goal: "Land the schema", SpecID: &specID, Coordinator: "coord", RequiresGateID: &gate}
+	first := &models.Lane{Name: "Schema", Goal: "Land the schema", SpecID: &specID, Coordinator: "coord"}
 	if err := repo.Create(ctx, project.ID, first); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +64,7 @@ func TestLaneCreateAndRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Name != "Schema" || got.Goal != "Land the schema" || got.SpecID == nil || *got.SpecID != specID ||
-		got.Coordinator != "coord" || got.RequiresGateID == nil || *got.RequiresGateID != gate ||
+		got.Coordinator != "coord" || got.RequiresGateID != nil ||
 		got.DisplayID != first.DisplayID || got.Number != 1 || got.Next != "" ||
 		got.NextUpdatedAt != nil || got.LastHeartbeatAt != nil || got.StartedAt != nil || got.ClosedAt != nil {
 		t.Errorf("read back %+v", got)
