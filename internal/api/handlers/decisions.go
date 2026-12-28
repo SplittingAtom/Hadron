@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
@@ -86,14 +85,12 @@ func (h *DecisionHandler) List(w http.ResponseWriter, r *http.Request) {
 		status := models.DecisionStatus(v)
 		query.Status = &status
 	}
-	if v := values.Get("spec_id"); v != "" {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "spec_id: expected a UUID, got \""+v+"\"")
-			return
-		}
-		query.SpecID = &id
+	spec, err := shortRefParam(r, values, "spec_id", models.ShortRefSpec)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
 	}
+	query.SpecID = spec
 
 	params := parsePagination(r)
 	decisions, total, err := h.svc.List(r.Context(), project.ID, query, params)

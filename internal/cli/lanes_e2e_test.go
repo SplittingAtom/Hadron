@@ -332,7 +332,7 @@ func TestRunCommands(t *testing.T) {
 	// ac-3.
 	contains(t, in.refused(cmdRun, "end", first, "failed"), "RUN_ENDED", "already ended")
 	contains(t, in.refused(cmdRun, "end", loose, "finished"), "finished")
-	contains(t, in.refused(cmdRun, "end", "not-a-uuid", "failed"), "NOT_FOUND", "a run is named by its UUID")
+	contains(t, in.refused(cmdRun, "end", "not-a-uuid", "failed"), "NOT_FOUND", "expected a run's display id (such as HDN-R12) or UUID")
 	contains(t, in.refused(cmdRun, "start", "NOPE-999"), "BAD_REQUEST", "NOPE-999")
 	contains(t, in.refused(cmdRun, "start", "--role=boss"), "boss")
 	contains(t, in.refused(cmdRun, "start", "--parent=not-a-uuid"), "parent_run_id")

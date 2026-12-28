@@ -41,6 +41,7 @@ const decisionSelect = `SELECT d.id, d.project_id, d.key, d.question, d.options,
 		COALESCE(d.chosen, ''), COALESCE(d.note, ''), COALESCE(d.decided_by, ''), d.decided_at,
 		d.asked_by, COALESCE(d.recorded_by, ''),
 		d.ticket_id, COALESCE(t.display_id, ''), d.spec_id, COALESCE(sp.title, ''),
+		CASE WHEN sp.id IS NULL THEN '' ELSE COALESCE(NULLIF(p.code, '') || '-', '') || 'S' || sp.number END,
 		d.lane_id, CASE WHEN l.id IS NULL THEN '' ELSE COALESCE(p.code, '') || '-L' || l.number END,
 		d.supersedes_id, n.id, d.superseded_at, d.created_at, d.updated_at
 	 FROM decisions d
@@ -56,7 +57,7 @@ func scanDecision(row pgx.Row) (*models.Decision, error) {
 	err := row.Scan(&d.ID, &d.ProjectID, &d.Key, &d.Question, &options,
 		&d.Chosen, &d.Note, &d.DecidedBy, &d.DecidedAt,
 		&d.AskedBy, &d.RecordedBy,
-		&d.TicketID, &d.TicketDisplayID, &d.SpecID, &d.SpecTitle,
+		&d.TicketID, &d.TicketDisplayID, &d.SpecID, &d.SpecTitle, &d.SpecDisplayID,
 		&d.LaneID, &d.LaneDisplayID,
 		&d.SupersedesID, &d.SupersededByID, &d.SupersededAt, &d.CreatedAt, &d.UpdatedAt)
 	if err != nil {

@@ -20,13 +20,13 @@ func NewAgentRunRepo(pool *pgxpool.Pool) *AgentRunRepo {
 	return &AgentRunRepo{pool: pool}
 }
 
-const agentRunColumns = `id, project_id, lane_id, wave_id, ticket_id, role, model, label, parent_run_id,
+const agentRunColumns = `id, ` + runRef + `, project_id, lane_id, wave_id, ticket_id, role, model, label, parent_run_id,
 	worktree, branch, status, outcome, resumed_from, started_at, ended_at,
 	tokens_in, tokens_out, dollars::float8, estimated, created_at, updated_at`
 
 func scanAgentRun(row pgx.Row) (*models.AgentRun, error) {
 	run := &models.AgentRun{}
-	err := row.Scan(&run.ID, &run.ProjectID, &run.LaneID, &run.WaveID, &run.TicketID, &run.Role, &run.Model,
+	err := row.Scan(&run.ID, &run.DisplayID, &run.ProjectID, &run.LaneID, &run.WaveID, &run.TicketID, &run.Role, &run.Model,
 		&run.Label, &run.ParentRunID, &run.Worktree, &run.Branch, &run.Status, &run.Outcome, &run.ResumedFrom,
 		&run.StartedAt, &run.EndedAt, &run.TokensIn, &run.TokensOut, &run.Dollars, &run.Estimated,
 		&run.CreatedAt, &run.UpdatedAt)
@@ -91,11 +91,11 @@ func createAgentRun(ctx context.Context, q querier, projectID uuid.UUID, run *mo
 			tokens_in, tokens_out, dollars, estimated)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, NOW()), $15,
 			$16, $17, $18, $19)
-		 RETURNING id, started_at, created_at, updated_at`,
+		 RETURNING id, `+runRef+`, started_at, created_at, updated_at`,
 		projectID, run.LaneID, run.WaveID, run.TicketID, string(run.Role), run.Model, run.Label, run.ParentRunID,
 		run.Worktree, run.Branch, string(run.Status), run.Outcome, run.ResumedFrom, startedAt, run.EndedAt,
 		run.TokensIn, run.TokensOut, run.Dollars, run.Estimated,
-	).Scan(&run.ID, &run.StartedAt, &run.CreatedAt, &run.UpdatedAt)
+	).Scan(&run.ID, &run.DisplayID, &run.StartedAt, &run.CreatedAt, &run.UpdatedAt)
 }
 
 // GetByID returns one of the project's runs, or pgx.ErrNoRows.
@@ -119,9 +119,9 @@ func (r *AgentRunRepo) ListRunningInLanes(ctx context.Context, projectID uuid.UU
 		return runs, nil
 	}
 	rows, err := r.pool.Query(ctx,
-		`SELECT r.id, r.lane_id, r.wave_id, r.ticket_id, r.role, r.model, r.label, r.started_at,
+		`SELECT r.id, COALESCE(NULLIF(p.code, '') || '-', '') || 'R' || r.number, r.lane_id, r.wave_id, r.ticket_id, r.role, r.model, r.label, r.started_at,
 		        COALESCE(t.display_id, '')
-		   FROM agent_runs r LEFT JOIN tickets t ON t.id = r.ticket_id
+		   FROM agent_runs r JOIN projects p ON p.id = r.project_id LEFT JOIN tickets t ON t.id = r.ticket_id
 		  WHERE r.project_id = $1 AND r.lane_id = ANY($2) AND r.status = 'running'
 		  ORDER BY r.started_at, r.id`, projectID, laneIDs)
 	if err != nil {
@@ -131,7 +131,7 @@ func (r *AgentRunRepo) ListRunningInLanes(ctx context.Context, projectID uuid.UU
 	for rows.Next() {
 		run := LaneRun{}
 		run.ProjectID, run.Status = projectID, models.RunStatusRunning
-		if err := rows.Scan(&run.ID, &run.LaneID, &run.WaveID, &run.TicketID, &run.Role, &run.Model, &run.Label,
+		if err := rows.Scan(&run.ID, &run.DisplayID, &run.LaneID, &run.WaveID, &run.TicketID, &run.Role, &run.Model, &run.Label,
 			&run.StartedAt, &run.TicketDisplayID); err != nil {
 			return nil, err
 		}

@@ -24,7 +24,10 @@ var ValidSpecTransitions = map[SpecStatus][]SpecStatus{
 }
 
 type Spec struct {
-	ID                 uuid.UUID             `json:"id"`
+	ID uuid.UUID `json:"id"`
+	// DisplayID is the spec's short reference, HDN-S3. It is accepted
+	// wherever the UUID is.
+	DisplayID          string                `json:"display_id"`
 	ProjectID          uuid.UUID             `json:"project_id"`
 	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
 	Title              string                `json:"title"`

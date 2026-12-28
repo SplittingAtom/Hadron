@@ -21,8 +21,8 @@ type StartRunRequest struct {
 	Ticket string `json:"ticket,omitempty"`
 	// ResumedFrom is the earlier run this one continues, and ParentRunID the
 	// run that launched it. Both are runs of the project.
-	ResumedFrom *uuid.UUID `json:"resumed_from,omitempty"`
-	ParentRunID *uuid.UUID `json:"parent_run_id,omitempty"`
+	ResumedFrom *uuid.UUID `json:"resumed_from,omitempty" ref:"run"`
+	ParentRunID *uuid.UUID `json:"parent_run_id,omitempty" ref:"run"`
 	Worktree    string     `json:"worktree,omitempty"`
 	Branch      string     `json:"branch,omitempty"`
 	// Estimated says whether the run's figures will be an estimate. As with

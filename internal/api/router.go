@@ -18,6 +18,8 @@ import (
 )
 
 type RouterConfig struct {
+	// ShortReferences reads the references of specs and runs in requests.
+	ShortReferences   *service.ShortReferenceService
 	ProjectSvc        *service.ProjectService
 	SpecSvc           *service.SpecService
 	TicketSvc         *service.TicketService
@@ -139,6 +141,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Route("/projects/{slug}", func(r chi.Router) {
 			r.Use(middleware.APIKeyAuth(cfg.ProjectSvc))
 			r.Use(middleware.RequireKeyOrBrowser(allowedOrigins))
+			r.Use(handlers.ShortReferences(cfg.ShortReferences))
 
 			// Project management
 			r.Get("/", cfg.ProjectHandler.Get)

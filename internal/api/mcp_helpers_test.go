@@ -3,13 +3,17 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 )
 
 const mcpRevision = "2026-07-28"
+
+var anyUUID = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 
 // mcpCaller speaks MCP revision 2026-07-28 to the real endpoint, with the
 // headers and the per-request metadata the revision asks for.
@@ -109,6 +113,10 @@ func (c *mcpCaller) try(t *testing.T, tool string, args map[string]any) (text st
 	c.request(t, "tools/call", map[string]any{"name": tool, "arguments": args}, nil).result(t, &out)
 	if out.ResultType != "complete" || len(out.Content) != 1 || out.Content[0].Type != "text" {
 		t.Fatalf("%s: not one text result: %+v", tool, out)
+	}
+	// Whatever has a reference is named by it: no tool answers a UUID.
+	if id := anyUUID.FindString(out.Content[0].Text); id != "" && !strings.Contains(fmt.Sprint(args), id) {
+		t.Errorf("%s %v answered a UUID, %s:\n%s", tool, args, id, out.Content[0].Text)
 	}
 	return out.Content[0].Text, out.IsError
 }

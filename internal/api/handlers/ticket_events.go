@@ -66,7 +66,9 @@ func (h *TicketEventHandler) Create(w http.ResponseWriter, r *http.Request) {
 			"type: is required; valid values are "+strings.Join(req.Type.EnumValues(), ", "))
 		return
 	}
-	data, err := checkEventData(req.Type, sent["data"])
+	data, err := CheckEventData(req.Type, sent["data"], func(kind models.ShortRefKind, raw string) (uuid.UUID, error) {
+		return resolveShortRef(r, kind, raw)
+	})
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
@@ -117,7 +119,7 @@ func (h *TicketEventHandler) List(w http.ResponseWriter, r *http.Request) {
 	writePaginated(w, r, events, total, params)
 }
 
-// checkEventData checks the data of an event against the struct that
+// CheckEventData checks the data of an event against the struct that
 // describes its type (models.EventDataTypes) and returns it as it is stored:
 // that struct written back as JSON. The refusals are worded like the rest of
 // a body's, with the path from the body's root:
@@ -126,8 +128,14 @@ func (h *TicketEventHandler) List(w http.ResponseWriter, r *http.Request) {
 //	data.colour: unknown field; accepted fields are pr_number, pr_url, branch
 //	data.pr_url: is required for a pr_opened event
 //	data.round: expected 1 or more, got 0
-func checkEventData(eventType models.EventType, raw json.RawMessage) (models.EventData, error) {
+//
+// resolve looks up a run named by its short reference.
+func CheckEventData(eventType models.EventType, raw json.RawMessage, resolve func(models.ShortRefKind, string) (uuid.UUID, error)) (models.EventData, error) {
 	shape := reflect.TypeOf(models.EventDataTypes[eventType])
+	raw, err := expandRefs(raw, shape, "data.", resolve)
+	if err != nil {
+		return nil, err
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var value any

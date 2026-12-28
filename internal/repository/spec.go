@@ -25,7 +25,7 @@ func scanSpec(row pgx.Row) (*models.Spec, error) {
 	var goalsJSON, constraintsJSON, acJSON, reviewersJSON []byte
 
 	err := row.Scan(
-		&s.ID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
+		&s.ID, &s.DisplayID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
 		&goalsJSON, &s.Architecture, &constraintsJSON, &acJSON,
 		&s.Status, &s.Author, &reviewersJSON, &s.ApprovedBy, &s.ApprovedAt,
 		&s.CreatedAt, &s.UpdatedAt, &s.DeletedAt, &s.DeletedBy,
@@ -42,7 +42,9 @@ func scanSpec(row pgx.Row) (*models.Spec, error) {
 	return s, nil
 }
 
-const specColumns = `id, project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers, approved_by, approved_at, created_at, updated_at, deleted_at, deleted_by`
+// specColumns are the columns scanSpec reads. The display id is built from the
+// project's code, which a project from before codes were required may lack.
+const specColumns = `id, ` + specRef + `, project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers, approved_by, approved_at, created_at, updated_at, deleted_at, deleted_by`
 
 func (r *SpecRepo) Create(ctx context.Context, projectID uuid.UUID, s *models.Spec) error {
 	s.ProjectID = projectID
@@ -54,9 +56,9 @@ func (r *SpecRepo) Create(ctx context.Context, projectID uuid.UUID, s *models.Sp
 	return r.pool.QueryRow(ctx,
 		`INSERT INTO specs (project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
-		 RETURNING id, created_at, updated_at`,
+		 RETURNING id, `+specRef+`, created_at, updated_at`,
 		projectID, s.SubProjectID, s.Title, s.Description, goalsJSON, s.Architecture, constraintsJSON, acJSON, s.Author, reviewersJSON,
-	).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+	).Scan(&s.ID, &s.DisplayID, &s.CreatedAt, &s.UpdatedAt)
 }
 
 func (r *SpecRepo) GetByID(ctx context.Context, projectID, specID uuid.UUID) (*models.Spec, error) {
@@ -106,7 +108,7 @@ func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.
 		s := models.Spec{}
 		var goalsJSON, constraintsJSON, acJSON, reviewersJSON []byte
 		if err := rows.Scan(
-			&s.ID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
+			&s.ID, &s.DisplayID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
 			&goalsJSON, &s.Architecture, &constraintsJSON, &acJSON,
 			&s.Status, &s.Author, &reviewersJSON, &s.ApprovedBy, &s.ApprovedAt,
 			&s.CreatedAt, &s.UpdatedAt, &s.DeletedAt, &s.DeletedBy,

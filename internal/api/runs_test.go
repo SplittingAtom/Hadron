@@ -232,7 +232,7 @@ func TestRunValidation(t *testing.T) {
 		{"a role that is not a string", http.MethodPost, "/runs", map[string]any{"role": 3}, "role: expected "},
 		{"a status on start", http.MethodPost, "/runs", map[string]any{"status": "succeeded"}, "status: unknown field"},
 		{"figures on start", http.MethodPost, "/runs", map[string]any{"tokens_in": 5}, "tokens_in: unknown field"},
-		{"a parent that is not a UUID", http.MethodPost, "/runs", map[string]any{"parent_run_id": "the-parent"}, `parent_run_id: expected a UUID, got "the-parent"`},
+		{"a parent that is not a UUID", http.MethodPost, "/runs", map[string]any{"parent_run_id": "the-parent"}, `parent_run_id: expected a run's display id (such as HDN-R12) or UUID, got "the-parent"`},
 		{"estimated that is not a boolean", http.MethodPost, "/runs", map[string]any{"estimated": "no"}, "estimated: expected "},
 
 		{"negative tokens_in on update", http.MethodPatch, one, map[string]any{"tokens_in": -1}, "tokens_in: expected a number that is zero or more"},

@@ -561,7 +561,7 @@ func TestDecisionSearchAndFilters(t *testing.T) {
 	t.Run("a filter that cannot be read is refused", func(t *testing.T) {
 		for query, want := range map[string]string{
 			"?status=answered":   `status: "answered" is not a valid decision status; valid values are open, decided, superseded`,
-			"?spec_id=spec-1":    `spec_id: expected a UUID, got "spec-1"`,
+			"?spec_id=spec-1":    `spec_id: expected a spec's display id (such as HDN-S3) or UUID, got "spec-1"`,
 			"?ticket_id=NOPE-99": "ticket_id: no ticket NOPE-99",
 			"?lane_id=NOPE-L99":  "lane_id: no lane NOPE-L99",
 			"?superseded=true":   "superseded: unknown query parameter; accepted parameters are q, status, key, ticket_id, spec_id, lane_id, page, per_page",

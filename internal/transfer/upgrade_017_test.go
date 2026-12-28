@@ -177,7 +177,7 @@ func TestImportFromBeforeGates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import an export from schema 016: %v", err)
 	}
-	if result.FromSchema != "016_decisions" || result.ToSchema != migration017 {
+	if result.FromSchema != "016_decisions" || result.ToSchema != migration018 {
 		t.Errorf("schema %s -> %s", result.FromSchema, result.ToSchema)
 	}
 	var lanes, requiring int

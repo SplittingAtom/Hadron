@@ -16,7 +16,7 @@ type CreateLaneRequest struct {
 	Name string `json:"name" openapi:"required"`
 	Goal string `json:"goal,omitempty"`
 	// SpecID is the spec the lane delivers.
-	SpecID *uuid.UUID `json:"spec_id,omitempty"`
+	SpecID *uuid.UUID `json:"spec_id,omitempty" ref:"spec"`
 	// AgentCap is how many agents the lane may run at once.
 	AgentCap    *int   `json:"agent_cap,omitempty" doc:"How many agents the lane may run at once, 1 to 100. Owner key only: leave it out, and the lane gets the project's settings.default_agent_cap (3 unless the owner changed it). An agent key or the web UI that names any other number gets 403 OWNER_KEY_REQUIRED."`
 	Coordinator string `json:"coordinator,omitempty" doc:"Who coordinates the lane: an agent id."`
@@ -31,7 +31,7 @@ type UpdateLaneRequest struct {
 	Name *string `json:"name,omitempty"`
 	Goal *string `json:"goal,omitempty"`
 	// SpecID moves the lane to another spec of the project.
-	SpecID *uuid.UUID `json:"spec_id,omitempty" openapi:"nullable" expect:"the UUID of a spec, or null to take the lane out of its spec" doc:"A spec of this project, or null to take the lane out of its spec."`
+	SpecID *uuid.UUID `json:"spec_id,omitempty" ref:"spec" openapi:"nullable" expect:"the display id (HDN-S3) or UUID of a spec, or null to take the lane out of its spec" doc:"A spec of this project, or null to take the lane out of its spec."`
 	// DetachSpec takes the lane out of its spec. The handler sets it when the
 	// body carries "spec_id": null.
 	DetachSpec  bool    `json:"-"`

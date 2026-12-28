@@ -43,7 +43,10 @@ func (s RunStatus) IsEnded() bool {
 // AgentRun is one launch of a sub-agent. A ticket's cost is the sum of its
 // runs.
 type AgentRun struct {
-	ID        uuid.UUID  `json:"id"`
+	ID uuid.UUID `json:"id"`
+	// DisplayID is the run's short reference, HDN-R12. It is accepted
+	// wherever the UUID is.
+	DisplayID string     `json:"display_id"`
 	ProjectID uuid.UUID  `json:"project_id"`
 	LaneID    *uuid.UUID `json:"lane_id,omitempty"`
 	WaveID    *uuid.UUID `json:"wave_id,omitempty"`

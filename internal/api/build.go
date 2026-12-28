@@ -63,6 +63,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 
 	// Handlers
 	return NewRouter(RouterConfig{
+		ShortReferences:   service.NewShortReferenceService(repository.NewShortReferenceRepo(pool)),
 		ProjectSvc:        projectSvc,
 		SpecSvc:           specSvc,
 		TicketSvc:         ticketSvc,

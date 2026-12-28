@@ -179,7 +179,7 @@ export function SpecListPage() {
                   <div className="min-w-0 space-y-1.5">
                     <p className="font-medium">{spec.title}</p>
                     <p className="text-sm text-muted-foreground">
-                      by {spec.author} &middot;{" "}
+                      <span className="font-mono">{spec.display_id}</span> &middot; by {spec.author} &middot;{" "}
                       {new Date(spec.updated_at).toLocaleDateString()}
                     </p>
                     <TicketStatusStrip

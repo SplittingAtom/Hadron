@@ -950,8 +950,8 @@ func decisionTarget(d *models.Decision) string {
 		return "lane " + d.LaneDisplayID
 	case d.SpecTitle != "":
 		return fmt.Sprintf("spec %q", oneLine(d.SpecTitle, igniteTitleLength))
-	case d.SpecID != nil:
-		return "spec " + d.SpecID.String()[:8]
+	case d.SpecDisplayID != "":
+		return "spec " + d.SpecDisplayID
 	}
 	return "no target"
 }
