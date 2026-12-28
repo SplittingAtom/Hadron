@@ -309,6 +309,65 @@ lacks token-only 'kind: ServiceMonitor'
 refuses token-as-value 'metrics' $DIGEST $BASE --set metrics.token.value=s3cret
 refuses monitor-bad-interval 'interval' $DIGEST $BASE $SM --set metrics.serviceMonitor.interval=soon
 
+# --- The Grafana dashboard and the alert rules ------------------------------------------------
+# Both are off unless asked for, so the chart installs on a cluster without Grafana's sidecar
+# or the Prometheus Operator's CRDs. tests/monitoring.sh checks what is in them.
+for name in cnpg external monitor; do
+	lacks "$name" 'kind: PrometheusRule'
+	lacks "$name" 'grafana_dashboard'
+	lacks "$name" 'hadron-lanes.json'
+done
+
+DASH="--set metrics.dashboard.enabled=true"
+render dashboard $DIGEST $BASE $DASH
+has dashboard '^  name: hadron-dashboard$'
+has dashboard '^    grafana_dashboard: "1"$'       # the label a Grafana sidecar selects by
+has dashboard '^  hadron-lanes.json: |-$'
+has dashboard '"uid": "hadron-lanes"'
+has dashboard '"uid": "${datasource}"'             # the data source is the dashboard's variable
+has dashboard '"legendFormat": "{{lane}}"'         # Grafana's own braces reach it untouched
+lacks dashboard 'grafana_folder'
+lacks dashboard 'kind: PrometheusRule'
+[ "$(grep -c '^kind: ConfigMap$' "$OUT/dashboard.yaml")" -eq 1 ] || fail "dashboard: expected one ConfigMap"
+
+render dashboard-custom $DIGEST $BASE $DASH --set-string metrics.dashboard.labels.team=platform \
+	--set metrics.dashboard.labels.grafana_dashboard=null --set-string metrics.dashboard.labels.dashboards=yes \
+	--set metrics.dashboard.annotations.grafana_folder=Hadron
+has dashboard-custom '^    dashboards: "yes"$'
+has dashboard-custom '^    team: "platform"$'
+lacks dashboard-custom 'grafana_dashboard'
+grep -B1 '^    grafana_folder: Hadron$' "$OUT/dashboard-custom.yaml" | grep -q '^  annotations:$' || fail "dashboard-custom: no folder annotation"
+refuses dashboard-unknown 'dashboard' $DIGEST $BASE $DASH --set metrics.dashboard.uid=mine
+
+RULES="--set metrics.prometheusRule.enabled=true"
+render rules $DIGEST $BASE $RULES
+has rules '^kind: PrometheusRule$'
+has rules '^apiVersion: monitoring.coreos.com/v1$'
+has rules '^  groups:$'
+for alert in HadronLaneStale HadronAgentRunOverdue HadronAgentsOverCap HadronGateAwaitingOwner \
+	HadronDecisionsOpen HadronMetricsDown HadronMetricsScrapeFailing; do
+	has rules "^        - alert: $alert\$"
+done
+has rules 'Lane {{ $labels.lane }} of project {{ $labels.project }} is stale'  # the alert's own braces
+# The scrape rules name the job a ServiceMonitor gives this release's scrape.
+has rules 'expr: absent(up{job="hadron", namespace="hadron"} == 1)$'
+has rules 'expr: up{job="hadron", namespace="hadron"} == 0$'
+lacks rules 'job="hadron"}'
+lacks rules 'grafana_dashboard'
+lacks rules 'kind: ServiceMonitor'             # each of the three is switched on by itself
+
+render rules-custom $DIGEST $BASE $RULES --set metrics.prometheusRule.labels.release=prometheus \
+	--set fullnameOverride=tickets --namespace other
+grep -B12 '^spec:$' "$OUT/rules-custom.yaml" | grep -q '^    release: prometheus$' || fail "rules-custom: no extra label on the PrometheusRule"
+has rules-custom 'expr: up{job="tickets", namespace="other"} == 0$'
+refuses rules-unknown 'prometheusRule' $DIGEST $BASE $RULES --set metrics.prometheusRule.interval=1m
+
+# All three together, as a deployment with the operator and Grafana would set them.
+render monitoring-all $DIGEST $BASE $SM $DASH $RULES
+has monitoring-all 'kind: ServiceMonitor'
+has monitoring-all 'kind: PrometheusRule'
+has monitoring-all 'grafana_dashboard: "1"'
+
 for name in backup restore restore-backup plugin-backup plugin-restore plugin-restore-backup; do
 	if grep -n -i -E 'postgres(ql)?://|password:|hdn_proj_' "$OUT/$name.yaml"; then
 		fail "$name: the render contains what looks like a credential"

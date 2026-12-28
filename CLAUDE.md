@@ -81,6 +81,7 @@ make test-integration            # Go tests against a throwaway Postgres (Docker
 go vet ./... && gofmt -l ./cmd ./internal
 cd web && npm ci && npm run lint && npm run test:coverage && npm run build
 sh charts/hadron/tests/render.sh    # chart lint and render checks (needs helm)
+sh charts/hadron/tests/monitoring.sh   # the dashboard and alert rules (helm, python3, Docker)
 ```
 
 `charts/hadron/tests/install.sh` installs the chart on a throwaway cluster in both database
