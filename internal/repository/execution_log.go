@@ -78,7 +78,7 @@ func (r *ExecutionLogRepo) ListByTicket(ctx context.Context, ticketID uuid.UUID,
 
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, ticket_id, attempt, timestamp, event_type, kind, message, metadata
-		 FROM execution_log `+where+` ORDER BY timestamp DESC LIMIT $3 OFFSET $4`,
+		 FROM execution_log `+where+` ORDER BY timestamp DESC, seq DESC LIMIT $3 OFFSET $4`,
 		ticketID, filter, params.PerPage, params.Offset(),
 	)
 	if err != nil {

@@ -416,7 +416,7 @@ func (r *LaneLogRepo) ListByLane(ctx context.Context, laneID uuid.UUID, kinds []
 
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, lane_id, wave_id, at, kind, message, reason, decision_id, metadata
-		   FROM lane_log `+where+` ORDER BY at DESC, id LIMIT $3 OFFSET $4`,
+		   FROM lane_log `+where+` ORDER BY at DESC, seq DESC LIMIT $3 OFFSET $4`,
 		laneID, filter, params.PerPage, params.Offset())
 	if err != nil {
 		return nil, 0, err

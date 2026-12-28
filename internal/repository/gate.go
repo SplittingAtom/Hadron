@@ -458,7 +458,7 @@ func (r *GateRepo) queryItems(ctx context.Context, sql string, args ...any) ([]m
 
 // ListItems returns the gate's checklist in the order the items were added.
 func (r *GateRepo) ListItems(ctx context.Context, gateID uuid.UUID) ([]models.GateItem, error) {
-	return r.queryItems(ctx, itemSelect+`WHERE i.gate_id = $1 ORDER BY i.created_at, i.id`, gateID)
+	return r.queryItems(ctx, itemSelect+`WHERE i.gate_id = $1 ORDER BY i.created_at, i.seq`, gateID)
 }
 
 // ListItemsByGates returns the checklist of each of the gates, in the order
@@ -471,7 +471,7 @@ func (r *GateRepo) ListItemsByGates(ctx context.Context, gateIDs []uuid.UUID) (m
 	if len(gateIDs) == 0 {
 		return out, nil
 	}
-	items, err := r.queryItems(ctx, itemSelect+`WHERE i.gate_id = ANY($1) ORDER BY i.gate_id, i.created_at, i.id`, gateIDs)
+	items, err := r.queryItems(ctx, itemSelect+`WHERE i.gate_id = ANY($1) ORDER BY i.gate_id, i.created_at, i.seq`, gateIDs)
 	if err != nil {
 		return nil, err
 	}

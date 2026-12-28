@@ -334,6 +334,7 @@ A coordinator's key adds these:
 - \`hadron_lane\`: plan a lane with its waves in one call, change the plan with a reason, move the lane, say what is next
 - \`hadron_wave\`: move a wave, or record a deploy and how it went
 - \`hadron_run\`: record a sub-agent's launch, usage and end
+- \`hadron_gate\`: open the lane's gate, work its checklist, submit it; deciding it stays yours
 
 Results are short text and not JSON, so they take little of an agent's context.
 

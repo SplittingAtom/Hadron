@@ -217,7 +217,38 @@ func (t *tools) laneBrief(ctx context.Context, c *caller, l *models.Lane, now ti
 	if err != nil {
 		return "", err
 	}
-	return laneText(&laneView{lane: detail, spec: spec, running: running, open: open, blockers: blockers}, now, budget), nil
+	reasons, err := t.blockedReasons(ctx, detail.Waves)
+	if err != nil {
+		return "", err
+	}
+	return laneText(&laneView{lane: detail, spec: spec, running: running, open: open, blockers: blockers, reasons: reasons}, now, budget), nil
+}
+
+// blockedReasons is why each blocked task of the open waves is, as
+// hadron_report logged it.
+func (t *tools) blockedReasons(ctx context.Context, waves []models.WaveDetail) (map[uuid.UUID]string, error) {
+	reasons := map[uuid.UUID]string{}
+	for _, w := range waves {
+		if w.Status.IsClosed() {
+			continue
+		}
+		for _, ref := range w.Tickets {
+			if ref.Status != models.TicketStatusBlocked {
+				continue
+			}
+			entries, _, err := t.Tickets.GetLog(ctx, ref.TicketID, []models.LogKind{models.LogKindWarning}, models.PaginationParams{Page: 1, PerPage: 10})
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range entries {
+				if why, is := strings.CutPrefix(e.Message, "Blocked: "); is {
+					reasons[ref.TicketID] = why
+					break
+				}
+			}
+		}
+	}
+	return reasons, nil
 }
 
 // waveBlockers is what each task of the waves waits for.

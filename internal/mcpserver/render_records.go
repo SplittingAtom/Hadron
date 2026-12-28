@@ -82,8 +82,12 @@ func runRow(r *models.AgentRunView) string {
 	if place == "" {
 		place = r.LaneDisplayID
 	}
+	cost := costText(r.TokensIn, r.TokensOut, r.Dollars)
+	if cost != "" && r.Estimated {
+		cost += " estimated"
+	}
 	row := fmt.Sprintf("%s [%s]", r.DisplayID, joined(", ", state, string(r.Role), span(r.DurationSeconds), r.TicketDisplayID, place,
-		line(r.Label, 40), r.Model, costText(r.TokensIn, r.TokensOut, r.Dollars)))
+		line(r.Label, 40), r.Model, cost))
 	if r.Outcome != "" {
 		row += " " + line(r.Outcome, 160)
 	}
@@ -147,8 +151,10 @@ type laneView struct {
 	spec    *models.Spec
 	running []models.AgentRunView
 	open    []models.Decision
-	// blockers is what each task waits for.
+	// blockers is what each task waits for, and reasons why the blocked ones
+	// are.
 	blockers map[uuid.UUID][]string
+	reasons  map[uuid.UUID]string
 }
 
 // laneSize is how much of a lane laneText writes.
@@ -222,6 +228,9 @@ func laneTextSized(v *laneView, now time.Time, size laneSize) string {
 		}
 		for j := range w.Tickets {
 			b.WriteString(waveTaskRow(&w.Tickets[j], v.blockers, size.title) + "\n")
+			if why := v.reasons[w.Tickets[j].TicketID]; why != "" {
+				b.WriteString("  blocked: " + line(why, size.text) + "\n")
+			}
 		}
 	}
 	if len(running) > 0 {

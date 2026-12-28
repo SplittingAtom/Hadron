@@ -102,7 +102,7 @@ func TestMCPWaveDeploy(t *testing.T) {
 	c.refuse(t, "hadron_wave", deploy(map[string]any{"env": "x"}), "environment, version, commit_sha, notes, status")
 
 	mustContain(t, c.call(t, "hadron_wave", deploy(map[string]any{"status": "failed", "notes": "No disk"})), wave+" [merged]", "[failed, ", "No disk")
-	c.refuse(t, "hadron_wave", deploy(map[string]any{"status": "succeeded"}), "no running deploy")
+	c.refuse(t, "hadron_wave", deploy(map[string]any{"status": "succeeded"}), "no running deploy to end; start one first")
 	c.call(t, "hadron_wave", deploy(map[string]any{"environment": "production", "version": "1.4.1"}))
 
 	// Deployed and closed in one call; the tasks hold the event.
@@ -150,7 +150,7 @@ func TestMCPRun(t *testing.T) {
 	}
 	mustContain(t, f.laneLog(t, lane), "cap_exceeded")
 
-	mustContain(t, c.call(t, "hadron_run", map[string]any{"run": run, "tokens_in": 120000, "tokens_out": 9000, "dollars": 1.5}), run+" [running", "129k tokens $1.50")
+	mustContain(t, c.call(t, "hadron_run", map[string]any{"run": run, "tokens_in": 120000, "tokens_out": 9000, "dollars": 1.5}), run+" [running", "129k tokens $1.50 estimated")
 	mustContain(t, c.call(t, "hadron_run", map[string]any{"run": run, "tokens_in": 200000, "measured": true, "status": "succeeded", "outcome": "All tests pass"}),
 		run+" [succeeded", "209k tokens", "All tests pass")
 	var ticket struct {

@@ -12,6 +12,8 @@ import (
 var (
 	restCall   = regexp.MustCompile(`(?:GET|POST|PATCH|PUT|DELETE) /([a-z-]+)((?:/[\w{}-]+)*)`)
 	refusedID  = regexp.MustCompile(`(?:, id | )[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b`)
+	cliHint    = regexp.MustCompile(` \(hadron [a-z][^)]*\)`)
+	bodyHint   = regexp.MustCompile(`(hadron_\w+) \{"(\w+)": ?"(\w+)"\}`)
 	twiceNamed = regexp.MustCompile(`(hadron_\w+), or (hadron_\w+)`)
 )
 
@@ -45,5 +47,6 @@ func toolWords(message string) string {
 		}
 		return pair
 	})
+	message = bodyHint.ReplaceAllString(cliHint.ReplaceAllString(message, ""), `$1, $2 $3`)
 	return refusedID.ReplaceAllString(message, "")
 }

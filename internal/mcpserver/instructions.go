@@ -1,5 +1,7 @@
 package mcpserver
 
+import "github.com/splittingatom/hadron/internal/models"
+
 // instructions is the workflow guidance a client gets once, from
 // server/discover or from the handshake of an older revision. What applies to
 // every tool is said here and not repeated in each tool's description.
@@ -7,6 +9,20 @@ const instructions = `Hadron tracks this project's work. The API key fixes the p
 
 Start with hadron_brief. hadron_take claims a task and returns what you need to do it; do not start on one you have not taken.
 Results are short. What ends with a cursor goes on with the same call and that cursor, and hadron_read gives any record, or one part of it, by its reference.
-While you work, hadron_report what happens: progress, criteria, cost, being blocked. hadron_complete with a summary and evidence finishes the task.
+While you work, hadron_report what happens: progress, criteria, cost, being blocked. hadron_complete with a summary and evidence finishes the task: before its merge, which can close it.
 A choice that is the owner's to make is a hadron_decision; go on with something else until it is answered.
 Learned something the next session needs? hadron_remember.`
+
+// leading is what a key that runs lanes is told as well.
+const leading = `
+
+You also run lanes: work in waves, done by sub-agents. hadron_brief with a lane resumes it. hadron_lane plans one with all its waves in one call and, with status active, starts it. For each wave: hadron_wave to active, hadron_run for every sub-agent you start and when it ends, hadron_wave to merged once its tasks are, then its deploy, then closed.
+Say with hadron_lane what is next before you stop. The lane ends at its gate: hadron_gate opens it, works its checklist and submits it. The owner decides it.`
+
+// instructionsFor are the instructions of the keys that carry set.
+func instructionsFor(set models.ToolSet) string {
+	if set.Has(coordinator) {
+		return instructions + leading
+	}
+	return instructions
+}

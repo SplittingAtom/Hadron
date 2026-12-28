@@ -88,7 +88,7 @@ func newServer(all []tool, set models.ToolSet) *mcp.Server {
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: "hadron", Title: "Hadron", Version: version.Get().Version},
 		&mcp.ServerOptions{
-			Instructions: instructions,
+			Instructions: instructionsFor(set),
 			// Tools only, and a list that does not change while a client
 			// watches: no logging and no listChanged.
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
