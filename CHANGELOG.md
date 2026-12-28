@@ -898,6 +898,9 @@ these.
 
 ### Fixed
 
+- **CI gives the Go tests 20 minutes** (HDN-108). The API suite had grown to about ten minutes,
+  `go test`'s default limit for a package, and a slow run failed with no failing test.
+
 - **The web UI has a tab icon** (HDN-107). The page linked `/vite.svg`, which was never shipped,
   so the server answered the request with the app page. It now ships and links `/favicon.svg`.
 

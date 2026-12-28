@@ -26,7 +26,7 @@ dev:
 	DATABASE_URL=$(DATABASE_URL) PORT=$(PORT) ENV=development go run ./cmd/hadron serve
 
 test:
-	go test ./... -v -count=1
+	go test ./... -v -count=1 -timeout 20m
 
 # API integration tests against a throwaway PostgreSQL container (Docker only,
 # no local Go toolchain needed). Pass extra flags with ARGS="-run TestAuthMatrix".
