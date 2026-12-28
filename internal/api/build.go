@@ -67,8 +67,9 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	// The MCP server's tools call the same services as the handlers.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
 		Briefing:  igniteSvc,
-		Work:      service.NewAgentWorkService(tx, ticketSvc, decisionSvc, specRepo, waveRepo),
+		Work:      service.NewAgentWorkService(tx, ticketSvc, decisionSvc, specRepo, waveRepo, ticketEventSvc),
 		Lookup:    service.NewLookupService(ticketRepo, specRepo, runSvc, laneSvc, decisionSvc, shortRefs),
+		Short:     shortRefs,
 		Tickets:   ticketSvc,
 		Specs:     specSvc,
 		Lanes:     laneSvc,

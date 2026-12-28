@@ -241,6 +241,8 @@ export interface Ticket {
   completion_summary?: string;
   commit_sha?: string;
   verification?: string;
+  // What else shows the work was done: each item a URL or Markdown.
+  evidence?: string[];
   created_at: string;
   updated_at: string;
 }

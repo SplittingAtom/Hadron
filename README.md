@@ -366,7 +366,7 @@ Project
 │       ├── Acceptance Criteria
 │       ├── Execution Log
 │       ├── Cost Tracking
-│       ├── Completion Evidence (summary, commit SHA, verification)
+│       ├── Completion Evidence (summary, commit SHA, verification, evidence items)
 │       ├── Dependencies (blocks / blocked-by — enforced)
 │       ├── Links (duplicates / supersedes / related)
 │       ├── Milestone Events (PR opened, CI, review, merged, deployed) → derived Stage
@@ -463,7 +463,9 @@ returns `201`; any replay with the same key returns the original ticket with
 Completing a ticket is an explicit claim and requires evidence: `summary`
 is mandatory on `POST /tickets/{id}/complete`, and `commit_sha` and
 `verification` (how the work was checked, e.g. test results) should be
-included so reviewers can audit what the agent did.
+included so reviewers can audit what the agent did. `evidence` is a list for
+anything else that shows it, each item a URL or Markdown: a CI run, a table of
+measured figures, a statement of what was checked by hand.
 
 Blocking dependencies are enforced: `GET /tickets/next` skips tickets with
 unfinished blockers, and claiming a blocked ticket or moving it to
@@ -674,6 +676,8 @@ handshake. The tools are being added release by release
 |---|---|
 | `hadron_brief` | Where the project stands, for the start of a session: notes, lanes, gates waiting for the owner, open decisions, work in progress, ready and blocked tasks |
 | `hadron_take` | Claims the next ready task, or the one named, and returns all that is needed to start on it. Agents that call at the same time never get the same task |
+| `hadron_report` | Records a message, results of acceptance criteria, cost, one milestone event, and that a task is blocked or no longer is: any of them in one call, stored together or not at all |
+| `hadron_complete` | Finishes a task with a summary and evidence, and moves it to review |
 | `hadron_read` | Reads a task, spec, lane, wave, gate, run or decision by its reference, or one `part` of it. A long spec answers with its outline |
 | `hadron_remember` | Stores a project note |
 

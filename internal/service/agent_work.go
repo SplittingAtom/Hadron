@@ -13,7 +13,7 @@ import (
 )
 
 // AgentWorkService is the work loop of an agent as whole steps: take a task
-// with everything needed to start on it. Each step is made of the same calls
+// with everything needed to start on it, report on it, complete it. Each step is made of the same calls
 // the REST API makes one by one, in one transaction, so the rules are theirs
 // and a step happens whole or not at all.
 type AgentWorkService struct {
@@ -22,11 +22,12 @@ type AgentWorkService struct {
 	decisions *DecisionService
 	specs     *repository.SpecRepo
 	waves     *repository.WaveRepo
+	events    *TicketEventService
 }
 
 func NewAgentWorkService(tx *repository.Transactor, tickets *TicketService, decisions *DecisionService,
-	specs *repository.SpecRepo, waves *repository.WaveRepo) *AgentWorkService {
-	return &AgentWorkService{tx: tx, tickets: tickets, decisions: decisions, specs: specs, waves: waves}
+	specs *repository.SpecRepo, waves *repository.WaveRepo, events *TicketEventService) *AgentWorkService {
+	return &AgentWorkService{tx: tx, tickets: tickets, decisions: decisions, specs: specs, waves: waves, events: events}
 }
 
 // WorkingBrief is a ticket with what an agent needs beside it.

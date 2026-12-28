@@ -932,6 +932,7 @@
       "agent_id": true,
       "branch": true,
       "commit_sha": true,
+      "evidence": true,
       "pr_url": true,
       "summary": true,
       "tickets": true,
@@ -970,6 +971,7 @@
     "body": {
       "branch": true,
       "commit_sha": true,
+      "evidence": true,
       "pr_url": true,
       "summary": true,
       "verification": true

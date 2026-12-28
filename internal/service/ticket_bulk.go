@@ -236,7 +236,12 @@ func mergeEvidence(own, shared models.CompleteTicketRequest) models.CompleteTick
 		}
 		return strings.TrimSpace(b)
 	}
+	evidence := own.Evidence
+	if len(evidence) == 0 {
+		evidence = shared.Evidence
+	}
 	return models.CompleteTicketRequest{
+		Evidence:       evidence,
 		Summary:        pick(own.Summary, shared.Summary),
 		Branch:         pick(own.Branch, shared.Branch),
 		PullRequestURL: pick(own.PullRequestURL, shared.PullRequestURL),
@@ -285,6 +290,10 @@ func (s *TicketService) closeWithEvidence(ctx context.Context, t *models.Ticket,
 	}
 	if !strings.HasPrefix(evidence.PullRequestURL, "https://") && !strings.HasPrefix(evidence.PullRequestURL, "http://") {
 		return fmt.Errorf("%s was not closed: pr_url must be the URL of the pull request, got %q", name, evidence.PullRequestURL)
+	}
+
+	if err := evidence.CheckEvidence(); err != nil {
+		return fmt.Errorf("%s was not closed: %w", name, err)
 	}
 
 	if _, err := s.Complete(ctx, t.ProjectID, t.ID, evidence); err != nil {

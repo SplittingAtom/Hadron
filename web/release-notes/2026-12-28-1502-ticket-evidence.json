@@ -1,0 +1,6 @@
+{
+  "title": "See all the evidence on a finished ticket",
+  "summary": "A ticket's completion evidence can now hold links, tables of figures and statements of what was checked, not only a commit and a pull request.",
+  "area": "Tickets",
+  "link": "/docs/specs-and-tickets"
+}

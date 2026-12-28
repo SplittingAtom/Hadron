@@ -635,8 +635,8 @@ func TestBulkClose(t *testing.T) {
 		}{
 			{"no tickets", map[string]any{"summary": "done", "commit_sha": "c", "pr_url": pr}, "tickets: expected a list"},
 			{"an entry that is neither a reference nor an object", map[string]any{"tickets": []any{7}}, "tickets[0]: expected a ticket reference or {ticket, summary"},
-			{"an unknown field in an entry", map[string]any{"tickets": []any{map[string]any{"ticket": id, "pr": pr}}}, `tickets[0]: expected a ticket reference or {ticket, summary, branch, pr_url, commit_sha, verification}: json: unknown field "pr"`},
-			{"an unknown field", map[string]any{"tickets": []string{id}, "pull_request_url": pr}, "pull_request_url: unknown field; accepted fields are tickets, summary, branch, pr_url, commit_sha, verification, agent_id"},
+			{"an unknown field in an entry", map[string]any{"tickets": []any{map[string]any{"ticket": id, "pr": pr}}}, `tickets[0]: expected a ticket reference or {ticket, summary, branch, pr_url, commit_sha, verification, evidence}: json: unknown field "pr"`},
+			{"an unknown field", map[string]any{"tickets": []string{id}, "pull_request_url": pr}, "pull_request_url: unknown field; accepted fields are tickets, summary, branch, pr_url, commit_sha, verification, evidence, agent_id"},
 			{"an agent_id too long to record", map[string]any{"tickets": []string{id}, "summary": "done", "commit_sha": "c", "pr_url": pr, "agent_id": strings.Repeat("a", 256)}, "agent_id must be 255 characters or fewer"},
 		}
 		for _, tc := range cases {
