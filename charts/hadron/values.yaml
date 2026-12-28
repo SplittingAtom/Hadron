@@ -208,6 +208,47 @@ migrateJob:
   activeDeadlineSeconds: 900
   backoffLimit: 12
 
+# The GitHub sync: a CronJob that runs `hadron github-sync`, one pass over the pull requests of
+# every project whose owner turned the github_sync setting on (`hadron settings set
+# github-sync on`, with an owner key). It records pr_opened, ci, merge_queued, merge_dropped
+# and merged events on the tickets the pull requests name, and with a project's
+# merged_means_done setting on a merge closes its ticket. Off by default. The pod reads GitHub
+# and writes to the database; it does not call the API. README: "GitHub sync".
+githubSync:
+  enabled: false
+  # Standard five-field cron, in the cluster's time zone. Every five minutes by default.
+  schedule: "*/5 * * * *"
+  # Required when enabled: a Secret in the release namespace that holds a GitHub token under
+  # `key`. A fine-grained personal access token with read-only access to the repositories of
+  # the syncing projects: Pull requests, Actions and Commit statuses (Metadata is added by
+  # GitHub). The token is never a value, and the job never prints it.
+  token:
+    existingSecret: ""
+    key: token
+  # The REST API to read. For GitHub Enterprise Server: https://<host>/api/v3. https only.
+  apiUrl: https://api.github.com
+  # How far back a run reads closed pull requests, as a duration (24h, 90m). Open ones are all
+  # read. The job keeps no cursor: if it has been off for longer than this, raise it for one
+  # run to catch up on what merged meanwhile.
+  lookBack: 24h
+  # The most requests one run makes, and how many of the token's hourly limit (5,000) a run
+  # leaves unused. A run that reaches either stops and succeeds; the next one carries on.
+  maxRequestsPerRun: 300
+  rateLimitReserve: 200
+  # Read each pull request's history for merge queue events (one more request for each pull
+  # request updated within lookBack). false for repositories without a merge queue.
+  mergeQueue: true
+  # A run is killed after this long. It ends itself 40 seconds earlier.
+  activeDeadlineSeconds: 280
+  # A run that could not start within this many seconds of its time is skipped.
+  startingDeadlineSeconds: 120
+  # How many finished Jobs are kept, so `kubectl logs` can read what recent runs did.
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+
 networkPolicy:
   enabled: true
   # The ingress controller's pods, admitted to the API.

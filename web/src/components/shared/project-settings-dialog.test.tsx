@@ -270,6 +270,19 @@ describe("ProjectSettingsDialog workflow settings", () => {
     expect(minutes("Other").value).toBe("9");
   });
 
+  it("shows whether the GitHub sync is on, and the owner's command that changes it", () => {
+    openDialog();
+    expect(screen.getByTestId("github-sync").textContent).toBe("off");
+    expect(screen.getByText("hadron settings set github-sync on")).toBeTruthy();
+    cleanup();
+
+    openDialog({ ...project, settings: { github_sync: true } });
+    expect(screen.getByTestId("github-sync").textContent).toBe("on");
+    expect(screen.getByText("hadron settings set github-sync off")).toBeTruthy();
+    // It is shown, not offered: nothing here switches it.
+    expect(screen.queryByRole("switch", { name: /GitHub sync/ })).toBeNull();
+  });
+
   it("saves the switch and every threshold, and nothing else", async () => {
     openDialog();
     fireEvent.click(closeOnMerge());

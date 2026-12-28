@@ -374,4 +374,74 @@ for name in backup restore restore-backup plugin-backup plugin-restore plugin-re
 	fi
 done
 
+# --- GitHub sync CronJob ------------------------------------------------------------------------
+SYNC="--set githubSync.enabled=true --set githubSync.token.existingSecret=hadron-github"
+
+# Off by default: no CronJob, no token, and the database admits no pod of it.
+lacks defaults 'kind: CronJob'
+lacks defaults 'github-sync'
+lacks defaults 'HADRON_GITHUB'
+lacks cnpg 'kind: CronJob'
+
+render sync $DIGEST $BASE $SYNC
+count sync '^kind: CronJob$' 1
+has sync 'name: hadron-github-sync$'
+has sync 'args: \["github-sync"\]'
+has sync 'schedule: "\*/5 \* \* \* \*"'
+has sync 'concurrencyPolicy: Forbid'
+has sync 'successfulJobsHistoryLimit: 3'
+has sync 'failedJobsHistoryLimit: 5'
+has sync 'startingDeadlineSeconds: 120'
+has sync 'activeDeadlineSeconds: 280'
+has sync 'backoffLimit: 0'
+has sync 'restartPolicy: Never'
+# The token comes from the named Secret, by reference.
+grep -A4 'name: HADRON_GITHUB_TOKEN' "$OUT/sync.yaml" | grep -q 'name: hadron-github$' || fail "sync: the token is not read from the Secret"
+grep -A4 'name: HADRON_GITHUB_TOKEN' "$OUT/sync.yaml" | grep -q 'key: token$' || fail "sync: the token's key is not the default"
+if grep -A1 'name: HADRON_GITHUB_TOKEN' "$OUT/sync.yaml" | grep -q 'value:'; then fail "sync: the token is a literal value"; fi
+grep -A1 'name: HADRON_GITHUB_API_URL' "$OUT/sync.yaml" | grep -q 'value: "https://api.github.com"' || fail "sync: the API URL is not GitHub's"
+grep -A1 'name: HADRON_GITHUB_SYNC_LOOKBACK' "$OUT/sync.yaml" | grep -q 'value: "24h"' || fail "sync: the look-back is not 24h"
+grep -A1 'name: HADRON_GITHUB_SYNC_MAX_REQUESTS' "$OUT/sync.yaml" | grep -q 'value: "300"' || fail "sync: the request limit is not 300"
+grep -A1 'name: HADRON_GITHUB_SYNC_RATE_RESERVE' "$OUT/sync.yaml" | grep -q 'value: "200"' || fail "sync: the reserve is not 200"
+grep -A1 'name: HADRON_GITHUB_SYNC_MERGE_QUEUE' "$OUT/sync.yaml" | grep -q 'value: "true"' || fail "sync: merge queue reading is not on"
+# The run ends itself before the Job's deadline.
+grep -A1 'name: HADRON_GITHUB_SYNC_TIMEOUT' "$OUT/sync.yaml" | grep -q 'value: "240s"' || fail "sync: the run's timeout is not 40s under the deadline"
+# The pod reaches the database: it has the URL from the Secret, and the database's
+# NetworkPolicy admits it. The same hardening as the other pods.
+sed -n '/^kind: CronJob$/,/^---$/p' "$OUT/sync.yaml" > "$OUT/sync-cronjob.yaml"
+has sync-cronjob 'name: DATABASE_URL'
+has sync-cronjob 'name: hadron-pg-app'
+has sync-cronjob 'readOnlyRootFilesystem: true'
+has sync-cronjob 'runAsNonRoot: true'
+has sync-cronjob 'automountServiceAccountToken: false'
+has sync-cronjob '@sha256:'
+has sync 'values: \["api", "migrate", "github-sync"\]'
+has defaults 'values: \["api", "migrate"\]'
+if grep -n -i -E 'ghp_|github_pat_|postgres(ql)?://|password:' "$OUT/sync.yaml"; then
+	fail "sync: the render contains what looks like a credential"
+fi
+
+# A GitHub Enterprise Server, another Secret key, another schedule.
+render sync-custom $DIGEST $BASE $SYNC --set githubSync.apiUrl=https://github.example.com/api/v3 \
+	--set githubSync.token.key=pat --set 'githubSync.schedule=*/15 * * * *' --set githubSync.mergeQueue=false \
+	--set githubSync.activeDeadlineSeconds=600 --set githubSync.lookBack=72h
+grep -A1 'name: HADRON_GITHUB_API_URL' "$OUT/sync-custom.yaml" | grep -q 'value: "https://github.example.com/api/v3"' || fail "sync-custom: the API URL is not the one set"
+grep -A4 'name: HADRON_GITHUB_TOKEN' "$OUT/sync-custom.yaml" | grep -q 'key: pat$' || fail "sync-custom: the token's key is not the one set"
+has sync-custom 'schedule: "\*/15 \* \* \* \*"'
+grep -A1 'name: HADRON_GITHUB_SYNC_MERGE_QUEUE' "$OUT/sync-custom.yaml" | grep -q 'value: "false"' || fail "sync-custom: merge queue reading is not off"
+grep -A1 'name: HADRON_GITHUB_SYNC_TIMEOUT' "$OUT/sync-custom.yaml" | grep -q 'value: "560s"' || fail "sync-custom: the run's timeout does not follow the deadline"
+grep -A1 'name: HADRON_GITHUB_SYNC_LOOKBACK' "$OUT/sync-custom.yaml" | grep -q 'value: "72h"' || fail "sync-custom: the look-back is not the one set"
+
+# With an external database the pod reads that database's Secret, and there is no database
+# NetworkPolicy to admit it to.
+render sync-external -f "$CHART/examples/external.yaml" $SYNC
+has sync-external 'kind: CronJob'
+has sync-external 'name: hadron-db'
+lacks sync-external 'name: hadron-postgres'
+
+refuses sync-no-secret 'githubSync.token.existingSecret is required' $DIGEST $BASE --set githubSync.enabled=true
+refuses sync-http 'apiUrl' $DIGEST $BASE $SYNC --set githubSync.apiUrl=http://github.example.com/api/v3
+refuses sync-token-value 'token' $DIGEST $BASE $SYNC --set githubSync.token.value=abc
+refuses sync-bad-schedule 'schedule' $DIGEST $BASE $SYNC --set githubSync.schedule=hourly
+
 echo "chart: lint and render checks passed"

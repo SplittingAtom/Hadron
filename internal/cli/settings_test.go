@@ -28,6 +28,18 @@ func TestSettingsSetDefaultAgentCap(t *testing.T) {
 	contains(t, in.refused(cmdSettings, "set", "default-agent-cap", "0"), "settings.default_agent_cap: expected a whole number of agents from 1 to 100")
 }
 
+// `hadron settings set github-sync on` is the owner's command too.
+func TestSettingsSetGitHubSync(t *testing.T) {
+	in := newInstance(t)
+	contains(t, in.refused(cmdSettings, "set", "github-sync", "on"), "OWNER_KEY_REQUIRED", "settings.github_sync")
+	in.asOwner()
+	want(t, in.ok(cmdSettings, "set", "github-sync", "on"), "project "+in.slug+": GitHub sync on\n")
+	want(t, in.ok(cmdSettings, "set", "github-sync", "off"), "project "+in.slug+": GitHub sync off\n")
+	if err := cmdSettings(nil, "/p", []string{"set", "github-sync", "sometimes"}, nil); err == nil || !strings.Contains(err.Error(), "github-sync: expected on or off") {
+		t.Errorf("github-sync sometimes: %v", err)
+	}
+}
+
 // The settings that are not the owner's take any key.
 func TestSettingsSetWorkflowSettings(t *testing.T) {
 	in := newInstance(t)

@@ -42,8 +42,8 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- printf "%s-pg" (include "hadron.fullname" .) }}
 {{- end }}
 
-{{/* The DATABASE_URL env entry, read from a Secret in both modes. */}}
-{{- define "hadron.databaseEnv" -}}
+{{/* The DATABASE_URL env entry alone, read from a Secret in both modes. */}}
+{{- define "hadron.databaseURLEnv" -}}
 - name: DATABASE_URL
   valueFrom:
     secretKeyRef:
@@ -55,6 +55,11 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
       name: {{ required "postgres.external.existingSecret is required when postgres.mode is external" .Values.postgres.external.existingSecret }}
       key: {{ .Values.postgres.external.urlKey }}
       {{- end }}
+{{- end }}
+
+{{/* DATABASE_URL and the wait for a database that is still coming up. */}}
+{{- define "hadron.databaseEnv" -}}
+{{ include "hadron.databaseURLEnv" . }}
 # Wait for a database that is not reachable yet, instead of exiting.
 - name: DB_CONNECT_TIMEOUT
   value: "{{ int .Values.config.databaseWaitSeconds }}s"

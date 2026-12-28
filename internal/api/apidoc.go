@@ -254,13 +254,14 @@ var routeDocs = map[string]routeDoc{
 	},
 	"GET " + projectPath: {
 		Summary:     "Get a project",
-		Description: "settings carries every setting with the value in effect: merged_means_done, lane_stale_minutes, each role of run_overdue_minutes and default_agent_cap have their defaults when the project never set them.",
+		Description: "settings carries every setting with the value in effect: merged_means_done, github_sync, lane_stale_minutes, each role of run_overdue_minutes and default_agent_cap have their defaults when the project never set them.",
 		Data:        typeOf[models.Project](),
 	},
 	"PATCH " + projectPath: {
 		Summary: "Change a project",
 		Description: "Only the fields sent change, and within settings only the settings sent: one that is left out is kept, and run_overdue_minutes is merged role by role. " +
 			"A threshold outside 1 to 10080 minutes is 400 naming the setting. An agent key and the web UI may set merged_means_done and the thresholds; " +
+			"settings.github_sync, which lets the GitHub sync job record this project's pull requests as events (and so, with merged_means_done, close its tickets), is the owner's: a value other than the one in effect takes an owner key (403 OWNER_KEY_REQUIRED otherwise). " +
 			"settings.default_agent_cap, the agent cap a new lane gets (1 to 100, 3 by default), is the owner's: a number other than the one in effect takes an owner key (403 OWNER_KEY_REQUIRED otherwise, and nothing in the request is stored). " +
 			"Changing it changes the lanes created afterwards and no lane that exists.",
 		Body:   typeOf[models.UpdateProjectRequest](),
@@ -871,11 +872,15 @@ var routeDocs = map[string]routeDoc{
 	"POST " + ticketPath + "/events": {
 		Summary: "Record a milestone event on a ticket",
 		Description: "data holds the fields of the event's type and is checked against them. " +
-			"The event takes lane_id and wave_id from the open wave the ticket is in, or when it is in none from the closed wave it was put in last, so an event reported after its wave closed keeps that wave. It is written to the ticket's execution log as a milestone entry, and counts as a heartbeat for the lane. It does not change the ticket's status. " +
+			"The event takes lane_id and wave_id from the open wave the ticket is in, or when it is in none from the closed wave it was put in last, so an event reported after its wave closed keeps that wave. It is written to the ticket's execution log as a milestone entry, and counts as a heartbeat for the lane unless its source is github_sync. It does not change the ticket's status. " +
 			"An event the ticket already has is not stored again: the answer is 200 with the event stored first, where a new event is 201. " +
 			"pr_opened and merged are the same event when they name the same pull request; ci when it names the same attempt of the same pull request; " +
-			"merge_queued when it names the same pull request and no merge_dropped came in between; merge_dropped when no merge_queued came in between. Every other event is stored. " +
-			"A ci or fix_round event sent without pr_number gets the pr_number of the ticket's newest pr_opened event at or before it, so two pull requests of one ticket each record their own attempts; a ticket with no pr_opened event by then leaves it out, and its ci events are told apart by attempt alone.",
+			"merge_queued when it names the same pull request and no merge_dropped of it came in between; merge_dropped when it is of the same pull request and no merge_queued of it came in between. Every other event is stored. " +
+			"A ci or fix_round event sent without pr_number gets the pr_number of the ticket's newest pr_opened event at or before it, so two pull requests of one ticket each record their own attempts; a ticket with no pr_opened event by then leaves it out, and its ci events are told apart by attempt alone. " +
+			"A merge_dropped event sent without pr_number gets that of the ticket's newest merge_queued event at or before it. " +
+			"The GitHub sync reports with source github_sync and cannot know a coordinator's attempt, so its ci events carry head_sha instead: two ci events of one pull request are also the same event when both name a commit and the first twelve characters and the results agree, " +
+			"or when one names only a commit and the other only an attempt, the results agree, and the report by attempt is not older than the start of the run; the stored event then takes the field it lacked. " +
+			"Once the sync has recorded a merge_queued or merge_dropped event of a pull request, a coordinator's event of that type for that pull request answers 200 with the newest of them.",
 		Body: typeOf[models.CreateTicketEventRequest](),
 		Data: typeOf[models.TicketEvent](), Status: http.StatusCreated, AlsoSuccess: []int{http.StatusOK},
 		Errors: []int{http.StatusConflict},

@@ -14,6 +14,9 @@ const settingsUsage = `usage: hadron settings set <setting> <value>
                                    created afterwards only: the cap of a lane that exists is
                                    changed with 'hadron lane edit <lane> --cap=N'
   merged-means-done <on|off>       Events move tickets: pr_opened to in_review, merged to done
+  github-sync <on|off>             The GitHub sync job records this project's pull requests
+                                   as events. Needs an owner key in HADRON_API_KEY, and a
+                                   deployment that runs the job
   lane-stale-minutes <N>           Minutes after its last heartbeat at which a lane is stale
   run-overdue-minutes <role> <N>   Minutes a run of the role (implementer, reviewer, chore,
                                    other) may be running before it is overdue`
@@ -42,10 +45,13 @@ func settingsBody(args []string) (settings map[string]any, name, note string, er
 			return nil, "", "", err
 		}
 		return map[string]any{"lane_stale_minutes": n}, "lane stale minutes", "", nil
-	case len(args) == 2 && args[0] == "merged-means-done":
+	case len(args) == 2 && (args[0] == "merged-means-done" || args[0] == "github-sync"):
 		on, known := map[string]bool{"on": true, "true": true, "off": false, "false": false}[strings.ToLower(args[1])]
 		if !known {
-			return nil, "", "", fmt.Errorf("merged-means-done: expected on or off, got %q\n%s", args[1], settingsUsage)
+			return nil, "", "", fmt.Errorf("%s: expected on or off, got %q\n%s", args[0], args[1], settingsUsage)
+		}
+		if args[0] == "github-sync" {
+			return map[string]any{"github_sync": on}, "GitHub sync", "", nil
 		}
 		return map[string]any{"merged_means_done": on}, "merged means done", "", nil
 	case len(args) == 3 && args[0] == "run-overdue-minutes":
@@ -59,9 +65,9 @@ func settingsBody(args []string) (settings map[string]any, name, note string, er
 	return nil, "", "", errors.New(settingsUsage)
 }
 
-// cmdSettings changes one setting of the project. default-agent-cap is the
-// owner's: the server accepts it only from an owner key, so HADRON_API_KEY
-// must be one, and its refusal says so.
+// cmdSettings changes one setting of the project. default-agent-cap and
+// github-sync are the owner's: the server accepts them only from an owner
+// key, so HADRON_API_KEY must be one, and its refusal says so.
 func cmdSettings(c *Client, base string, args []string, out io.Writer) error {
 	if len(args) < 1 || args[0] != "set" {
 		return errors.New(settingsUsage)

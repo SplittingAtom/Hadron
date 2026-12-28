@@ -288,7 +288,7 @@ func TestIgniteEventFieldsAreTheAPIs(t *testing.T) {
 			expectStatus(t, http.StatusBadRequest)
 		for name := range all {
 			if _, has := values[name]; !has && !map[string]bool{"branch": true, "minutes": true, "attempt": true, "run_id": true, "fix_now": true,
-				"follow_up": true, "dropped": true, "ticket": true, "environment": true, "version": true}[name] {
+				"follow_up": true, "dropped": true, "ticket": true, "environment": true, "version": true, "head_sha": true}[name] {
 				t.Errorf("%s lists a field %q the test does not know", words[0], name)
 			}
 		}

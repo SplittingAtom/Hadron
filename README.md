@@ -271,6 +271,7 @@ of the project, or the web UI:
 | Create a lane with an agent cap other than the project's default | `agent_cap` on `POST /lanes`, `hadron lane new --cap=N` |
 | Change a lane's agent cap | `agent_cap` on `PATCH /lanes/{id}`, `hadron lane edit --cap=N` |
 | Change the agent cap new lanes get | `settings.default_agent_cap` on `PATCH /projects/{slug}`, `hadron settings set default-agent-cap N` |
+| Turn the GitHub sync on or off for the project | `settings.github_sync` on `PATCH /projects/{slug}`, `hadron settings set github-sync on` |
 
 Without one, each is refused with 403 `OWNER_KEY_REQUIRED` and nothing in the request is
 stored. A request that sends the cap already in effect is not a change and is not refused.
@@ -533,6 +534,7 @@ Project Settings in the web UI. Only the settings sent change.
 | `lane_stale_minutes` | `30` | Minutes after a lane's last heartbeat at which an active lane is stale | Any key, the web UI |
 | `run_overdue_minutes` | implementer `120`, reviewer `45`, chore `30`, other `60` | Minutes a run of each role may be running before it is overdue | Any key, the web UI |
 | `default_agent_cap` | `3` | The agent cap a lane gets when it is created (1 to 100). A change applies to lanes created afterwards | An owner key only |
+| `github_sync` | `false` | When on, and the deployment runs the [GitHub sync](#github-sync) job, pull requests in the project's repository record milestone events on the tickets they name | An owner key only |
 
 A threshold is a whole number of minutes from 1 to 10080. With `merged_means_done` on, a
 ticket closed wrongly is opened again with the owner-only reopen.
@@ -914,6 +916,142 @@ Compose-only variables (read from `.env`, see [`.env.example`](.env.example)):
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `POSTGRES_PASSWORD` | hadron_dev | Password for the `hadron` role; only applied when the data volume is first created |
+
+### GitHub sync
+
+An optional CronJob that records what happens to pull requests on GitHub as milestone events,
+so that tickets follow their pull requests without an agent reporting anything. It is off by
+default, and it is a pod of its own: the API process runs no background work.
+
+Every five minutes it runs `hadron github-sync`, one pass that, for each project whose owner
+turned the `github_sync` setting on:
+
+1. reads the open pull requests of the project's repository and the closed ones updated in
+   the last 24 hours (`githubSync.lookBack`);
+2. finds the tickets each names by key (`HDN-12`, in any case) in its title, body or branch;
+3. records `pr_opened`, `ci`, `merge_queued`, `merge_dropped` and `merged` events on them,
+   with source `github_sync` and GitHub's times.
+
+With the project's `merged_means_done` setting also on, the `merged` event closes the ticket
+with the merge commit and the pull request as evidence, and `closed_by` is `github_sync`.
+With it off the events are recorded and nothing moves.
+
+**What it reads and what counts**
+
+| | Rule |
+|---|---|
+| Ticket key | The project's code, a hyphen and the number, standing alone: `HDN-12`, `hdn-12`, a branch `hdn-12-fix-login`. Other projects' keys are not read. A key that names no ticket is counted in the run's summary and passed over |
+| Partial | A key directly after `part of`, `partial`, `partially`, `partly`, `refs`, `ref`, `references`, `related to`, `relates to`, `see`, `see also`, `towards`, `toward`, `follow-up to`, `prepares`, `prepares for` or `preparation for`, in the title or body (the word covers a list: "Refs HDN-12, HDN-13 and HDN-14"). The ticket gets a line in its log when the pull request is first seen and when it merges; no event is recorded on it and it never moves. Partial in the title or body wins over the branch name |
+| Several tickets | Each ticket named in full gets the events, and a merge closes each. More than 10 named in full is taken for a list: all are logged only |
+| CI | Read from the GitHub Actions runs on the head commit (each workflow's latest run) and the commit's combined status. Nothing is recorded while any is running, queued or waiting for approval. Then any `failure`, `timed_out` or `startup_failure` run, or a failed or errored status, is `fail`; at least one success and no failure is `pass`. Cancelled, skipped and neutral runs say nothing. `minutes` is from the first start to the last end. Checks that are neither Actions runs nor commit statuses are not seen |
+| Merge queue | `merge_queued` each time the pull request is added to the queue, `merge_dropped` each time it is removed without merging, always with reason `failure` (GitHub gives none). Set `githubSync.mergeQueue: false` for repositories without a queue: it saves a request per pull request |
+| Closed without merging | No event. A ticket that had the pull request's `pr_opened` gets a line in its log and stays where it is |
+| Reported twice | A coordinator may report the same events (`hadron event ...`); each is stored once, whichever comes first. The API reference (`GET /api/v1/agent-api`, "GitHub sync") has the matching rules |
+
+The job keeps no cursor. Each run reads the same window, and the events a ticket already has
+say what is done: a pull request whose merge is recorded costs no further request. A run that
+was missed or cut short needs no repair. If the job has been off for longer than the
+look-back, raise `githubSync.lookBack` for one run to pick up what merged meanwhile.
+
+**The token**
+
+The job reads GitHub with a token it takes from a Secret. It only ever sends `GET`, sends the
+token to the API host you name and nowhere else (never over plain http, and it does not
+follow redirects), and never prints it.
+
+1. On GitHub, create a **fine-grained personal access token**: Settings, Developer settings,
+   Personal access tokens, Fine-grained tokens. Resource owner: the organization or user that
+   owns the repositories. Repository access: only the repositories of the projects that sync.
+2. Repository permissions, all **Read-only**: **Pull requests** (the pull requests and their
+   history), **Actions** (the workflow runs of a commit), **Commit statuses** (the combined
+   status of a commit). **Metadata** is added by GitHub. Nothing else: no Contents, and no
+   write access to anything. A fine-grained personal access token has no "Checks" permission,
+   which is why CI is read from Actions runs and commit statuses and not from check runs.
+3. Put it in a Secret in the release namespace, without it passing through your shell's
+   history or a values file:
+
+```bash
+# Paste the token, press Enter, then Ctrl-D. It is read from standard input.
+kubectl -n hadron create secret generic hadron-github-sync --from-file=token=/dev/stdin
+```
+
+4. Enable the job and name the Secret:
+
+```bash
+helm upgrade hadron charts/hadron --namespace hadron --reuse-values \
+  --set githubSync.enabled=true \
+  --set githubSync.token.existingSecret=hadron-github-sync
+```
+
+5. For each project that should sync: set its repository (`acme/widgets` or the repository's
+   URL) and turn the setting on. Only an owner key may, because with `merged_means_done` it
+   lets merges on GitHub close the project's tickets.
+
+```bash
+hadron settings set github-sync on     # HADRON_API_KEY is an owner key of the project
+```
+
+**Checking it**
+
+```bash
+kubectl -n hadron get cronjob hadron-github-sync
+kubectl -n hadron create job --from=cronjob/hadron-github-sync github-sync-now   # do not wait for the schedule
+kubectl -n hadron logs job/github-sync-now
+```
+
+A run prints a line for each event it records, a line for each project and a summary:
+
+```
+catalyst CAT-12: recorded merged for pull request #65; ticket moved from in_review to done
+project catalyst (acme/widgets): 14 pull requests read, 1 events recorded, 0 already known
+github-sync: 1 projects, 14 pull requests read, 5 naming a ticket, 1 events recorded, 0 already known, 1 tickets moved, 0 log notes, 0 unknown ticket keys, 9 requests, 4991 left of GitHub's hourly limit
+```
+
+`hadron github-sync --dry-run` (in a pod that has the token and `DATABASE_URL`) reads and
+decides and records nothing, and `--project <slug>` limits a run to one project. The recorded
+events are on the ticket: `hadron event CAT-12`, or the ticket's page.
+
+A run exits 0 when it did its work, and also when it stopped early because GitHub's rate limit
+was reached or nearly so, or because it had made `maxRequestsPerRun` requests: it says so and
+the next run carries on. It exits 1, and the Job shows as failed, for what a person must look
+at: a token GitHub refuses, a missing permission, a repository GitHub does not know or the
+project's `repository` not being one, a GitHub server error, the database not answering, or
+the run taking longer than its deadline. A project with the setting on and no repository is
+passed over with a line saying so.
+
+To switch it off for one project: `hadron settings set github-sync off` (owner key). For the
+deployment: `--set githubSync.enabled=false`, which removes the CronJob; then delete the Secret
+and revoke the token on GitHub. Events already recorded stay.
+
+| Value | Default | |
+|---|---|---|
+| `githubSync.enabled` | `false` | Create the CronJob |
+| `githubSync.schedule` | `*/5 * * * *` | When it runs, in five-field cron |
+| `githubSync.token.existingSecret` | `""` | Required when enabled: the Secret that holds the token. The token is never a value |
+| `githubSync.token.key` | `token` | The key in that Secret |
+| `githubSync.apiUrl` | `https://api.github.com` | The REST API. For GitHub Enterprise Server: `https://<host>/api/v3`. https only |
+| `githubSync.lookBack` | `24h` | How far back closed pull requests are read. Open ones are all read |
+| `githubSync.maxRequestsPerRun` | `300` | The most requests one run makes |
+| `githubSync.rateLimitReserve` | `200` | How many of the token's hourly requests a run leaves unused |
+| `githubSync.mergeQueue` | `true` | Read merge queue history |
+| `githubSync.activeDeadlineSeconds` | `280` | A run is killed after this long; it ends itself 40 seconds earlier |
+| `githubSync.startingDeadlineSeconds` | `120` | A run that could not start within this of its time is skipped |
+| `githubSync.successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | `3`, `5` | Finished Jobs kept, for their logs |
+| `githubSync.resources` | 20m CPU, 32Mi; limits 200m, 128Mi | The pod's resources |
+
+The CronJob never runs two at once (`concurrencyPolicy: Forbid`) and does not retry a failed
+run: the next scheduled run does the same work. The pod needs to reach the database and the
+GitHub API over 443. The chart's NetworkPolicies restrict what comes in, not what goes out, so
+the only rule the job adds is to admit its pods to the bundled database (with
+`postgres.mode: cnpg`). If your cluster denies egress by default, allow the pods labelled
+`app.kubernetes.io/component: github-sync` out to the database and to GitHub.
+
+A usual run makes two requests for the lists and two or three for each open pull request that
+names a ticket, against the 5,000 an hour a token has. The command reads its settings from
+`HADRON_GITHUB_TOKEN`, `HADRON_GITHUB_API_URL`, `HADRON_GITHUB_SYNC_LOOKBACK`,
+`HADRON_GITHUB_SYNC_MAX_REQUESTS`, `HADRON_GITHUB_SYNC_RATE_RESERVE`,
+`HADRON_GITHUB_SYNC_TIMEOUT` and `HADRON_GITHUB_SYNC_MERGE_QUEUE`, which the chart sets, and
+`DATABASE_URL`.
 
 ## License
 

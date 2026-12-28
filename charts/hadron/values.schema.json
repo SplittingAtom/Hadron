@@ -438,6 +438,72 @@
         }
       }
     },
+    "githubSync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string",
+          "pattern": "^(\\S+\\s+){4}\\S+$"
+        },
+        "token": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "apiUrl": {
+          "type": "string",
+          "pattern": "^https://[^\\s/@]+(/.*)?$"
+        },
+        "lookBack": {
+          "type": "string",
+          "pattern": "^([0-9]+(s|m|h))+$"
+        },
+        "maxRequestsPerRun": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "rateLimitReserve": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mergeQueue": {
+          "type": "boolean"
+        },
+        "activeDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 3600
+        },
+        "startingDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 10
+        },
+        "successfulJobsHistoryLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failedJobsHistoryLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resources": {
+          "type": "object"
+        }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,

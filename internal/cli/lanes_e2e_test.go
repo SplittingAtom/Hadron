@@ -362,7 +362,7 @@ func TestEventCommand(t *testing.T) {
 	want(t, in.ok(cmdEvent, id, "fix_round", "round=1", "reason=two findings: a=b"),
 		id+" fix_round recorded: round=1 reason=two findings: a=b pr_number=41\n")
 	want(t, in.ok(cmdEvent, id, "merge_queued", "pr_number=41"), id+" merge_queued recorded: pr_number=41\n")
-	want(t, in.ok(cmdEvent, id, "merge_dropped", "reason=flaky"), id+" merge_dropped recorded: reason=flaky\n")
+	want(t, in.ok(cmdEvent, id, "merge_dropped", "reason=flaky"), id+" merge_dropped recorded: reason=flaky pr_number=41\n")
 	want(t, in.ok(cmdEvent, id, "flaky_test", "test=TestRunList"), id+" flaky_test recorded: test=TestRunList\n")
 	// A commit sha that is all digits is a string to the server, which
 	// would refuse a number here.

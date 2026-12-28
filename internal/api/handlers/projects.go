@@ -102,6 +102,8 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallba
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.Is(err, service.ErrOwnerKeyForAgentCap):
 		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
+	case errors.Is(err, service.ErrOwnerKeyForGitHubSync):
+		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
 	case errors.As(err, &duplicate):

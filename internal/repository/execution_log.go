@@ -3,8 +3,10 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/splittingatom/hadron/internal/models"
 )
@@ -31,6 +33,31 @@ func (r *ExecutionLogRepo) Append(ctx context.Context, entry *models.ExecutionLo
 		 RETURNING id, timestamp`,
 		entry.TicketID, entry.Attempt, entry.EventType, entry.Kind, entry.Message, metadataJSON,
 	).Scan(&entry.ID, &entry.Timestamp)
+}
+
+// AppendOnce writes an entry unless the ticket's log already has one whose
+// metadata holds value under key, and reports whether it wrote. It is how a
+// job that runs again and again (the GitHub sync) leaves each of its notes
+// once.
+func (r *ExecutionLogRepo) AppendOnce(ctx context.Context, entry *models.ExecutionLogEntry, key, value string) (bool, error) {
+	metadataJSON, err := json.Marshal(entry.Metadata)
+	if err != nil {
+		return false, err
+	}
+	if entry.Kind == "" {
+		entry.Kind = models.LogKindInfo
+	}
+	err = r.pool.QueryRow(ctx,
+		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
+		 SELECT $1, $2, $3, $4, $5, $6
+		  WHERE NOT EXISTS (SELECT 1 FROM execution_log WHERE ticket_id = $1 AND metadata->>($7::text) = $8::text)
+		 RETURNING id, timestamp`,
+		entry.TicketID, entry.Attempt, entry.EventType, entry.Kind, entry.Message, metadataJSON, key, value,
+	).Scan(&entry.ID, &entry.Timestamp)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // ListByTicket returns a ticket's entries, newest first. With kinds it returns

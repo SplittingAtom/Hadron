@@ -26,6 +26,8 @@ export interface ProjectSettings {
   run_overdue_minutes?: RunOverdueMinutes;
   /** The agent cap a new lane gets, 3 by default. Only an owner key changes it. */
   default_agent_cap?: number;
+  /** The GitHub sync job records this project's pull requests as events. Only an owner key changes it. */
+  github_sync?: boolean;
 }
 
 export interface RunOverdueMinutes {

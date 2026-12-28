@@ -1,0 +1,89 @@
+{{- if .Values.githubSync.enabled }}
+{{- $sync := .Values.githubSync -}}
+{{- /*
+The GitHub sync: one pass of `hadron github-sync` on a schedule. It reads the pull requests of
+every project that has the github_sync setting on and records their events on the tickets
+they name. It is a pod of its own; the API process runs no background work.
+
+The token comes from a Secret that already exists, by reference. Nothing here holds it.
+*/ -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "hadron.fullname" . }}-github-sync
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: github-sync
+spec:
+  schedule: {{ $sync.schedule | quote }}
+  # A run that is still going when the next is due is left to finish; the next is skipped.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ $sync.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ $sync.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $sync.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "hadron.labels" . | nindent 8 }}
+        app.kubernetes.io/component: github-sync
+    spec:
+      # A failed run is not retried: the next scheduled run does the same work.
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $sync.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "hadron.labels" . | nindent 12 }}
+            app.kubernetes.io/component: github-sync
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "hadron.podSecurityContext" . | nindent 12 }}
+          containers:
+            - name: github-sync
+              image: {{ include "hadron.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args: ["github-sync"]
+              securityContext:
+                {{- include "hadron.containerSecurityContext" . | nindent 16 }}
+              env:
+                - name: HADRON_GITHUB_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ required "githubSync.token.existingSecret is required when githubSync.enabled is true: the name of a Secret in the release namespace that holds a read-only GitHub token" $sync.token.existingSecret }}
+                      key: {{ $sync.token.key }}
+                - name: HADRON_GITHUB_API_URL
+                  value: {{ $sync.apiUrl | quote }}
+                - name: HADRON_GITHUB_SYNC_LOOKBACK
+                  value: {{ $sync.lookBack | quote }}
+                - name: HADRON_GITHUB_SYNC_MAX_REQUESTS
+                  value: {{ $sync.maxRequestsPerRun | quote }}
+                - name: HADRON_GITHUB_SYNC_RATE_RESERVE
+                  value: {{ $sync.rateLimitReserve | quote }}
+                - name: HADRON_GITHUB_SYNC_MERGE_QUEUE
+                  value: {{ $sync.mergeQueue | quote }}
+                # The run ends itself, with its summary printed, before the Job's deadline
+                # would kill it.
+                - name: HADRON_GITHUB_SYNC_TIMEOUT
+                  value: "{{ sub (int $sync.activeDeadlineSeconds) 40 }}s"
+                {{- include "hadron.databaseURLEnv" . | nindent 16 }}
+                # A database that does not answer within this fails the run; the next one
+                # tries again.
+                - name: DB_CONNECT_TIMEOUT
+                  value: "20s"
+              resources:
+                {{- toYaml $sync.resources | nindent 16 }}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

@@ -24,7 +24,7 @@ import (
 
 // serverCommands are dispatched in cmd/hadron/main.go, before this package.
 var serverCommands = map[string]bool{
-	"serve": true, "migrate": true, "mcp-server": true, "keys": true, "project": true, "version": true,
+	"serve": true, "migrate": true, "mcp-server": true, "keys": true, "project": true, "version": true, "github-sync": true,
 }
 
 // undocumentedSubcommands are cases of a subcommand switch that exist only to
