@@ -1,6 +1,7 @@
 package models
 
 import (
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +21,28 @@ const (
 // MaxKeyAgentIDLength is the longest agent label a key may carry.
 const MaxKeyAgentIDLength = 100
 
+// ToolSet is the set of MCP tools a key sees. Each one holds the tools of the
+// one before it. It says nothing about the REST API.
+type ToolSet string
+
+const (
+	ToolSetCore        ToolSet = "core"        // work a task
+	ToolSetPlanner     ToolSet = "planner"     // and file and shape work
+	ToolSetCoordinator ToolSet = "coordinator" // and run a lane
+)
+
+// ToolSets lists every tool set, the smallest first.
+var ToolSets = []ToolSet{ToolSetCore, ToolSetPlanner, ToolSetCoordinator}
+
+func (ToolSet) EnumName() string     { return "tool set" }
+func (ToolSet) EnumValues() []string { return enumStrings(ToolSets) }
+
+// Has reports whether a key with this set sees a tool that belongs to the set
+// of.
+func (s ToolSet) Has(of ToolSet) bool {
+	return slices.Index(ToolSets, of) <= slices.Index(ToolSets, s)
+}
+
 // APIKey is one named credential for a project. The plaintext secret is never
 // stored — only a bcrypt hash and the lookup prefix. KeyPrefix is safe to show
 // so users can tell keys apart in the UI.
@@ -35,6 +58,7 @@ type APIKey struct {
 	KeyHash    string     `json:"-"`
 	Role       string     `json:"role"`
 	AgentID    *string    `json:"agent_id,omitempty"`
+	ToolSet    ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -54,7 +78,13 @@ type CreateAPIKeyRequest struct {
 	Name      string     `json:"name" openapi:"required"`
 	Role      string     `json:"role,omitempty"`
 	AgentID   string     `json:"agent_id,omitempty"`
+	ToolSet   ToolSet    `json:"tool_set,omitempty" doc:"The MCP tools the key sees. core when left out."`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+// UpdateAPIKeyRequest changes a key. Its secret, role, label and expiry stay.
+type UpdateAPIKeyRequest struct {
+	ToolSet ToolSet `json:"tool_set" openapi:"required"`
 }
 
 // Expired reports whether the key's expiry has passed at the given moment.

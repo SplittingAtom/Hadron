@@ -206,9 +206,10 @@ Hadron assumes a trusted network. These rules govern the REST API; the
   it returns 403 rather than silently operating on the key's own project.
 - **A key has a role, and may have an agent label and an expiry.** `POST
   /api/v1/projects/{slug}/keys` takes `name` and, optionally, `role`, `agent_id` (a
-  label naming the agent the key is for) and `expires_at` (RFC 3339, in the future);
+  label naming the agent the key is for), `tool_set` (the [MCP tools](#mcp-server) it sees)
+  and `expires_at` (RFC 3339, in the future);
   the key list shows them. An expired key gets 401 with code `KEY_EXPIRED` and a
-  message saying when it expired. Rotating a key keeps its role, label and expiry.
+  message saying when it expired. Rotating a key keeps its role, label, tool set and expiry.
 - **Owner-only actions need an owner key.** The role is `agent` unless the request
   asks for `owner`. Deciding a gate, reopening a closed ticket, setting an agent cap
   and creating, rotating or revoking an owner key take an owner key of the project. An
@@ -684,6 +685,14 @@ Other clients need the same address and header; the onboarding guide
   any other gets 403.
 - **Who did the work** is recorded as the key's agent label (`agent_id`), or the client's name
   when the key has none, or the key's name when the client sends none.
+
+- **The tools an agent sees follow its key**, never the connection. A key has one of three
+  sets: `core` to work a task, `planner` to file and shape work as well, and `coordinator` to run
+  a lane of agents as well. It is chosen when the key is created and changed in Project Settings,
+  with `hadron keys set <name> --tools=<set>` or with `PATCH /projects/{slug}/keys/{id}`. A tool
+  outside the set is refused with the name of the set that has it.
+
+The `core` set:
 
 | Tool | What it does |
 |---|---|

@@ -33,6 +33,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"017_deploys_gates":              clearRequiredGates,
 	"018_spec_run_references":        numberSpecsAndRuns,
 	"019_ticket_evidence":            nil, // new column; an older ticket takes the default, no items
+	"020_key_tool_set":               nil, // new column; an older key takes the default, core
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the

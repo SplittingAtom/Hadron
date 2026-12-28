@@ -340,7 +340,7 @@ func seed(t *testing.T, in *instance, slug, code string) seeded {
 	})
 
 	in.must("POST", base+"/memories", key, map[string]any{"body": "Remember this", "author": "seed"})
-	in.must("POST", base+"/keys", key, map[string]any{"name": "second-key"})
+	in.must("POST", base+"/keys", key, map[string]any{"name": "second-key", "tool_set": "coordinator"})
 
 	// Decisions: an open question on the spec, and one on a ticket that was
 	// answered and then superseded, so a row points back into its own table.

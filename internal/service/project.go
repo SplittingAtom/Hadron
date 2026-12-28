@@ -277,7 +277,7 @@ var ErrLastKey = fmt.Errorf("cannot delete the last remaining API key")
 // key of the project asks to create, rotate or revoke an owner key. An owner
 // key decides the owner-only actions, so an agent key or the keyless web UI
 // must not be able to mint one, take one over or remove one.
-var ErrOwnerKeyRequired = errors.New("an owner key of this project is required to create, rotate or revoke an owner key; " +
+var ErrOwnerKeyRequired = errors.New("an owner key of this project is required to create, change, rotate or revoke an owner key; " +
 	"the first owner key is created on the server with `hadron keys create --role owner`")
 
 // ErrKeyExpired is returned by AuthenticateKey for a key whose expiry has
@@ -339,6 +339,10 @@ func (s *ProjectService) createKey(ctx context.Context, slug string, req models.
 		return nil, fmt.Errorf("role must be %q or %q", models.KeyRoleAgent, models.KeyRoleOwner)
 	}
 
+	if err := checkToolSet(req.ToolSet); req.ToolSet != "" && err != nil {
+		return nil, err
+	}
+
 	var agentID *string
 	if label := strings.TrimSpace(req.AgentID); label != "" {
 		if len(label) > models.MaxKeyAgentIDLength {
@@ -375,7 +379,7 @@ func (s *ProjectService) createKey(ctx context.Context, slug string, req models.
 
 	k := &models.APIKey{
 		Name: name, KeyPrefix: prefix, KeyHash: hash,
-		Role: role, AgentID: agentID, ExpiresAt: req.ExpiresAt,
+		Role: role, AgentID: agentID, ToolSet: req.ToolSet, ExpiresAt: req.ExpiresAt,
 	}
 	if err := s.keyRepo.Create(ctx, p.ID, k); err != nil {
 		return nil, err
@@ -398,8 +402,32 @@ func (s *ProjectService) requireOwnerForOwnerKey(ctx context.Context, projectID,
 	return nil
 }
 
+func checkToolSet(set models.ToolSet) error {
+	if !models.ValidEnum(set, string(set)) {
+		return fmt.Errorf("tool_set must be one of %s", strings.Join(set.EnumValues(), ", "))
+	}
+	return nil
+}
+
+// UpdateKey changes the MCP tools a key sees. actor is the key the request
+// authenticated with, nil when it carried none; an owner key is changed only
+// by an owner key.
+func (s *ProjectService) UpdateKey(ctx context.Context, slug string, keyID uuid.UUID, req models.UpdateAPIKeyRequest, actor *models.APIKey) (*models.APIKey, error) {
+	if err := checkToolSet(req.ToolSet); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.GetBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireOwnerForOwnerKey(ctx, p.ID, keyID, actor); err != nil {
+		return nil, err
+	}
+	return s.keyRepo.UpdateToolSet(ctx, p.ID, keyID, req.ToolSet)
+}
+
 // RotateKey regenerates the secret for an existing key, keeping its id, name,
-// role, agent label and expiry. Rotating does not extend an expiry.
+// role, agent label, tool set and expiry. Rotating does not extend an expiry.
 //
 // actor is the key the request authenticated with, nil when it carried none.
 // Rotating hands the caller a working secret for the key, so an owner key is

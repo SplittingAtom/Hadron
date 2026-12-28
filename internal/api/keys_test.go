@@ -15,6 +15,7 @@ type keyView struct {
 	Role      string     `json:"role"`
 	AgentID   *string    `json:"agent_id"`
 	ExpiresAt *time.Time `json:"expires_at"`
+	ToolSet   string     `json:"tool_set"`
 	Secret    string     `json:"api_key"`
 }
 
@@ -218,5 +219,58 @@ func TestKeyRoleConstraint(t *testing.T) {
 		`UPDATE project_api_keys SET role = 'admin' WHERE project_id = $1`, project.ID)
 	if err == nil || !strings.Contains(err.Error(), "project_api_keys_role_check") {
 		t.Fatalf("err = %v, want a violation of project_api_keys_role_check", err)
+	}
+}
+
+// The MCP tools a key sees are chosen at create and changed later, by any key
+// of the project for an agent key and by an owner key for an owner key.
+func TestKeyToolSet(t *testing.T) {
+	ts := newTestServer(t)
+	project := ts.newProject()
+	path := "/api/v1/projects/" + project.Slug + "/keys"
+
+	if first := ts.listKeys(project)[0]; first.ToolSet != "core" {
+		t.Errorf("a project's first key has %q, want core", first.ToolSet)
+	}
+	var k keyView
+	ts.do(http.MethodPost, path, project.APIKey, map[string]any{"name": "lead", "tool_set": "coordinator"}).
+		expectStatus(t, http.StatusCreated).decodeData(t, &k)
+	if k.ToolSet != "coordinator" {
+		t.Errorf("created with %q, want coordinator", k.ToolSet)
+	}
+	for _, body := range []map[string]any{{"name": "x", "tool_set": "all"}} {
+		if r := ts.do(http.MethodPost, path, project.APIKey, body).expectStatus(t, http.StatusBadRequest); !strings.Contains(string(r.Body), "core, planner, coordinator") {
+			t.Errorf("refusal: %s", r.Body)
+		}
+	}
+
+	// A change keeps the secret, and rotating keeps the set.
+	secret := k.Secret
+	ts.do(http.MethodPatch, path+"/"+k.ID, project.APIKey, map[string]any{"tool_set": "planner"}).
+		expectStatus(t, http.StatusOK).decodeData(t, &k)
+	if k.ToolSet != "planner" {
+		t.Errorf("changed to %q, want planner", k.ToolSet)
+	}
+	ts.do(http.MethodGet, "/api/v1/projects/"+project.Slug+"/tickets", secret, nil).expectStatus(t, http.StatusOK)
+	ts.do(http.MethodPost, path+"/"+k.ID+"/rotate", project.APIKey, nil).expectStatus(t, http.StatusOK).decodeData(t, &k)
+	if k.ToolSet != "planner" {
+		t.Errorf("after rotating %q, want planner", k.ToolSet)
+	}
+
+	for _, bad := range []map[string]any{{}, {"tool_set": "all"}} {
+		ts.do(http.MethodPatch, path+"/"+k.ID, project.APIKey, bad).expectStatus(t, http.StatusBadRequest)
+	}
+	ts.do(http.MethodPatch, path+"/not-an-id", project.APIKey, map[string]any{"tool_set": "core"}).expectStatus(t, http.StatusBadRequest)
+	ts.do(http.MethodPatch, path+"/00000000-0000-0000-0000-000000000001", project.APIKey, map[string]any{"tool_set": "core"}).
+		expectStatus(t, http.StatusNotFound)
+
+	_, told, err := runKeys("create", "--project", project.Slug, "--name", "boss", "--role", "owner", "--tools", "coordinator")
+	if err != nil || !strings.Contains(told, "tools coordinator") {
+		t.Fatalf("keys create --tools: %v %s", err, told)
+	}
+	for _, key := range ts.listKeys(project) {
+		if key.Name == "boss" {
+			expectOwnerKeyRequired(t, ts.do(http.MethodPatch, path+"/"+key.ID, project.APIKey, map[string]any{"tool_set": "core"}))
+		}
 	}
 }

@@ -73,7 +73,7 @@ func TestRefusal(t *testing.T) {
 // A fault of the server is an error result in fixed words: the cause can hold
 // database text, and goes to the log.
 func TestToolFaultHidesTheCause(t *testing.T) {
-	broken := define("broken", "x", hints(true, false, true), func(context.Context, *caller, struct{}) (string, error) {
+	broken := define(core, "broken", "x", hints(true, false, true), func(context.Context, *caller, struct{}) (string, error) {
 		return "", &pgconn.PgError{Code: "XX000", Message: "secret detail"}
 	})
 	ctx := middleware.WithKey(context.Background(), &models.Project{}, &models.APIKey{Name: "k"})

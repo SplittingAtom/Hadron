@@ -153,6 +153,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 			r.Route("/keys", func(r chi.Router) {
 				r.Get("/", cfg.ProjectHandler.ListKeys)
 				r.Post("/", cfg.ProjectHandler.CreateKey)
+				r.Patch("/{keyID}", cfg.ProjectHandler.UpdateKey)
 				r.Post("/{keyID}/rotate", cfg.ProjectHandler.RotateKey)
 				r.Delete("/{keyID}", cfg.ProjectHandler.DeleteKey)
 			})

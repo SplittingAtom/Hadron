@@ -75,6 +75,9 @@ func bodySamples() map[string]bodySample {
 		"PATCH /api/v1/projects/{slug}": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p), map[string]any{"description": "changed"}
 		},
+		"PATCH /api/v1/projects/{slug}/keys/{keyID}": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/keys/" + ts.listKeys(p)[0].ID, map[string]any{"tool_set": "planner"}
+		},
 		"POST /api/v1/projects/{slug}/keys": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/keys", map[string]any{"name": unique("key"), "agent_id": "sampler"}
 		},

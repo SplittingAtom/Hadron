@@ -598,6 +598,11 @@
       "waive_note": true
     }
   },
+  "PATCH /projects/{slug}/keys/{keyID}": {
+    "body": {
+      "tool_set": true
+    }
+  },
   "PATCH /projects/{slug}/lanes/{laneID}": {
     "body": {
       "agent_cap": true,
@@ -778,7 +783,8 @@
       "agent_id": true,
       "expires_at": true,
       "name": true,
-      "role": true
+      "role": true,
+      "tool_set": true
     }
   },
   "POST /projects/{slug}/keys/{keyID}/rotate": {},

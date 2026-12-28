@@ -23,11 +23,11 @@ func NewAPIKeyRepo(pool *pgxpool.Pool) *APIKeyRepo {
 	return &APIKeyRepo{pool: db{pool}}
 }
 
-const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, role, agent_id, expires_at, last_used_at, created_at`
+const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, role, agent_id, expires_at, last_used_at, created_at, tool_set`
 
 func scanAPIKey(row pgx.Row) (*models.APIKey, error) {
 	k := &models.APIKey{}
-	if err := row.Scan(&k.ID, &k.ProjectID, &k.Name, &k.KeyPrefix, &k.KeyHash, &k.Role, &k.AgentID, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt); err != nil {
+	if err := row.Scan(&k.ID, &k.ProjectID, &k.Name, &k.KeyPrefix, &k.KeyHash, &k.Role, &k.AgentID, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.ToolSet); err != nil {
 		return nil, err
 	}
 	return k, nil
@@ -43,17 +43,21 @@ func isUniqueViolation(err error, constraint string) bool {
 	return false
 }
 
-// Create stores a new key. An empty role is stored as agent.
+// Create stores a new key. An empty role is stored as agent, and an empty
+// tool set as core.
 func (r *APIKeyRepo) Create(ctx context.Context, projectID uuid.UUID, k *models.APIKey) error {
 	k.ProjectID = projectID
 	if k.Role == "" {
 		k.Role = models.KeyRoleAgent
 	}
+	if k.ToolSet == "" {
+		k.ToolSet = models.ToolSetCore
+	}
 	err := r.pool.QueryRow(ctx,
-		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, role, agent_id, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, role, agent_id, expires_at, tool_set)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING id, created_at`,
-		projectID, k.Name, k.KeyPrefix, k.KeyHash, k.Role, k.AgentID, k.ExpiresAt,
+		projectID, k.Name, k.KeyPrefix, k.KeyHash, k.Role, k.AgentID, k.ExpiresAt, k.ToolSet,
 	).Scan(&k.ID, &k.CreatedAt)
 	if isUniqueViolation(err, "project_api_keys_project_id_name_key") {
 		return ErrDuplicateKeyName
@@ -108,7 +112,7 @@ func (r *APIKeyRepo) GetByID(ctx context.Context, projectID, keyID uuid.UUID) (*
 }
 
 // UpdateSecret rotates a key's secret in place, keeping its id, name, role,
-// agent label and expiry.
+// agent label, tool set and expiry.
 func (r *APIKeyRepo) UpdateSecret(ctx context.Context, projectID, keyID uuid.UUID, prefix, hash string) (*models.APIKey, error) {
 	row := r.pool.QueryRow(ctx,
 		`UPDATE project_api_keys SET key_prefix = $1, key_hash = $2, last_used_at = NULL
@@ -117,6 +121,12 @@ func (r *APIKeyRepo) UpdateSecret(ctx context.Context, projectID, keyID uuid.UUI
 		prefix, hash, keyID, projectID,
 	)
 	return scanAPIKey(row)
+}
+
+// UpdateToolSet changes the MCP tools a key sees.
+func (r *APIKeyRepo) UpdateToolSet(ctx context.Context, projectID, keyID uuid.UUID, set models.ToolSet) (*models.APIKey, error) {
+	return scanAPIKey(r.pool.QueryRow(ctx,
+		`UPDATE project_api_keys SET tool_set = $1 WHERE id = $2 AND project_id = $3 RETURNING `+apiKeyColumns, set, keyID, projectID))
 }
 
 // TouchLastUsed records that a key was just used to authenticate. Best-effort:

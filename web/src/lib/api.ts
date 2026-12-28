@@ -2,6 +2,7 @@ import type {
   AgentCost,
   ApiKey,
   ApiKeyCreateRequest,
+  ApiKeyUpdateRequest,
   ApiKeyWithSecret,
   CostReportRequest,
   CriterionReportRequest,
@@ -294,6 +295,11 @@ export const projects = {
     request<ApiKeyWithSecret>(`/projects/${slug}/keys`, {
       method: "POST",
       body: json<ApiKeyCreateRequest>(data),
+    }),
+  updateKey: (slug: string, keyId: string, data: ApiKeyUpdateRequest) =>
+    request<ApiKey>(`/projects/${slug}/keys/${keyId}`, {
+      method: "PATCH",
+      body: json<ApiKeyUpdateRequest>(data),
     }),
   rotateKey: (slug: string, keyId: string) =>
     request<ApiKeyWithSecret>(`/projects/${slug}/keys/${keyId}/rotate`, {

@@ -316,7 +316,9 @@ session-start hook or CLAUDE.md to orient agents automatically.
 
 ### MCP Tools
 
-An agent that connects over MCP works with these tools:
+An agent that connects over MCP sees the tools of its key's tool set, chosen in Project
+Settings: **core** to work a ticket, **planner** to file and shape work as well, and
+**coordinator** to run a lane of agents as well. The core tools:
 
 - \`hadron_brief\`: where the project stands, for the start of a session
 - \`hadron_take\`: claim the next ready ticket, or a named one, with all it takes to start
@@ -607,6 +609,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron gate new HDN-L1 "title"\` | Open the lane's gate; \`gate item add\`, \`done\`, \`waive\` and \`reopen\` work its checklist, \`gate submit\` asks the owner, \`gate withdraw\` takes it back, \`gate show\` reads. No command decides a gate |
 | \`hadron event HDN-1 merged pr_number=41 commit_sha=abc1234\` | Record a milestone event; the ticket's stage follows |
 | \`hadron hb HDN-L1\` | Heartbeat: the lane's coordinator is alive |
+| \`hadron keys ls\` | List the project's API keys; \`keys set <name> --tools=coordinator\` changes the MCP tools one sees |
 | \`hadron decision ask CR-4 "question" --ticket=HDN-1\` | Ask the owner; also \`answer\` and \`ls\` |
 
 ### API Authentication

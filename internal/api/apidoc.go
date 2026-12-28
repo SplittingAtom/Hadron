@@ -284,6 +284,12 @@ var routeDocs = map[string]routeDoc{
 		Data:        typeOf[models.APIKeyWithSecret](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},
 	},
+	"PATCH " + projectPath + "/keys/{keyID}": {
+		Summary:     "Change the MCP tools a key sees",
+		Description: "The secret, role, label and expiry stay. An owner key is changed only with an owner key.",
+		Body:        typeOf[models.UpdateAPIKeyRequest](),
+		Data:        typeOf[models.APIKey](),
+	},
 	"POST " + projectPath + "/keys/{keyID}/rotate": {
 		Summary:     "Replace a key's secret",
 		Description: "The new secret is in api_key and is shown this once. An owner key is rotated only with an owner key.",

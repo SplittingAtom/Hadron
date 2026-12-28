@@ -87,6 +87,8 @@ func Run(args []string) error {
 		return cmdHeartbeat(client, base, args[1:], os.Stdout)
 	case "decision":
 		return cmdDecision(client, base, args[1:], os.Stdout)
+	case "keys":
+		return cmdKeys(client, base, args[1:], os.Stdout)
 	case "settings":
 		return cmdSettings(client, base, args[1:], os.Stdout)
 	default:
@@ -128,6 +130,8 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   done <ticket-id> --summary="..." [--branch=B] [--pr=URL] [--commit=SHA] [--verified="..."]  Mark ticket complete
   close <ticket-id>... [--pr <n>]   Close tickets from their merged pull request (needs gh)
   reopen <ticket-id> --reason="..." Return a done or cancelled ticket to ready (needs an owner key)
+  keys ls                           List the project's API keys: role, label, MCP tool set
+  keys set <name> --tools=<set>     The MCP tools a key sees: core, planner or coordinator
   settings set <setting> <value>    Change a project setting (see: hadron settings).
                                     default-agent-cap <N>, the agent cap of lanes created
                                     from now on, needs an owner key

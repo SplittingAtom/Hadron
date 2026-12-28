@@ -22,11 +22,21 @@ import (
 
 const usage = `Usage:
   hadron keys create --project <slug> --name <name> [--role agent|owner]
-                     [--agent-id <label>] [--expires-at <RFC 3339 time>]
+                     [--agent-id <label>] [--tools core|planner|coordinator]
+                     [--expires-at <RFC 3339 time>]
       Create an API key for the project in the database named by DATABASE_URL and
       print its secret once. Run it on the server. --role defaults to agent;
       --role owner creates an owner key, which is how a project gets its first one.
+      --tools is the set of MCP tools the key sees, core by default.
+  hadron keys ls | set
+      List a project's keys, or change the tools one sees, over the API.
 `
+
+// IsClientCommand reports whether args are a `hadron keys` command that works
+// over the API, like the other commands of the CLI, and not on the database.
+func IsClientCommand(args []string) bool {
+	return len(args) > 1 && args[0] == "keys" && (args[1] == "ls" || args[1] == "set")
+}
 
 // Main runs `hadron keys ...` and returns the process exit code. An error is
 // written to errOut.
@@ -55,11 +65,12 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, connect func
 	role := flags.String("role", models.KeyRoleAgent, "")
 	agentID := flags.String("agent-id", "", "")
 	expiresAt := flags.String("expires-at", "", "")
+	tools := flags.String("tools", "", "")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 || *slug == "" || *name == "" {
 		return fmt.Errorf("%s", usage)
 	}
 
-	req := models.CreateAPIKeyRequest{Name: *name, Role: *role, AgentID: *agentID}
+	req := models.CreateAPIKeyRequest{Name: *name, Role: *role, AgentID: *agentID, ToolSet: models.ToolSet(*tools)}
 	if *expiresAt != "" {
 		t, err := time.Parse(time.RFC3339, *expiresAt)
 		if err != nil {
@@ -88,7 +99,7 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, connect func
 	if key.ExpiresAt != nil {
 		expiry = key.ExpiresAt.UTC().Format(time.RFC3339)
 	}
-	fmt.Fprintf(errOut, "created %s key %q for project %s (id %s, expires %s)\n", key.Role, key.Name, *slug, key.ID, expiry)
+	fmt.Fprintf(errOut, "created %s key %q for project %s (id %s, tools %s, expires %s)\n", key.Role, key.Name, *slug, key.ID, key.ToolSet, expiry)
 	fmt.Fprintln(errOut, "The secret follows. It is shown once and cannot be recovered; store it now.")
 	fmt.Fprintln(out, key.Secret)
 	return nil
