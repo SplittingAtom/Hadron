@@ -110,27 +110,36 @@ func writeInternal(w http.ResponseWriter, r *http.Request, err error, message st
 }
 
 // writeRefusal answers 400 with the reason a service gave for refusing a
-// request. A service's own errors are written for the caller. An error that
-// came up from the database is not: it is answered in fixed words, 400 when
-// the request broke a rule the database holds and 500 otherwise.
+// request, and 500 when the error is not a refusal; see RefusalText.
 func writeRefusal(w http.ResponseWriter, r *http.Request, err error) {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
-		return
-	}
-	message := ""
-	switch pgErr.Code {
-	case "23503": // foreign_key_violation
-		message = "the request refers to a record that does not exist in this project"
-	case "23505": // unique_violation
-		message = "a record with the same unique value (a slug, code or name) already exists"
-	case "23502", "23514", "22P02", "22001": // not_null, check, invalid text, too long
-		message = "a field holds a value the server cannot store: it is missing, too long or not one of the allowed values"
-	default:
+	message, refused := RefusalText(err)
+	if !refused {
 		writeInternal(w, r, err, "the request could not be carried out")
 		return
 	}
-	slog.Warn("request refused by the database", "error", err, "method", r.Method, "path", r.URL.Path)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		slog.Warn("request refused by the database", "error", err, "method", r.Method, "path", r.URL.Path)
+	}
 	writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", message)
+}
+
+// RefusalText says what to tell the caller of a request that a service
+// refused. A service's own errors are written for the caller. An error that
+// came up from the database is not: it is answered in fixed words when the
+// request broke a rule the database holds, and is not a refusal otherwise.
+func RefusalText(err error) (message string, refused bool) {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err.Error(), true
+	}
+	switch pgErr.Code {
+	case "23503": // foreign_key_violation
+		return "the request refers to a record that does not exist in this project", true
+	case "23505": // unique_violation
+		return "a record with the same unique value (a slug, code or name) already exists", true
+	case "23502", "23514", "22P02", "22001": // not_null, check, invalid text, too long
+		return "a field holds a value the server cannot store: it is missing, too long or not one of the allowed values", true
+	}
+	return "", false
 }

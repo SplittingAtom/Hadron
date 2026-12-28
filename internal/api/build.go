@@ -6,6 +6,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/splittingatom/hadron/internal/api/handlers"
+	"github.com/splittingatom/hadron/internal/mcpserver"
 	"github.com/splittingatom/hadron/internal/repository"
 	"github.com/splittingatom/hadron/internal/service"
 )
@@ -58,6 +59,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		WithDecisions(decisionRepo).
 		WithDeploys(deployRepo).
 		WithGates(gateRepo)
+	memorySvc := service.NewMemoryService(memoryRepo)
 
 	// Handlers
 	return NewRouter(RouterConfig{
@@ -73,7 +75,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 			service.NewTelemetryService(repository.NewTelemetryRepo(pool)), laneSvc),
 		MetricsHandler:    handlers.NewMetricsHandler(service.NewMetricsService(repository.NewTelemetryRepo(pool))),
 		IgniteHandler:     handlers.NewIgniteHandler(igniteSvc),
-		MemoryHandler:     handlers.NewMemoryHandler(memoryRepo),
+		MemoryHandler:     handlers.NewMemoryHandler(memorySvc),
 		DecisionHandler:   handlers.NewDecisionHandler(decisionSvc),
 		LaneHandler:       handlers.NewLaneHandler(laneSvc),
 		WaveHandler:       handlers.NewWaveHandler(laneSvc),
@@ -87,6 +89,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		ReadyHandler:      handlers.NewReadyHandler(pool),
 		EventHandler:      handlers.NewTicketEventHandler(ticketEventSvc, ticketSvc),
 		RunHandler:        handlers.NewRunHandler(runSvc),
+		MCP:               mcpserver.NewHandler(mcpserver.Services{Memories: memorySvc}),
 		StaticFS:          staticFS,
 	})
 }

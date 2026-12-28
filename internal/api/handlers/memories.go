@@ -4,25 +4,22 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
-	"github.com/splittingatom/hadron/internal/repository"
+	"github.com/splittingatom/hadron/internal/service"
 )
-
-const maxMemoryBody = 4000
 
 // MemoryHandler manages durable project memory records.
 type MemoryHandler struct {
-	repo *repository.MemoryRepo
+	svc *service.MemoryService
 }
 
-func NewMemoryHandler(repo *repository.MemoryRepo) *MemoryHandler {
-	return &MemoryHandler{repo: repo}
+func NewMemoryHandler(svc *service.MemoryService) *MemoryHandler {
+	return &MemoryHandler{svc: svc}
 }
 
 func (h *MemoryHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -36,18 +33,13 @@ func (h *MemoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	req.Body = strings.TrimSpace(req.Body)
-	if req.Body == "" {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "body is required")
-		return
-	}
-	if len(req.Body) > maxMemoryBody {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "body must be 4000 characters or fewer — memories should be concise")
-		return
-	}
-
-	m := &models.ProjectMemory{Body: req.Body, Author: req.Author}
-	if err := h.repo.Create(r.Context(), project.ID, m); err != nil {
+	m, err := h.svc.Create(r.Context(), project.ID, req)
+	if err != nil {
+		var invalid *service.InvalidMemoryError
+		if errors.As(err, &invalid) {
+			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+			return
+		}
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to store memory")
 		return
 	}
@@ -68,7 +60,7 @@ func (h *MemoryHandler) List(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	memories, err := h.repo.List(r.Context(), project.ID, limit)
+	memories, err := h.svc.List(r.Context(), project.ID, limit)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list memories")
 		return
@@ -92,7 +84,7 @@ func (h *MemoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Delete(r.Context(), project.ID, memoryID); err != nil {
+	if err := h.svc.Delete(r.Context(), project.ID, memoryID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "memory not found")
 			return

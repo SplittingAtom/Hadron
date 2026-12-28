@@ -54,6 +54,14 @@ func GetAPIKey(ctx context.Context) *models.APIKey {
 	return k
 }
 
+// WithKey returns ctx for a request that authenticated with key, a key of
+// project.
+func WithKey(ctx context.Context, project *models.Project, key *models.APIKey) context.Context {
+	ctx = context.WithValue(ctx, ProjectContextKey, project)
+	ctx = context.WithValue(ctx, authMethodContextKey, AuthMethodAPIKey)
+	return context.WithValue(ctx, apiKeyContextKey, key)
+}
+
 // IsOwner reports whether the request authenticated with an owner key of the
 // project it addresses. Handlers whose rule depends on more than the route
 // (who may change which key, for one) ask this; a route that is owner-only
@@ -137,10 +145,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 					return
 				}
 
-				ctx := context.WithValue(r.Context(), ProjectContextKey, project)
-				ctx = context.WithValue(ctx, authMethodContextKey, AuthMethodAPIKey)
-				ctx = context.WithValue(ctx, apiKeyContextKey, key)
-				next.ServeHTTP(w, r.WithContext(ctx))
+				next.ServeHTTP(w, r.WithContext(WithKey(r.Context(), project, key)))
 				return
 			}
 
