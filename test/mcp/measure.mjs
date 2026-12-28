@@ -6,7 +6,8 @@
 // It lists the tools a worker key sees and works one task through /mcp: brief, take, three
 // reports, complete. With --seed it first fills the project over REST, with a task of ordinary
 // size and enough around it that nothing is short for want of content, and afterwards asks for
-// the largest results it can. Without --seed it takes the next ready task of the project it is
+// the largest results it can, and runs a lane of two tasks with a coordinator's key from its plan
+// to its gate, counting the calls of the coordinator and of the agents. Without --seed it takes the next ready task of the project it is
 // given and completes it.
 //
 // Tokens are counted with the o200k_base encoding, as the targets were.
@@ -15,7 +16,7 @@ const { encode } = createRequire(process.env.TOKENIZER_DIR + "/")("gpt-tokenizer
 
 const { TARGET, HADRON_API_KEY: KEY, SLUG } = process.env;
 const REVISION = "2026-07-28";
-const TARGETS = { definitions: 1000, responses: 1500, loop: 2500, response: 2000 };
+const TARGETS = { definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25 };
 const tokens = (text) => encode(text).length;
 
 async function rest(method, path, body) {
@@ -29,11 +30,11 @@ async function rest(method, path, body) {
   return answer.data;
 }
 
-async function mcp(method, params = {}) {
+async function mcp(method, params = {}, key = KEY) {
   const res = await fetch(`${TARGET}/mcp`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${KEY}`,
+      Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": REVISION,
@@ -59,8 +60,8 @@ async function mcp(method, params = {}) {
   return answer.result;
 }
 
-async function call(name, args = {}) {
-  const result = await mcp("tools/call", { name, arguments: args });
+async function call(name, args = {}, key = KEY) {
+  const result = await mcp("tools/call", { name, arguments: args }, key);
   const text = result.content.map((c) => c.text).join("\n");
   if (result.isError) throw new Error(`${name} was refused: ${text}`);
   return text;
@@ -105,6 +106,56 @@ async function seed() {
   await rest("PUT", `/waves/${wave.display_id}/tickets`, { tickets: [work.display_id, rest_[1].display_id, rest_[2].display_id], reason: "The plan" });
   for (let i = 0; i < 60; i++) await ticket({ title: `Backlog item ${i}: ${prose(2)}`, status: "backlog", priority: "low" });
   return { spec: spec.display_id, lane: lane.display_id, task: work.display_id };
+}
+
+// Runs a lane of two tasks to its gate, each task by an agent of its own, and reads back over REST
+// that it got there. Returns the definitions of a coordinator's key, the calls it took and what it
+// costs to resume a lane: this one half-way, and one of two waves and five tasks in full swing.
+async function runLane() {
+  // Merged is done, as with the GitHub sync job: the event of a merge closes its task.
+  await rest("PATCH", "", { settings: { merged_means_done: true } });
+  const lead = (await rest("POST", "/keys", { name: "lead", agent_id: "lead", tool_set: "coordinator" })).api_key;
+  const all = tokens(JSON.stringify((await mcp("tools/list", {}, lead)).tools));
+  const task = async (title) =>
+    (await rest("POST", "/tickets", { title, description: prose(10), ticket_type: "feature", status: "ready", acceptance_criteria: [{ id: "ac-1", description: "It works" }] })).display_id;
+  let calls = 0;
+  const step = (name, args) => (calls++, call(name, args, lead));
+  const reference = (text) => text.split(/\s/, 1)[0];
+  const resume = async (lane) => tokens(await call("hadron_brief", { lane }, lead));
+
+  const tasks = [await task("Show the queue"), await task("Pause the queue")];
+  await step("hadron_brief");
+  const lane = reference(await step("hadron_lane", { name: "Queue page", goal: prose(3), status: "active", next: "Start both tasks", waves: [{ name: "Page", tasks }] }));
+  const wave = `${lane}-W1`;
+  await step("hadron_wave", { wave, status: "active" });
+  const runs = [];
+  for (const [i, id] of tasks.entries()) {
+    runs.push(reference(await step("hadron_run", { task: id, role: "implementer", label: `Agent ${i + 1}`, model: "a-model" })));
+    await step("hadron_take", { task: id, agent: `agent-${i + 1}` });
+    await step("hadron_report", { task: id, message: "Built and tested; the pull request is open.", event: { type: "pr_opened", pr_number: 20 + i, pr_url: `https://example.com/pull/${20 + i}` } });
+  }
+  const halfway = await resume(lane);
+  for (const [i, id] of tasks.entries()) {
+    await step("hadron_complete", { task: id, summary: "Works.", evidence: ["12 tests pass"], criteria: [{ id: "ac-1", passed: true, notes: "A test" }] });
+    await step("hadron_run", { run: runs[i], tokens_in: 90000, tokens_out: 8000, status: "succeeded", outcome: "Merged" });
+    await step("hadron_report", { task: id, event: { type: "merged", pr_number: 20 + i, commit_sha: "abc1234" } });
+  }
+  await step("hadron_wave", { wave, status: "merged", deploy: { environment: "production", version: "1.2.0" } });
+  await step("hadron_wave", { wave, status: "closed", deploy: { status: "succeeded", checks_passed: 6, checks_failed: 0 } });
+  await step("hadron_gate", { lane, title: "The queue page works", add: [{ text: "Tried in a browser" }], done: [1], submit: `# Evidence\n\n${prose(5)}` });
+  const ended = await rest("GET", `/lanes/${lane}`);
+  if (ended.status !== "at_gate" || ended.waves[0].status !== "closed" || ended.gates[0].status !== "submitted") {
+    throw new Error(`the lane did not reach its gate: ${JSON.stringify(ended)}`);
+  }
+
+  const busy = [];
+  for (let i = 0; i < 5; i++) busy.push(await task(`Move part ${i} of the retry queue to the new store without losing a message`));
+  const big = reference(await call("hadron_lane", { name: "Reliable delivery, phase two", goal: prose(8), status: "active", next: prose(4),
+    waves: [{ name: "Store and move", tasks: busy.slice(0, 3) }, { name: "Remove the old store", tasks: busy.slice(3) }] }, lead));
+  await call("hadron_wave", { wave: `${big}-W1`, status: "active" }, lead);
+  for (const id of busy.slice(0, 3)) await call("hadron_run", { task: id, role: "implementer", label: "Moves one part of the queue", model: "a-model" }, lead);
+  await call("hadron_decision", { key: "Q-9", question: prose(2), about: big, options: ["Yes", "No"] }, lead);
+  return { all, calls, resume: Math.max(halfway, await resume(big)) };
 }
 
 const rows = [];
@@ -157,6 +208,7 @@ if (seeded) {
   }
 }
 
+const lane = seeded && (await runLane());
 for (const [name, n] of rows) console.log(`  ${name}: ${n}`);
 let failed = false;
 for (const [name, measured, target] of [
@@ -164,6 +216,13 @@ for (const [name, measured, target] of [
   ["Work loop responses", responses, TARGETS.responses],
   ["Work loop in total", definitions + responses, TARGETS.loop],
   ["Largest response", largest, TARGETS.response],
+  ...(lane
+    ? [
+        ["Tool definitions, coordinator key", lane.all, TARGETS.all],
+        ["Resuming a lane", lane.resume, TARGETS.resume],
+        ["Calls to run a lane of two tasks", lane.calls, TARGETS.calls],
+      ]
+    : []),
 ]) {
   const over = measured > target;
   failed ||= over;
