@@ -146,7 +146,22 @@ func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.
 	return specs, total, nil
 }
 
+// Update changes the fields the request has. The row is locked while the spec
+// is read and written back, so changes that arrive together are all kept.
 func (r *SpecRepo) Update(ctx context.Context, projectID, specID uuid.UUID, req models.UpdateSpecRequest) (*models.Spec, error) {
+	var s *models.Spec
+	err := (&Transactor{db: r.pool}).InTx(ctx, func(ctx context.Context) error {
+		if err := r.Lock(ctx, projectID, specID); err != nil {
+			return err
+		}
+		var err error
+		s, err = r.update(ctx, projectID, specID, req)
+		return err
+	})
+	return s, err
+}
+
+func (r *SpecRepo) update(ctx context.Context, projectID, specID uuid.UUID, req models.UpdateSpecRequest) (*models.Spec, error) {
 	s, err := r.GetByID(ctx, projectID, specID)
 	if err != nil {
 		return nil, err

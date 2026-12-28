@@ -50,6 +50,8 @@ changes in a release is its merged pull requests.
 - **Criteria results reported at the same moment are all kept** (HDN-128). `POST
   /tickets/{id}/criteria/{ac-id}` read the list, changed it and wrote it back, so of two results that
   arrived together one could be lost, although both were answered with 200.
+- **Overlapping changes of a spec are all kept** (HDN-133). `PATCH /specs/{id}` read the spec and wrote
+  every field back, so of two changes at the same moment the later one could undo the other.
 
 ### Changed
 
