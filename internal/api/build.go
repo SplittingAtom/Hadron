@@ -60,10 +60,29 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		WithDeploys(deployRepo).
 		WithGates(gateRepo)
 	memorySvc := service.NewMemoryService(memoryRepo)
+	telemetrySvc := service.NewTelemetryService(repository.NewTelemetryRepo(pool))
+	shortRefs := service.NewShortReferenceService(repository.NewShortReferenceRepo(pool))
+	tx := repository.NewTransactor(pool)
+
+	// The MCP server's tools call the same services as the handlers.
+	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
+		Briefing:  igniteSvc,
+		Work:      service.NewAgentWorkService(tx, ticketSvc, decisionSvc, specRepo, waveRepo),
+		Lookup:    service.NewLookupService(ticketRepo, specRepo, runSvc, laneSvc, decisionSvc, shortRefs),
+		Tickets:   ticketSvc,
+		Specs:     specSvc,
+		Lanes:     laneSvc,
+		Runs:      runSvc,
+		Deploys:   deploySvc,
+		Gates:     gateSvc,
+		Decisions: decisionSvc,
+		Telemetry: telemetrySvc,
+		Memories:  memorySvc,
+	})
 
 	// Handlers
 	return NewRouter(RouterConfig{
-		ShortReferences:   service.NewShortReferenceService(repository.NewShortReferenceRepo(pool)),
+		ShortReferences:   shortRefs,
 		ProjectSvc:        projectSvc,
 		SpecSvc:           specSvc,
 		TicketSvc:         ticketSvc,
@@ -72,8 +91,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		SpecHandler:       handlers.NewSpecHandler(specSvc, ticketSvc),
 		TicketHandler:     handlers.NewTicketHandler(ticketSvc).WithDecisions(decisionSvc),
 		AnalyticsHandler:  handlers.NewAnalyticsHandler(analyticsSvc),
-		TelemetryHandler: handlers.NewTelemetryHandler(
-			service.NewTelemetryService(repository.NewTelemetryRepo(pool)), laneSvc),
+		TelemetryHandler:  handlers.NewTelemetryHandler(telemetrySvc, laneSvc),
 		MetricsHandler:    handlers.NewMetricsHandler(service.NewMetricsService(repository.NewTelemetryRepo(pool))),
 		IgniteHandler:     handlers.NewIgniteHandler(igniteSvc),
 		MemoryHandler:     handlers.NewMemoryHandler(memorySvc),
@@ -90,7 +108,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		ReadyHandler:      handlers.NewReadyHandler(pool),
 		EventHandler:      handlers.NewTicketEventHandler(ticketEventSvc, ticketSvc),
 		RunHandler:        handlers.NewRunHandler(runSvc),
-		MCP:               mcpserver.NewHandler(mcpserver.Services{Memories: memorySvc}),
+		MCP:               mcpHandler,
 		StaticFS:          staticFS,
 	})
 }

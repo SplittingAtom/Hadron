@@ -13,11 +13,11 @@ import (
 
 // AgentRunRepo reads and writes agent runs.
 type AgentRunRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewAgentRunRepo(pool *pgxpool.Pool) *AgentRunRepo {
-	return &AgentRunRepo{pool: pool}
+	return &AgentRunRepo{pool: db{pool}}
 }
 
 const agentRunColumns = `id, ` + runRef + `, project_id, lane_id, wave_id, ticket_id, role, model, label, parent_run_id,

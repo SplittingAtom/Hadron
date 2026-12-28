@@ -51,11 +51,11 @@ var (
 // first and of the gate second, so writes to one gate run one after another
 // and a state read under the lock is the state the write changes.
 type GateRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewGateRepo(pool *pgxpool.Pool) *GateRepo {
-	return &GateRepo{pool: pool}
+	return &GateRepo{pool: db{pool}}
 }
 
 // gateSelect reads a gate with its lane's number and its project's code,

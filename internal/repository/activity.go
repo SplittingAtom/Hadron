@@ -11,11 +11,11 @@ import (
 
 // ActivityRepo aggregates cross-project agent activity.
 type ActivityRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewActivityRepo(pool *pgxpool.Pool) *ActivityRepo {
-	return &ActivityRepo{pool: pool}
+	return &ActivityRepo{pool: db{pool}}
 }
 
 var activeStatuses = []string{"assigned", "in_progress", "in_review"}

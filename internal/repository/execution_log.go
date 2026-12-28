@@ -12,11 +12,11 @@ import (
 )
 
 type ExecutionLogRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewExecutionLogRepo(pool *pgxpool.Pool) *ExecutionLogRepo {
-	return &ExecutionLogRepo{pool: pool}
+	return &ExecutionLogRepo{pool: db{pool}}
 }
 
 // Append writes an entry. One that names no kind is info, which is what every

@@ -9,11 +9,11 @@ import (
 )
 
 type SuggestionRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewSuggestionRepo(pool *pgxpool.Pool) *SuggestionRepo {
-	return &SuggestionRepo{pool: pool}
+	return &SuggestionRepo{pool: db{pool}}
 }
 
 func (r *SuggestionRepo) Create(ctx context.Context, s *models.Suggestion) error {

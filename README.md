@@ -670,6 +670,13 @@ handshake. The tools are being added release by release
 - **Who did the work** is recorded as the key's agent label (`agent_id`), or the client's name
   when the key has none, or the key's name when the client sends none.
 
+| Tool | What it does |
+|---|---|
+| `hadron_brief` | Where the project stands, for the start of a session: notes, lanes, gates waiting for the owner, open decisions, work in progress, ready and blocked tasks |
+| `hadron_take` | Claims the next ready task, or the one named, and returns all that is needed to start on it. Agents that call at the same time never get the same task |
+| `hadron_read` | Reads a task, spec, lane, wave, gate, run or decision by its reference, or one `part` of it. A long spec answers with its outline |
+| `hadron_remember` | Stores a project note |
+
 ### The old MCP server (`hadron mcp-server`, deprecated)
 
 ```bash

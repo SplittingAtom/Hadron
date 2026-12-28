@@ -275,6 +275,16 @@ func (s *LaneService) WaveDetail(ctx context.Context, wave *models.Wave) (*model
 	return &models.WaveDetail{Wave: *wave, Tickets: tickets[wave.ID]}, nil
 }
 
+// WaveDetailWithStages is WaveDetail with each ticket's stage, latest
+// milestone and pull request, as a lane's detail has them.
+func (s *LaneService) WaveDetailWithStages(ctx context.Context, projectID uuid.UUID, wave *models.Wave) (*models.WaveDetail, error) {
+	detail, err := s.WaveDetail(ctx, wave)
+	if err != nil {
+		return nil, err
+	}
+	return detail, s.fillPipeline(ctx, projectID, map[uuid.UUID][]models.WaveTicketRef{wave.ID: detail.Tickets})
+}
+
 // UpdateLane changes the fields the request carries. Anyone who may write to
 // the project changes them, except the agent cap: a new cap takes an owner
 // key and is written to the lane log (agentCapChange).

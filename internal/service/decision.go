@@ -540,3 +540,25 @@ func (s *DecisionService) ListForLane(ctx context.Context, projectID, laneID uui
 		models.PaginationParams{Page: 1, PerPage: 1000})
 	return items, err
 }
+
+// OpenInLane returns the open questions about a lane or a ticket in one of
+// its waves that are not cancelled, oldest first.
+func (s *DecisionService) OpenInLane(ctx context.Context, lane *models.LaneDetail) ([]models.Decision, error) {
+	open, err := s.repo.ListOpen(ctx, lane.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	held := map[uuid.UUID]bool{}
+	for _, w := range lane.Waves {
+		for _, t := range w.Tickets {
+			held[t.TicketID] = held[t.TicketID] || w.Status != models.WaveStatusCancelled
+		}
+	}
+	var out []models.Decision
+	for _, d := range open {
+		if (d.LaneID != nil && *d.LaneID == lane.ID) || (d.TicketID != nil && held[*d.TicketID]) {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
