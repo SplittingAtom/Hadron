@@ -1,0 +1,70 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// User is a person who has signed in. ID is Catalyst's id for them.
+type User struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+	CreatedAt   time.Time `json:"created_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+}
+
+// Name is what to call the person: their name, or their email without one.
+func (u User) Name() string {
+	if u.DisplayName != "" {
+		return u.DisplayName
+	}
+	return u.Email
+}
+
+// Session is one signed-in browser. It has no JSON form: nothing of it is
+// ever sent to a client.
+type Session struct {
+	ID   uuid.UUID
+	User User
+	// AccessToken and RefreshToken are Catalyst's, encrypted.
+	AccessToken, RefreshToken []byte
+	AccessExpiresAt           time.Time
+	// GroupIDs are the Catalyst groups the person was in at CheckedAt.
+	GroupIDs   []string
+	CreatedAt  time.Time
+	LastUsedAt time.Time
+	// CheckedAt is when Catalyst last vouched for the person.
+	CheckedAt time.Time
+}
+
+// SignInRequest is a sign-in that has been started.
+type SignInRequest struct {
+	Verifier  []byte // encrypted
+	ReturnTo  string
+	CreatedAt time.Time
+}
+
+// AuditAction names what an audit entry records.
+type AuditAction string
+
+const (
+	AuditSignIn        AuditAction = "sign_in"
+	AuditSignInRefused AuditAction = "sign_in_refused"
+	AuditSignOut       AuditAction = "sign_out"
+	AuditSessionEnded  AuditAction = "session_ended"
+)
+
+// AuditEntry is one thing that was done, by whom. Detail holds ids, names and
+// codes, and never a key, a token or a session's value.
+type AuditEntry struct {
+	ID          int64          `json:"id"`
+	At          time.Time      `json:"at"`
+	Action      AuditAction    `json:"action"`
+	UserID      *uuid.UUID     `json:"user_id,omitempty"`
+	Actor       string         `json:"actor"`
+	ProjectID   *uuid.UUID     `json:"project_id,omitempty"`
+	ProjectSlug string         `json:"project_slug,omitempty"`
+	Detail      map[string]any `json:"detail"`
+}
