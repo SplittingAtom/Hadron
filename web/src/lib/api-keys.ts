@@ -1,4 +1,4 @@
-import type { ApiKey, ApiKeyRole } from "@/lib/types";
+import type { ApiKey, ApiKeyRole, ToolSet } from "@/lib/types";
 import type { Tone } from "@/lib/tones";
 
 // An owner key stands out from the agent keys around it.
@@ -37,3 +37,10 @@ export function todayDateInput(now: Date = new Date()): string {
 export function ownerKeyCommand(slug: string): string {
   return `kubectl -n <namespace> exec deploy/<release> -- hadron keys create --project ${slug} --name owner --role owner`;
 }
+
+// The sets of MCP tools a key can see, the smallest first.
+export const TOOL_SETS: { value: ToolSet; label: string }[] = [
+  { value: "core", label: "Core: work a ticket" },
+  { value: "planner", label: "Planner: and file work" },
+  { value: "coordinator", label: "Coordinator: and run a lane" },
+];

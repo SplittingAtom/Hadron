@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -57,8 +58,18 @@ const listTTLMs = 5 * 60 * 1000
 // NewHandler returns the handler of the MCP endpoint. It expects
 // middleware.MCPAuth in front of it.
 func NewHandler(svc Services) http.Handler {
-	server := newServer(&tools{Services: svc})
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+	return newHandler((&tools{Services: svc}).all())
+}
+
+func newHandler(all []tool) http.Handler {
+	// One server for each tool set: the list follows the key and nothing else.
+	servers := map[models.ToolSet]*mcp.Server{}
+	for _, set := range models.ToolSets {
+		servers[set] = newServer(all, set)
+	}
+	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		return servers[middleware.GetAPIKey(r.Context()).ToolSet]
+	}, &mcp.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
 		MaxRequestBodyBytes: maxRequestBytes,
@@ -71,7 +82,8 @@ func NewHandler(svc Services) http.Handler {
 	})
 }
 
-func newServer(t *tools) *mcp.Server {
+// newServer is the server of the keys that carry set.
+func newServer(all []tool, set models.ToolSet) *mcp.Server {
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: "hadron", Title: "Hadron", Version: version.Get().Version},
 		&mcp.ServerOptions{
@@ -83,8 +95,11 @@ func newServer(t *tools) *mcp.Server {
 				c.TTLMs, c.CacheScope = listTTLMs, "private"
 			},
 		})
-	server.AddReceivingMiddleware(onlyWhatIsOffered)
-	for _, def := range t.all() {
+	server.AddReceivingMiddleware(onlyWhatIsOffered, namesTheSetOf(all, set))
+	for _, def := range all {
+		if !set.Has(def.set) {
+			continue
+		}
 		server.AddTool(&mcp.Tool{
 			Name:        def.name,
 			Description: def.description,
@@ -108,6 +123,26 @@ func onlyWhatIsOffered(next mcp.MethodHandler) mcp.MethodHandler {
 			return next(ctx, method, req)
 		}
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "method not found: " + method + "; Hadron offers tools only"}
+	}
+}
+
+// namesTheSetOf refuses a call to a tool that is not in the key's set, and
+// says which set has it. The answer is the tool's result, so that the model
+// that made the call reads it.
+func namesTheSetOf(all []tool, set models.ToolSet) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if call, ok := req.(*mcp.CallToolRequest); ok {
+				for _, def := range all {
+					if def.name == call.Params.Name && !set.Has(def.set) {
+						return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
+							"%s is in the %s tool set and this key has %s. A person changes a key's set in Project Settings, or with "+
+								"hadron keys set.", def.name, def.set, set)}}}, nil
+					}
+				}
+			}
+			return next(ctx, method, req)
+		}
 	}
 }
 
@@ -136,6 +171,7 @@ func callerOf(ctx context.Context, req *mcp.CallToolRequest) *caller {
 
 // tool is one tool: how it is described to a client, and what runs it.
 type tool struct {
+	set         models.ToolSet // the smallest set that has it
 	name        string
 	description string
 	hints       *mcp.ToolAnnotations
@@ -146,9 +182,9 @@ type tool struct {
 // define builds a tool from the function that runs it. The tool's input
 // schema is read off the function's argument struct, and the arguments of a
 // call are checked against the same struct, so the two cannot disagree.
-func define[A any](name, description string, hints *mcp.ToolAnnotations, run func(context.Context, *caller, A) (string, error)) tool {
+func define[A any](set models.ToolSet, name, description string, hints *mcp.ToolAnnotations, run func(context.Context, *caller, A) (string, error)) tool {
 	return tool{
-		name: name, description: description, hints: hints, schema: schemaOf[A](),
+		set: set, name: name, description: description, hints: hints, schema: schemaOf[A](),
 		run: func(ctx context.Context, c *caller, arguments json.RawMessage) (string, error) {
 			var args A
 			if err := handlers.DecodeArguments(arguments, &args); err != nil {

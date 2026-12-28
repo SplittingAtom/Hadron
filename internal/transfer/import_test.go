@@ -25,6 +25,13 @@ func TestImportedProjectWorks(t *testing.T) {
 	in := newInstance(t, target)
 	base := "/api/v1/projects/" + project.Slug
 
+	t.Run("each key keeps its MCP tools", func(t *testing.T) {
+		var set string
+		if err := target.QueryRow(context.Background(), `SELECT tool_set FROM project_api_keys WHERE name = 'second-key'`).Scan(&set); err != nil || set != "coordinator" {
+			t.Errorf("tool_set = %q (%v), want coordinator", set, err)
+		}
+	})
+
 	t.Run("the original API key authenticates", func(t *testing.T) {
 		if status, _ := in.call("GET", base+"/tickets", project.Key, nil); status != 200 {
 			t.Fatalf("status = %d, want 200", status)
@@ -423,10 +430,10 @@ func TestImportV010Fixture(t *testing.T) {
 	}
 
 	// The fixture's keys predate key roles (migration 011). They arrive as
-	// agent keys with no label and no expiry.
+	// agent keys with no label and no expiry, and the core MCP tools.
 	var keys, plain int
 	if err := target.QueryRow(context.Background(),
-		`SELECT COUNT(*), COUNT(*) FILTER (WHERE role = 'agent' AND agent_id IS NULL AND expires_at IS NULL)
+		`SELECT COUNT(*), COUNT(*) FILTER (WHERE role = 'agent' AND agent_id IS NULL AND expires_at IS NULL AND tool_set = 'core')
 		   FROM project_api_keys`).Scan(&keys, &plain); err != nil {
 		t.Fatal(err)
 	}

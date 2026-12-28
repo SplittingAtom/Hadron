@@ -26,7 +26,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	switch os.Args[1] {
+	command := os.Args[1]
+	if keys.IsClientCommand(os.Args[1:]) {
+		command = "" // over the API, below
+	}
+	switch command {
 	case "serve":
 		runServer()
 	case "migrate":

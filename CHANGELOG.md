@@ -23,6 +23,11 @@ changes in a release is its merged pull requests.
   of criteria, cost, one milestone event and a blocked or resumed state, stored together or not at all.
 - **MCP tools `hadron_find` and `hadron_decision`** (HDN-117). Free text and filters combine, over
   tasks, decisions, lanes, specs or notes; tasks that match a text come best match first.
+- **Tool sets on API keys** (HDN-120). A key sees the MCP tools of its set: `core`, `planner` or
+  `coordinator`, in `tool_set` on the key. `POST /keys` takes it, `PATCH /keys/{id}` changes it, and so
+  do Project Settings, `hadron keys ls`, `hadron keys set` and `hadron keys create --tools`. **Every
+  key there is, and a key created without one, has `core`** (migration 020): give a coordinator's key
+  `coordinator`. REST is not affected.
 - **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
   `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
 

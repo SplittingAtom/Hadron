@@ -789,6 +789,8 @@ export interface ProjectCreateResponse {
 
 export type ApiKeyRole = "agent" | "owner";
 
+export type ToolSet = "core" | "planner" | "coordinator";
+
 export interface ApiKey {
   id: string;
   project_id: string;
@@ -797,6 +799,8 @@ export interface ApiKey {
   role: ApiKeyRole;
   // A label naming the agent the key was issued to.
   agent_id?: string;
+  // The MCP tools the key sees.
+  tool_set: ToolSet;
   // After this moment the key is refused.
   expires_at?: string;
   last_used_at?: string;
@@ -813,7 +817,13 @@ export interface ApiKeyCreateRequest {
   name: string;
   role?: ApiKeyRole;
   agent_id?: string;
+  tool_set?: ToolSet;
   expires_at?: string;
+}
+
+// UpdateAPIKeyRequest.
+export interface ApiKeyUpdateRequest {
+  tool_set: ToolSet;
 }
 
 // CreateDecisionRequest. Exactly one of ticket_id, spec_id and lane_id says

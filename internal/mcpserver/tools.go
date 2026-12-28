@@ -15,24 +15,30 @@ import (
 // tools holds what every tool needs. Each tool is a method on it.
 type tools struct{ Services }
 
+const (
+	core        = models.ToolSetCore
+	planner     = models.ToolSetPlanner
+	coordinator = models.ToolSetCoordinator
+)
+
 // all lists the tools in the order a client is shown them.
 func (t *tools) all() []tool {
 	return []tool{
-		define("hadron_brief", "Where the project stands. Start with it.",
+		define(core, "hadron_brief", "Where the project stands. Start with it.",
 			hints(true, false, true), t.brief),
-		define("hadron_take", "Claim the next ready task, or a named one, with all you need to start.",
+		define(core, "hadron_take", "Claim the next ready task, or a named one, with all you need to start.",
 			hints(false, false, false), t.take),
-		define("hadron_report", "Report on your task: any of these in one call.",
+		define(core, "hadron_report", "Report on your task: any of these in one call.",
 			hints(false, false, false), t.report),
-		define("hadron_complete", "Finish your task, with evidence. It moves to review.",
+		define(core, "hadron_complete", "Finish your task, with evidence. It moves to review.",
 			hints(false, false, false), t.complete),
-		define("hadron_read", "Read a record, or a part of it.",
+		define(core, "hadron_read", "Read a record, or a part of it.",
 			hints(true, false, true), t.read),
-		define("hadron_find", "Search or list tasks, or other records.",
+		define(core, "hadron_find", "Search or list tasks, or other records.",
 			hints(true, false, true), t.find),
-		define("hadron_decision", "Ask the owner a question, or record the answer.",
+		define(core, "hadron_decision", "Ask the owner a question, or record the answer.",
 			hints(false, false, false), t.decision),
-		define("hadron_remember", "Store a fact later sessions need.",
+		define(core, "hadron_remember", "Store a fact later sessions need.",
 			hints(false, false, false), t.remember),
 	}
 }

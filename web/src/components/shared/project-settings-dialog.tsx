@@ -17,6 +17,7 @@ import {
   useUpdateProject,
   useProjectKeys,
   useCreateKey,
+  useUpdateKey,
   useRotateKey,
   useDeleteKey,
   useSetDefaultAgentCap,
@@ -25,6 +26,7 @@ import { AgentCapEditor } from "@/components/shared/agent-cap-editor";
 import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboarding";
 import { copyText } from "@/lib/clipboard";
 import {
+  TOOL_SETS,
   expiryFromDateInput,
   isKeyExpired,
   keyRoleTone,
@@ -40,7 +42,7 @@ import {
 } from "@/lib/project-settings";
 import { pill } from "@/lib/tones";
 import { cn } from "@/lib/utils";
-import type { ApiKeyWithSecret, Project } from "@/lib/types";
+import type { ApiKeyWithSecret, Project, ToolSet } from "@/lib/types";
 import {
   Settings,
   Check,
@@ -85,6 +87,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   // API keys
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyAgent, setNewKeyAgent] = useState("");
+  const [newKeyTools, setNewKeyTools] = useState<ToolSet>("core");
   const [newKeyExpiry, setNewKeyExpiry] = useState("");
   const [revealed, setRevealed] = useState<ApiKeyWithSecret | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
@@ -104,6 +107,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
   const workflowToSend = workflowSettings(workflow);
   const keysQuery = useProjectKeys(project.slug, open);
   const createKeyMutation = useCreateKey(project.slug);
+  const updateKeyMutation = useUpdateKey(project.slug);
   const rotateKeyMutation = useRotateKey(project.slug);
   const deleteKeyMutation = useDeleteKey(project.slug);
   const defaultCapMutation = useSetDefaultAgentCap(project.slug);
@@ -169,6 +173,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
       {
         name: trimmed,
         agent_id: newKeyAgent.trim() || undefined,
+        tool_set: newKeyTools,
         expires_at: expiryFromDateInput(newKeyExpiry),
       },
       {
@@ -176,6 +181,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
           setRevealed(data);
           setNewKeyName("");
           setNewKeyAgent("");
+          setNewKeyTools("core");
           setNewKeyExpiry("");
         },
       },
@@ -532,6 +538,30 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                             ? `${expired ? "expired" : "expires"} ${formatDate(k.expires_at)}`
                             : "no expiry"}
                         </p>
+                        {k.role === "owner" ? (
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            MCP tools: {k.tool_set}
+                          </p>
+                        ) : (
+                          <label className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                            MCP tools
+                            <select
+                              className="h-7 rounded-md border border-input bg-transparent px-1 text-xs disabled:opacity-50"
+                              aria-label={`MCP tools of ${k.name}`}
+                              value={k.tool_set}
+                              disabled={updateKeyMutation.isPending}
+                              onChange={(e) =>
+                                updateKeyMutation.mutate({ id: k.id, tool_set: e.target.value as ToolSet })
+                              }
+                            >
+                              {TOOL_SETS.map((set) => (
+                                <option key={set.value} value={set.value}>
+                                  {set.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                       </div>
                       <div className="flex shrink-0 gap-1">
                         {confirmRotateId === k.id ? (
@@ -639,9 +669,9 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               })}
             </div>
 
-            {(rotateKeyMutation.isError || deleteKeyMutation.isError) && (
+            {(updateKeyMutation.isError || rotateKeyMutation.isError || deleteKeyMutation.isError) && (
               <p className="text-sm text-destructive">
-                {(rotateKeyMutation.error ?? deleteKeyMutation.error)?.message}
+                {(updateKeyMutation.error ?? rotateKeyMutation.error ?? deleteKeyMutation.error)?.message}
               </p>
             )}
 
@@ -671,6 +701,20 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 maxLength={100}
                 disabled={atCap}
               />
+              <select
+                className="h-9 rounded-md border border-input bg-transparent px-2 text-sm disabled:opacity-50"
+                aria-label="MCP tools of the new key"
+                title="The Hadron tools an agent with this key sees over MCP"
+                value={newKeyTools}
+                onChange={(e) => setNewKeyTools(e.target.value as ToolSet)}
+                disabled={atCap}
+              >
+                {TOOL_SETS.map((set) => (
+                  <option key={set.value} value={set.value}>
+                    {set.label}
+                  </option>
+                ))}
+              </select>
               <Input
                 className="w-40"
                 type="date"

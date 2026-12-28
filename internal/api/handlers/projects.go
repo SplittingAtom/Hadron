@@ -189,6 +189,30 @@ func (h *ProjectHandler) RotateKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, key)
 }
 
+// UpdateKey changes the MCP tools a key sees.
+func (h *ProjectHandler) UpdateKey(w http.ResponseWriter, r *http.Request) {
+	keyID, err := uuid.Parse(chi.URLParam(r, "keyID"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid key ID")
+		return
+	}
+	var req models.UpdateAPIKeyRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	key, err := h.svc.UpdateKey(r.Context(), chi.URLParam(r, "slug"), keyID, req, middleware.GetAPIKey(r.Context()))
+	switch {
+	case errors.Is(err, service.ErrOwnerKeyRequired):
+		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
+	case err != nil:
+		writeRefusal(w, r, err)
+	default:
+		writeJSON(w, r, http.StatusOK, key)
+	}
+}
+
 func (h *ProjectHandler) DeleteKey(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	keyID, err := uuid.Parse(chi.URLParam(r, "keyID"))

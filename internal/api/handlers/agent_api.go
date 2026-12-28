@@ -611,9 +611,10 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
 | PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409). Within settings only the settings sent change; see Project settings |
 | DELETE /api/v1/projects/{slug} | — | Deletes the project and everything in it |
-| GET /keys | — | Keys by prefix, each with its name, role, agent_id and expires_at; secrets are never returned |
-| POST /keys | {name*, role, agent_id, expires_at} | role: agent (default) or owner, which takes an owner key (403 OWNER_KEY_REQUIRED otherwise). agent_id labels what the key writes; expires_at is an RFC 3339 time in the future. The secret is in api_key, once. A project holds 10 keys at most: 409 KEY_LIMIT_REACHED, and 409 DUPLICATE_KEY_NAME for a name it has |
-| POST /keys/{uuid}/rotate | — | New secret in api_key, once; the name, role, label and expiry stay. Rotating an owner key takes an owner key |
+| GET /keys | — | Keys by prefix, each with its name, role, agent_id, tool_set and expires_at; secrets are never returned |
+| POST /keys | {name*, role, agent_id, tool_set, expires_at} | role: agent (default) or owner, which takes an owner key (403 OWNER_KEY_REQUIRED otherwise). agent_id labels what the key writes; tool_set is the MCP tools the key sees: core (default), planner or coordinator; expires_at is an RFC 3339 time in the future. The secret is in api_key, once. A project holds 10 keys at most: 409 KEY_LIMIT_REACHED, and 409 DUPLICATE_KEY_NAME for a name it has |
+| PATCH /keys/{uuid} | {tool_set*} | Change the MCP tools the key sees, at once and with the same secret. Changing an owner key takes an owner key |
+| POST /keys/{uuid}/rotate | — | New secret in api_key, once; the name, role, label, tool set and expiry stay. Rotating an owner key takes an owner key |
 | DELETE /keys/{uuid} | — | Revoke. Revoking an owner key takes an owner key. A project keeps at least one key: 409 LAST_KEY |
 | POST /sub-projects | {name*, slug*, description, path} | Create a sub-project. slug: lower-case letters and digits, in words joined by single hyphens, 100 characters at most; 409 DUPLICATE_SUB_PROJECT_SLUG if the project already has it |
 | GET /sub-projects | ?page= ?per_page= | List sub-projects |
@@ -1031,7 +1032,7 @@ Nothing on a lane is forced. A refusal names what is in the way by the id to act
 
 ## Keys and who may do what
 
-A project has up to 10 API keys, each with a name, a role (` + "`" + `agent` + "`" + ` or ` + "`" + `owner` + "`" + `), and optionally an agent label (` + "`" + `agent_id` + "`" + `) and an expiry (` + "`" + `expires_at` + "`" + `). The role decides what the key may do.
+A project has up to 10 API keys, each with a name, a role (` + "`" + `agent` + "`" + ` or ` + "`" + `owner` + "`" + `), and optionally an agent label (` + "`" + `agent_id` + "`" + `) and an expiry (` + "`" + `expires_at` + "`" + `). The role decides what the key may do. Its tool set (` + "`" + `tool_set` + "`" + `) decides which MCP tools it sees at ` + "`" + `/mcp` + "`" + `, and nothing over REST: ` + "`" + `core` + "`" + ` to work a task, ` + "`" + `planner` + "`" + ` to file and shape work as well, ` + "`" + `coordinator` + "`" + ` to run a lane as well.
 
 | Who | Reads | Ordinary writes | Owner-only actions |
 |---|---|---|---|

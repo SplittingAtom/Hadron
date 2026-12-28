@@ -17,6 +17,7 @@ const project: Project = {
 };
 
 const baseKey = {
+  tool_set: "core" as const,
   project_id: "p1",
   created_at: "2030-01-01T00:00:00Z",
 };
@@ -24,6 +25,8 @@ const baseKey = {
 let keys: ApiKey[];
 let posted: Record<string, unknown>[];
 let patched: Record<string, unknown>[];
+let keyPatches: { url: string; body: Record<string, unknown> }[];
+let keyPatchFails: boolean;
 let patchReply: () => Response;
 
 function envelope(data: unknown, status = 200) {
@@ -57,6 +60,8 @@ beforeEach(() => {
   ];
   posted = [];
   patched = [];
+  keyPatches = [];
+  keyPatchFails = false;
   patchReply = () => envelope({ ...project, name: "Renamed" });
   vi.stubGlobal(
     "fetch",
@@ -75,6 +80,18 @@ beforeEach(() => {
         return envelope({ ...created, api_key: "hdn_proj_dddddddd_secret" }, 201);
       }
       if (url.endsWith("/projects/demo/keys")) return envelope(keys);
+      if (url.includes("/projects/demo/keys/") && init?.method === "PATCH") {
+        if (keyPatchFails)
+          return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "no such key" } }), {
+            status: 404,
+            headers: { "Content-Type": "application/json" },
+          });
+        const id = url.split("/").pop()!;
+        const body = JSON.parse(String(init.body));
+        keyPatches.push({ url: id, body });
+        keys = keys.map((k) => (k.id === id ? { ...k, ...body } : k));
+        return envelope(keys.find((k) => k.id === id));
+      }
       if (url.endsWith("/projects/demo") && init?.method === "PATCH") {
         patched.push(JSON.parse(String(init.body)));
         return patchReply();
@@ -160,6 +177,33 @@ describe("ProjectSettingsDialog owner keys", () => {
   });
 });
 
+describe("ProjectSettingsDialog MCP tools of a key", () => {
+  it("shows an agent key's tools and changes them", async () => {
+    openDialog();
+    await keyRow("default");
+    const select = screen.getByLabelText("MCP tools of default") as HTMLSelectElement;
+    expect(select.value).toBe("core");
+
+    fireEvent.change(select, { target: { value: "planner" } });
+    await waitFor(() => expect(keyPatches).toEqual([{ url: "k1", body: { tool_set: "planner" } }]));
+    await waitFor(() => expect((screen.getByLabelText("MCP tools of default") as HTMLSelectElement).value).toBe("planner"));
+  });
+
+  it("only shows an owner key's tools", async () => {
+    openDialog();
+    expect((await keyRow("boss")).getByText(/MCP tools: core/)).toBeTruthy();
+    expect(screen.queryByLabelText("MCP tools of boss")).toBeNull();
+  });
+
+  it("says why a change was refused", async () => {
+    keyPatchFails = true;
+    openDialog();
+    await keyRow("default");
+    fireEvent.change(screen.getByLabelText("MCP tools of default"), { target: { value: "planner" } });
+    expect(await screen.findByText("no such key")).toBeTruthy();
+  });
+});
+
 describe("ProjectSettingsDialog key creation", () => {
   it("sends the agent label and expiry with the name", async () => {
     openDialog();
@@ -167,6 +211,7 @@ describe("ProjectSettingsDialog key creation", () => {
 
     fireEvent.change(screen.getByLabelText("New key name"), { target: { value: " planner " } });
     fireEvent.change(screen.getByLabelText("Agent label"), { target: { value: " claude-a " } });
+    fireEvent.change(screen.getByLabelText("MCP tools of the new key"), { target: { value: "coordinator" } });
     fireEvent.change(screen.getByLabelText("Expires on"), { target: { value: "2999-01-02" } });
     fireEvent.click(screen.getByRole("button", { name: /Create Key/ }));
 
@@ -174,6 +219,7 @@ describe("ProjectSettingsDialog key creation", () => {
     expect(posted[0]).toEqual({
       name: "planner",
       agent_id: "claude-a",
+      tool_set: "coordinator",
       expires_at: expiryFromDateInput("2999-01-02"),
     });
 
@@ -182,9 +228,10 @@ describe("ProjectSettingsDialog key creation", () => {
     expect((await keyRow("planner")).getByText("claude-a")).toBeTruthy();
     expect((screen.getByLabelText("Agent label") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Expires on") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("MCP tools of the new key") as HTMLSelectElement).value).toBe("core");
   });
 
-  it("sends only the name when the optional fields are empty", async () => {
+  it("sends the name and the core tools when the optional fields are empty", async () => {
     openDialog();
     await keyRow("default");
 
@@ -193,7 +240,7 @@ describe("ProjectSettingsDialog key creation", () => {
     fireEvent.keyDown(name, { key: "Enter" });
 
     await waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0]).toEqual({ name: "plain" });
+    expect(posted[0]).toEqual({ name: "plain", tool_set: "core" });
   });
 
   it("does nothing without a name", async () => {

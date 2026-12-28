@@ -1,0 +1,5 @@
+{
+  "title": "Choose which Hadron tools an agent's key sees",
+  "summary": "In Project Settings each API key now has a set of tools for agents that connect over MCP: core to work a ticket, planner to file work as well, coordinator to run a lane. Keys you already have start with core.",
+  "area": "Projects"
+}

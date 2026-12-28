@@ -167,6 +167,12 @@ and header. For Cursor, in ` + "`" + `.cursor/mcp.json` + "`" + `:
 }
 ` + "`" + `` + "`" + `` + "`" + `
 
+Which tools the agent sees follows its key: ` + "`" + `core` + "`" + ` (the default) to work a task,
+` + "`" + `planner` + "`" + ` to file and shape work as well, ` + "`" + `coordinator` + "`" + ` to run a lane of agents
+as well. Choose it when you create the key, or change it later in Project
+Settings, with ` + "`" + `hadron keys set <name> --tools=coordinator` + "`" + ` or with
+` + "`" + `PATCH /projects/{slug}/keys/{id}` + "`" + `.
+
 A client that cannot send an ` + "`" + `Authorization` + "`" + ` header can send the key as
 ` + "`" + `X-API-Key` + "`" + `. The agent starts with ` + "`" + `hadron_brief` + "`" + `, takes work with
 ` + "`" + `hadron_take` + "`" + `, reports with ` + "`" + `hadron_report` + "`" + ` and finishes with
@@ -392,6 +398,7 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | DELETE | /projects/{slug} | Delete project |
 | GET | /projects/{slug}/keys | List API keys |
 | POST | /projects/{slug}/keys | Create a named API key (max 10); role owner needs an owner key |
+| PATCH | /projects/{slug}/keys/{id} | Change the MCP tools a key sees (an owner key: owner key only) |
 | POST | /projects/{slug}/keys/{id}/rotate | Rotate an API key (an owner key: owner key only) |
 | DELETE | /projects/{slug}/keys/{id} | Revoke an API key (an owner key: owner key only) |
 | POST, GET | /projects/{slug}/sub-projects | Create and list sub-projects |
