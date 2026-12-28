@@ -80,8 +80,8 @@ func (r *reading) text(ref, name, text string) (string, error) {
 
 // rows answers a page of a list that is read from the database a page at a
 // time, from the cursor on.
-func rows[T any](r *reading, head string, fetch func(models.PaginationParams) ([]T, int, error), row func(*T) string) (string, error) {
-	items, total, err := window(r.cursor, fetch)
+func rows[T any](cursor int, head string, fetch func(models.PaginationParams) ([]T, int, error), row func(*T) string) (string, error) {
+	items, total, err := window(cursor, fetch)
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +92,7 @@ func rows[T any](r *reading, head string, fetch func(models.PaginationParams) ([
 	for i := range items {
 		out[i] = row(&items[i])
 	}
-	return list(fmt.Sprintf("%s (%d)", head, total), out, r.cursor, total), nil
+	return list(fmt.Sprintf("%s (%d)", head, total), out, cursor, total), nil
 }
 
 // window reads the pageRows items from offset on out of a list that is read
@@ -115,7 +115,7 @@ func window[T any](offset int, fetch func(models.PaginationParams) ([]T, int, er
 }
 
 func (r *reading) runs(ctx context.Context, ref string, filter service.RunFilter) (string, error) {
-	return rows(r, ref+" runs, newest first", func(p models.PaginationParams) ([]models.AgentRunView, int, error) {
+	return rows(r.cursor, ref+" runs, newest first", func(p models.PaginationParams) ([]models.AgentRunView, int, error) {
 		return r.Runs.List(ctx, r.c.project, filter, p)
 	}, func(run *models.AgentRunView) string {
 		run.SetHealth(r.c.project.Settings, r.now)
@@ -139,7 +139,7 @@ func (r *reading) task(ctx context.Context, brief *service.WorkingBrief) (string
 		return r.text(ref, "evidence", joined("\n", t.CompletionSummary, labelled("Verified:", t.Verification),
 			labelled("branch", t.Branch), labelled("PR", t.PullRequestURL), labelled("commit", t.CommitSHA), strings.Join(t.Evidence, "\n")))
 	case "log":
-		return rows(r, ref+" log, newest first", func(p models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
+		return rows(r.cursor, ref+" log, newest first", func(p models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
 			return r.Tickets.GetLog(ctx, t.ID, nil, p)
 		}, func(e *models.ExecutionLogEntry) string { return logRow(e, r.now) })
 	case "runs":
@@ -166,13 +166,13 @@ func (r *reading) lane(ctx context.Context, l *models.Lane) (string, error) {
 	case "goal":
 		return r.text(l.DisplayID, "goal", l.Goal)
 	case "log":
-		return rows(r, l.DisplayID+" log, newest first", func(p models.PaginationParams) ([]models.LaneLogEntry, int, error) {
+		return rows(r.cursor, l.DisplayID+" log, newest first", func(p models.PaginationParams) ([]models.LaneLogEntry, int, error) {
 			return r.Lanes.ListLog(ctx, l, nil, p)
 		}, func(e *models.LaneLogEntry) string { return laneLogRow(e, r.now) })
 	case "runs":
 		return r.runs(ctx, l.DisplayID, service.RunFilter{Lane: l.DisplayID})
 	case "deploys":
-		return rows(r, l.DisplayID+" deploys, newest first", func(p models.PaginationParams) ([]models.Deploy, int, error) {
+		return rows(r.cursor, l.DisplayID+" deploys, newest first", func(p models.PaginationParams) ([]models.Deploy, int, error) {
 			deploys, err := r.Deploys.ListByLane(ctx, l, nil)
 			from := min(p.Offset(), len(deploys))
 			return deploys[from:min(from+p.PerPage, len(deploys))], len(deploys), err

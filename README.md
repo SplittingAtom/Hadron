@@ -679,6 +679,8 @@ handshake. The tools are being added release by release
 | `hadron_report` | Records a message, results of acceptance criteria, cost, one milestone event, and that a task is blocked or no longer is: any of them in one call, stored together or not at all |
 | `hadron_complete` | Finishes a task with a summary and evidence, and moves it to review |
 | `hadron_read` | Reads a task, spec, lane, wave, gate, run or decision by its reference, or one `part` of it. A long spec answers with its outline |
+| `hadron_find` | Searches or lists tasks, or decisions, lanes, specs and notes. Text and filters combine; 20 rows a page, one line each |
+| `hadron_decision` | Asks a question about a task, spec or lane, records the answer with who decided, or replaces an answer |
 | `hadron_remember` | Stores a project note |
 
 ### The old MCP server (`hadron mcp-server`, deprecated)

@@ -77,6 +77,9 @@ type TransitionSpecRequest struct {
 }
 
 type SpecFilter struct {
+	// Words must each be in the reference, title or description.
+	Words        []string
 	Status       *SpecStatus
+	Statuses     []SpecStatus // any of these; empty for all
 	SubProjectID *uuid.UUID
 }

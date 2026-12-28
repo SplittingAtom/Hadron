@@ -149,7 +149,9 @@ type DecisionFilter struct {
 	Key    string
 	// Query is matched, case-insensitively, anywhere in the key, question,
 	// options, chosen value or note.
-	Query    string
+	Query string
+	// Words must each be somewhere in those same texts.
+	Words    []string
 	TicketID *uuid.UUID
 	SpecID   *uuid.UUID
 	LaneID   *uuid.UUID

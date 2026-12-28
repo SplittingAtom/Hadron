@@ -103,7 +103,7 @@ func (h *LaneHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params := parsePagination(r)
-	lanes, total, err := h.svc.ListLanes(r.Context(), project.ID, statuses, params)
+	lanes, total, err := h.svc.ListLanes(r.Context(), project.ID, statuses, nil, params)
 	if err != nil {
 		writeInternal(w, r, err, "failed to list lanes")
 		return

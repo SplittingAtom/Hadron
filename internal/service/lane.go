@@ -172,9 +172,10 @@ func (s *LaneService) CreateLane(ctx context.Context, project *models.Project, r
 	return s.lanes.GetByID(ctx, projectID, lane.ID)
 }
 
-// ListLanes returns a page of the project's lanes, without their waves.
-func (s *LaneService) ListLanes(ctx context.Context, projectID uuid.UUID, statuses []models.LaneStatus, params models.PaginationParams) ([]models.Lane, int, error) {
-	return s.lanes.ListPage(ctx, projectID, statuses, params)
+// ListLanes returns a page of the project's lanes, without their waves. With
+// words it returns the lanes that have each of them in the name or goal.
+func (s *LaneService) ListLanes(ctx context.Context, projectID uuid.UUID, statuses []models.LaneStatus, words []string, params models.PaginationParams) ([]models.Lane, int, error) {
+	return s.lanes.ListPage(ctx, projectID, statuses, words, params)
 }
 
 // LaneDetail returns a lane with its waves in order, each with its tickets in

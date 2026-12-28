@@ -79,9 +79,20 @@ func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.
 		args = append(args, string(*filter.Status))
 		argIdx++
 	}
+	if len(filter.Statuses) > 0 {
+		where = append(where, fmt.Sprintf("status::text = ANY($%d)", argIdx))
+		args = append(args, toStrings(filter.Statuses))
+		argIdx++
+	}
 	if filter.SubProjectID != nil {
 		where = append(where, fmt.Sprintf("sub_project_id = $%d", argIdx))
 		args = append(args, *filter.SubProjectID)
+		argIdx++
+	}
+
+	if len(filter.Words) > 0 {
+		where = append(where, hasWords(fmt.Sprintf("$%d", argIdx), specRef, "title", "description"))
+		args = append(args, wordPatterns(filter.Words))
 		argIdx++
 	}
 

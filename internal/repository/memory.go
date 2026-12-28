@@ -78,3 +78,22 @@ func (r *MemoryRepo) Count(ctx context.Context, projectID uuid.UUID) (int, error
 	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM project_memories WHERE project_id = $1`, projectID).Scan(&n)
 	return n, err
 }
+
+// Page returns one page of the memories that hold every one of words, newest
+// first, and how many there are in all.
+func (r *MemoryRepo) Page(ctx context.Context, projectID uuid.UUID, words []string, params models.PaginationParams) ([]models.ProjectMemory, int, error) {
+	where := `WHERE project_id = $1 AND ` + hasWords("$2", "body")
+	var total int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM project_memories `+where, projectID, wordPatterns(words)).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, project_id, body, COALESCE(author, '') AS author, created_at FROM project_memories `+where+`
+		 ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
+		projectID, wordPatterns(words), params.PerPage, params.Offset())
+	if err != nil {
+		return nil, 0, err
+	}
+	memories, err := pgx.CollectRows(rows, pgx.RowToStructByPos[models.ProjectMemory])
+	return memories, total, err
+}
