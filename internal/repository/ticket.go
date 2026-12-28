@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, pare
 	status, assigned_to, agent_provider, started_at, completed_at, agent_notes, attempts, cost,
 	criteria_results, reviewer, review_notes,
 	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification,
-	closed_at, closed_by, deleted_at, deleted_by`
+	closed_at, closed_by, deleted_at, deleted_by, evidence`
 
 func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	t := &models.Ticket{}
@@ -47,7 +48,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 		&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 		&criteriaJSON, &reviewer, &reviewNotes,
 		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-		&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
+		&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
 	)
 	if err != nil {
 		return nil, err
@@ -136,7 +137,7 @@ func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
+			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
 		); err != nil {
 			return nil, err
 		}
@@ -629,7 +630,7 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
 			&criteriaJSON, &reviewer, &reviewNotes,
 			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy,
+			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
 			&res.Score,
 		); err != nil {
 			return nil, err
@@ -829,9 +830,9 @@ func (r *TicketRepo) Complete(ctx context.Context, projectID, ticketID uuid.UUID
 	now := time.Now()
 	_, err := r.pool.Exec(ctx,
 		`UPDATE tickets SET status='in_review', completed_at=$1, completion_summary=$2,
-			commit_sha=$3, verification=$4, branch=$5, pull_request_url=$6
+			commit_sha=$3, verification=$4, branch=$5, pull_request_url=$6, evidence=$9
 		 WHERE id=$7 AND project_id=$8`,
-		now, req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID,
+		now, req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID, evidenceItems(req.Evidence),
 	)
 	return err
 }
@@ -846,9 +847,10 @@ func (r *TicketRepo) UpdateEvidence(ctx context.Context, projectID, ticketID uui
 			commit_sha         = COALESCE(NULLIF($2, ''), commit_sha),
 			verification       = COALESCE(NULLIF($3, ''), verification),
 			branch             = COALESCE(NULLIF($4, ''), branch),
-			pull_request_url   = COALESCE(NULLIF($5, ''), pull_request_url)
+			pull_request_url   = COALESCE(NULLIF($5, ''), pull_request_url),
+			evidence           = CASE WHEN $8::jsonb = '[]' THEN evidence ELSE $8::jsonb END
 		 WHERE id=$6 AND project_id=$7 AND status='in_review'`,
-		req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID,
+		req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID, evidenceItems(req.Evidence),
 	)
 	if err != nil {
 		return false, err
@@ -856,30 +858,53 @@ func (r *TicketRepo) UpdateEvidence(ctx context.Context, projectID, ticketID uui
 	return tag.RowsAffected() == 1, nil
 }
 
+// evidenceItems is a list of evidence as it is stored; none is an empty list.
+func evidenceItems(items []string) []string {
+	if items == nil {
+		return []string{}
+	}
+	return items
+}
+
+// Lock holds the ticket's row until the caller's transaction ends, so that
+// what is read of the ticket stays true while it is changed. It gives
+// pgx.ErrNoRows when the project has no such ticket.
+func (r *TicketRepo) Lock(ctx context.Context, projectID, ticketID uuid.UUID) error {
+	var one int
+	return r.pool.QueryRow(ctx,
+		`SELECT 1 FROM tickets WHERE id = $1 AND project_id = $2 FOR UPDATE`, ticketID, projectID).Scan(&one)
+}
+
+// UpdateCriterion stores the result of one criterion, in place of an earlier
+// result of the same one. The row is locked while the list is read and
+// written, so results that arrive together are all kept.
 func (r *TicketRepo) UpdateCriterion(ctx context.Context, projectID, ticketID uuid.UUID, result models.CriterionResult) error {
-	t, err := r.GetByID(ctx, projectID, ticketID)
-	if err != nil {
-		return err
-	}
-
-	found := false
-	for i, cr := range t.CriteriaResults {
-		if cr.CriterionID == result.CriterionID {
-			t.CriteriaResults[i] = result
-			found = true
-			break
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var stored []byte
+		if err := tx.QueryRow(ctx,
+			`SELECT criteria_results FROM tickets WHERE id = $1 AND project_id = $2 FOR UPDATE`,
+			ticketID, projectID).Scan(&stored); err != nil {
+			return err
 		}
-	}
-	if !found {
-		t.CriteriaResults = append(t.CriteriaResults, result)
-	}
-
-	criteriaJSON, _ := json.Marshal(t.CriteriaResults)
-	_, err = r.pool.Exec(ctx,
-		`UPDATE tickets SET criteria_results=$1 WHERE id=$2 AND project_id=$3`,
-		criteriaJSON, ticketID, projectID,
-	)
-	return err
+		var results []models.CriterionResult
+		if len(stored) > 0 {
+			if err := json.Unmarshal(stored, &results); err != nil {
+				return fmt.Errorf("stored criteria results: %w", err)
+			}
+		}
+		at := slices.IndexFunc(results, func(r models.CriterionResult) bool { return r.CriterionID == result.CriterionID })
+		if at < 0 {
+			results = append(results, result)
+		} else {
+			results[at] = result
+		}
+		encoded, err := json.Marshal(results)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE tickets SET criteria_results = $1 WHERE id = $2 AND project_id = $3`, encoded, ticketID, projectID)
+		return err
+	})
 }
 
 func (r *TicketRepo) UpdateNotes(ctx context.Context, projectID, ticketID uuid.UUID, notes string) error {

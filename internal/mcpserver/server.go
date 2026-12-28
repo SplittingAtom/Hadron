@@ -34,6 +34,7 @@ type Services struct {
 	Briefing  *service.IgniteService
 	Work      *service.AgentWorkService
 	Lookup    *service.LookupService
+	Short     *service.ShortReferenceService
 	Tickets   *service.TicketService
 	Specs     *service.SpecService
 	Lanes     *service.LaneService

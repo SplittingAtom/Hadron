@@ -9,11 +9,11 @@ import (
 )
 
 // AttachReferences sets t.References to the tickets of the project that the
-// ticket's description, notes, completion summary and verification name by
-// display id. A name with no ticket behind it is left out, so it stays text.
+// ticket's description, notes, completion summary, verification and evidence
+// name by display id. A name with no ticket behind it is left out, so it stays text.
 // The stored text is not changed.
 func (s *TicketService) AttachReferences(ctx context.Context, projectID uuid.UUID, t *models.Ticket) error {
-	texts := [][]string{referencesIn(t.Description, t.AgentNotes, t.CompletionSummary, t.Verification)}
+	texts := [][]string{referencesIn(append([]string{t.Description, t.AgentNotes, t.CompletionSummary, t.Verification}, t.Evidence...)...)}
 	resolved, err := s.resolveReferences(ctx, projectID, texts)
 	if err != nil {
 		return err

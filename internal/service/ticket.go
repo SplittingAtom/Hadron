@@ -647,6 +647,10 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 		return nil, err
 	}
 
+	if err := req.CheckEvidence(); err != nil {
+		return nil, err
+	}
+
 	if t.Status == models.TicketStatusInReview {
 		return s.updateEvidence(ctx, t, req)
 	}
@@ -687,8 +691,8 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 // updateEvidence replaces the completion evidence of a ticket in review with
 // the fields of req that are set.
 func (s *TicketService) updateEvidence(ctx context.Context, t *models.Ticket, req models.CompleteTicketRequest) (*models.Ticket, error) {
-	if req == (models.CompleteTicketRequest{}) {
-		return nil, fmt.Errorf("ticket is already in_review: send the evidence to update (summary, branch, pr_url, commit_sha or verification)")
+	if req.IsEmpty() {
+		return nil, fmt.Errorf("ticket is already in_review: send the evidence to update (summary, branch, pr_url, commit_sha, verification or evidence)")
 	}
 
 	updated, err := s.repo.UpdateEvidence(ctx, t.ProjectID, t.ID, req)

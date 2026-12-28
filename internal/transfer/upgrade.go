@@ -32,6 +32,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"016_decisions":                  nil, // new table; an older export has no decisions
 	"017_deploys_gates":              clearRequiredGates,
 	"018_spec_run_references":        numberSpecsAndRuns,
+	"019_ticket_evidence":            nil, // new column; an older ticket takes the default, no items
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the

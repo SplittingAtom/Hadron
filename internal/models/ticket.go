@@ -1,7 +1,9 @@
 package models
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -117,6 +119,8 @@ type Ticket struct {
 	CompletionSummary string `json:"completion_summary,omitempty"`
 	CommitSHA         string `json:"commit_sha,omitempty"`
 	Verification      string `json:"verification,omitempty"`
+	// Evidence is what else shows the work was done.
+	Evidence []string `json:"evidence,omitempty" doc:"What else shows that the work was done, each item a URL or Markdown: a table of figures, a statement of what was checked."`
 
 	Blocks    []uuid.UUID `json:"blocks,omitempty"`
 	BlockedBy []uuid.UUID `json:"blocked_by,omitempty"`
@@ -231,6 +235,36 @@ type CompleteTicketRequest struct {
 	PullRequestURL string `json:"pr_url,omitempty"`
 	CommitSHA      string `json:"commit_sha,omitempty"`
 	Verification   string `json:"verification,omitempty"`
+	// Evidence replaces the stored items when it is sent.
+	Evidence []string `json:"evidence,omitempty" doc:"What else shows that the work was done, each item a URL or Markdown: a table of figures, a statement of what was checked. At most 20 items of 20,000 characters."`
+}
+
+// Limits of a completion's evidence.
+const (
+	MaxEvidenceItems = 20
+	MaxEvidenceItem  = 20_000
+)
+
+// IsEmpty reports whether the request carries nothing.
+func (r CompleteTicketRequest) IsEmpty() bool {
+	return r.Summary == "" && r.Branch == "" && r.PullRequestURL == "" && r.CommitSHA == "" && r.Verification == "" && len(r.Evidence) == 0
+}
+
+// CheckEvidence refuses an evidence item that says nothing or is too long,
+// and too many items.
+func (r CompleteTicketRequest) CheckEvidence() error {
+	if len(r.Evidence) > MaxEvidenceItems {
+		return fmt.Errorf("evidence: at most %d items, got %d", MaxEvidenceItems, len(r.Evidence))
+	}
+	for i, item := range r.Evidence {
+		switch {
+		case strings.TrimSpace(item) == "":
+			return fmt.Errorf("evidence[%d]: is empty; each item is a URL or Markdown", i)
+		case len(item) > MaxEvidenceItem:
+			return fmt.Errorf("evidence[%d]: must be %d characters or fewer, got %d", i, MaxEvidenceItem, len(item))
+		}
+	}
+	return nil
 }
 
 // ReportCostRequest is one cost report. It holds what was spent since the

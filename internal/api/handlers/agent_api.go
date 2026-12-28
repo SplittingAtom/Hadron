@@ -546,7 +546,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/{id}/events | {type*, data*, occurred_at, source, run_id} | Record a milestone event. 201 new / 200 already known. See "Milestone events" below |
 | GET /tickets/{id}/events | ?type= ?page= ?per_page= | Oldest first, paginated |
 | POST /tickets/{id}/criteria/{ac-id} | {passed, notes} | passed is boolean; left out, it counts as false |
-| POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification} | in_progress -> in_review |
+| POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification, evidence} | in_progress -> in_review. evidence: a list of at most 20 texts, each a URL or Markdown, for what else shows the work was done |
 | POST /tickets/{id}/cost | {tokens_in, tokens_out, dollars, model, estimated} | Numbers, not strings, zero or more; one left out counts as zero. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/reopen | {reason*, agent_id} | Owner key only. done/cancelled -> ready. 403 OWNER_KEY_REQUIRED for an agent key or no key |
 | POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
@@ -554,7 +554,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/bulk/transition | {tickets*, status*, reason, agent_id} | See "Bulk operations" below |
 | POST /tickets/bulk/label | {tickets*, add, remove} | Adds and removes labels; the other labels stay |
 | POST /tickets/bulk/link | {tickets*, ticket_id*, link_type*} | Links every listed ticket to ticket_id |
-| POST /tickets/bulk/close | {tickets*, summary, branch, pr_url, commit_sha, verification, agent_id} | in_progress or in_review -> done, with evidence: every ticket needs pr_url and commit_sha, here or on its own entry, or that ticket is refused in its result |
+| POST /tickets/bulk/close | {tickets*, summary, branch, pr_url, commit_sha, verification, evidence, agent_id} | in_progress or in_review -> done, with evidence: every ticket needs pr_url and commit_sha, here or on its own entry, or that ticket is refused in its result |
 | GET /specs/{id} | — | Goals, architecture, constraints, criteria |
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*, author} | Max 4000 chars, one fact each |

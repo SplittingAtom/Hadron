@@ -107,6 +107,9 @@ func taskBrief(t *models.Ticket, spec *models.Spec, place taskPlace) string {
 		if t.CommitSHA != "" {
 			fmt.Fprintf(&b, "commit %s\n", t.CommitSHA)
 		}
+		if n := len(t.Evidence); n > 0 {
+			fmt.Fprintf(&b, "%d evidence items: hadron_read %s part \"evidence\"\n", n, ref)
+		}
 	}
 	// Many long criteria or blockers can still pass the cap.
 	return excerpt(b.String(), maxTokens, `hadron_read `+ref+` part "criteria"`)

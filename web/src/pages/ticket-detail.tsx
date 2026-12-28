@@ -624,7 +624,7 @@ export function TicketDetailPage() {
       </Card>
 
       {/* Completion Evidence */}
-      {(ticket.completion_summary || ticket.commit_sha || ticket.verification) && (
+      {(ticket.completion_summary || ticket.commit_sha || ticket.verification || !!ticket.evidence?.length) && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Completion Evidence</CardTitle>
@@ -650,6 +650,17 @@ export function TicketDetailPage() {
                 <span className="text-muted-foreground">Commit: </span>
                 <span className="font-mono">{ticket.commit_sha}</span>
               </div>
+            )}
+            {!!ticket.evidence?.length && (
+              <ul className="space-y-3 border-t pt-3" aria-label="Evidence">
+                {ticket.evidence.map((item, i) => (
+                  <li key={i} className="min-w-0 overflow-x-auto break-words">
+                    <Markdown slug={slug} references={ticket.references}>
+                      {item}
+                    </Markdown>
+                  </li>
+                ))}
+              </ul>
             )}
           </CardContent>
         </Card>

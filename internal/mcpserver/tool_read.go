@@ -137,7 +137,7 @@ func (r *reading) task(ctx context.Context, brief *service.WorkingBrief) (string
 		return r.text(ref, "notes", t.AgentNotes)
 	case "evidence":
 		return r.text(ref, "evidence", joined("\n", t.CompletionSummary, labelled("Verified:", t.Verification),
-			labelled("branch", t.Branch), labelled("PR", t.PullRequestURL), labelled("commit", t.CommitSHA)))
+			labelled("branch", t.Branch), labelled("PR", t.PullRequestURL), labelled("commit", t.CommitSHA), strings.Join(t.Evidence, "\n")))
 	case "log":
 		return rows(r, ref+" log, newest first", func(p models.PaginationParams) ([]models.ExecutionLogEntry, int, error) {
 			return r.Tickets.GetLog(ctx, t.ID, nil, p)

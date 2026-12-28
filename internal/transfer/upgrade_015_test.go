@@ -81,7 +81,7 @@ func TestMigration015(t *testing.T) {
 	// A database in use, with rows in every new table.
 	pool := newDatabase(t, true)
 	project := seed(t, newInstance(t, pool), "m015", "MIG")
-	counts := rowCounts(t, pool)
+	counts, content := rowCounts(t, pool), ticketContent(t, pool)
 	for _, name := range []string{"lanes", "waves", "wave_tickets", "lane_log", "agent_runs", "ticket_events"} {
 		if counts[name] == 0 {
 			t.Fatalf("the seeded project has no rows in %s", name)
@@ -114,8 +114,11 @@ func TestMigration015(t *testing.T) {
 			t.Errorf("down left %d rows in %s, there were %d", n, name, counts[name])
 		}
 	}
-	if status, _ := newInstance(t, pool).call("GET", "/api/v1/projects/"+project.Slug+"/tickets/MIG-1", project.Key, nil); status != 200 {
-		t.Errorf("after down a ticket is not readable: status %d", status)
+	// The content of the tickets too. Not through the API: this build reads
+	// columns that later migrations add, and the build that belongs to the
+	// older schema is not here to ask.
+	if got := ticketContent(t, pool); got != content {
+		t.Errorf("the tickets changed on the way down:\n%s\nthey were\n%s", got, content)
 	}
 
 	// Up again, through the migration runner, on the database that still
@@ -126,6 +129,9 @@ func TestMigration015(t *testing.T) {
 	os.Stdout = stdout
 	if err != nil {
 		t.Fatalf("migrate up again: %v", err)
+	}
+	if status, _ := newInstance(t, pool).call("GET", "/api/v1/projects/"+project.Slug+"/tickets/MIG-1", project.Key, nil); status != 200 {
+		t.Errorf("after down and up a ticket is not readable: status %d", status)
 	}
 	var projectID uuid.UUID
 	if err := pool.QueryRow(ctx, `SELECT id FROM projects WHERE slug = $1`, project.Slug).Scan(&projectID); err != nil {
@@ -138,6 +144,17 @@ func TestMigration015(t *testing.T) {
 	if lane.DisplayID != "MIG-L1" {
 		t.Errorf("the first lane after the second up is %s, want MIG-L1", lane.DisplayID)
 	}
+}
+
+// ticketContent is what the tickets say, in the columns every schema has.
+func ticketContent(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var content string
+	if err := pool.QueryRow(context.Background(), `SELECT string_agg(concat_ws('|', id, display_id, title, description, status,
+		acceptance_criteria, criteria_results, cost, completion_summary), E'\n' ORDER BY id) FROM tickets`).Scan(&content); err != nil {
+		t.Fatal(err)
+	}
+	return content
 }
 
 // diffLines lists the lines only one of the two sorted lists holds.

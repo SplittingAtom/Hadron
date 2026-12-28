@@ -17,10 +17,19 @@ changes in a release is its merged pull requests.
   UUID: in `/specs/{id}` and `/runs/{id}`, in `spec_id`, `resumed_from`, `parent_run_id` and an
   event's `run_id`, and in the `spec_id` filters. Existing specs and runs are numbered in the order they were created
   (migration 018); export and import carry the numbers, and an older export is numbered on import.
-
 - **MCP tools `hadron_brief`, `hadron_take`, `hadron_read` and `hadron_remember`** (HDN-115). Results
   are compact text of at most 2,000 tokens, with a cursor when there is more. `hadron_take` picks and
   claims in one transaction.
+- **MCP tools `hadron_report` and `hadron_complete`** (HDN-116). One report carries a message, results
+  of criteria, cost, one milestone event and a blocked or resumed state, stored together or not at all.
+- **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
+  `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
+
+### Fixed
+
+- **Criteria results reported at the same moment are all kept** (HDN-128). `POST
+  /tickets/{id}/criteria/{ac-id}` read the list, changed it and wrote it back, so of two results that
+  arrived together one could be lost, although both were answered with 200.
 
 ### Deprecated
 

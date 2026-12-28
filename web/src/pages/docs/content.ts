@@ -257,7 +257,7 @@ Click any ticket to see full details including:
 - Acceptance criteria with pass/fail indicators
 - Agent notes (what the agent did and why)
 - Execution log (timestamped events)
-- Completion evidence (summary, verification statement, commit SHA)
+- Completion evidence (summary, verification statement, commit SHA, and any links, tables or statements added as evidence)
 - Dependencies: the tickets it waits on and the tickets that wait on it
 - Decisions: the questions asked about the ticket or its spec, and their answers
 - Linked tickets (duplicates, supersedes, related — both directions)
@@ -363,6 +363,10 @@ the **commit SHA** and a **verification statement** (e.g. "test suite —
 42/42 passed"). The evidence is stored on the ticket, shown on the ticket
 detail page, and recorded in the execution log, so a reviewer can audit
 exactly what the agent claims to have done and how it was checked.
+
+Not all work ends in a pull request. **Evidence items** hold whatever else
+shows it was done: a link to a CI run, a table of measured figures, a
+statement of what was checked by hand. Each is shown on the ticket page.
 
 ### Idempotent Ticket Creation
 

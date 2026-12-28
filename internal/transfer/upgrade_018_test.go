@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -166,4 +167,14 @@ func TestNumberSpecsAndRuns(t *testing.T) {
 			t.Errorf("a damaged row was numbered: %v", broken)
 		}
 	}
+}
+
+// newestMigration is the schema this build runs on.
+func newestMigration(t *testing.T) string {
+	t.Helper()
+	ups, err := filepath.Glob(filepath.Join("migrations", "*.up.sql"))
+	if err != nil || len(ups) == 0 {
+		t.Fatalf("no migrations: %v", err)
+	}
+	return strings.TrimSuffix(filepath.Base(slices.Max(ups)), ".up.sql")
 }
