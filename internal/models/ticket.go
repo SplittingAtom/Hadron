@@ -303,6 +303,10 @@ type AppendLogRequest struct {
 	Metadata any    `json:"metadata,omitempty"`
 }
 
+// TicketSortMatch puts the tickets that match TicketFilter.Query best first.
+// It is not a column, and the REST list does not take it.
+const TicketSortMatch = "match"
+
 // TicketFilter narrows a ticket query. Every field that is set must match, so
 // filters combine with AND; a field holding several values matches any of
 // them, except Labels, where a ticket must carry all of them. It is shared by

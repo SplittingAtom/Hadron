@@ -548,6 +548,13 @@ func (r *TicketRepo) List(ctx context.Context, projectID uuid.UUID, filter model
 		// sorts after the tickets that have one, in either direction.
 		order += " NULLS LAST"
 	}
+	if filter.Sort == models.TicketSortMatch && filter.Query != "" {
+		args = append(args, filter.Query)
+		p := fmt.Sprintf("$%d", len(args))
+		// The words in a title count for more than the same words in a
+		// description, which the score alone does not say.
+		orderBy, order = `GREATEST(word_similarity(`+p+`, title), `+ticketSearchScore(p)+`)`, "DESC, created_at DESC"
+	}
 
 	// id breaks ties, so pages do not overlap when the sort column repeats.
 	limit, offset := len(args)+1, len(args)+2
@@ -584,18 +591,24 @@ func ticketSearchMatch(p string) string {
 		OR display_id ILIKE ` + p + ` || '%')`
 }
 
+// ticketSearchScore is how well a ticket matches the free-text query held in
+// the given placeholder, from 0 to 1.
+func ticketSearchScore(p string) string {
+	return `GREATEST(
+		similarity(title, ` + p + `),
+		word_similarity(` + p + `, description) * 0.85,
+		CASE
+			WHEN display_id IS NOT NULL AND upper(display_id) = upper(` + p + `) THEN 1.0
+			WHEN title ILIKE '%' || ` + p + ` || '%' THEN 0.5
+			ELSE 0.0
+		END
+	)`
+}
+
 // ticketSearchQuery ranks tickets by trigram similarity against the query.
 // Built by concatenation (not Sprintf) because it contains literal % operators.
 var ticketSearchQuery = `SELECT ` + ticketColumns + `,
-	GREATEST(
-		similarity(title, $2),
-		word_similarity($2, description) * 0.85,
-		CASE
-			WHEN display_id IS NOT NULL AND upper(display_id) = upper($2) THEN 1.0
-			WHEN title ILIKE '%' || $2 || '%' THEN 0.5
-			ELSE 0.0
-		END
-	) AS score
+	` + ticketSearchScore("$2") + ` AS score
 	FROM tickets
 	WHERE project_id = $1
 	  AND deleted_at IS NULL

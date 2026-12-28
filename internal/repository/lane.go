@@ -483,20 +483,20 @@ func appendLaneLogTx(ctx context.Context, tx pgx.Tx, e *models.LaneLogEntry) err
 
 // ListPage returns one page of the project's lanes in number order, and how
 // many there are in all. With statuses it returns only the lanes in one of
-// them.
-func (r *LaneRepo) ListPage(ctx context.Context, projectID uuid.UUID, statuses []models.LaneStatus, params models.PaginationParams) ([]models.Lane, int, error) {
+// them, and with words only those that have each word in the name or goal.
+func (r *LaneRepo) ListPage(ctx context.Context, projectID uuid.UUID, statuses []models.LaneStatus, words []string, params models.PaginationParams) ([]models.Lane, int, error) {
 	filter := make([]string, len(statuses))
 	for i, s := range statuses {
 		filter[i] = string(s)
 	}
-	const where = `WHERE l.project_id = $1 AND (cardinality($2::text[]) = 0 OR l.status = ANY($2::text[]))`
+	where := `WHERE l.project_id = $1 AND (cardinality($2::text[]) = 0 OR l.status = ANY($2::text[])) AND ` + hasWords("$3", "l.name", "l.goal")
 
 	var total int
-	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM lanes l `+where, projectID, filter).Scan(&total); err != nil {
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM lanes l `+where, projectID, filter, wordPatterns(words)).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.pool.Query(ctx, laneSelect+where+` ORDER BY l.number LIMIT $3 OFFSET $4`,
-		projectID, filter, params.PerPage, params.Offset())
+	rows, err := r.pool.Query(ctx, laneSelect+where+` ORDER BY l.number LIMIT $4 OFFSET $5`,
+		projectID, filter, wordPatterns(words), params.PerPage, params.Offset())
 	if err != nil {
 		return nil, 0, err
 	}

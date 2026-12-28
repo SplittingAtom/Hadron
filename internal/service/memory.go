@@ -44,6 +44,12 @@ func (s *MemoryService) List(ctx context.Context, projectID uuid.UUID, limit int
 	return s.repo.List(ctx, projectID, limit)
 }
 
+// Page returns one page of the memories that hold every one of words, newest
+// first, and how many there are in all.
+func (s *MemoryService) Page(ctx context.Context, projectID uuid.UUID, words []string, params models.PaginationParams) ([]models.ProjectMemory, int, error) {
+	return s.repo.Page(ctx, projectID, words, params)
+}
+
 // Delete removes a memory. It returns pgx.ErrNoRows when the project has none
 // with that id.
 func (s *MemoryService) Delete(ctx context.Context, projectID, memoryID uuid.UUID) error {

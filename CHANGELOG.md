@@ -22,6 +22,8 @@ changes in a release is its merged pull requests.
   claims in one transaction.
 - **MCP tools `hadron_report` and `hadron_complete`** (HDN-116). One report carries a message, results
   of criteria, cost, one milestone event and a blocked or resumed state, stored together or not at all.
+- **MCP tools `hadron_find` and `hadron_decision`** (HDN-117). Free text and filters combine, over
+  tasks, decisions, lanes, specs or notes; tasks that match a text come best match first.
 - **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
   `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
 

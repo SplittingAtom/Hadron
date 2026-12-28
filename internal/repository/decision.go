@@ -291,6 +291,9 @@ func decisionWhere(projectID uuid.UUID, filter models.DecisionFilter) (string, [
 			"(d.key ILIKE %s OR d.question ILIKE %s OR d.chosen ILIKE %s OR d.note ILIKE %s OR d.options::text ILIKE %s)",
 			p, p, p, p, p))
 	}
+	if len(filter.Words) > 0 {
+		where = append(where, hasWords(arg(wordPatterns(filter.Words)), "d.key", "d.question", "d.chosen", "d.note", "d.options::text"))
+	}
 	return "WHERE " + strings.Join(where, " AND "), args
 }
 

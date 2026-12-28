@@ -27,6 +27,10 @@ func (t *tools) all() []tool {
 			hints(false, false, false), t.complete),
 		define("hadron_read", "Read one record by its reference, or one part of it. A long spec answers with its outline.",
 			hints(true, false, true), t.read),
+		define("hadron_find", "Search or list tasks, or another kind. Text and filters combine.",
+			hints(true, false, true), t.find),
+		define("hadron_decision", "Ask what the owner must settle, or record their answer. Send question, or chosen, or both.",
+			hints(false, false, false), t.decision),
 		define("hadron_remember", "Store a fact for later sessions of this project: a convention, a gotcha.",
 			hints(false, false, false), t.remember),
 	}

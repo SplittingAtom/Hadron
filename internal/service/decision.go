@@ -452,6 +452,7 @@ type DecisionQuery struct {
 	Status *models.DecisionStatus
 	Key    string
 	Query  string
+	Words  []string
 	Ticket string
 	SpecID *uuid.UUID
 	Lane   string
@@ -460,7 +461,7 @@ type DecisionQuery struct {
 // List returns the decisions a query selects, newest first, with the total.
 // Superseded records are listed only when the status asks for them.
 func (s *DecisionService) List(ctx context.Context, projectID uuid.UUID, q DecisionQuery, params models.PaginationParams) ([]models.Decision, int, error) {
-	filter := models.DecisionFilter{Status: q.Status, Key: strings.TrimSpace(q.Key), Query: q.Query, SpecID: q.SpecID}
+	filter := models.DecisionFilter{Status: q.Status, Key: strings.TrimSpace(q.Key), Query: q.Query, Words: q.Words, SpecID: q.SpecID}
 	if ref := strings.TrimSpace(q.Ticket); ref != "" {
 		// A deleted ticket keeps its decisions, so it is found here too.
 		id, err := uuid.Parse(ref)
