@@ -28,14 +28,15 @@ func taskRef(t *models.Ticket) string {
 	return t.ID.String()
 }
 
-// taskRow is one task in a list.
-func taskRow(t *models.Ticket) string {
+// taskRow is one task in a list. blockers are the unfinished tasks it waits
+// for: without them a ready task would read as one to take.
+func taskRow(t *models.Ticket, blockers []string) string {
 	where := string(t.Status)
 	if t.Stage != "" && string(t.Stage) != where {
 		where += "/" + string(t.Stage)
 	}
 	return fmt.Sprintf("%s [%s] %s", taskRef(t),
-		joined(", ", where, string(t.Priority), string(t.TicketType), t.AssignedTo), line(t.Title, maxTitle))
+		joined(", ", where, labelled("blocked by", line(strings.Join(blockers, " "), 60)), string(t.Priority), string(t.TicketType), t.AssignedTo), line(t.Title, maxTitle))
 }
 
 // taskPlace says where a task is planned: its wave and its rank in it.

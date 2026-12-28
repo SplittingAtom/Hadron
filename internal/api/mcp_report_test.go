@@ -182,7 +182,7 @@ func TestMCPComplete(t *testing.T) {
 	table := "| Figure | Value |\n|---|---|\n| tokens | 12 |"
 	args := func(more map[string]any) map[string]any {
 		out := map[string]any{"task": task, "summary": "Built it", "evidence": []string{"https://example.com/run/1", table},
-			"pr": "https://example.com/pull/7", "commit": "abc1234", "criteria": []map[string]any{{"id": "ac-1", "passed": true}},
+			"pr_url": "https://example.com/pull/7", "commit": "abc1234", "criteria": []map[string]any{{"id": "ac-1", "passed": true}},
 			"cost": map[string]any{"tokens_in": 10}}
 		for k, v := range more {
 			out[k] = v
@@ -206,7 +206,7 @@ func TestMCPComplete(t *testing.T) {
 		}
 	}
 	text := c.call(t, "hadron_complete", args(nil))
-	if text != task+" is in_review. No result yet for ac-2, ac-3: send them with hadron_report." {
+	if text != task+" is in_review. 1 of 3 criteria passed. No result yet for ac-2, ac-3: send them with hadron_report." {
 		t.Fatalf("answer %q", text)
 	}
 	ticket, _ := f.reported(t, task)
@@ -217,7 +217,9 @@ func TestMCPComplete(t *testing.T) {
 	mustContain(t, c.call(t, "hadron_read", map[string]any{"ref": task, "part": "evidence"}), "Built it", "https://example.com/run/1", "| tokens | 12 |")
 
 	// Once more in review: evidence that is sent replaces, the rest stays.
-	c.call(t, "hadron_complete", map[string]any{"task": task, "summary": "Built and merged", "criteria": []map[string]any{{"id": "ac-2", "passed": true}, {"id": "ac-3", "passed": true}}})
+	if text := c.call(t, "hadron_complete", map[string]any{"task": task, "summary": "Built and merged", "criteria": []map[string]any{{"id": "ac-2", "passed": true}, {"id": "ac-3", "passed": false, "notes": "slower"}}}); text != task+" is in_review. 2 of 3 criteria passed, failed: ac-3." {
+		t.Fatalf("answer %q", text)
+	}
 	if ticket, _ = f.reported(t, task); ticket.CompletionSummary != "Built and merged" || len(ticket.Evidence) != 2 || ticket.CommitSHA != "abc1234" {
 		t.Fatalf("updated %+v", ticket)
 	}

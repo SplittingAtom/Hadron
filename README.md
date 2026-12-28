@@ -326,6 +326,10 @@ TARGET=https://hadron.example.com HADRON_API_KEY=hdn_proj_... sh test/mcp/confor
 It writes nothing. Checks that need something Hadron does not offer are listed with the reason in
 `test/mcp/not-applicable.yml`; any other failure fails the run.
 
+`test/mcp/measure.sh` counts what the server costs an agent, in tokens: the tool definitions and
+one task worked from briefing to completion. CI fails when a target of
+[Specs/Hadron-MCP-server.md](Specs/Hadron-MCP-server.md) is exceeded.
+
 ## Moving a project between instances
 
 Two commands move one project, with its whole history, from one Hadron instance to another.

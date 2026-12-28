@@ -91,7 +91,7 @@ func TestListPages(t *testing.T) {
 	for i := range rows {
 		task := &models.Ticket{ID: uuid.New(), DisplayID: fmt.Sprintf("HDN-%d", i+1), Title: words(60),
 			Status: models.TicketStatusInProgress, Stage: models.StageInCI, Priority: models.PriorityHigh, TicketType: models.TicketTypeFeature, AssignedTo: "implementer-with-a-long-name"}
-		rows[i] = taskRow(task)
+		rows[i] = taskRow(task, nil)
 	}
 	seen, cursor, calls := []string{}, 0, 0
 	next := regexp.MustCompile(`cursor "(\d+)"`)
@@ -212,7 +212,10 @@ func TestTaskBrief(t *testing.T) {
 
 func TestRows(t *testing.T) {
 	task, _ := bigTask()
-	if got := taskRow(task); got != "HDN-7 [in_progress/building, high, feature, impl-1] Rate-limit the login endpoint" {
+	if got := taskRow(task, []string{"HDN-5", "HDN-6"}); !strings.HasPrefix(got, "HDN-7 [in_progress/building, blocked by HDN-5 HDN-6, high,") {
+		t.Errorf("blocked task row: %s", got)
+	}
+	if got := taskRow(task, nil); got != "HDN-7 [in_progress/building, high, feature, impl-1] Rate-limit the login endpoint" {
 		t.Errorf("task row: %s", got)
 	}
 	d := &models.Decision{Key: "CR-1", Status: models.DecisionStatusDecided, SpecDisplayID: "HDN-S1", Question: "Where\nto store?", Chosen: "memory", DecidedBy: "sam"}

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -198,4 +199,26 @@ func specOverview(s *models.Spec, cursor int) string {
 	}
 	head += fmt.Sprintf("\nOutline of about %d tokens; read a section with part \"<number>\". Tokens in brackets.", total)
 	return list(head, rows, cursor, len(sections))
+}
+
+// sectionsWith names the sections of a spec that hold every one of words: the
+// innermost ones, at most five.
+func sectionsWith(s *models.Spec, words []string) string {
+	sections := sectionsOf(s)
+	holds := make([]bool, len(sections))
+	for i, sec := range sections {
+		text := strings.ToLower(sec.text)
+		holds[i] = !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, strings.ToLower(w)) })
+	}
+	var out []string
+	for i, sec := range sections {
+		inner := false
+		for j := i + 1; j < len(sections) && sections[j].level > sec.level; j++ {
+			inner = inner || holds[j]
+		}
+		if holds[i] && !inner && len(out) < 5 {
+			out = append(out, fmt.Sprintf("%d %s", sec.number, line(sec.title, 60)))
+		}
+	}
+	return strings.Join(out, "; ")
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/models"
 )
 
@@ -80,6 +81,28 @@ func (r *TicketRepo) ListBlockedReady(ctx context.Context, projectID uuid.UUID, 
 		blocked = append(blocked, b)
 	}
 	return blocked, total, rows.Err()
+}
+
+// OpenBlockers returns what each of the tickets waits for: the references of
+// its unfinished blockers, by ticket. A ticket that waits for nothing is not
+// in the map.
+func (r *TicketRepo) OpenBlockers(ctx context.Context, ticketIDs []uuid.UUID) (map[uuid.UUID][]string, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT d.blocked_id, array_agg(COALESCE(blocker.display_id, blocker.id::text) ORDER BY blocker.created_at)
+		   FROM ticket_dependencies d JOIN tickets blocker ON blocker.id = d.blocker_id AND `+openBlocker+`
+		  WHERE d.blocked_id = ANY($1) GROUP BY d.blocked_id`, ticketIDs)
+	if err != nil {
+		return nil, err
+	}
+	blockers := map[uuid.UUID][]string{}
+	var id uuid.UUID
+	var refs []string
+	_, err = pgx.ForEachRow(rows, []any{&id, &refs}, func() error {
+		blockers[id] = refs
+		refs = nil
+		return nil
+	})
+	return blockers, err
 }
 
 // LatestLogEntries returns the newest entry of each lane's log, by lane, in

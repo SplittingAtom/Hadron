@@ -11,8 +11,8 @@ import (
 )
 
 type readArgs struct {
-	Ref    string `json:"ref" openapi:"required" doc:"HDN-12, spec HDN-S3, lane HDN-L1, wave HDN-L1-W2, gate HDN-L1-G1, run HDN-R7 or a decision's key"`
-	Part   string `json:"part" doc:"Task: description, criteria, notes, evidence, log, runs. Spec: a section's number or heading. Lane: goal, log, runs, deploys, telemetry. Gate: evidence"`
+	Ref    string `json:"ref" openapi:"required" doc:"Such as HDN-12, HDN-S3, HDN-L1-W2 or a decision's key"`
+	Part   string `json:"part" doc:"Such as log, runs, evidence, a lane's telemetry or a spec's section number"`
 	Cursor string `json:"cursor"`
 }
 

@@ -74,6 +74,8 @@ func TestMCPFindTasks(t *testing.T) {
 		"text and filters": {map[string]any{"text": "cache", "labels": []string{"cache", "mcp"}, "type": "bug", "priority": "high"}, evict},
 		"a spec":           {map[string]any{"under": spec.DisplayID}, evict},
 		"a lane":           {map[string]any{"under": lane.DisplayID}, planned},
+		"a lane's name":    {map[string]any{"under": "cache LANE"}, planned},
+		"a spec's name":    {map[string]any{"under": "Caching"}, evict},
 		"a wave":           {map[string]any{"under": wave.DisplayID}, planned},
 		"a status":         {map[string]any{"status": []string{"in_progress"}}, mine},
 		"an assignee":      {map[string]any{"assignee": "itest-client"}, mine},
@@ -87,11 +89,14 @@ func TestMCPFindTasks(t *testing.T) {
 	f.do(http.MethodPost, "/tickets/"+other+"/transition", map[string]any{"status": "cancelled", "reason": "x"}).expectStatus(t, http.StatusOK)
 	mustContain(t, find(map[string]any{"status": []string{"open"}}), "Tasks (3)")
 	mustContain(t, find(map[string]any{"status": []string{"cancelled", "in_progress"}}), "Tasks (2)")
-	if text := find(map[string]any{"text": "zzzz qqqq"}); text != "Tasks: none." {
+	if text := find(map[string]any{"text": "zzzz qqqq"}); text != "Tasks: none. Try fewer or other words." {
 		t.Errorf("nothing found reads %q", text)
 	}
 	c.refuse(t, "hadron_find", map[string]any{"status": []string{"finished"}}, `"finished" is not one`, "in_review", "or open")
 	c.refuse(t, "hadron_find", map[string]any{"under": f.code + "-L9"}, "under: no record")
+	c.refuse(t, "hadron_find", map[string]any{"under": "lane"}, "under: no record", "by that name there is "+lane.DisplayID+` "Cache lane"`)
+	f.do(http.MethodPost, "/tickets/"+evict+"/dependencies", map[string]any{"blocked_by": []string{planned}}).expectStatus(t, http.StatusOK)
+	mustContain(t, find(map[string]any{"under": spec.DisplayID}), evict+" [backlog, blocked by "+planned+", high, bug]")
 	c.refuse(t, "hadron_find", map[string]any{"under": mine}, "under: tasks are listed under a spec, a lane or a wave")
 	c.refuse(t, "hadron_find", map[string]any{"in": "people"}, "tasks, decisions, lanes, specs, notes")
 	c.refuse(t, "hadron_find", map[string]any{"cursor": "x"}, "cursor")
@@ -108,6 +113,7 @@ func TestMCPFindOtherKinds(t *testing.T) {
 			f.do(http.MethodPost, "/specs/"+spec.DisplayID+"/transition", map[string]any{"status": s.status}).expectStatus(t, http.StatusOK)
 		}
 	}
+	f.do(http.MethodPost, "/specs", map[string]any{"title": "Late events", "author": "a", "description": "# Rules\n\nnew_words\n\n## Order\n\nBy time.\n\n## The limit\n\nThe cut-off is 72 hours.\n\n# Storage\n\nA table."}).expectStatus(t, http.StatusCreated)
 	first := laneWithGoal(t, f, "Cache lane", "Faster reads").DisplayID
 	laneWithGoal(t, f, "Docs lane", "Words")
 	task := f.ticket(t, "Decide", nil).DisplayID
@@ -122,12 +128,13 @@ func TestMCPFindOtherKinds(t *testing.T) {
 		args map[string]any
 		want []string
 	}{
-		"specs":                {map[string]any{"in": "specs"}, []string{"Specs (2)", f.code + "-S1 [draft] The cache design"}},
+		"specs":                {map[string]any{"in": "specs"}, []string{"Specs (3)", f.code + "-S1 [draft] The cache design"}},
 		"specs by words":       {map[string]any{"in": "specs", "text": "design CACHE"}, []string{"Specs (1)", "-S1 "}},
+		"a part of a spec":     {map[string]any{"in": "specs", "text": "cut-off hours"}, []string{"Specs (1)", f.code + "-S3 [draft] Late events, in part 3 The limit"}},
 		"specs by status":      {map[string]any{"in": "specs", "status": []string{"review", "approved"}}, []string{"Specs (1)", "-S2 [review] Sign-in"}},
-		"open specs":           {map[string]any{"in": "specs", "status": []string{"open"}}, []string{"Specs (2)"}},
+		"open specs":           {map[string]any{"in": "specs", "status": []string{"open"}}, []string{"Specs (3)"}},
 		"a % is not a pattern": {map[string]any{"in": "specs", "text": "%zz"}, []string{"Specs: none."}},
-		"an _ is not one":      {map[string]any{"in": "specs", "text": "new_words"}, []string{"Specs (2)"}},
+		"an _ is not one":      {map[string]any{"in": "specs", "text": "new_words"}, []string{"Specs (3)"}},
 		"lanes":                {map[string]any{"in": "lanes", "text": "reads"}, []string{"Lanes (1)", first + " [planned] Cache lane: Faster reads"}},
 		"open lanes":           {map[string]any{"in": "lanes", "status": []string{"open"}}, []string{"Lanes (2)"}},
 		"closed lanes":         {map[string]any{"in": "lanes", "status": []string{"closed"}}, []string{"Lanes: none."}},
