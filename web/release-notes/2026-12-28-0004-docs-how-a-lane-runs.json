@@ -1,0 +1,7 @@
+{
+  "title": "The docs tell how a lane runs, from plan to closed",
+  "summary": "The Lanes page of the docs now walks a lane from its plan to your approval at the gate, says what each refusal means and what gets the lane moving, and who may do what: an agent, the web UI, and you with your owner key.",
+  "area": "Lanes",
+  "link": "/docs/lanes",
+  "icon": "sparkles"
+}

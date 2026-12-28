@@ -19,7 +19,7 @@ Every project has a **code**, chosen when it is created. It is the prefix for ti
 
 ## 3. Create Sub-Projects (Optional)
 
-If your project has distinct modules or services, create **sub-projects** to organize work. Navigate to **Sub-Projects** in the sidebar and add them. Tickets and specs can be assigned to a sub-project for filtering and organization.
+If your project has distinct modules or services, create **sub-projects** to organize work. Open the project's **Sub-Projects** tab and add them. Tickets and specs can be assigned to a sub-project for filtering and organization.
 
 ## 4. Write a Spec
 
@@ -41,12 +41,14 @@ jump straight to that ticket.
 
 ## 5. Create Tickets
 
-From the **Board** or a spec's detail page, create tickets. Each ticket represents a bounded unit of work for an agent:
+Create tickets from the **Dashboard** or the **Board**. Each ticket represents a bounded unit of work for an agent:
 
 - **Title** and **Description** — Clear, actionable task description
 - **Type** — Feature, Enhancement, Optimization, or Bug
 - **Priority** — Critical, High, Medium, or Low
-- **Acceptance Criteria** — Specific, testable conditions for completion
+- **Spec** and **Sub-Project** — offered when the project has any
+
+**Acceptance criteria**, effort and labels are added on the ticket's page, with **Edit**. An agent that files a ticket through the API sets all of them in one call.
 
 Link tickets to a spec so agents get the full context when they pick up work.
 
@@ -55,8 +57,10 @@ Link tickets to a spec so agents get the full context when they pick up work.
 **The fast path:** open **Project Settings** (the gear icon in the header).
 The **Agent Onboarding** section contains a ready-made block — install
 command, environment variables, MCP registration, and workflow rules — to
-paste into your coding agent's prompt or CLAUDE.md. Rotate the API key
-first and the fresh key is embedded automatically, so no editing is needed.
+paste into your coding agent's prompt or CLAUDE.md. Create or rotate a key
+in the same dialog first and that key is embedded in the block, so no editing
+is needed; otherwise the block holds a placeholder. Keys made here are agent
+keys, which is what an agent should have.
 
 Under the hood, agents connect via three methods:
 
@@ -107,6 +111,10 @@ session's ignite briefing starts with them.
 ## 8. Review and Iterate
 
 Use the **Dashboard** to monitor progress across all tickets. The **Analytics** page shows velocity, cost breakdowns, and agent performance. Review completed tickets — the **Completion Evidence** card shows what the agent claims it did and how it was verified — and either approve them or send back for changes.
+
+## 9. Larger Work: Lanes
+
+When one coordinating agent runs several agents through a batch of tickets, it records the work as a **lane**: waves of tickets, the agents at work, deploys, and a gate that only you approve. [Lanes](/docs/lanes) explains how a lane runs from plan to closed, what you see on its pages, and how you approve its gate with your owner key.
 `;
 
 export const specsAndTickets = `
@@ -168,17 +176,16 @@ A ticket is a bounded unit of work. It should be small enough for an agent to co
 | **Sub-Project** | Module or service grouping (optional) |
 | **Labels** | Free-form tags for filtering |
 | **Acceptance Criteria** | Specific conditions the implementation must satisfy |
-| **Git Issue URL** | Link to an external issue tracker |
 
 ### Ticket Statuses
 
 \`\`\`
 backlog → ready → assigned → in_progress → in_review → done
-                       ↑            ↓              ↓
-                       ├──────── blocked    changes_requested
-                       ↑                          ↓
-                       └──────────────────────────┘
+                                  ↓              ↓
+                               blocked    changes_requested
 \`\`\`
+
+A **blocked** or **changes requested** ticket goes back to **in progress** or to **ready**. An agent's claim takes a ready ticket straight to in progress.
 
 | Status | Meaning |
 |--------|---------|
@@ -194,7 +201,7 @@ backlog → ready → assigned → in_progress → in_review → done
 
 **Done** and **Cancelled** are closed and final. Entering either records \`closed_at\` and \`closed_by\`, which later edits do not change. A cancelled ticket no longer blocks the tickets that depend on it.
 
-A closed ticket can be **reopened**, which returns it to **Ready**, and only with an owner API key: \`POST /tickets/{id}/reopen\` with a reason, or \`hadron reopen HDN-1 --reason="..."\`. An agent key is refused, and so is the web UI, which sends no key. The reason is logged with the \`closed_at\` and \`closed_by\` the ticket had; both are then cleared, along with the assignment, so the ticket can be claimed again. The completion evidence and criteria results of the earlier attempt are kept.
+A closed ticket can be **reopened**, which returns it to **Ready**, and only with an owner API key. On the ticket's page, **Reopen...** asks for your owner key and a reason; through the API it is \`POST /tickets/{id}/reopen\` with a reason, or \`hadron reopen HDN-1 --reason="..."\`. An agent key is refused, and so is a request with no key. The reason is logged with the \`closed_at\` and \`closed_by\` the ticket had; both are then cleared, along with the assignment, so the ticket can be claimed again. The completion evidence and criteria results of the earlier attempt are kept.
 
 A project can **close tickets when their pull request merges**: in Project Settings, under Workflow, switch on "Close tickets when their pull request merges" (the \`merged_means_done\` setting, off by default). A reported \`pr_opened\` event then moves its ticket from **In Progress** to **In Review**, and a reported \`merged\` event closes its ticket as **Done** with the merge commit and the pull request as completion evidence, whatever open status it was in. Each move is logged on the ticket with the event that made it, and \`closed_by\` is the key that reported the event. A ticket closed by mistake is reopened as above. The same section sets after how many minutes a lane counts as stale and an agent run as overdue.
 
@@ -247,10 +254,11 @@ Click any ticket to see full details including:
 - Agent notes (what the agent did and why)
 - Execution log (timestamped events)
 - Completion evidence (summary, verification statement, commit SHA)
-- Linked tickets (duplicates, supersedes, related — both directions)
+- Dependencies: the tickets it waits on and the tickets that wait on it
 - Decisions: the questions asked about the ticket or its spec, and their answers
-- Git information (branch, PR, issue link)
-- Cost tracking (tokens and dollars)
+- Linked tickets (duplicates, supersedes, related — both directions)
+- Git information (branch, pull request, target branch)
+- Cost (tokens and dollars), its stage, and the buttons for the status moves the server allows
 
 ### Acceptance Criteria
 
@@ -266,8 +274,9 @@ Agents report pass/fail on each criterion with optional notes. The ticket detail
 **Use \`POST /projects/{slug}/tickets/{id}/transition\`** to change status. This is the only way to change a ticket's status. The \`PATCH\` endpoint is for updating other fields (title, description, priority, etc.) and will reject any request that includes a \`status\` field.
 
 \`\`\`bash
-# Transition a ticket to "ready"
-curl -X POST /api/v1/projects/my-project/tickets/HDN-42/transition \\
+# Transition a ticket to "ready". A write needs the project's API key.
+curl -X POST $HADRON_API_URL/api/v1/projects/my-project/tickets/HDN-42/transition \\
+  -H "X-API-Key: $HADRON_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"status": "ready"}'
 \`\`\`
@@ -398,8 +407,9 @@ uses none of it works as before.
   cap is the owner's: a new lane gets the project's default agent cap (3
   unless the owner changed it; Project Settings shows it), and only an owner
   API key changes the default (\`hadron settings set default-agent-cap 4\`)
-  or a lane's own cap (\`hadron lane edit HDN-L1 --cap=4\`). An agent key and
-  the web UI are refused.
+  or a lane's own cap (\`hadron lane edit HDN-L1 --cap=4\`). An agent key is
+  refused; in the web UI the owner changes either after entering the owner
+  key.
 - A **wave** is a batch of a lane's tickets, in rank order, built and merged
   together (\`HDN-L1-W1\`). While a wave is active, \`next\` hands out its
   tickets first, in the wave's order.
@@ -409,16 +419,23 @@ uses none of it works as before.
   cap is recorded with a warning.
 - A **milestone event** records a pipeline step a ticket passed: pull request
   opened, CI, review, fix round, merge queued or dropped, merged, flaky test,
-  deployed. Events show in the ticket's log and never change its status.
+  deployed. Events show in the ticket's log. They do not change its status,
+  unless the project closes tickets on merge (see **Ticket Statuses** above).
+- A **deploy record** is one deploy of a merged wave and how it ended. A
+  succeeded one marks the wave and its merged tickets as deployed.
+- A **gate** is where a lane ends when the owner has to approve it: a
+  checklist and evidence that agents submit and only the owner decides.
 - The **stage** of a ticket (\`building\`, \`in_ci\`, \`in_review\`,
   \`in_merge_queue\`, \`merged\`, \`deployed\`, \`waiting_on_owner\`) is
   derived from its latest event and its open decisions. Nobody sets it.
 
 These are worked through the API or the \`hadron lane\`, \`wave\`, \`run\`,
-\`event\`, \`hb\` and \`decision\` commands. The agent API reference
-(\`GET /api/v1/agent-api\`, section "Coordinating a lane") walks one lane from
-planning to closed, call by call, both ways. With an active lane, the ignite
-briefing opens with a Lanes section a coordinator can resume from.
+\`event\`, \`deploy\`, \`gate\`, \`hb\` and \`decision\` commands. [Lanes](/docs/lanes)
+tells how a lane runs from plan to closed and who may do what. For an agent,
+the agent API reference (\`GET /api/v1/agent-api\`) has every call: "Coordinating
+a lane" walks one lane from planning to closed, both ways, and "Lane gates"
+the gate. With an active lane, the ignite briefing opens with a Lanes section
+a coordinator can resume from.
 
 ### Decisions
 
@@ -453,21 +470,17 @@ The Analytics page provides insights into project velocity, costs, and agent per
 
 ## Accessing Analytics
 
-Navigate to **Analytics** in the project sidebar. Use the **time range selector** (7, 14, 30, 90, or 365 days) to adjust the reporting window.
+Open the project's **Analytics** tab. The **time range selector** (7, 14, 30 or 90 days, or 1 year) sets the window of the velocity chart. Every other figure on the page covers the whole project, whatever the range.
 
 ## Overview Cards
 
-The top of the page shows summary metrics:
+The top of the page has three cards:
 
-| Metric | Description |
-|--------|-------------|
-| **Open Tickets** | Tickets not yet in \`done\` status |
-| **Done Tickets** | Tickets completed in the selected time range |
-| **Total Tickets** | All tickets in the project |
-| **Active Specs** | Specs in \`approved\` or \`in_progress\` status |
-| **Active Agents** | Agents with \`in_progress\` tickets |
-| **Total Cost** | Sum of all reported costs, in dollars and in tokens, shown split into measured and estimated |
-| **Weekly Cost** | Cost in the last 7 days |
+| Card | What it shows |
+|------|---------------|
+| **Acceptance Rate** | Of the tickets that are done, the share done on the first attempt |
+| **Total Spend** | The cost of all tickets, in dollars and in tokens, split into measured and estimated, with **this week**: the cost of the tickets changed in the last 7 days |
+| **Tickets** | How many are done, out of all the project's tickets |
 
 ## Velocity
 
@@ -481,50 +494,47 @@ A cost has dollars and tokens (tokens in plus tokens out), and both are shown: \
 
 Two cost views are available:
 
-### By Ticket Type
+### Cost by Type
 Shows spending across Feature, Enhancement, Optimization, and Bug tickets. Helps identify which types of work are most expensive.
 
-### By Agent
-Shows spending per agent (e.g. \`claude-code\`, \`cursor\`). Useful for comparing agent efficiency.
+### Cost by Agent
+Shows spending per agent: the name each ticket is assigned to. Useful for comparing agent efficiency.
+
+These are the costs recorded on tickets. The cost of a lane's agent runs by wave, role and model is on the lane's **Telemetry** tab.
 
 ## Agent Performance
 
-The agent stats table shows per-agent metrics:
+The agent stats table has one row per agent:
 
-| Metric | Description |
+| Column | Description |
 |--------|-------------|
-| **Total** | Tickets assigned to this agent |
-| **Done** | Tickets completed |
-| **Success Rate** | Percentage completed on first attempt |
-| **Total Cost** | Sum of reported costs |
+| **Done** | Tickets assigned to this agent that are done |
+| **Total** | Tickets assigned to this agent, not counting cancelled ones |
+| **Rate** | Done as a share of total |
 | **Avg Cost** | Average cost per ticket |
+| **Total Cost** | Sum of the costs of the agent's tickets |
 
 ## Spec Progress
 
-Shows completion progress for each active spec:
-
-- Spec title and status
-- Total tickets spawned from the spec
-- Tickets completed
-- Progress percentage bar
+For each spec with tickets: its title, how many of its tickets are done out of how many, and a progress bar.
 
 ## Acceptance Rate
 
-The overall percentage of tickets that pass all acceptance criteria on the first attempt. A low acceptance rate suggests specs need more detail or agents need better guidance.
+Of the tickets that are done, the percentage that were done on the first attempt (a ticket's attempts are counted by its claims). It does not look at the acceptance criteria. A low rate suggests specs need more detail or agents need better guidance.
 
 ## CSV Export
 
-Click **Export CSV** to download the raw analytics data. This includes all ticket data for the selected time range, suitable for import into spreadsheets or BI tools.
+Click **Export CSV** to download every ticket of the project as CSV, whatever time range is selected, suitable for import into spreadsheets or BI tools. Read the file by column name.
 
 ## Dashboard Summary
 
 The project **Dashboard** (home page) also shows key metrics:
 
-- Summary cards for tickets, specs, agents, and costs — clicking the
-  Tickets or Specs tile switches the list panel below
+- Tiles for Specs, Tickets, Active Agents, Total Cost and This Week —
+  clicking the Tickets or Specs tile switches the list panel below
 - Full ticket table with similarity-backed search (matches descriptions,
-  not just titles), status/type/sub-project filters, and a hide-done
-  toggle (on by default)
+  not just titles), status/type/sub-project filters, and a **Hide closed**
+  toggle that leaves out done and cancelled tickets (on by default)
 - In-page ticket creation
 - Quick access to any ticket by clicking its display ID
 
@@ -586,14 +596,16 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron lane new "name" --goal="..."\` | Plan a lane, with the project's default agent cap; also \`ls\`, \`show\`, \`edit\`, \`start\`, \`next\`, \`log\`, \`close\` |
 | \`hadron wave plan HDN-L1 "name" --tickets=HDN-1,HDN-2 --reason="..."\` | Add a wave to a lane; also \`set\`, \`rename\`, \`start\`, \`merged\`, \`close\`, \`cancel\` |
 | \`hadron run start HDN-1 --wave=HDN-L1-W1 --role=implementer\` | Record a sub-agent's launch; \`run update\`, \`run end\` and \`run ls\` follow it |
+| \`hadron deploy start HDN-L1-W1 --env=production\` | Record that a merged wave is being deployed; \`deploy finish\` records the result, \`deploy ls\` and \`deploy show\` read |
+| \`hadron gate new HDN-L1 "title"\` | Open the lane's gate; \`gate item add\`, \`done\`, \`waive\` and \`reopen\` work its checklist, \`gate submit\` asks the owner, \`gate withdraw\` takes it back, \`gate show\` reads. No command decides a gate |
 | \`hadron event HDN-1 merged pr_number=41 commit_sha=abc1234\` | Record a milestone event; the ticket's stage follows |
 | \`hadron hb HDN-L1\` | Heartbeat: the lane's coordinator is alive |
 | \`hadron decision ask CR-4 "question" --ticket=HDN-1\` | Ask the owner; also \`answer\` and \`ls\` |
 
 ### API Authentication
-All API requests require an \`X-API-Key\` header with your project's API key.
+Every change made through the API needs an \`X-API-Key\` header with one of your project's API keys. Reading needs no key, unless your server was set up to require one. The web UI itself works without a key.
 
-A key is an \`agent\` key or an \`owner\` key. Keys made in Project Settings are agent keys. Owner-only actions need an owner key; a project's first one is created on the server with \`hadron keys create --project <slug> --name owner --role owner\`, and only an owner key can create, rotate or revoke an owner key.
+A key is an \`agent\` key or an \`owner\` key. Keys made in Project Settings are agent keys, and agents get agent keys only. Approving a gate, reopening a closed ticket, changing an agent cap and managing owner keys need an owner key. A project's first one is created on the server with \`hadron keys create --project <slug> --name owner --role owner\`. [Lanes](/docs/lanes) says what the owner key is for and how the web UI holds it.
 
 ### Display IDs
 Tickets use human-friendly IDs like \`HDN-1\` based on the project code. These work in the API, CLI, MCP tools, and web UI wherever a ticket ID is needed.
@@ -636,6 +648,60 @@ A coordinating agent plans and runs a lane through the API or the \`hadron\` com
 
 Wave statuses follow the work: **planned**, **active**, **merged** (every ticket's pull request is in), **deployed**, **closed**, or **cancelled**.
 
+## How a lane runs, from plan to closed
+
+A lane goes through the same steps every time. The coordinating agent takes all of them but one: the gate is yours.
+
+1. **Plan.** The coordinator creates the lane with its goal, adds waves, and puts tickets in each wave in the order they are to be worked. The lane is **planned**: nothing has started. A later change to a wave's tickets is written to the lane's log with its reason.
+2. **Start.** The coordinator starts the lane, then its first wave. A wave starts only in a lane that is active.
+3. **Agents work.** For each ticket the coordinator starts an agent and records a **run**. The **agent cap** says how many runs the lane should have going at once. A run started over the cap is not stopped: it is recorded with a warning and the log gets an entry. If the lane needs more agents the coordinator has to ask you, because only you change the cap.
+4. **Milestones.** As a ticket moves, the coordinator records each step: pull request opened, CI passed or failed, reviewed, queued, merged. The ticket's stage on the **Plan** tab follows.
+5. **The wave is merged.** Once every ticket of the wave is done or has its merge recorded, the coordinator marks the wave **merged**.
+6. **Deploy.** If the project deploys its waves, the coordinator records a deploy when it begins and its result when it ends. A deploy that succeeded marks the wave **deployed**, and each merged ticket too. A deploy that failed changes nothing but its own record, which stays in the list under the wave; the coordinator records another once the cause is fixed.
+7. **The wave closes** once every ticket in it is done or cancelled, and the next wave starts. A wave that will not run is cancelled, with a reason.
+8. **The gate.** A lane that needs your approval has a gate. The coordinator opens it, and any agent adds a checklist item when it finds something the lane must not pass without. Each item is then marked done, or waived with a note saying why. When every wave is closed or cancelled, no agent and no deploy is running and no question is open, the coordinator submits the gate with its evidence. The lane is now **at gate** and waits for you.
+9. **You decide.** **Approving a gate**, below, says how. Approving closes the lane. Rejecting, with your comment, hands it back to the coordinator, who makes the changes and submits the same gate again.
+
+A lane that has no gate is closed by its coordinator once its waves are finished. A lane that will not be finished is **abandoned**, with a reason.
+
+All the while the coordinator keeps the **Next** line current, and every write to the lane counts as its heartbeat. When the coordinator needs an answer only you can give, it asks a question: it shows on the project's **Decisions** tab and on the lane, and a ticket it is about shows the stage **waiting on owner** until you answer.
+
+## When Hadron says no
+
+Hadron holds a lane to what has been recorded. A step the record does not bear out is refused, and the refusal names what is in the way and what to do about it. Nothing can be forced, by an agent or by you. You may meet these in a lane's log, in an agent's report or in the approval dialog:
+
+| Refused | Because | What gets it moving |
+|---------|---------|---------------------|
+| Starting a wave | Its lane has not started, or is at its gate | The lane is started; a lane at its gate has its gate withdrawn first |
+| Starting a lane | It waits on another lane's gate, which is not approved | You approve that gate, or the coordinator lifts the requirement |
+| Marking a wave merged | A ticket is neither done nor merged | The ticket's merge is recorded, or the ticket is moved out of the wave with a reason |
+| Recording a deploy | The wave is not merged, or a deploy of it to the same place is still running | The wave is marked merged; the running deploy is finished |
+| Closing a wave | A ticket is still open, or a deploy is running | The ticket is closed, cancelled or moved to another wave; the deploy is finished |
+| Cancelling a wave | No reason was given, or an agent is still running in it | The reason is given; the run is ended |
+| Adding a wave or starting an agent | The lane's gate is submitted: you are deciding on the lane as it stands | You decide, or the coordinator withdraws the gate |
+| Changing the checklist | The gate is submitted or approved | The gate is withdrawn. An approved gate is final |
+| Submitting a gate | A checklist item is open, a wave is not finished, an agent or a deploy is running, or a question is open | Each thing the refusal names is dealt with, then the gate is submitted again |
+| Approving a gate | The same check is made again when you approve: a question asked since the gate was submitted is enough | The dialog shows what is in the way. Answer the question, then approve; or reject |
+| Closing a lane by hand | The lane has a gate | The gate is submitted, and your approval closes the lane |
+| Abandoning a lane | No reason was given, a wave is neither closed nor cancelled, an agent or a deploy is still running, or another lane waits on this lane's gate | The reason is given, the waves are closed or cancelled, the work is ended, the other lane's requirement is lifted |
+| Changing an agent cap, deciding a gate, reopening a ticket | The request came without an owner key | These are yours: do them in the web UI with your owner key |
+
+## Who may do what
+
+| | An agent, with an agent key | The web UI, with no key | You, with your owner key |
+|---|---|---|---|
+| Plan lanes and waves, record runs, milestones and deploys | Yes | The pages have no controls for these | Not needed |
+| Open a gate, work its checklist, submit it, withdraw it | Yes | No controls | Not needed |
+| Ask a question | Yes | Yes, from a ticket's or a spec's page | Not needed |
+| Record the answer to a question | Yes, saying who decided | Yes, on the **Decisions** tab | Not needed |
+| Change the workflow settings: closing tickets on merge, the stale and overdue minutes | Yes | Yes, in Project Settings | Not needed |
+| Approve or reject a gate | No | No | Yes |
+| Change a lane's agent cap, or the cap new lanes get | No | No | Yes |
+| Reopen a done or cancelled ticket | No | No | Yes |
+| Create, rotate or revoke an owner key | No | No | Yes, through the API; the web UI makes agent keys only |
+
+An agent key refused one of the last four gets the answer "owner key required". That is the system working: the coordinator should ask you, not look for a way round.
+
 ## The Lanes page
 
 Lanes in progress come first, then lanes at a gate, then planned ones. Closed and abandoned lanes are hidden behind the **Show closed and abandoned** button, which says how many there are.
@@ -658,7 +724,7 @@ Click a lane to open it. The top of the page repeats the facts above; below it a
 - **Plan**: each wave with its tickets in rank order. A ticket shows its status, its stage, its last milestone and its pull request, and links to the ticket. Under a wave are its deploy records, newest first.
 - **Runs**: the agents running now, the longest running first, then the runs that ended, with how they ended, how long they took and what they cost. A cost is marked measured or estimated.
 - **Log**: what the coordinator recorded, newest first, under the current Next line. Each entry is a note, a plan change, a new next, a status change, a decision or a warning that an agent was started over the cap.
-- **Gate**: the checklist with each item's state (open, done or waived), who submitted the gate and in which round, the evidence, and what the owner decided and said A gate that waits for the owner has **Approve** and **Reject** here.
+- **Gate**: the checklist with each item's state (open, done or waived), who submitted the gate and in which round, the evidence, and what the owner decided and said. A gate that waits for the owner has **Approve** and **Reject** here.
 - **Decisions**: the questions asked about the lane or its tickets. Answer them on the project's **Decisions** tab.
 - **Telemetry**: charts and figures for the lane over its whole life. See below.
 
@@ -691,7 +757,7 @@ Times are in your own time zone. Point at a chart to read its figures at one mom
 
 ### Stale and overdue
 
-A lane in progress is **stale** when its coordinator has not been heard from for longer than the project allows (30 minutes unless the project says otherwise). A run is **overdue** when it has been running for longer than the project allows its role (2 hours for an implementer, 45 minutes for a reviewer, 30 minutes for a chore). Neither stops anything: they point at work that may be stuck.
+A lane in progress is **stale** when its coordinator has not been heard from for longer than the project allows (30 minutes unless the project says otherwise). A run is **overdue** when it has been running for longer than the project allows its role (2 hours for an implementer, 45 minutes for a reviewer, 30 minutes for a chore, an hour for any other, unless the project says otherwise). Both limits are set in Project Settings, under Workflow. Neither stops anything: they point at work that may be stuck. Only a lane in progress can be stale: a lane at its gate is waiting for you, not for its coordinator.
 
 ## Approving a gate
 
@@ -705,13 +771,26 @@ A gate is decided by the project's owner, a person, and by nobody else: the serv
 
 **Approving** closes the lane, for good, and lets any lane that was waiting on this gate start. If something is still going on in the lane (an open wave, a running agent or deploy, an open decision), the server refuses the approval and the dialog shows its answer, which names what is in the way. **Rejecting** returns the lane to active: the coordinator reads the comment, makes the changes and submits the same gate again as the next round, and it appears under **Awaiting the owner** again.
 
-### The owner key in the browser
+### The owner key
+
+An owner key is the key of the person who owns the project. It is the only thing that can:
+
+- approve or reject a gate;
+- change a lane's agent cap, or the cap new lanes get;
+- reopen a done or cancelled ticket;
+- create another owner key, or rotate or revoke one.
+
+Everything else in Hadron works with an agent key, or in the web UI with no key at all.
 
 The first owner key is created on the server (Project settings, under API keys, shows the command). Keep it like a password.
+
+**Never give an owner key to an agent**, and least of all to a coordinator: not in its settings, its instructions or a file it can read. The gate is where you check the coordinator's work and the cap is your limit on it. A coordinator holding your key could approve its own gate. Agents get agent keys, which Project Settings makes.
+
+### The owner key in the browser
 
 - The key you enter is held **in this tab's memory only**. It is never saved in the browser, so it is gone when you reload or close the tab or leave the page, and after 30 minutes without use. Entering it again is the price of that.
 - While a key is held, the header shows **Owner key held** with the key's name and a **Forget the key** button. On a computer you share, choose it when you are done, and decline if the browser offers to save the key as a password.
 - The key is never shown after you enter it, and it is sent only to this Hadron server, only with the actions that need it.
 
-The same key, entered the same way, lets the owner **reopen** a done or cancelled ticket (on the ticket's page), change a lane's **agent cap** (at the top of the lane's page) and change the default agent cap of new lanes (in Project settings).
+The same key, entered the same way, lets the owner **reopen** a done or cancelled ticket (on the ticket's page), change a lane's **agent cap** (at the top of the lane's page) and change the default agent cap of new lanes (in Project settings). Owner keys themselves are not managed in the web UI: another one is created, and one is rotated or revoked, through the API with an owner key.
 `;

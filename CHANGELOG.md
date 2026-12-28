@@ -5,150 +5,114 @@ changes in a release is its merged pull requests.
 
 ## Unreleased (v0.2)
 
-v0.2 moves Hadron to Kubernetes and makes the API stricter and more complete for agents.
-Entries marked **Breaking** can stop a client that worked against v0.1.
+v0.2 moves Hadron to Kubernetes, makes the API stricter and more complete for agents, and adds
+what a coordinating agent needs to run a larger stretch of work: lanes of waves, agent runs,
+milestone events, deploy records, gates that only the project's owner approves, decisions,
+telemetry and metrics.
+
+How to read this: **Upgrading from v0.1** is the list of things to do or check before and after
+the upgrade. **Added**, **Changed**, **Fixed** and **Removed** follow, each grouped by subject.
+Entries marked **Breaking** can stop a client that worked against v0.1. The last group of
+**Changed** matters only to a client written against a build of `main` from before this
+release: it changes things that v0.1 did not have.
+
+### Upgrading from v0.1
+
+Each line is an entry below, under the heading named.
+
+For an operator:
+
+- `hadron migrate down` reverses one migration, not all of them; a script that emptied a
+  database with it must say `migrate down --all` (Changed).
+- `hadron migrate` holds a session lock: it must reach PostgreSQL directly or through a pooler
+  in session mode (Fixed).
+- A proxy in front of Hadron must not cache `/build.json` or `index.html`, and a path under
+  `/assets/` that names no file is now a 404 (Added, Web UI).
+- A release that backs up with CloudNativePG's built-in method must move to the Barman Cloud
+  plugin before the operator is upgraded past 1.31 (Added, Operating).
+- Timestamps are returned in UTC whatever the server's time zone (Changed).
+- Nothing else is needed for lanes, gates, settings or metrics: every one is off or empty until
+  used, and existing projects, tickets and keys work as before. Existing keys are agent keys.
+  Create each project's first owner key on the server (Added, API keys) when its owner is to
+  approve gates, reopen tickets or change agent caps.
+
+For the author of an API client:
+
+- Unknown body fields and query parameters are refused with 400, and values out of range no
+  longer fall back to a default.
+- A cost report adds to the ticket's total; it used to replace it.
+- `POST /projects` requires `code`.
+- A sub-project needs a name and a well-formed slug.
+- A ticket log entry needs a message or metadata.
+- `review_status` is gone from ticket responses and from the CSV export, whose later columns
+  move one place to the left (Removed).
+- A ticket with an unfinished blocker is refused `in_progress` by `transition` too, and the
+  refusal's code is `BLOCKED`; a duplicate project slug or code, and a duplicate sub-project
+  slug, are 409 where they were 400.
 
 ### Added
 
-- **The web UI tells an open page that Hadron was updated, and shows release notes after the
-  reload** (HDN-99). The web build gives itself an id, a digest of the files it emits, written
-  to a meta tag in `index.html` and to `build.json`, which the server hands out at
-  `GET /build.json` with `Cache-Control: no-store`. An open page asks for it when its tab becomes
-  visible or focused, every ten minutes, and when one of its scripts or stylesheets fails to
-  load; when the id differs, a notice offers a reload. It never reloads by itself. After the
-  reload a **What's new** dialog lists the release notes that browser has not seen, kept in its
-  `localStorage`; the gift button in the header reopens it. Notes are files in
-  `web/release-notes/`, checked when the UI is built. For an operator:
-  - `index.html` is now served with `Cache-Control: no-cache` and an `ETag`, files under
-    `/assets/` with `public, max-age=31536000, immutable`, and a path under `/assets/` that
-    names no file is a 404; it used to answer with `index.html`. A proxy in front of Hadron
-    must not cache `/build.json` or `index.html`.
-  - During a rolling upgrade a page may reach a pod of the other build. Any id that differs
-    from the page's own shows the notice, and a reload made before the rollout finishes can
-    land on the old build, which shows the notice again once a new pod answers.
-- **`ignite` with an active lane: what a fresh session could not tell** (HDN-101). A session
-  given only the briefing resumed a lane but had to guess; the Lanes section and the lists
-  around it now say more. The briefing of a project with no active lane is unchanged.
-  - **Current wave.** Every active wave, and the earliest open wave that holds an unfinished
-    ticket (one neither done nor cancelled) whatever its status; it used to be a merged wave
-    while the open work sat in a planned one. Every unfinished ticket of the lane is listed:
-    in its current wave, or under `Unfinished in other waves:`. `Waves:` counts each open
-    wave's finished tickets, and a wave that is finished and still open gets a line with the
-    call that moves it on.
-  - **Goal** is printed whole up to 2000 characters; a longer one is cut at the end of a
-    sentence and says so. It used to stop at 300 with `...`.
-  - **Addresses work as printed**: `/api/v1/projects/<slug>/lanes/<display id>` and the like,
-    in the Lanes and Open decisions sections, each with its CLI command. `GET /lanes/{id}` is
-    gone from the text.
-  - **`Coordinator:`** says, from the lane's coordinator, its last heartbeat and `?agent=`,
-    whether the lane is the asker's, whether another coordinator appears to be live (a
-    heartbeat within 15 minutes: confirm with the owner before writing), or nobody is. The
-    lane's heading no longer carries the coordinator and heartbeat.
-  - **Deployed or not**, read from `deployed` events: per ticket of the current wave and per
-    open wave, the latest `deploy_id` and its age, or `not deployed` for merged work.
-  - **Lane tickets are marked** `(lane HDN-L2, wave HDN-L2-W1)` in In progress, Ready now,
-    Blocked, Recently closed and In review.
-  - **Ready now** says the lane's `Next:` line is what to do, lists the lanes' ready tickets
-    first (those of every open wave, in the order of the plan), the rest as outside any lane,
-    and tickets labelled `gate` as the owner's to approve. `GET /tickets/next` is unchanged.
-  - **Workflow reminders** give each call as REST, CLI and MCP tool, and say lanes have none.
-  A client that parses the Lanes section must follow the new lines; "The briefing" in
-  `GET /api/v1/agent-api` describes each.
+#### Tickets
 
-  A second resume test, on a lane with three waves open at once, changed these lines again:
-  - **`Next:` is printed whole** up to 2000 characters, cut at a sentence beyond that as the
-    goal is. It used to stop at 300, which hid the step that mattered.
-  - **No wave is "current".** Each wave shown ticket by ticket is headed by its status and
-    what it waits for: `Wave HDN-L2-W1 "Ignite briefing", merged, awaiting close (1 ticket not
-    done yet). 1 ticket, in order:`. `Waves:` counts tickets done (`0/1 done`, cancelled ones
-    apart) where it said `finished`, and says of deploys `2 of 2 merged tickets deployed (last
-    deployed rev-10, 11 min ago), 1 not merged yet` where a deploy of part of a wave read as a
-    deploy of all of it.
-  - **A running run shows on its ticket**: `running: implementer (impl-2), 21 min` in the
-    wave's list and under Blocked, since a run does not claim and a ticket can be `ready`, or
-    blocked, with one. Such a ticket is not offered in Ready now. A ticket not yet merged
-    shows its pull request, from its `pr_opened` event.
-  - **Each running run carries its id** and its ticket's pull request number, and a line
-    gives the call and the command that end a run.
-  - **`Decided since Next: was said`** lists the decisions about the lane or a ticket of its
-    waves whose answer was recorded after `next` was last set, newest first, at most 5.
-  - **Read addresses**: the lane's running runs, and a ticket, its log, its events and the
-    decisions about it, with the project filled in and `{id}` for the ticket, each with its
-    CLI command where there is one.
-  - **Ready now** says when a lane is at or over its agent cap, and heads the other tickets
-    `In no wave of an active lane:`. **In review** is headed `In review (n)` with a lane
-    active, and says `in review (lane HDN-L2, wave HDN-L2-W1): the lane's coordinator closes
-    it` or `awaiting human`.
-  - Titles are whole up to 160 characters (70 before), and every age in the briefing of a
-    project with an active lane is in one style (`21 min`, `3h`, `2d`), heartbeats, deploys
-    and gates included.
-  - A `deployed` event written for a deploy record reads `deployed v1.4.0 to production`,
-    not the record's UUID, and a wave with a deploy record leaves which deploy and when to
-    `Last deploys:`.
-
-  A third resume test guessed no address and still could not act, because the briefing printed
-  no write call. These lines changed again:
-  - **Write calls, once for the Lanes section**: a line for each thing a coordinator does, the
-    REST call and its body beside the CLI command. A milestone event (every type with its data
-    fields, required ones marked `*`), a run started and ended with `tokens_in`, `tokens_out`
-    and `dollars`, a wave moved to `active`, `merged`, `closed` or `cancelled`, a deploy
-    started and finished, and a ticket closed (`POST /tickets/bulk/close`, or `hadron close`
-    and what it does). Tests send every printed call and run every printed command. The line
-    that ended a run is gone: the call is among these.
-  - **`Coordinator:` says what the lane's last write was**, where it said `last heartbeat`:
-    `last write to the lane 4 min ago (it set Next)`, `(a status entry in the lane log)`, or
-    `(a heartbeat call, or a run or ticket-event write)`. Any write is the heartbeat, so a
-    coordinator that set `next` and stopped no longer reads as live: within
-    `lane_stale_minutes` the line says a coordinator was here and may be gone. It gives the
-    call that takes a lane over in that case too, and says a heartbeat names nobody and never
-    changes the coordinator.
-  - **Each running run has its last sign of life**: `last sign 3 min ago: ci pass`, from the
-    newest of an event that carries the run's id, an entry in its ticket's log since the run
-    started, and an update of the run; `no sign since it started` otherwise.
-  - **Blocked drops nothing without saying so** with a lane active: the lanes' blocked tickets
-    first, up to 12, then five others, then `(and N more blocked: GET ...)`. A blocked ticket
-    of a lane says `blocked by ...` in its wave's list and under `Unfinished in other waves:`.
-  - **`[status in_progress, stage in_review]`** where a wave's ticket had `[in_progress,
-    in_review]`. In progress says `claimed 43 min ago`, where `started` read as the run's
-    start.
-  - **`Last deploys (open waves, and waves closed in the last 24h):`** keeps a wave that was
-    deployed and closed a moment ago. A wave with no deploy record says `2 of 2 merged tickets
-    carry a deployed event (last deployed rev-10, 3 min ago; the wave has no deploy record)`.
-  - Ready now heads the tickets in no wave `Not yet planned into a wave (a lane's goal may
-    name them):`, and the section ends by naming this reference's "Coordinating a lane".
-  - **`GET /ignite?format=text`** (or `markdown`) answers with the briefing alone, as
-    `text/markdown`; it was 400. Any other value gets the JSON envelope, as before without
-    the parameter.
 - **Status `cancelled`, and `closed_at` / `closed_by` on every ticket** (HDN-56). `transition`
   to `cancelled` needs a `reason`. Entering `done` or `cancelled` sets `closed_at` and
   `closed_by`; tickets already done get `closed_at` from their last update. A cancelled
   blocker no longer blocks.
-- **API keys have a role, an agent label and an expiry** (HDN-58, HDN-20). `POST /keys` takes
-  `role` (`agent`, the default, or `owner`), `agent_id` and `expires_at`. An expired key is 401
-  `KEY_EXPIRED`. Creating an owner key takes an owner key; a project's first one is created on
-  the server with `hadron keys create --project <slug> --name <name> --role owner`. Changes
-  made with a key are recorded under its agent label, or its name.
 - **Deleting a ticket or a spec hides it instead of destroying it** (HDN-60). It leaves lists,
   search, `next` and `ignite`, can still be read by id with `deleted_at` and `deleted_by`, and
   any change to it is 409 `DELETED`. Its display id is never reused.
-- **`hadron close <ticket>... [--pr <n>]`** (HDN-72) closes tickets against a merged pull
-  request, reading the merge commit with `gh`. The pull request must name the ticket.
-  `POST /tickets/{id}/complete` on a ticket already `in_review` updates its evidence.
-- **Ticket list filters and sorting** (HDN-65): `label`, `q`, `created_after`,
-  `created_before`, `closed_after`, `closed_before`, `updated_after`, `sort` and `order`.
-- **`GET /tickets/count` and `GET /tickets/summary`** (HDN-66) take the list's filters and
-  return a count, or `total`, `by_status` and `by_label`, in one call.
+- **A done or cancelled ticket can be reopened, with an owner key only** (HDN-57, requirement
+  R12). `POST /projects/{slug}/tickets/{id}/reopen` with `{"reason": "..."}` returns it to
+  `ready`; the reason is required. An agent key and a request with no key get 403
+  `OWNER_KEY_REQUIRED`; the web UI asks the owner for the key first (see Web UI). `transition` and `PATCH` still do not reopen.
+  - The reopen clears `closed_at`, `closed_by`, `completed_at`, `assigned_to` and
+    `agent_provider`, and writes a `reopened` log entry holding the reason and the values it
+    cleared. Completion evidence, criteria results, cost and notes are kept.
+  - `hadron reopen <id> --reason="..."` does the same; `HADRON_API_KEY` must be an owner key.
+- **Dependencies can be added and removed after a ticket is created** (HDN-70, requirement R5).
+  `POST` and `DELETE /projects/{slug}/tickets/{id}/dependencies` take
+  `{"blocked_by": [...], "blocks": [...]}`, display ids or UUIDs; `DELETE` also takes them as
+  query parameters. A ticket read by id carries `dependencies`, which describes both
+  directions with display id, title, status and whether the dependency still blocks.
+  `blocks` and `blocked_by` are unchanged. `hadron block` and `hadron unblock` do the same.
 - **`POST /tickets` sets up a whole ticket in one call** (HDN-64): `status` (`backlog` or
   `ready`), `blocked_by`, `blocks`, `links` and a parent, by display id or UUID, all or
   nothing. An error names the field and its index.
 - **`PATCH /tickets/{id}` moves a ticket to another spec** with `spec_id`; `null` takes it out
   of its spec (HDN-71).
+- **Ticket list filters and sorting** (HDN-65): `label`, `q`, `created_after`,
+  `created_before`, `closed_after`, `closed_before`, `updated_after`, `sort` and `order`.
+- **`GET /tickets/count` and `GET /tickets/summary`** (HDN-66) take the list's filters and
+  return a count, or `total`, `by_status` and `by_label`, in one call.
 - **Bulk operations** (HDN-67): `POST /tickets/bulk/transition`, `label`, `link` and `close`,
   up to 100 tickets, with a result per ticket. One refused ticket does not stop the others.
 - **Log entries have a `kind`** (HDN-68): `info` (default), `warning`, `decision`,
   `queue_drop` or `flake`; `GET /tickets/{id}/log?kind=` filters by it.
 - **Ticket references** (HDN-69): a display id written in a ticket's text or a log message is
   returned in a `references` list and shown as a link in the web UI.
+- **`hadron close <ticket>... [--pr <n>]`** (HDN-72) closes tickets against a merged pull
+  request, reading the merge commit with `gh`. The pull request must name the ticket.
+  `POST /tickets/{id}/complete` on a ticket already `in_review` updates its evidence. On a
+  ticket that is already done the command prints `HDN-7 already done, closed by coord-1
+  (ec639f9a1b2c): nothing to do` and writes nothing (HDN-23).
+
+#### API keys and the owner
+
+- **API keys have a role, an agent label and an expiry** (HDN-58, HDN-20). `POST /keys` takes
+  `role` (`agent`, the default, or `owner`), `agent_id` and `expires_at`. An expired key is 401
+  `KEY_EXPIRED`. Creating, rotating or revoking an owner key takes an owner key; a project's first one is
+  created on the server with `hadron keys create --project <slug> --name <name> --role owner`. Changes
+  made with a key are recorded under its agent label, or its name.
+- **What only an owner key does**, in one place: decide a gate (`POST /gates/{id}/decide`),
+  reopen a done or cancelled ticket (`POST /tickets/{id}/reopen`), set an agent cap
+  (`agent_cap` on `POST /lanes` and `PATCH /lanes/{id}`, `settings.default_agent_cap` on
+  `PATCH /projects/{slug}`), and create, rotate or revoke an owner key. Each is 403
+  `OWNER_KEY_REQUIRED` without one. Every other write takes any key of the project, or the web
+  UI. The entries below have the detail; the README's "Owner keys" and the reference's "Keys
+  and who may do what" hold the list, and a test holds the reference's list to the router.
+
+#### Decisions
+
 - **Decision records** (HDN-76, requirement R7): a question for the owner and its answer, as a
   record about one ticket, spec or lane instead of a log line. `POST /decisions` asks, or
   records a decision already made; `POST /decisions/{id}/answer` answers; `GET /decisions`
@@ -164,10 +128,9 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   an "Open decisions" section listing the unanswered ones with their target, options and how
   long they have waited; it is left out when there are none. A decision about a spec carries
   `spec_title`.
-- **A Lanes section in `ignite`** (HDN-15, D4). For each active lane: its goal, its waves, the
-  current wave's tickets with the stage and latest milestone of each, the running runs (role,
-  model, ticket, minutes running), `next`, and the minutes since the last heartbeat. A project with
-  no active lane gets the same briefing as before.
+
+#### Lanes, waves, runs and milestone events
+
 - **Lanes and waves** (HDN-12, requirements D1, D4, D7, R4). A lane is a planned stretch of
   work made of waves; a wave is a batch of tickets in rank order. `POST`, `GET /lanes`;
   `GET`, `PATCH /lanes/{id}`; `POST /lanes/{id}/transition`, `/next`, `/heartbeat`, `/log`,
@@ -178,7 +141,14 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   needs a `reason`, and writes a `plan_change` entry to the lane log listing what was added,
   removed and moved; a ticket in another open wave moves, and is never in two.
   `POST /lanes/{id}/next` keeps its history in the lane log. Every write on a lane or its
-  waves sets `last_heartbeat_at`. Any key, and the web UI, may call these.
+  waves sets `last_heartbeat_at`. Any key, and the web UI, may call these, except that
+  only an owner key sets an `agent_cap` (below). Since HDN-98 a lane's and a wave's moves are
+  also tied to the work: a wave starts only in an active lane, is marked `merged` only when
+  each ticket that is not cancelled is done or has a `merged` event, and closes only when each
+  ticket is done or cancelled and no deploy of it runs; a lane closes only when its waves are
+  closed or cancelled, no run or deploy of it is running and no decision about it is open.
+  Cancelling a wave and abandoning a lane need a `reason`. The last group of Changed has every
+  rule.
 - **Wave order in `next` and the ready queue** (HDN-12, R4). `GET /tickets/next` and the
   ready list in `ignite` offer the tickets of an active wave first, in the wave's order, then
   the rest by priority and age. A project without lanes is offered tickets by priority and
@@ -187,64 +157,7 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `GET /tickets`, `/tickets/count` and `/tickets/summary` take `?lane=` and `?wave=`, by
   display id or UUID; the summary gains `by_lane` and `by_wave`, keyed by display id and
   empty for a project without lanes. `POST /tickets` takes `wave` and `wave_position` and
-  places the new ticket in the same transaction. These were refused as not available yet.
-- **Decisions in the web UI** (HDN-78, requirement R7). A project has a **Decisions** tab: every
-  open question, the one that has waited longest first, with a count on the tab, and a
-  searchable list of the decisions made. A ticket's page and a spec's page have a Decisions
-  section with the decisions about them and their history; a ticket's page also lists the
-  decisions about its spec. A question is answered in the page with one of its options or
-  other text, a note and who decided, which is always asked for; an answer can be replaced,
-  which keeps the old record; and a question can be asked from a ticket's or a spec's page.
-- **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
-  `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
-  drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.
-- **Milestone events on tickets** (HDN-14, requirement R3). `POST /tickets/{id}/events` records
-  a pipeline stage: `pr_opened`, `ci`, `review`, `fix_round`, `merge_queued`, `merge_dropped`,
-  `merged`, `flaky_test` or `deployed`, each with its own `data` fields, checked. An event takes
-  its lane and wave from the ticket's wave, shows in the ticket's log and the activity feed as a
-  `milestone` entry, counts as a heartbeat for the lane, and never changes the ticket's status.
-  The same event reported twice, by the coordinator and by a GitHub sync, is stored once: the
-  second report answers 200 with the first event. `GET /tickets/{id}/events` lists them.
-- **A read-only `stage` on every ticket** (HDN-75, requirement R3): where it stands in the
-  pipeline, derived each time the ticket is read from its latest milestone event: `building`,
-  `in_ci`, `in_review`, `in_merge_queue`, `merged` or `deployed`, and `waiting_on_owner` while
-  the ticket has an open decision. A `flaky_test` event does not move it. A ticket with no
-  events is `building` while `in_progress` and otherwise has no stage. Nobody sets it: `stage`
-  in a create or a `PATCH` is refused as an unknown field. `GET /tickets`, `/tickets/count`
-  and `/tickets/summary` take `stage=` (comma-separated), and the board cards and the ticket
-  page show it.
-
-- **Dependencies can be added and removed after a ticket is created** (HDN-70, requirement R5).
-  `POST` and `DELETE /projects/{slug}/tickets/{id}/dependencies` take
-  `{"blocked_by": [...], "blocks": [...]}`, display ids or UUIDs; `DELETE` also takes them as
-  query parameters. A ticket read by id carries `dependencies`, which describes both
-  directions with display id, title, status and whether the dependency still blocks.
-  `blocks` and `blocked_by` are unchanged. `hadron block` and `hadron unblock` do the same.
-- **A done or cancelled ticket can be reopened, with an owner key only** (HDN-57, requirement
-  R12). `POST /projects/{slug}/tickets/{id}/reopen` with `{"reason": "..."}` returns it to
-  `ready`; the reason is required. An agent key and a request with no key, the web UI
-  included, get 403 `OWNER_KEY_REQUIRED`. `transition` and `PATCH` still do not reopen.
-  - The reopen clears `closed_at`, `closed_by`, `completed_at`, `assigned_to` and
-    `agent_provider`, and writes a `reopened` log entry holding the reason and the values it
-    cleared. Completion evidence, criteria results, cost and notes are kept.
-  - `hadron reopen <id> --reason="..."` does the same; `HADRON_API_KEY` must be an owner key.
-
-- **`GET /api/v1/openapi.json`: an OpenAPI 3.0.3 document of every endpoint** (HDN-1, requirement
-  A8). It is generated from the running build: paths and methods from the router, schemas from
-  the Go structs the handlers decode and encode, enum values from the enum types, and query
-  parameters from the table the strict-input check (HDN-63) enforces. It needs no
-  key and is not wrapped in the `{data, meta}` envelope. `info.version` and `info.x-commit` are
-  the build's version and commit.
-  - Each operation carries `x-hadron-access`: `public`, `read` (keyless unless
-    `REQUIRE_API_KEY=true`), `write` (a key, or the web UI) or `owner`.
-  - `error.code` lists every error code the API answers with.
-  - A request schema marks a field required only where the server refuses a request without
-    it. `GET /api/v1/agent-api` now follows the same rule: `*` is off `notes`, `message`,
-    `passed`, `tokens_in`, `tokens_out` and `dollars`, which the server has never insisted on.
-  - `GET /api/v1/agent-api` names every endpoint (a new "Everything else" table lists the ones
-    outside the agent work loop), and CI checks its endpoints, body fields and query
-    parameters against the OpenAPI document.
-
+  places the new ticket in the same transaction.
 - **Agent runs, and ticket cost from runs** (HDN-13, requirement R9). A run is one launch of a
   sub-agent: `POST /runs` starts it (`role`, `model`, `label`, `lane`, `wave`, `ticket`,
   `resumed_from`, `parent_run_id`, `worktree`, `branch`, `estimated`), `PATCH /runs/{id}` changes
@@ -262,113 +175,43 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - Starting, changing or ending a run in a lane is a heartbeat of the lane. A run started in
     a lane already at its agent cap still starts: the answer has a `warning`, also in
     `meta.warnings` (HDN-24), and the lane's log gets a `cap_exceeded` entry.
-- **CLI commands for lanes, waves, runs, events and decisions** (HDN-16, requirement D8).
-  `hadron lane new|ls|show|edit|start|next|log|close`, `hadron wave
-  plan|set|rename|start|merged|close|cancel`, `hadron run start|end|update|ls`, `hadron event
-  <ticket> <type> key=value ...`, `hadron hb <lane>` and `hadron decision ask|answer|ls`, with
-  the same `HADRON_*` variables as the other client commands. Each prints one line, such as
-  `run 7f3a... started (HDN-12, implementer, fable): lane HDN-L3 3/3 agents`; the agent-cap
-  warning ends the same line (HDN-24); an API error prints its message and exits non-zero.
-  - `hadron event` types each value by the event type's fields: `commit_sha=1234567` is a
-    string and `pr_number=41` a number. `hadron event <ticket>` and `hadron lane log <lane>`
-    with nothing to write list what is there.
-  - `wave merged` is the transition to `merged`. `wave close` and `wave cancel` are there
-    because `lane close` is refused while a wave is open. `wave set` sends the whole wave and
-    needs `--reason`; `--empty` empties it.
 - **Run answers name their lane, wave and ticket by display id** (HDN-16):
   `lane_display_id`, `wave_display_id` and `ticket_display_id`, beside the UUIDs, on every
   answer of `POST /runs`, `PATCH /runs/{id}`, `POST /runs/{id}/end` and `GET /runs`.
-- **Schema for deploy records, lane gates and gate checklist items** (HDN-19, migration 017).
-  Three tables, `deploys`, `gates` and `gate_items`, and the foreign key behind
-  `lanes.requires_gate_id`. No endpoint uses them yet: the deploy and gate endpoints follow.
-  For an operator:
-  - A lane has one gate at a time, named `<lane>-G<n>`, for example `HDN-L2-G1`. A rejected
-    gate is the same record submitted again; the lane's log keeps every round.
-  - A lane requires a gate of another lane of its own project, and a gate a lane waits on
-    cannot be deleted from under it.
-  - The migration clears any value already in `lanes.requires_gate_id`: no gate existed, so
-    the value named nothing. `hadron project import` does the same for an export from an older
-    schema, and now moves a project whose lanes and gates refer to each other.
-  - `migrate down` drops the three tables with their rows, and clears `lanes.requires_gate_id`.
-- **Lane gates with a checklist, and approval by the owner only** (HDN-22). A gate is where a
-  lane ends when the owner has to approve it. Its display id is the lane's with `-G1`
-  (`HDN-L2-G1`), and it works wherever the gate's UUID does.
-  - **Endpoints.** `POST /lanes/{id}/gates` opens a lane's gate (one per lane at a time: 409
-    `LANE_HAS_GATE`); `GET /lanes/{id}/gates` and `GET /gates/{id}` read it with its items, and
-    `GET /lanes/{id}` now carries `gates` and `requires_gate`. `POST /gates/{id}/items` adds a
-    checklist item (`text`, `kind` check, decision or deploy_step, optional `source_ticket`),
-    and `PATCH /gate-items/{id}` marks one done, waives it with a required `waive_note`,
-    reopens or rewords it. `POST /gates/{id}/submit` takes the evidence as Markdown and moves
-    the lane to `at_gate`; `POST /gates/{id}/withdraw` takes a submission back before the owner
-    has decided. `POST /gates/{id}/decide` approves or rejects.
-  - **Only an owner key decides.** An agent key and the web UI get 403 `OWNER_KEY_REQUIRED`.
-    `decided_by` is the key and cannot be named in the body. Approving closes the lane and is
-    final. Rejecting needs notes and returns the lane to `active`; the same gate is changed and
-    submitted again, and `round` counts the submissions. Of two decisions sent at once the
-    second gets 409 `GATE_NOT_SUBMITTED`. The CLI has no command to decide.
-  - **What a submission is refused for** (400, naming each): an item that is neither done nor
-    waived; a wave of the lane that is neither closed nor cancelled; an agent run of the lane
-    that has not ended; a lane that is not active. An approval is refused the same way if such
-    work started after the submission. A submitted or approved gate takes no item and no item
-    change (409 `GATE_NOT_EDITABLE`).
-  - **A lane can wait on a gate.** `requires_gate_id` on `POST /lanes` and `PATCH /lanes/{id}`
-    (a gate's display id or UUID; `null` lifts it; planned lanes only) names a gate of another
-    lane of the project. Starting the lane is 400 naming the gate until the owner has approved
-    it. A lane's own gate, the gate of an abandoned lane and a gate whose lane waits on this
-    one are refused.
-  - **`POST /lanes/{id}/transition` refuses to move a lane by hand while its gate is
-    submitted**, naming the gate: the owner's decision or a withdrawal moves it. A lane
-    without a gate moves as before.
-  - **`ignite`** has a `Gates awaiting the owner` section for submitted gates, longest wait
-    first, with the lane and how long each has waited, and under an active lane the lane's
-    gate: the owner's notes when it was rejected, or how many items are open.
-  - **CLI:** `hadron gate new|show|submit|withdraw`, `hadron gate item add|done|waive|reopen`
-    (an item is its number in `gate show`, or its UUID), and `--requires=<gate>` on
-    `hadron lane new` and `lane edit`.
-  - **The lane log** gets a `note` for a gate opened and an item added, waived (the note is
-    the reason) or reopened, and a `status` entry for each submission, withdrawal and decision.
-    Every gate write is a heartbeat of the lane. An item of kind `decision` is free text: it
-    is not tied to a decision record.
-- **The chart can back up and restore through the Barman Cloud plugin** (HDN-83).
-  `postgres.cnpg.backup.method` is `barmanObjectStore` (the default: CloudNativePG's built-in
-  support, as before) or `plugin`. With `plugin` the chart creates the plugin's `ObjectStore`
-  with the bucket, the same Secret reference and the retention policy, names the plugin in
-  the Cluster for WAL archiving, sets the `ScheduledBackup` to the plugin method, and a
-  restore (`postgres.cnpg.recovery`) reads through the plugin too. For an operator:
-  - Nothing changes for a release that does not set the value. CloudNativePG removes the
-    built-in method in 1.32, so a release that backs up must be moved to `plugin` before the
-    operator is upgraded past 1.31.
-  - The plugin is installed once per cluster, beside the operator, and needs CloudNativePG
-    1.30 or later and cert-manager. With `method: plugin` the chart refuses to install on a
-    cluster that has CloudNativePG but not the plugin.
-  - Both methods use the same archive, so moving a release is one value and one
-    `helm upgrade`, with one restart of the database. An on-demand `Backup` then needs
-    `method: plugin`. [docs/backup-restore.md](docs/backup-restore.md) has the steps, how to
-    verify and how to go back.
-- **Deploy records for waves** (HDN-21). `POST /waves/{id}/deploys` records that a deploy of a
-  wave has begun (environment, version, commit, notes), and `POST /deploys/{id}/finish` ends it
-  as `succeeded`, `failed` or `rolled_back` with the browser checks that passed and failed.
-  `GET /deploys/{id}`, `GET /waves/{id}/deploys` and `GET /lanes/{id}/deploys` read them, and
-  `GET /lanes/{id}` carries the lane's deploy history as `deploys`. For a coordinator:
-  - A deploy is started on a wave that is `merged`, or `deployed` already (409
-    `WAVE_NOT_MERGED` otherwise), and a wave has one running deploy for each environment (409
-    `DEPLOY_RUNNING`).
-  - A succeeded deploy moves a merged wave to `deployed` and writes a `deployed` event on each
-    merged ticket of the wave (done, or with a `merged` event), with the deploy's id,
-    environment, version and commit. This replaces posting those events and moving the wave by
-    hand; both still work.
-  - A failed deploy leaves the wave merged. It shows in the lane's deploys, in the lane log
-    and in the ignite briefing, whose Lanes section gains one line, `Last deploys:`, with the
-    last deploy of each open wave.
-  - A finish sent again with the same status is 200 and writes nothing. A succeeded deploy can
-    still be marked `rolled_back`: the record and the lane log say so; the wave stays deployed
-    and the tickets keep their events.
-  - CLI: `hadron deploy start <wave> --env=E [--version=V] [--commit=SHA]`, `hadron deploy
-    finish <deploy|wave> succeeded|failed|rolled_back [--browser-passed=N] [--browser-failed=N]
-    [--notes=N]`, `hadron deploy ls <lane|wave>` and `hadron deploy show <deploy>`. A deploy
-    has no display id: `start` prints its UUID, and `finish` also takes the wave. This is the
-    CLI's way to a `deployed` wave, which it did not have.
-
+- **Milestone events on tickets** (HDN-14, requirement R3). `POST /tickets/{id}/events` records
+  a pipeline stage: `pr_opened`, `ci`, `review`, `fix_round`, `merge_queued`, `merge_dropped`,
+  `merged`, `flaky_test` or `deployed`, each with its own `data` fields, checked. An event takes
+  its lane and wave from the ticket's wave, shows in the ticket's log and the activity feed as a
+  `milestone` entry, counts as a heartbeat for the lane, and does not change the ticket's status unless the
+  project sets `merged_means_done` (below).
+  The same event reported twice is stored once: the second report answers 200 with the first
+  event. Two `deployed` events of a ticket with the same `deploy_id` are one event, and a
+  `deployed` event's data also takes `environment`, `version` and `commit_sha` (HDN-21). `GET /tickets/{id}/events` lists them.
+- **A read-only `stage` on every ticket** (HDN-75, requirement R3): where it stands in the
+  pipeline, derived each time the ticket is read from its latest milestone event: `building`,
+  `in_ci`, `in_review`, `in_merge_queue`, `merged` or `deployed`, and `waiting_on_owner` while
+  the ticket has an open decision. A `flaky_test` event does not move it. A ticket with no
+  events is `building` while `in_progress` and otherwise has no stage. Nobody sets it: `stage`
+  in a create or a `PATCH` is refused as an unknown field. `GET /tickets`, `/tickets/count`
+  and `/tickets/summary` take `stage=` (comma-separated), and the board cards and the ticket
+  page show it.
+- **The agent cap is the owner's: `default_agent_cap`, and `hadron settings set
+  default-agent-cap N`** (HDN-24, decisions D10 and D12; owner decision of 2026-12-27). The project setting `default_agent_cap` is the agent cap a lane gets when it is
+  created: a whole number from 1 to 100, 3 unless the owner set another. Anyone reads it with
+  the project (`GET /projects/{slug}`, in `settings`); only an owner key changes it, with
+  `PATCH /projects/{slug}` `{"settings":{"default_agent_cap":4}}` or
+  `hadron settings set default-agent-cap 4`. An agent key and a request with no key get 403
+  `OWNER_KEY_REQUIRED` and nothing in the request is stored, unless the number they send is the
+  one in effect, which changes nothing. Changing it changes the lanes created afterwards and no
+  lane that exists. Project Settings in the web UI shows it, and changes it once the owner has entered an owner
+  key (HDN-30). A lane's own cap follows the same rule: `agent_cap` on `POST /lanes` other than
+  the default, and on `PATCH /lanes/{id}` other than the lane's own, takes an owner key, and an
+  `agent_cap` is 1 to 100. An owner's change to a lane's cap is written to the lane log: a
+  `plan_change` entry, "Agent cap of lane HDN-L3 changed from 3 to 4", with `event`
+  (`agent_cap_changed`), `from`, `to` and `actor` in its metadata, in the same transaction as
+  the change.
+  `hadron settings set` also sets the settings any key may change: `merged-means-done on|off`,
+  `lane-stale-minutes N` and `run-overdue-minutes <role> N`.
 - **Project settings for closing on merge and for the lane and run thresholds** (HDN-23).
   A project's `settings` has `merged_means_done` (false by default), `lane_stale_minutes` (30)
   and `run_overdue_minutes` by run role (implementer 120, reviewer 45, chore 30, other 60).
@@ -394,6 +237,204 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     `transition` (`{"from":"in_review","to":"done"}`). `hadron event` prints it.
   - With the setting off, which is the default, no event changes a ticket's status. A wrong
     close is undone with the owner-only reopen.
+- **Stale lanes and overdue runs** (HDN-27), computed when read and never stored. Every lane
+  answer carries `stale` (an active lane whose last heartbeat is older than the project's
+  `lane_stale_minutes`, or that has none) and `heartbeat_age_seconds`. Every run answer carries
+  `overdue` (running for longer than its role's `run_overdue_minutes`) and, while it runs,
+  `overdue_after_seconds`.
+- **A change of a lane's coordinator is written to the lane log** (HDN-32), as a `status` entry
+  with `metadata.event` `coordinator_changed`, `from` and `to`. `PATCH /lanes/{id}` with the
+  coordinator it already has writes nothing.
+- **CLI commands for lanes, waves, runs, events and decisions** (HDN-16, requirement D8).
+  `hadron lane new|ls|show|edit|start|next|log|close|telemetry`, `hadron wave
+  plan|set|rename|start|merged|close|cancel`, `hadron run start|end|update|ls`, `hadron event
+  <ticket> <type> key=value ...`, `hadron hb <lane>` and `hadron decision ask|answer|ls`, with
+  the same `HADRON_*` variables as the other client commands. Each prints one line, such as
+  `run 7f3a... started (HDN-12, implementer, fable): lane HDN-L3 3/3 agents`; the agent-cap
+  warning ends the same line (HDN-24); an API error prints its message and exits non-zero.
+  - `hadron event` types each value by the event type's fields: `commit_sha=1234567` is a
+    string and `pr_number=41` a number. `hadron event <ticket>` and `hadron lane log <lane>`
+    with nothing to write list what is there.
+  - `wave merged` is the transition to `merged`. `wave close` and `wave cancel` are there
+    because `lane close` is refused while a wave is open; `wave cancel` and `lane close
+    --abandon` take `--reason`. `wave set` sends the whole wave and
+    needs `--reason`; `--empty` empties it.
+
+#### Deploy records and gates
+
+- **Deploy records for waves** (HDN-21). `POST /waves/{id}/deploys` records that a deploy of a
+  wave has begun (environment, version, commit, notes), and `POST /deploys/{id}/finish` ends it
+  as `succeeded`, `failed` or `rolled_back` with the browser checks that passed and failed.
+  `GET /deploys/{id}`, `GET /waves/{id}/deploys` and `GET /lanes/{id}/deploys` read them, and
+  `GET /lanes/{id}` carries the lane's deploy history as `deploys`. For a coordinator:
+  - A deploy is started on a wave that is `merged`, or `deployed` already (409
+    `WAVE_NOT_MERGED` otherwise), and a wave has one running deploy for each environment (409
+    `DEPLOY_RUNNING`).
+  - A succeeded deploy moves a merged wave to `deployed` and writes a `deployed` event on each
+    merged ticket of the wave (done, or with a `merged` event), with the deploy's id,
+    environment, version and commit. This replaces posting those events and moving the wave by
+    hand; both still work.
+  - A failed deploy leaves the wave merged. It shows in the lane's deploys, in the lane log
+    and in the ignite briefing, whose Lanes section gains one line, `Last deploys:`, with the
+    last deploy of each open wave.
+  - A finish sent again with the same status is 200 and writes nothing. A succeeded deploy can
+    still be marked `rolled_back`: the record and the lane log say so; the wave stays deployed
+    and the tickets keep their events.
+  - CLI: `hadron deploy start <wave> --env=E [--version=V] [--commit=SHA]`, `hadron deploy
+    finish <deploy|wave> succeeded|failed|rolled_back [--browser-passed=N] [--browser-failed=N]
+    [--notes=N]`, `hadron deploy ls <lane|wave>` and `hadron deploy show <deploy>`. A deploy
+    has no display id: `start` prints its UUID, and `finish` also takes the wave. This is the
+    CLI's way to a `deployed` wave, which it did not have.
+- **Lane gates with a checklist, and approval by the owner only** (HDN-22). A gate is where a
+  lane ends when the owner has to approve it. Its display id is the lane's with `-G1`
+  (`HDN-L2-G1`), and it works wherever the gate's UUID does.
+  - **Endpoints.** `POST /lanes/{id}/gates` opens a lane's gate (one per lane at a time: 409
+    `LANE_HAS_GATE`); `GET /lanes/{id}/gates` and `GET /gates/{id}` read it with its items, and
+    `GET /lanes/{id}` now carries `gates` and `requires_gate`. `POST /gates/{id}/items` adds a
+    checklist item (`text`, `kind` check, decision or deploy_step, optional `source_ticket`),
+    and `PATCH /gate-items/{id}` marks one done, waives it with a required `waive_note`,
+    reopens or rewords it. `POST /gates/{id}/submit` takes the evidence as Markdown and moves
+    the lane to `at_gate`; `POST /gates/{id}/withdraw` takes a submission back before the owner
+    has decided. `POST /gates/{id}/decide` approves or rejects.
+  - **Only an owner key decides.** An agent key and a request with no key get 403
+    `OWNER_KEY_REQUIRED`; in the web UI the owner enters the key to decide (see Web UI).
+    `decided_by` is the key and cannot be named in the body. Approving closes the lane and is
+    final. Rejecting needs notes and returns the lane to `active`; the same gate is changed and
+    submitted again, and `round` counts the submissions. Of two decisions sent at once the
+    second gets 409 `GATE_NOT_SUBMITTED`. The CLI has no command to decide.
+  - **What a submission is refused for** (400, naming each): an item that is neither done nor
+    waived; a wave of the lane that is neither closed nor cancelled; an agent run of the lane
+    that has not ended; a deploy of the lane that is still running; an open decision about the
+    lane or one of its tickets (HDN-98); a lane that is not active. An approval is refused the
+    same way if such work started, or such a question was asked, after the submission: the
+    check is made in the transaction that closes the lane. A lane whose gate is submitted
+    takes no new wave (400) and no new agent run (409 `GATE_SUBMITTED`). A submitted or approved gate takes no item and no item
+    change (409 `GATE_NOT_EDITABLE`).
+  - **A lane can wait on a gate.** `requires_gate_id` on `POST /lanes` and `PATCH /lanes/{id}`
+    (a gate's display id or UUID; `null` lifts it; planned lanes only) names a gate of another
+    lane of the project. Starting the lane is 400 naming the gate until the owner has approved
+    it. A lane's own gate, the gate of an abandoned lane and a gate whose lane waits on this
+    one are refused.
+  - **`POST /lanes/{id}/transition` refuses to move a lane by hand while its gate is
+    submitted**, naming the gate: the owner's decision or a withdrawal moves it. A lane that
+    has a gate is not closed by hand at all: it closes when the owner approves the gate
+    (HDN-98). A lane without a gate is closed by its coordinator.
+  - **`ignite`** has a `Gates awaiting the owner` section for submitted gates, longest wait
+    first, with the lane and how long each has waited, and under an active lane the lane's
+    gate: the owner's notes when it was rejected, or how many items are open.
+  - **CLI:** `hadron gate new|show|submit|withdraw`, `hadron gate item add|done|waive|reopen`
+    (an item is its number in `gate show`, or its UUID), and `--requires=<gate>` on
+    `hadron lane new` and `lane edit`.
+  - **The lane log** gets a `note` for a gate opened and an item added, waived (the note is
+    the reason) or reopened, and a `status` entry for each submission, withdrawal and decision.
+    Every gate write is a heartbeat of the lane. An item of kind `decision` is free text: it
+    is not tied to a decision record.
+- **The schema behind deploy records and gates** (HDN-19, migration 017): three tables,
+  `deploys`, `gates` and `gate_items`, and the foreign key behind `lanes.requires_gate_id`.
+  For an operator:
+  - A lane has one gate at a time, named `<lane>-G<n>`, for example `HDN-L2-G1`. A rejected
+    gate is the same record submitted again; the lane's log keeps every round.
+  - A lane requires a gate of another lane of its own project, and a gate a lane waits on
+    cannot be deleted from under it.
+  - The migration clears any value already in `lanes.requires_gate_id`: no gate existed, so
+    the value named nothing. `hadron project import` does the same for an export from an older
+    schema, and now moves a project whose lanes and gates refer to each other.
+  - `migrate down` drops the three tables with their rows, and clears `lanes.requires_gate_id`.
+
+#### The briefing (`ignite`)
+
+- **A Lanes section in `ignite`** (HDN-15, HDN-101, HDN-32; decision D4), written so that a
+  session given only the briefing can resume a lane without guessing. It covers every active
+  lane and every lane at its gate; the briefing of a project with neither has no such section.
+  "The briefing" in `GET /api/v1/agent-api` describes each line, and a client that reads the
+  section must follow it there.
+  - **Heading:** `## Lanes (1 active)`, `## Lanes (1 active, 1 at the gate)` or, with something
+    to look at, `## Lanes (2 active; 1 STALE, 2 runs OVERDUE)`.
+  - **Goal and `Next:`** are printed whole up to 2000 characters; a longer one is cut at the
+    end of a sentence and says so.
+  - **`Coordinator:`** says, from the lane's coordinator, the lane's last write and `?agent=`,
+    whether the lane is the asker's, whether another coordinator appears to be live (confirm
+    with the owner before writing), or nobody is. It says what the last write was: `last write
+    to the lane 4 min ago (it set Next)`, `(a status entry in the lane log)`, or `(a heartbeat
+    call, or a run or ticket-event write)`. Any write is the heartbeat, so within the project's
+    `lane_stale_minutes` (30 unless set) the line says a coordinator was here and may be gone;
+    past it the lane says `STALE` in the section's heading, in its own heading and on this
+    line, with what to do: confirm with the owner, then take it over, with the call that does.
+    A heartbeat names nobody and never changes the coordinator.
+  - **Waves.** No wave is "current". Every active wave, and the earliest open wave that holds
+    an unfinished ticket (one neither done nor cancelled) whatever its status, is shown ticket
+    by ticket, headed by its status and what it waits for: `Wave HDN-L2-W1 "Ignite briefing",
+    merged, awaiting close (1 ticket not done yet). 1 ticket, in order:`. Every other
+    unfinished ticket of the lane is under `Unfinished in other waves:`. `Waves:` counts each
+    wave's tickets done (`0/1 done`, cancelled ones apart; `closed, 3/3 done` for a closed
+    wave), and a wave that is finished and still open gets a line with the call that moves it
+    on.
+  - **A ticket's line** has `[status in_progress, stage in_review]`, its latest milestone, its
+    pull request from its `pr_opened` event (`; PR #61` when the latest milestone does not
+    name it), `blocked by ...` when it is, and a running run: `running: implementer (impl-2),
+    21 min`, or `running, ticket not claimed (a run does not claim): implementer (impl-b), 12
+    min`, since a run does not claim and a ticket can be `ready`, or blocked, with one.
+  - **Running runs.** Each carries its id, its ticket's pull request number and its last sign
+    of life: `last sign 3 min ago: ci pass`, from the newest of an event that carries the
+    run's id, an entry in its ticket's log since the run started, and an update of the run;
+    `no sign since it started` otherwise. An overdue run says by how much, before its last
+    sign (`running 2h, OVERDUE by 1h (a run of role reviewer is due within 45 min), last sign
+    ...`), and `Running:` and the section's heading count them.
+  - **Deployed or not**, read from `deployed` events: on every wave line, `N of M merged
+    tickets carry a deployed event` with the last deploy and its age (`not deployed` for merged
+    work), and `1 not merged yet` where only part of a wave is merged. When the last deploy on
+    record is not the one the events came from, the line says which the count reflects: `(by
+    an earlier deploy, last deployed v2 to production, 2h ago; the last deploy FAILED and is
+    not what this counts: see Last deploys)`. A wave with no deploy record says so. `Last
+    deploys (open waves, and waves closed in the last 24h):` has the last deploy of each, a
+    failed one included. A `deployed` event written for a deploy record reads `deployed v1.4.0
+    to production`.
+  - **The gate.** A rejected gate is at the head of its lane, after `Coordinator:`, as `GATE
+    REJECTED: <gate>, by <who> <age> ago (round N). The owner asks: <notes>`, and the lane's
+    heading says `(active, gate REJECTED)`; an open gate says how many items are open. A lane
+    that is `at_gate` is in the section in six lines: goal, `Next:`, what its gate waits for
+    (who submitted, since when, round, open items) and that nothing is to be done but wait or
+    withdraw, with the calls. A `Gates awaiting the owner` section lists the submitted gates,
+    longest wait first, with the lane and how long each has waited (HDN-22).
+  - **`Decided since Next: was said`** lists the decisions about the lane or a ticket of its
+    waves whose answer was recorded after `next` was last set, newest first, at most 5.
+  - **Addresses work as printed**: `/api/v1/projects/<slug>/lanes/<display id>` and the like,
+    in the Lanes and Open decisions sections, each with its CLI command where there is one;
+    and the read addresses of the lane's running runs and of a ticket, its log, its events and
+    the decisions about it, with the project filled in and `{id}` for the ticket.
+  - **Write calls, once for the section**: a line for each thing a coordinator does, the REST
+    call and its body beside the CLI command. A milestone event (every type with its data
+    fields, required ones marked `*`), a run started and ended with `tokens_in`, `tokens_out`
+    and `dollars`, a wave moved to `active`, `merged`, `closed` or `cancelled`, a deploy
+    started and finished, a ticket closed (`POST /tickets/bulk/close`, or `hadron close` and
+    what it does), a ticket log entry, and planning (add a wave to a lane, set a wave's
+    tickets; `{lane}` is a placeholder). Tests send every printed call and run every printed
+    command. The section ends by naming the reference's "Coordinating a lane".
+- **The lists around the Lanes section know about lanes** (HDN-101, HDN-24, HDN-32), when a
+  lane is active:
+  - Lane tickets are marked `(lane HDN-L2, wave HDN-L2-W1)` in In progress, Ready now, Blocked,
+    Recently closed and In review.
+  - **Ready now** says the lane's `Next:` line is what to do, lists the lanes' ready tickets
+    first (those of every open wave, in the order of the plan) and the rest under `Not yet
+    planned into a wave (a lane's goal may name them):`, and tickets labelled `gate` as the
+    owner's to approve. A ticket with a running run is not offered. It says when a lane is at
+    or over its agent cap, ending "The cap is the owner's to change, with an owner key."
+    `GET /tickets/next` is unchanged.
+  - **In progress** says `claimed 43 min ago`, or for a ticket with a running run that run's
+    clock (`running: implementer (impl-c), 44 min`), so one ticket has one age.
+  - **In review** is headed `In review (n)` and says `in review (lane HDN-L2, wave HDN-L2-W1):
+    the lane's coordinator closes it` or `awaiting human`.
+  - **Blocked** drops nothing without saying so: the lanes' blocked tickets first, up to 12,
+    then five others, then `(and N more blocked: GET ...)`.
+  - Titles are whole up to 160 characters (70 in v0.1), and every age is in one style (`21
+    min`, `3h`, `2d`), heartbeats, deploys and gates included. Counts of one are singular
+    (`Running: 1 run`).
+  - **Workflow reminders** give each call as REST, CLI and MCP tool, and say lanes have none.
+- **`GET /ignite?format=text`** (or `markdown`) answers with the briefing alone, as
+  `text/markdown` (HDN-101). Any other value gets the JSON envelope, as without the parameter.
+
+#### Telemetry, metrics and the activity feed
+
 - **Telemetry for a lane and for the project** (HDN-27). `GET /lanes/{id}/telemetry` covers a
   lane's whole life and `GET /telemetry?days=` the project over a window (30 days by default,
   365 at most). Both return the same groups, each always present:
@@ -413,28 +454,6 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     150 runs is computed in about 20 ms.
   - `hadron lane telemetry <lane>` prints progress, median lead time, cost, running agents
     against the cap and whether the lane is stale, on one line.
-- **Stale lanes and overdue runs** (HDN-27), computed when read and never stored. Every lane
-  answer carries `stale` (an active lane whose last heartbeat is older than the project's
-  `lane_stale_minutes`, or that has none) and `heartbeat_age_seconds`. Every run answer carries
-  `overdue` (running for longer than its role's `run_overdue_minutes`) and, while it runs,
-  `overdue_after_seconds`.
-- **The web UI has a Lanes page and a page for each lane** (HDN-29). Both only read, and ask
-  again every 15 seconds while their tab is visible.
-  - **Lanes** (a tab of the project) lists the lanes, active first, then at a gate, then
-    planned; closed and abandoned lanes are behind a button that counts them. Each lane shows
-    its status, goal, coordinator and heartbeat age, tickets done, running agents against the
-    cap, its gate's state, its open decisions, its waves as a strip and its `next`. The stale
-    flag of a lane and the overdue flag of a run are shown when the server sends them.
-  - **A lane's page** (`/projects/{slug}/lanes/{id}`, by display id) has tabs, named in the
-    address (`?tab=runs`): Plan (waves in order with their tickets and deploy records), Runs
-    (running first, then ended with outcome and cost), Log (paged, under the pinned `next`),
-    Gate (checklist, round, submission, the owner's decision; read only) and Decisions.
-  - `GET /lanes/{id}` now gives each ticket of a wave its `stage`, its `last_event` (`type`,
-    `occurred_at`, `data`: the latest milestone event, the one the stage is read from) and its
-    `pull_request` (`number`, `url`, from the latest `pr_opened` event), each left out when
-    there is none. The answers that carry one wave do not have them.
-  - The in-app docs have a Lanes page that says what a lane, wave, run, gate and deploy record
-    are, and a decision about a lane on the Decisions page links to the lane.
 - **Prometheus metrics at `GET /api/v1/metrics`** (HDN-28), in the text exposition format
   (`text/plain; version=0.0.4`): the one success of the API that is not JSON and has no
   `{data, meta}` envelope. Every project of the instance in one answer:
@@ -470,6 +489,79 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     the Prometheus Operator, with `interval`, `scrapeTimeout` and `labels`.
     `metrics.token.existingSecret` and `metrics.token.key` name a Secret holding the token:
     the pods require it and the `ServiceMonitor` sends it. The token is never a value.
+- **A Grafana dashboard and Prometheus alert rules in the chart** (HDN-33), over the metrics
+  of `/api/v1/metrics`. Both are off by default and each is switched on by itself, so nothing
+  changes for a cluster without Grafana or the Prometheus Operator.
+  - `metrics.dashboard.enabled` creates a ConfigMap holding the dashboard "Hadron lanes"
+    (`charts/hadron/dashboards/hadron-lanes.json`) with the label `grafana_dashboard: "1"`,
+    for a Grafana sidecar; `metrics.dashboard.labels` and `metrics.dashboard.annotations`
+    change the label and add a folder annotation. The dashboard asks for its Prometheus data
+    source and needs no plugin.
+  - `metrics.prometheusRule.enabled` creates a `PrometheusRule`
+    (`charts/hadron/rules/hadron-alerts.yaml`, also loadable as a plain rule file) with
+    `metrics.prometheusRule.labels` for a Prometheus that selects rules by label. The alerts:
+    `HadronLaneStale`, `HadronAgentRunOverdue`, `HadronAgentsOverCap`,
+    `HadronGateAwaitingOwner` (a day), `HadronDecisionsOpen` (a day), `HadronMetricsDown` and
+    `HadronMetricsScrapeFailing`, each with a `severity` label. The two scrape alerts select
+    the job the chart's `ServiceMonitor` gives the scrape, so enable that as well.
+  - The README's "Dashboard and alerts" says what the cluster's Prometheus and Grafana must
+    select and which namespace the NetworkPolicy must admit.
+- **The activity feed has a timeline** (HDN-32). `GET /api/v1/activity` keeps `events`,
+  `active_tickets` and `agents` as they were and adds two fields:
+  - `timeline`: log entries, milestone events, agent runs starting and ending (with role, model
+    and label), and the lane-log entries worth a person's attention (a gate submitted, approved,
+    rejected or withdrawn; a deploy succeeded, failed or rolled back; the coordinator changed;
+    the agent cap exceeded). Each row has a `kind`, an `event`, a one-line `summary`, and the
+    ticket or the lane it links to. A log entry that mirrors a milestone event is not repeated.
+  - Entries about one ticket (or one run with no ticket) that follow each other by no more than
+    two minutes are one row, the newest, with the rest in its `earlier`. Lane rows are never
+    folded. `limit` counts rows.
+  - `attention`: the stale lanes and the overdue runs as they stand, by each project's
+    thresholds, and `attention: true` on a row that somebody should look at.
+
+#### Web UI
+
+- **The web UI tells an open page that Hadron was updated, and shows release notes after the
+  reload** (HDN-99). The web build gives itself an id, a digest of the files it emits, written
+  to a meta tag in `index.html` and to `build.json`, which the server hands out at
+  `GET /build.json` with `Cache-Control: no-store`. An open page asks for it when its tab becomes
+  visible or focused, every ten minutes, and when one of its scripts or stylesheets fails to
+  load; when the id differs, a notice offers a reload. It never reloads by itself. After the
+  reload a **What's new** dialog lists the release notes that browser has not seen, kept in its
+  `localStorage`; the gift button in the header reopens it. Notes are files in
+  `web/release-notes/`, checked when the UI is built. For an operator:
+  - `index.html` is now served with `Cache-Control: no-cache` and an `ETag`, files under
+    `/assets/` with `public, max-age=31536000, immutable`, and a path under `/assets/` that
+    names no file is a 404; it used to answer with `index.html`. A proxy in front of Hadron
+    must not cache `/build.json` or `index.html`.
+  - During a rolling upgrade a page may reach a pod of the other build. Any id that differs
+    from the page's own shows the notice, and a reload made before the rollout finishes can
+    land on the old build, which shows the notice again once a new pod answers.
+- **Decisions in the web UI** (HDN-78, requirement R7). A project has a **Decisions** tab: every
+  open question, the one that has waited longest first, with a count on the tab, and a
+  searchable list of the decisions made. A ticket's page and a spec's page have a Decisions
+  section with the decisions about them and their history; a ticket's page also lists the
+  decisions about its spec. A question is answered in the page with one of its options or
+  other text, a note and who decided, which is always asked for; an answer can be replaced,
+  which keeps the old record; and a question can be asked from a ticket's or a spec's page.
+- **The web UI has a Lanes page and a page for each lane** (HDN-29). Both ask
+  again every 15 seconds while their tab is visible. They plan and record nothing: the only
+  writes they make are the owner's (next entry).
+  - **Lanes** (a tab of the project) lists the lanes, active first, then at a gate, then
+    planned; closed and abandoned lanes are behind a button that counts them. Each lane shows
+    its status, goal, coordinator and heartbeat age, tickets done, running agents against the
+    cap, its gate's state, its open decisions, its waves as a strip and its `next`. The stale
+    flag of a lane and the overdue flag of a run are shown when the server sends them.
+  - **A lane's page** (`/projects/{slug}/lanes/{id}`, by display id) has tabs, named in the
+    address (`?tab=runs`): Plan (waves in order with their tickets and deploy records), Runs
+    (running first, then ended with outcome and cost), Log (paged, under the pinned `next`),
+    Gate (checklist, round, submission, the owner's decision), Decisions and Telemetry.
+  - `GET /lanes/{id}` now gives each ticket of a wave its `stage`, its `last_event` (`type`,
+    `occurred_at`, `data`: the latest milestone event, the one the stage is read from) and its
+    `pull_request` (`number`, `url`, from the latest `pr_opened` event), each left out when
+    there is none. The answers that carry one wave do not have them.
+  - The in-app docs have a Lanes page that says what a lane, wave, run, gate and deploy record
+    are, and a decision about a lane on the Decisions page links to the lane.
 - **The owner approves or rejects a gate in the web UI, with an owner key** (HDN-30). No
   endpoint changed: the UI now sends `X-API-Key` on the owner-only requests, and the server
   remains the control (an agent key and a request with no key still get 403
@@ -508,50 +600,75 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   empty state. Nothing changes for an API client: no endpoint, field or parameter was added.
   The charts are drawn by the UI itself, so the build has no new dependency, and they are in
   a part of the build fetched when telemetry is first shown.
-- **A Grafana dashboard and Prometheus alert rules in the chart** (HDN-33), over the metrics
-  of `/api/v1/metrics`. Both are off by default and each is switched on by itself, so nothing
-  changes for a cluster without Grafana or the Prometheus Operator.
-  - `metrics.dashboard.enabled` creates a ConfigMap holding the dashboard "Hadron lanes"
-    (`charts/hadron/dashboards/hadron-lanes.json`) with the label `grafana_dashboard: "1"`,
-    for a Grafana sidecar; `metrics.dashboard.labels` and `metrics.dashboard.annotations`
-    change the label and add a folder annotation. The dashboard asks for its Prometheus data
-    source and needs no plugin.
-  - `metrics.prometheusRule.enabled` creates a `PrometheusRule`
-    (`charts/hadron/rules/hadron-alerts.yaml`, also loadable as a plain rule file) with
-    `metrics.prometheusRule.labels` for a Prometheus that selects rules by label. The alerts:
-    `HadronLaneStale`, `HadronAgentRunOverdue`, `HadronAgentsOverCap`,
-    `HadronGateAwaitingOwner` (a day), `HadronDecisionsOpen` (a day), `HadronMetricsDown` and
-    `HadronMetricsScrapeFailing`, each with a `severity` label. The two scrape alerts select
-    the job the chart's `ServiceMonitor` gives the scrape, so enable that as well.
-  - The README's "Dashboard and alerts" says what the cluster's Prometheus and Grafana must
-    select and which namespace the NetworkPolicy must admit.
-- **The activity feed has a timeline** (HDN-32). `GET /api/v1/activity` keeps `events`,
-  `active_tickets` and `agents` as they were and adds two fields:
-  - `timeline`: log entries, milestone events, agent runs starting and ending (with role, model
-    and label), and the lane-log entries worth a person's attention (a gate submitted, approved,
-    rejected or withdrawn; a deploy succeeded, failed or rolled back; the coordinator changed;
-    the agent cap exceeded). Each row has a `kind`, an `event`, a one-line `summary`, and the
-    ticket or the lane it links to. A log entry that mirrors a milestone event is not repeated.
-  - Entries about one ticket (or one run with no ticket) that follow each other by no more than
-    two minutes are one row, the newest, with the rest in its `earlier`. Lane rows are never
-    folded. `limit` counts rows.
-  - `attention`: the stale lanes and the overdue runs as they stand, by each project's
-    thresholds, and `attention: true` on a row that somebody should look at.
-- **A change of a lane's coordinator is written to the lane log** (HDN-32), as a `status` entry
-  with `metadata.event` `coordinator_changed`, `from` and `to`. `PATCH /lanes/{id}` with the
-  coordinator it already has writes nothing.
-- **Ignite flags stale lanes and overdue runs, and shows a lane at its gate** (HDN-32).
-  - A stale lane says `STALE` in the section's heading, in its own heading and on its
-    `Coordinator:` line, with what to do: confirm with the owner, then take it over. A lane
-    that is not stale has no such wording.
-  - An overdue run says by how much on its line, before its last sign
-    (`running 2h, OVERDUE by 1h (a run of role reviewer is due within 45 min), last sign ...`),
-    and `Running:` and the section's heading count them.
-  - A lane that is `at_gate` is in the Lanes section in six lines: goal, `Next:`, what its gate
-    waits for (who submitted, since when, round, open items) and that nothing is to be done but
-    wait or withdraw, with the calls. It was not in the briefing before.
-  - The write calls gain two lines: a ticket log entry, and planning (add a wave to a lane, set
-    a wave's tickets). `{lane}` is a new placeholder.
+
+#### The reference and the documents
+
+- **`GET /api/v1/openapi.json`: an OpenAPI 3.0.3 document of every endpoint** (HDN-1, requirement
+  A8). It is generated from the running build: paths and methods from the router, schemas from
+  the Go structs the handlers decode and encode, enum values from the enum types, and query
+  parameters from the table the strict-input check (HDN-63) enforces. It needs no
+  key and is not wrapped in the `{data, meta}` envelope. `info.version` and `info.x-commit` are
+  the build's version and commit.
+  - Each operation carries `x-hadron-access`: `public`, `read` (keyless unless
+    `REQUIRE_API_KEY=true`), `write` (a key, or the web UI) or `owner`.
+  - `error.code` lists every error code the API answers with.
+  - A request schema marks a field required only where the server refuses a request without
+    it. `GET /api/v1/agent-api` now follows the same rule: `*` is off `notes`, `message`,
+    `passed`, `tokens_in`, `tokens_out` and `dollars`, which the server has never insisted on.
+  - `GET /api/v1/agent-api` names every endpoint (a new "Everything else" table lists the ones
+    outside the agent work loop), and CI checks its endpoints, body fields and query
+    parameters against the OpenAPI document.
+- **"Coordinating a lane" in the agent API reference** (HDN-17): one lane from planning to
+  closed, call by call, with curl and with the CLI, which CI runs against the server. The
+  onboarding guide, the README and the in-app docs describe lanes, waves, runs, events, stage
+  and decisions, and say that `next` ranks an active wave first, then priority, then age.
+- **The documents say what the code does about deploys, gates, key roles and settings**
+  (HDN-25). No endpoint, field or command changed, except that `hadron` with no arguments now
+  lists `project export|import` and `version`.
+  - `GET /api/v1/agent-api` gains "What a refusal means, and the way out" (each refusal of a
+    lane, wave, gate or deploy call, with the call that deals with it), "Keys and who may do
+    what" (an agent key, an owner key and the keyless web UI; the complete list of owner-only
+    actions; how an owner key is made and how the web UI holds one) and a table of every
+    error code with its status. Its gate walkthrough now runs from opening the gate to the
+    lane closing, and CI runs it against the server.
+  - Corrected there: `default_agent_cap` is 3 by default, not unset; a wave's and a lane's
+    moves are checked against the work (the reference said they were not); `event_type` of a
+    log entry is any word; reads need no key unless `REQUIRE_API_KEY=true`.
+  - The README gains "How a lane runs", a table of the project settings and the complete list
+    of owner-only actions, and its CLI, API, web UI, data model and export sections cover
+    deploys, gates, settings and telemetry. Corrected there: the server never read `ENV` (only
+    `LOG_LEVEL=debug` changes the log level), `CORS_ORIGINS` defaults to
+    `http://localhost:18882`, and `hadron lane close --abandon` needs `--reason`.
+  - The in-app docs' Lanes page tells a person how a lane runs from plan to closed, what each
+    refusal means and what gets the lane moving, who may do what, and what the owner key is
+    for. The Analytics page describes the cards, columns and figures the page has.
+  - The onboarding guide (`GET /api/v1/onboarding`) covers deploys, gates and owner keys, and
+    no longer describes a "Set API Key" button or a Docker deployment, neither of which exists.
+  - New tests hold these to the code: the reference's settings defaults, error codes and
+    owner-only list, the onboarding guide's endpoint table against the router, and every
+    `hadron` command named in a document against the CLI's dispatch and usage text.
+
+#### Operating
+
+- **Graceful shutdown** (HDN-87): on a stop signal the server fails readiness, waits
+  `SHUTDOWN_DRAIN`, then finishes open requests within `SHUTDOWN_TIMEOUT`. The chart sets the
+  drain with `config.shutdownDrainSeconds` (default 5), so a rolling upgrade drops no request.
+- **The chart can back up and restore through the Barman Cloud plugin** (HDN-83).
+  `postgres.cnpg.backup.method` is `barmanObjectStore` (the default: CloudNativePG's built-in
+  support, as before) or `plugin`. With `plugin` the chart creates the plugin's `ObjectStore`
+  with the bucket, the same Secret reference and the retention policy, names the plugin in
+  the Cluster for WAL archiving, sets the `ScheduledBackup` to the plugin method, and a
+  restore (`postgres.cnpg.recovery`) reads through the plugin too. For an operator:
+  - Nothing changes for a release that does not set the value. CloudNativePG removes the
+    built-in method in 1.32, so a release that backs up must be moved to `plugin` before the
+    operator is upgraded past 1.31.
+  - The plugin is installed once per cluster, beside the operator, and needs CloudNativePG
+    1.30 or later and cert-manager. With `method: plugin` the chart refuses to install on a
+    cluster that has CloudNativePG but not the plugin.
+  - Both methods use the same archive, so moving a release is one value and one
+    `helm upgrade`, with one restart of the database. An on-demand `Backup` then needs
+    `method: plugin`. [docs/backup-restore.md](docs/backup-restore.md) has the steps, how to
+    verify and how to go back.
 
 - **The GitHub sync** (HDN-79, spec R1c). `hadron github-sync` makes one pass over the pull
   requests of every project that has the new `github_sync` setting on, and records
@@ -605,17 +722,6 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
 - **A duplicate project slug or code is 409** `DUPLICATE_PROJECT_SLUG` or
   `DUPLICATE_PROJECT_CODE`, with a fixed message (HDN-85). It was a 400 carrying
   database text.
-- **Approving a spec records who approved it**: the web UI asks for a name and sends
-  `approved_by` (HDN-59). The New Spec form requires a description, as the API does (HDN-84).
-
-- **A ticket with an unfinished blocker cannot be moved to `in_progress`** (HDN-70).
-  `POST /tickets/{id}/transition` now refuses it, as `claim` already did, so the board does
-  too. Moves between `backlog`, `ready` and `assigned` are not affected.
-- **The refusal for a blocked ticket has the error code `BLOCKED`**, from `claim` and from
-  `transition`. `claim` answered `BAD_REQUEST` before; the status (400) and the message, which
-  names the blockers, are the same.
-- **`POST /tickets` refuses a new ticket that would close a dependency cycle** through
-  existing tickets (400, naming `blocks[i]`).
 - **Unknown body fields and unknown query parameters are refused with 400, not ignored**
   (HDN-63, requirement A1 of `Specs/Hadron-v0.2.md`). This can break a client that sends more
   than an endpoint takes; the message names the field or parameter and lists the accepted ones.
@@ -632,7 +738,6 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     {id, description, passed?}, got a string`) in place of `invalid request body`.
   - 500 responses carry a fixed message. The cause, which could include database text, is in
     the server log with the request id.
-
 - **Breaking: a sub-project needs a name and a well-formed slug** (HDN-92). `POST /sub-projects`
   answers 400 naming the field when `name` is missing or blank, when `slug` is missing, and
   when the slug is not lower-case letters and digits in words joined by single hyphens, 100
@@ -640,52 +745,40 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   `DUPLICATE_SUB_PROJECT_SLUG`; it was a 400. `PATCH /sub-projects/{slug}` answers 400 for an
   empty name. Names are stored without surrounding spaces. Sub-projects that already exist are
   not touched, whatever their slug: they still read, change and delete.
+- **Breaking: a ticket log entry needs a message or metadata** (HDN-92). `POST
+  /tickets/{id}/log` with neither (or with a blank message and empty metadata) is 400; it used
+  to store an empty entry. The CLI and the MCP tool always send a message.
+- **A ticket with an unfinished blocker cannot be moved to `in_progress`** (HDN-70).
+  `POST /tickets/{id}/transition` now refuses it, as `claim` already did, so the board does
+  too. Moves between `backlog`, `ready` and `assigned` are not affected.
+- **The refusal for a blocked ticket has the error code `BLOCKED`**, from `claim` and from
+  `transition`. `claim` answered `BAD_REQUEST` before; the status (400) and the message, which
+  names the blockers, are the same.
+- **`POST /tickets` refuses a new ticket that would close a dependency cycle** through
+  existing tickets (400, naming `blocks[i]`).
 - **A claim without `agent_id` is recorded under the key** (HDN-92): its agent label, or else
   its name, as other writes are. It used to leave the ticket assigned to nobody, which showed
   as a nameless agent in analytics. A client that sends `agent_id` sees no change, except that
   spaces around it are dropped and one longer than 255 characters is a 400.
-- **Breaking: a ticket log entry needs a message or metadata** (HDN-92). `POST
-  /tickets/{id}/log` with neither (or with a blank message and empty metadata) is 400; it used
-  to store an empty entry. The CLI and the MCP tool always send a message.
-- **Two `deployed` events of a ticket with the same `deploy_id` are one event** (HDN-21). The
-  second `POST /tickets/{id}/events` answers 200 with the event stored first, as a repeated
-  `merged` or `ci` event does; it used to store a second row. `deploy_id` is still any text.
-  The event's data also takes `environment`, `version` and `commit_sha`. Events stored before
-  this change are not merged.
-- **`default_agent_cap`, and `hadron settings set default-agent-cap N`** (HDN-24, decisions D10
-  and D12). The project setting `default_agent_cap` is the agent cap a lane gets when it is
-  created: a whole number from 1 to 100, 3 unless the owner set another. Anyone reads it with
-  the project (`GET /projects/{slug}`, in `settings`); only an owner key changes it, with
-  `PATCH /projects/{slug}` `{"settings":{"default_agent_cap":4}}` or
-  `hadron settings set default-agent-cap 4`. An agent key and the web UI get 403
-  `OWNER_KEY_REQUIRED` and nothing in the request is stored, unless the number they send is the
-  one in effect, which changes nothing. Changing it changes the lanes created afterwards and no
-  lane that exists. Project Settings in the web UI shows it, read-only, with the command.
-  `hadron settings set` also sets the settings any key may change: `merged-means-done on|off`,
-  `lane-stale-minutes N` and `run-overdue-minutes <role> N`.
-- **An owner's change to a lane's agent cap is written to the lane log** (HDN-24): a
-  `plan_change` entry, "Agent cap of lane HDN-L3 changed from 3 to 4", with `event`
-  (`agent_cap_changed`), `from`, `to` and `actor` in its metadata, in the same transaction as
-  the change.
-- **`meta.warnings` on a run started over its lane's agent cap** (HDN-24):
-  `"meta":{"warnings":["over agent cap 3/2 in lane HDN-L3"]}`, the runs now running over the
-  cap. The answer is still 201, the same text is in the run's `warning`, and the lane log gets
-  its `cap_exceeded` entry. `meta.warnings` is left out of every other answer.
-- **`ignite` says whose the cap is** (HDN-24): the line for a lane at its agent cap ends "The cap
-  is the owner's to change, with an owner key."
-
+- **A ticket moved to `done` with `POST /tickets/{id}/transition` gets a `completed` log
+  entry** (HDN-98), "Marked done by coord-1: the reason", as `complete` and a closing `merged`
+  event write one. A bulk close still writes its own single entry.
 - **`PATCH /projects/{slug}` merges `settings` instead of replacing them** (HDN-23). A
   setting the request leaves out is kept, `run_overdue_minutes` is merged role by role, and a
   key in the stored JSON that this build does not know is kept. It used to replace the whole
   object, so sending one setting dropped the others. An empty `labels` list still removes the
   labels.
-- **Ignite decides whether a lane's coordinator is live by the project's `lane_stale_minutes`**
-  (HDN-23), 30 unless set. It used a fixed 15 minutes. One threshold now says both that a
-  coordinator is no longer live and that the lane is stale.
-- **`hadron close` on a ticket that is already done succeeds** (HDN-23). It prints
-  `HDN-7 already done, closed by coord-1 (ec639f9a1b2c): nothing to do` and writes nothing; it
-  used to fail with "is already done". The same line is printed when a `merged` event closes
-  the ticket while the command is at work, in a project with `merged_means_done` on.
+- **Timestamps of every record are returned in UTC** (HDN-98), ending in `Z`. They used to
+  carry the offset of the server process's time zone when that was not UTC.
+- **Approving a spec records who approved it**: the web UI asks for a name and sends
+  `approved_by` (HDN-59). The New Spec form requires a description, as the API does (HDN-84).
+
+#### For a client written against a build of `main` from before this release
+
+Lanes, waves, runs, events, deploys, gates and the Lanes section of `ignite` are new in v0.2,
+so nothing here changes anything v0.1 had. A client that already used them has to follow
+these.
+
 - **Breaking: a lane's and a wave's transitions are tied to the work** (HDN-98). A move that
   the work does not bear out is refused with 400, and the message names what is in the way by
   the id to act on it with and says what to do. Nothing is forced: the way past a refusal is
@@ -703,8 +796,8 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     and no deploy of it is running and no decision about it or one of its tickets is open.
   - A lane that has a gate is not closed by hand: it closes when the owner approves the gate.
     A lane with no gate closes by hand as before.
-  - A lane is `abandoned` only with a `reason`, and not while a run or a deploy of it is
-    running. An open or rejected gate and open decisions do not stop it; the lane log entry
+  - A lane is `abandoned` only with a `reason`, once each of its waves is closed or
+    cancelled, and not while a run or a deploy of it is running. An open or rejected gate and open decisions do not stop it; the lane log entry
     names them. It is refused while a planned lane requires the lane's gate, which would then
     never be approved: lift or change that requirement first.
   - A gate is submitted, and approved, only when no deploy of the lane is running and no
@@ -721,11 +814,6 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     ticket or move it out of the wave.
   - `hadron wave cancel` and `hadron lane close --abandon` take `--reason`; the usage text and
     the lane walkthrough in the agent API reference follow the rules.
-- **Timestamps of every record are returned in UTC** (HDN-98), ending in `Z`. They used to
-  carry the offset of the server process's time zone when that was not UTC.
-- **A ticket moved to `done` with `POST /tickets/{id}/transition` gets a `completed` log
-  entry** (HDN-98), "Marked done by coord-1: the reason", as `complete` and a closing `merged`
-  event write one. A bulk close still writes its own single entry.
 - **Breaking: only an owner key sets an agent cap** (HDN-24, decisions D10 and D12; owner
   decision of 2026-12-27). A client that set a cap with an agent key, or the web UI, is now
   refused with 403 `OWNER_KEY_REQUIRED`:
@@ -739,30 +827,47 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - An `agent_cap` is now 1 to 100; a larger one is 400.
   - `hadron lane new --cap=N` and `hadron lane edit --cap=N` therefore need an owner key in
     `HADRON_API_KEY`; without `--cap`, `lane new` gives the project's default.
+- **`meta.warnings` on a run started over its lane's agent cap** (HDN-24):
+  `"meta":{"warnings":["over agent cap 3/2 in lane HDN-L3"]}`, the runs now running over the
+  cap. The answer is still 201, the same text is in the run's `warning`, and the lane log gets
+  its `cap_exceeded` entry. `meta.warnings` is left out of every other answer.
 - **The agent-cap warning of `POST /runs` reads `over agent cap 3/2 in lane HDN-L3`** (HDN-24):
   running over cap. It read "lane HDN-L3 already had 2 running of its agent cap of 2; this run
   makes 3". `hadron run start` prints it at the end of its one line,
   `...: lane HDN-L3 3/2 agents; warning: over agent cap 3/2 in lane HDN-L3`, and no longer on a
   second line.
-- **Wording of ignite's Lanes section** (HDN-32). A client that matches these lines by text
-  needs the new ones:
-  - The heading is `## Lanes (1 active)`, `## Lanes (1 active, 1 at the gate)` or, with something
-    to look at, `## Lanes (2 active; 1 STALE, 2 runs OVERDUE)`.
-  - A wave's deployed count reads `N of M merged tickets carry a deployed event` on every wave
-    line; it read `N of M merged tickets deployed` for a wave with a deploy record. When the
-    last deploy on record is not the one the events came from, the line says which the count
-    reflects: `(by an earlier deploy, last deployed v2 to production, 2h ago; the last deploy
-    FAILED and is not what this counts: see Last deploys)`.
-  - A rejected gate is at the head of its lane, after `Coordinator:`, as `GATE REJECTED: <gate>,
-    by <who> <age> ago (round N). The owner asks: <notes>`, and the lane's heading says
-    `(active, gate REJECTED)`.
-  - A closed wave says how many of its tickets are done (`closed, 3/3 done`).
-  - A ticket in review or merged whose latest milestone does not name its pull request ends
-    `; PR #61`.
-  - A run on a ticket nobody claimed reads `running, ticket not claimed (a run does not claim):
-    implementer (impl-b), 12 min`.
-  - In progress gives a ticket with a running run that run's clock (`running: implementer
-    (impl-c), 44 min`) in place of `claimed 43 min ago`, so one ticket has one age.
+- **Two `deployed` events of a ticket with the same `deploy_id` are one event** (HDN-21). The
+  second `POST /tickets/{id}/events` answers 200 with the event stored first, as a repeated
+  `merged` or `ci` event does; it used to store a second row. `deploy_id` is still any text.
+  The event's data also takes `environment`, `version` and `commit_sha`. Events stored before
+  this change are not merged.
+- **`hadron close` on a ticket that is already done succeeds** (HDN-23). It prints
+  `HDN-7 already done, closed by coord-1 (ec639f9a1b2c): nothing to do` and writes nothing; it
+  used to fail with "is already done". The same line is printed when a `merged` event closes
+  the ticket while the command is at work, in a project with `merged_means_done` on.
+- **`ignite`'s Lanes section was reworded** (HDN-101, HDN-32, HDN-23, HDN-24) after three
+  tests in which a fresh session resumed a lane from the briefing alone. The section as it now
+  stands is under Added; a client that matched its earlier lines by text needs the new ones.
+  What each replaced:
+  - The goal and `Next:` stopped at 300 characters with `...`.
+  - One wave was "current", which could be a merged wave while the open work sat in a planned
+    one. `Waves:` said `finished` where it says `done`, and `N of M merged tickets deployed`
+    where it says `carry a deployed event`, so a deploy of part of a wave read as a deploy of
+    all of it.
+  - The lane's heading carried the coordinator and the heartbeat; the `Coordinator:` line said
+    `last heartbeat`, and a coordinator counted as live for a fixed 15 minutes. One threshold,
+    `lane_stale_minutes`, now says both that a coordinator is no longer live and that the lane
+    is stale.
+  - A wave's ticket had `[in_progress, in_review]`; In progress said `started`, which read as
+    the run's start.
+  - A line gave the call that ended a run; it is among the write calls. Addresses were written
+    as `GET /lanes/{id}`.
+  - Ready now headed the tickets outside the lanes `In no wave of an active lane:`.
+  - `Last deploys:` covered open waves only, so a wave deployed and closed a moment ago was
+    missing, and a `deployed` event written for a deploy record showed the record's UUID.
+  - A lane that is `at_gate` was not in the briefing.
+  - A count of one read "1 runs" and "1 tickets"; `hadron run start` printed `1/1 agents`.
+  - `GET /ignite?format=text` was 400.
 
 - **A coordinator's event and the GitHub sync's are one event for every type the sync writes**
   (HDN-79). What changed in how events are told apart:
@@ -807,14 +912,11 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     entry to that lane's log with `decision_id`, in the same transaction as the decision,
     and count as a heartbeat of the lane. `POST /lanes/{id}/log` still takes a client's
     own `decision` entry.
-  - The briefing no longer says "1 runs" or "1 tickets": `Running: 1 run`, `1 ticket in
-    order` and `0/1 ticket done` for a count of one. `hadron run start` prints `1/1 agent`
-    for a lane capped at one.
+  - The briefing writes a count of one in the singular: `Running: 1 run`, `1 ticket in
+    order` and `0/1 ticket done`. `hadron run start` prints `1/1 agent` for a lane capped at
+    one.
 - **The agent API reference's search example read `data.items`** (HDN-17); `GET /tickets/search`
-  answers `data.results`. The reference also gains "Coordinating a lane": one lane from
-  planning to closed, call by call, which CI now runs against the server. The onboarding
-  guide, the README and the in-app docs describe lanes, waves, runs, events, stage and
-  decisions, and say that `next` ranks an active wave first, then priority, then age.
+  answers `data.results`.
 - **The web UI no longer stops at the first 50 of a list** (HDN-91). The board shows every
   ticket in a status it has a column for, the project activity page shows the 50 tickets
   changed most recently out of all of them (it chose among the 50 created last), and the spec and
@@ -897,9 +999,9 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     `review_status` column. It was between `pull_request_url` and `created_at`; the columns
     after it move one place to the left. Read the export by column name, not by position.
   - A request that still sends one of the fields is refused with 400, as any unknown field is
-    (see "Changed" below). Stop sending them.
+    (see Changed). Stop sending them.
   - The web UI no longer has the "Git Issue URL" input, which was never saved.
   - The three columns stay in the database through v0.2, empty and unread, and are dropped
     in the release after it (HDN-90). Dropping them now would fail requests during a rolling
     upgrade, while pods of the previous version are still serving.
-  - A review's verdict is to be recorded by the `review` event, which arrives later in v0.2.
+  - A review's verdict is recorded by the `review` milestone event (see Added).
