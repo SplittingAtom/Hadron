@@ -82,14 +82,18 @@ hadron next        # Get next ready ticket
 hadron claim APP-1 # Claim and start working
 \`\`\`
 
-### MCP Server (Claude Code)
+### MCP Server (Claude Code; deprecated)
+\`hadron mcp-server\` is deprecated. An MCP server inside \`hadron serve\`, reached
+over HTTP at \`/mcp\` with the project API key, replaces it, and the command is
+removed in the release that ships it. Use the CLI or REST for new agents.
+
 \`\`\`bash
 hadron mcp-server  # Starts JSON-RPC stdio server (16 tools)
 \`\`\`
 
 Agents should call \`hadron_ignite\` first each session for a compact
 briefing. Set \`HADRON_MCP_TOOLSET=worker\` or \`planner\` to scope the
-toolset to the agent's role (see Specs and Tickets → MCP Toolset Profiles).
+toolset to the agent's role (see Specs and Tickets → MCP Toolset Profiles (deprecated)).
 
 ## 7. Agent Workflow
 
@@ -310,7 +314,10 @@ progress. Agents should call it first every session — one call replaces
 several list queries and keeps context usage low. Drop it into a
 session-start hook or CLAUDE.md to orient agents automatically.
 
-### MCP Toolset Profiles
+### MCP Toolset Profiles (deprecated)
+
+These belong to the deprecated \`hadron mcp-server\` command. Its replacement, at
+\`/mcp\`, takes the tool set from the API key.
 
 The MCP server exposes 16 tools by default. Set \`HADRON_MCP_TOOLSET\`
 to scope the toolset to an agent's role and keep its context lean:

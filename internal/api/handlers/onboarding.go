@@ -125,7 +125,12 @@ curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-
   -o ~/.local/bin/hadron && chmod +x ~/.local/bin/hadron
 ` + "```" + `
 
-#### Claude Code (MCP Server)
+#### Claude Code (MCP Server; deprecated)
+
+` + "`" + `hadron mcp-server` + "`" + ` is deprecated. An MCP server inside ` + "`" + `hadron serve` + "`" + `, reached over
+HTTP at ` + "`" + `/mcp` + "`" + ` with the project API key and no local binary, replaces it, and the
+command is removed in the release that ships it. For a new agent use the CLI or
+REST, below.
 
 Add to your project's ` + "`" + `.claude/settings.json` + "`" + `:
 
@@ -453,7 +458,7 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 |---------|-------------|
 | ` + "`" + `hadron serve` + "`" + ` | Start the API server |
 | ` + "`" + `hadron migrate up/down` + "`" + ` | Run database migrations |
-| ` + "`" + `hadron mcp-server` + "`" + ` | Start MCP server for Claude Code |
+| ` + "`" + `hadron mcp-server` + "`" + ` | Start the old MCP server for Claude Code (deprecated: an MCP server at ` + "`" + `/mcp` + "`" + ` replaces it) |
 | ` + "`" + `hadron ignite` + "`" + ` | Session briefing: notes, your work, ready queue |
 | ` + "`" + `hadron next` + "`" + ` | Get next ready ticket (skips blocked) |
 | ` + "`" + `hadron search "query"` + "`" + ` | Similarity search — duplicate check before creating |
