@@ -2,7 +2,7 @@
 
 AI Agent Work Management System — Jira reimagined for AI coding agents.
 
-Hadron manages the full lifecycle of software work from specification through implementation when the implementer is an AI agent. It provides machine-readable task specifications, structured acceptance criteria, cost tracking, execution logs, and automated quality gates.
+Hadron manages the full lifecycle of software work from specification through implementation when the implementer is an AI agent. It provides machine-readable task specifications, structured acceptance criteria, cost tracking and execution logs, and, for a larger stretch of work run by a coordinating agent, lanes with waves, deploy records, telemetry and a gate that only the project's owner approves.
 
 ## Why Hadron
 
@@ -209,21 +209,19 @@ Hadron assumes a trusted network. These rules govern the API:
   the key list shows them. An expired key gets 401 with code `KEY_EXPIRED` and a
   message saying when it expired. Rotating a key keeps its role, label and expiry.
 - **Owner-only actions need an owner key.** The role is `agent` unless the request
-  asks for `owner`. Only an owner key of the project can create, rotate or revoke an
-  owner key; an agent key, and the web UI, which sends no key, get 403 with code
-  `OWNER_KEY_REQUIRED`. Reopening a `done` or `cancelled` ticket
-  (`POST /tickets/{id}/reopen`, or `hadron reopen`) is owner-only too, and so are
-  deciding a gate and setting an agent cap: a lane's `agent_cap` and the project's
-  `default_agent_cap`. Agent keys
-  are managed as before, by any key of the project or the web UI. A project's first
-  owner key is created on the server: see [Owner keys](#owner-keys).
+  asks for `owner`. Deciding a gate, reopening a closed ticket, setting an agent cap
+  and creating, rotating or revoking an owner key take an owner key of the project. An
+  agent key gets 403 with code `OWNER_KEY_REQUIRED`, and so does a request with no key,
+  the web UI included until the owner enters an owner key in the page. Agent keys are
+  managed by any key of the project or the web UI. [Owner keys](#owner-keys) has the
+  complete list and how the first one is created.
 - **Reads need no key.** Without one, the project comes from the URL slug. Set
   `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
   sends no key, so its project pages stop working in that mode.
 - **The metrics endpoint has a token of its own.** `GET /api/v1/metrics` is open like the
   other reads unless `HADRON_METRICS_TOKEN` is set; then it takes that token as
   `Authorization: Bearer <token>` and nothing else. See [Metrics](#metrics).
-- **Every write needs a key or the web UI.** `POST`, `PATCH` and `DELETE` are
+- **Every write needs a key or the web UI.** `POST`, `PATCH`, `PUT` and `DELETE` are
   accepted with a valid key for the project, or from the web UI in a browser,
   identified by an `Origin` that is the server's own host or one of
   `CORS_ORIGINS`. Anything else gets 401.
@@ -262,7 +260,36 @@ curl -X POST -H "X-API-Key: $HADRON_OWNER_KEY" -H "Content-Type: application/jso
   -d '{"name": "owner-2", "role": "owner"}'
 ```
 
-Keep an owner key away from agents. Whoever holds it can act as the owner.
+**What only an owner key can do.** This is the whole list; every other write takes any key
+of the project, or the web UI:
+
+| Action | Call |
+|--------|------|
+| Approve or reject a lane's gate | `POST /gates/{id}/decide` |
+| Reopen a `done` or `cancelled` ticket | `POST /tickets/{id}/reopen`, `hadron reopen` |
+| Create an owner key; rotate or revoke one | `POST /keys` with `"role": "owner"`, `POST /keys/{id}/rotate`, `DELETE /keys/{id}` |
+| Create a lane with an agent cap other than the project's default | `agent_cap` on `POST /lanes`, `hadron lane new --cap=N` |
+| Change a lane's agent cap | `agent_cap` on `PATCH /lanes/{id}`, `hadron lane edit --cap=N` |
+| Change the agent cap new lanes get | `settings.default_agent_cap` on `PATCH /projects/{slug}`, `hadron settings set default-agent-cap N` |
+
+Without one, each is refused with 403 `OWNER_KEY_REQUIRED` and nothing in the request is
+stored. A request that sends the cap already in effect is not a change and is not refused.
+
+**In the web UI.** The web UI sends no key on its reads and ordinary writes. When the owner
+approves or rejects a gate, reopens a ticket or changes an agent cap in a page, the page asks
+for an owner key, checks it with the server, and then sends it on those requests only. It
+holds the key in the memory of that browser tab: it is never written to `localStorage`,
+`sessionStorage`, a cookie or the address, and it is forgotten on a reload, when the tab is
+closed or the page is left, after 30 minutes without use, and when the owner chooses **Forget
+the key**. The web UI creates agent keys only; owner keys are created, rotated and revoked
+through the API or the command above.
+
+**Keep owner keys away from agents.** Whoever holds one can act as the owner. A coordinating
+agent must never hold one, in its environment, its prompt, its `CLAUDE.md` or a file it can
+read: the gate is where the owner checks the coordinator's work, the agent cap is the owner's
+limit on it, and a coordinator with an owner key would be approving itself. Give agents agent
+keys, one per agent with `agent_id` set if you want their writes told apart, and keep the
+owner key where you keep your own passwords.
 
 ## Testing
 
@@ -303,7 +330,8 @@ DATABASE_URL=postgres://... hadron project import my-project.hadron-export.json
 
 - **What moves:** the project and its settings, sub-projects, specs, tickets, execution logs,
   dependencies, links, memories, decisions, suggestions, API keys, and its lanes, waves, lane
-  log, agent runs and milestone events. Every id, display id, ticket and lane counter and
+  log, agent runs, milestone events, deploy records and gates with their checklist items.
+  Every id, display id, ticket and lane counter and
   timestamp is kept. API keys are stored hashed and exported as stored, so existing keys
   keep working against the target and the file never holds a usable key.
 - **All or nothing:** the import refuses a project whose slug or code already exists, and any
@@ -333,10 +361,13 @@ Project
 │       └── Decisions (questions for the owner, and their answers)
 ├── Lane (a planned stretch of work with a goal; optional)
 │   ├── Wave (a batch of tickets in rank order, merged together)
+│   │   └── Deploy Records (one per deploy of the wave, with its result)
+│   ├── Gate (a checklist and evidence the owner approves or rejects; one per lane)
 │   ├── Lane Log (plan changes, next, status changes, decisions)
 │   └── Agent Runs (one per sub-agent launch: role, model, usage)
 ├── Memories (durable notes agents carry between sessions)
-└── API Key (per-project auth)
+├── Settings (close on merge, stale and overdue thresholds, default agent cap)
+└── API Keys (up to 10 per project, each an agent key or an owner key)
 ```
 
 Tickets have display IDs like `HDN-1`, `CAT-19` for easy reference across all APIs, CLI output, and web URLs.
@@ -448,12 +479,63 @@ pipeline in Hadron. None of it is required: a project without lanes works as bef
   lane; `POST /decisions/{id}/answer`, or the Decisions tab of the web UI, records the
   answer. Records are superseded, never edited. A decision about a lane is written to the
   lane's log when it is asked, answered or superseded.
+- **Deploy records.** `POST /waves/{id}/deploys` records that a deploy of a merged wave has
+  begun and `POST /deploys/{id}/finish` how it ended. A succeeded deploy moves the wave to
+  `deployed` and writes a `deployed` event on each of its merged tickets; a failed one
+  changes only the record.
+- **Gates.** A lane the owner has to approve ends at a gate (`HDN-L1-G1`): agents open it,
+  add checklist items, resolve or waive each, and submit it with evidence; the owner approves
+  or rejects it with an owner key. Approval closes the lane.
+- **Telemetry.** `GET /lanes/{id}/telemetry` and `GET /telemetry?days=` give progress, stage
+  durations, rework, cost, concurrency against the cap and health; the web UI draws them, and
+  [`/api/v1/metrics`](#metrics) exposes the same record to Prometheus. A lane whose
+  coordinator has been silent too long is flagged **stale** and a run that has gone on too
+  long **overdue**; both are computed when read.
 
-The "Coordinating a lane" section of `GET /api/v1/agent-api` is the whole loop, call by call
-with every body: plan a lane and its waves, start runs, report events, set `next`, heartbeat,
-ask and answer a decision, move a wave to merged and close the lane, and resume in a fresh
-session from `ignite`, with curl and with the CLI commands below. The tests run both
-walkthroughs against the server.
+#### How a lane runs
+
+1. **Plan.** The coordinator creates the lane, adds its waves and puts tickets in each, in
+   rank order. Every change of plan is logged with its reason.
+2. **Start** the lane, then a wave. A wave starts only in an active lane.
+3. **Run.** For each ticket the coordinator starts a sub-agent and records an agent run. A run
+   over the lane's agent cap is recorded with a warning; the cap is the owner's to change.
+4. **Report** each milestone as it happens: pull request opened, CI, review, merged. The
+   ticket's stage follows.
+5. **Mark the wave merged** once every ticket is done or has a `merged` event.
+6. **Deploy**, if the project deploys its waves: start a deploy record and finish it with the
+   result.
+7. **Close the wave** once every ticket is done or cancelled, and start the next.
+8. **Gate.** With every wave closed or cancelled, no run or deploy running and no decision
+   open, the coordinator submits the lane's gate. The lane waits as `at_gate`.
+9. **The owner decides** in the web UI, on the Gate tab of the lane's page, with an owner key.
+   Approval closes the lane; a rejection, with the owner's notes, returns it to the
+   coordinator, who submits the same gate again. A lane without a gate is closed by its
+   coordinator instead.
+
+A step the record does not bear out is refused, and the refusal names what is in the way and
+the call that deals with it; nothing is forced. The in-app docs (**Docs → Lanes** in the web
+UI) tell this at length for a person, with what each refusal means and who may do what. For
+an agent, `GET /api/v1/agent-api` has every call: "Coordinating a lane" is one lane from
+planning to closed and how a fresh session resumes it from `ignite`, with curl and with the
+CLI commands below; "Lane gates" is the gate, with a table of refusals and the way out of
+each; "Keys and who may do what" is the owner's part. The tests run those walkthroughs
+against the server.
+
+#### Project settings
+
+Read with the project (`GET /api/v1/projects/{slug}`, under `settings`, each with the value
+in effect) and changed with `PATCH /api/v1/projects/{slug}`, `hadron settings set`, or
+Project Settings in the web UI. Only the settings sent change.
+
+| Setting | Default | What it does | Who may change it |
+|---------|---------|--------------|-------------------|
+| `merged_means_done` | `false` | When on, a `pr_opened` event moves its ticket from `in_progress` to `in_review`, and a `merged` event closes its ticket as `done` with the merge as evidence. When off, events never change a ticket's status | Any key, the web UI |
+| `lane_stale_minutes` | `30` | Minutes after a lane's last heartbeat at which an active lane is stale | Any key, the web UI |
+| `run_overdue_minutes` | implementer `120`, reviewer `45`, chore `30`, other `60` | Minutes a run of each role may be running before it is overdue | Any key, the web UI |
+| `default_agent_cap` | `3` | The agent cap a lane gets when it is created (1 to 100). A change applies to lanes created afterwards | An owner key only |
+
+A threshold is a whole number of minutes from 1 to 10080. With `merged_means_done` on, a
+ticket closed wrongly is opened again with the owner-only reopen.
 
 ### CLI
 
@@ -476,9 +558,15 @@ hadron close HDN-1 --pr 12     # Merged pull request -> evidence, done, logged (
 hadron close HDN-1 HDN-2 --pr 12   # One pull request that closes several tickets; it must name each
 hadron link HDN-2 duplicates HDN-1   # Mark HDN-2 as a duplicate of HDN-1
 hadron block HDN-1 HDN-2       # HDN-2 cannot start until HDN-1 is finished
-hadron remember "Deploys go through docker compose; no Go on the host"
+hadron unblock HDN-1 HDN-2     # Remove that dependency
+hadron remember "Deploys go through Helm; no Go on the host"
 hadron log HDN-1 "Implemented login endpoint"
+hadron reopen HDN-1 --reason="Regressed on staging"   # done or cancelled -> ready; needs an owner key
+hadron settings set merged-means-done on   # Also lane-stale-minutes N, run-overdue-minutes <role> N
 ```
+
+`hadron` with no arguments prints every command with its flags. `hadron keys create`,
+`hadron project export|import` and `hadron migrate` run on the server, against the database.
 
 A coordinator records a lane with the commands below. Each prints one line; an error prints
 the API's message and exits non-zero. A lane is named `HDN-L3`, a wave `HDN-L3-W2`, and a run
@@ -496,20 +584,33 @@ hadron lane start HDN-L3                 # planned -> active
 hadron lane next HDN-L3 "Merge wave 1, then plan wave 2"
 hadron lane log HDN-L3 "CI is slow today"          # A note; --kind=plan_change --reason="..." or --kind=decision --decision=CR-4
 hadron lane log HDN-L3                   # No message: read the log, newest first (--kind=K to filter)
-hadron lane close HDN-L3                 # -> closed, or --abandon; every wave must be closed or cancelled first
+hadron lane close HDN-L3                 # -> closed: every wave closed or cancelled, no run or deploy running, no open
+                                         # decision. A lane with a gate closes by its approval instead
+hadron lane close HDN-L3 --abandon --reason="Scope moved"   # -> abandoned; the reason is required
 hadron hb HDN-L3                         # Heartbeat while waiting; every other write on the lane is one too
 
 hadron wave plan HDN-L3 "schema"         # Adds wave HDN-L3-W1, planned and empty; --tickets=HDN-11,HDN-12 fills it
 hadron wave set HDN-L3-W1 HDN-11 HDN-12 --reason="first plan"   # The whole wave, in rank order; --empty for none
 hadron wave start HDN-L3-W1              # planned -> active
 hadron wave merged HDN-L3-W1             # active -> merged
-hadron wave close HDN-L3-W1              # merged or deployed -> closed; `wave cancel` from planned or active
+hadron wave close HDN-L3-W1              # merged or deployed -> closed, once every ticket is done or cancelled
+hadron wave cancel HDN-L3-W2 --reason="Moved to the next lane"   # From planned or active; the reason is required
 hadron wave rename HDN-L3-W1 "schema and REST"
 hadron deploy start HDN-L3-W1 --env=production --version=v0.2.0 --commit=abc1234
                                          # deploy 5c0f... running: HDN-L3-W1 to production (v0.2.0, abc1234)
 hadron deploy finish HDN-L3-W1 succeeded --browser-passed=12   # By the wave, or by the deploy's id: a merged wave
                                          # becomes deployed and its merged tickets get a deployed event; failed leaves it merged
 hadron deploy ls HDN-L3                  # The lane's deploys, newest first (or a wave's)
+hadron deploy show 5c0f...               # One deploy record
+
+hadron gate new HDN-L3 "Phase 2 is ready to ship"       # Opens gate HDN-L3-G1; one gate per lane
+hadron gate item add HDN-L3-G1 --ticket=HDN-12 "Load test at 200 requests a second"   # --kind=check|decision|deploy_step
+hadron gate item done HDN-L3-G1 1        # An item is its number in `gate show`, or its UUID; also `reopen`
+hadron gate item waive HDN-L3-G1 2 --note="Staging has no mail server"
+hadron gate submit HDN-L3-G1 --evidence-file=evidence.md   # Or --evidence="..."; the lane moves to at_gate
+hadron gate show HDN-L3-G1               # The checklist, the round, the evidence and the owner's decision
+hadron gate withdraw HDN-L3-G1           # Take a submission back before the owner decides
+                                         # There is no command that decides a gate: the owner does, in the web UI
 
 hadron run start HDN-12 --wave=HDN-L3-W1 --role=implementer --model=fable
                                          # run 7f3a... started (HDN-12, implementer, fable): lane HDN-L3 3/3 agents
@@ -556,16 +657,19 @@ its context lean:
 | Profile | Tools | For |
 |---------|-------|-----|
 | `full` (default) | all 16 | general-purpose agents |
-| `worker` | 12 — the execution loop (ignite, next, get, claim, status, notes, cost, criteria, complete, log, remember) | agents that implement tickets |
-| `planner` | 9 — triage and planning (ignite, list, search, create, link, get, status, remember) | agents that file and organize work, but don't execute it |
+| `worker` | 12 — the execution loop (ignite, next, get ticket, get spec, claim, status, notes, cost, criteria, complete, log, remember) | agents that implement tickets |
+| `planner` | 9 — triage and planning (ignite, list, search, create, link, get ticket, get spec, status, remember) | agents that file and organize work, but don't execute it |
 
 Calling a tool outside the active profile returns an error naming the
 profile, so misconfigured agents fail loudly rather than silently.
 
+Lanes, waves, agent runs, milestone events, deploys, gates and decisions have no MCP tools:
+a coordinator works them through the REST API or the CLI.
+
 ## API Overview
 
-All endpoints are under `/api/v1`. Writes need an `X-API-Key` header; reads do not unless
-`REQUIRE_API_KEY=true` (see [Access Control](#access-control)).
+All endpoints are under `/api/v1`. Writes need an `X-API-Key` header, or come from the web
+UI; reads need neither unless `REQUIRE_API_KEY=true` (see [Access Control](#access-control)).
 
 The server describes its own API in two documents, both served without a key:
 
@@ -577,19 +681,25 @@ The server describes its own API in two documents, both served without a key:
 
 | Resource | Endpoints |
 |----------|-----------|
-| Projects | CRUD, key rotation |
+| Projects | CRUD, settings |
+| API keys | List, create (agent or owner role, agent label, expiry), rotate, revoke |
 | Sub-Projects | CRUD under project |
 | Specs | CRUD, status transitions, list tickets |
 | Tickets | CRUD, transitions, next, search, count, summary, claim, complete, cost, notes, criteria, log, links, dependencies, reopen, bulk transition/label/link/close |
 | Milestone events | Record and list a ticket's pipeline events; every ticket read carries the derived `stage` |
-| Lanes | Create, list, read with waves and tickets, update, transitions, `next`, heartbeat, lane log |
+| Lanes | Create, list, read with waves, tickets, gates and deploys, update, transitions, `next`, heartbeat, lane log |
 | Waves | Add to a lane, rename, transitions, set tickets in rank order |
+| Deploys | Start on a merged wave, finish with a result, read, list by wave or lane |
+| Gates | Open on a lane, add and resolve checklist items, submit, withdraw, decide (owner key) |
+| Telemetry | A lane over its life, the project over a window |
 | Agent runs | Start, update usage, end, list by status, lane, wave or ticket |
 | Decisions | Ask, answer, supersede, list and search, read with history |
 | Ignite | Agent session briefing |
 | Memories | Store, list, delete durable project notes |
 | Analytics | Overview, velocity, costs, agents, CSV export |
 | Suggestions | Cross-project feedback inbox |
+| Activity | Recent activity across projects: a timeline, stale lanes and overdue runs |
+| Metrics, version | Prometheus metrics for every project; the running build |
 | Onboarding | Getting-started guide |
 
 ### Ticket Statuses
@@ -611,12 +721,16 @@ oversight surface:
 - **Dashboard** — metric tiles that switch the list panel between tickets and specs, full ticket table with similarity-backed search, filters, a hide-done toggle, and in-page ticket creation
 - **Specs** — list, detail, and editor for planning documents; each spec card shows a color-coded strip of its tickets (one square per ticket, hover for details, click to jump to the ticket)
 - **Board** — drag-and-drop kanban by status
-- **Activity** — feed of recent agent actions
+- **Lanes** — every lane with its status, coordinator, running agents against the cap, gate and waves, the gates awaiting the owner first, and the project's telemetry; a lane's own page has tabs for its plan, runs, log, gate, decisions and telemetry
+- **Decisions** — the open questions for the owner, answered in the page, and the decisions already made
+- **Activity** — a project's most recently changed tickets; **Live**, in the header, is the feed across projects: log entries, milestones, runs and lane events on one timeline, with stale lanes and overdue runs called out
 - **Analytics** — velocity, cost breakdowns, per-agent success rates, spec progress, CSV export
-- **Ticket detail** — markdown rendering with syntax highlighting, acceptance criteria indicators, completion evidence, linked tickets, execution log
-- **Docs** — this documentation, rendered in-app
+- **Ticket detail** — markdown rendering with syntax highlighting, acceptance criteria indicators, completion evidence, dependencies, decisions, linked tickets, execution log
+- **Docs** — the user documentation, rendered in-app: getting started, specs and tickets, lanes, analytics
 - **Suggestions** — lightweight feedback inbox across projects
-- **Project settings** (gear icon) — edit project fields, rotate the API key, and copy a ready-made agent onboarding snippet (rotating the key embeds the fresh key into the snippet)
+- **Project settings** (gear icon) — edit project fields and the workflow settings, create, rotate and revoke agent keys, and copy a ready-made agent onboarding snippet (a key just created or rotated is embedded in the snippet)
+- **Owner actions** — approving or rejecting a gate, reopening a closed ticket and changing an agent cap ask for an owner key, which the page holds in memory only (see [Owner keys](#owner-keys))
+- A notice when a new version has been deployed, and a **What's new** dialog after the reload
 - Three themes (Light, Dark, Tokyo Night) on a toggle; the choice is remembered, and the first visit follows the system preference
 
 The look comes from theme tokens in `web/src/index.css`: components are styled through the token names (`--background`, `--primary`, `--status-*`, ...) and never with fixed colours, and status, type and priority colours are defined once in `web/src/lib/tones.ts`. Fonts are bundled into the build; nothing is fetched from a third party at run time.
@@ -630,12 +744,11 @@ Environment variables for the API server:
 | `DATABASE_URL` | — | PostgreSQL connection string (required) |
 | `DB_CONNECT_TIMEOUT` | `30s` | How long `serve` and `migrate` wait at start-up for a database that does not answer yet, as a duration (`90s`, `10m`). `0` means one attempt. The chart sets it from `config.databaseWaitSeconds` (default 600) |
 | `PORT` | 18881 | API server port |
-| `ENV` | production | `development` enables debug logging |
-| `CORS_ORIGINS` | — | Comma-separated allowed origins |
+| `CORS_ORIGINS` | `http://localhost:18882` | Comma-separated origins allowed to call the API from a browser. A keyless write is accepted from these and from the server's own host (see [Access Control](#access-control)) |
 | `AUTO_MIGRATE` | true | Apply pending migrations when `serve` starts |
 | `MIGRATE_LOCK_TIMEOUT` | `5m` | How long `migrate up`, `migrate down` and a migrating `serve` wait for another migration that is running, as a duration. `0` means do not wait |
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
-| `LOG_LEVEL` | info | Log level |
+| `LOG_LEVEL` | info | `debug` logs at debug level; any other value logs at info |
 | `HADRON_METRICS_TOKEN` | — | Bearer token that `GET /api/v1/metrics` requires. Unset or empty: the endpoint is open. The chart sets it from the Secret named in `metrics.token.existingSecret` |
 | `SHUTDOWN_DRAIN` | `0` | How long `serve` keeps serving after SIGTERM or an interrupt before it shuts down, as a duration (`5s`). During it `/ready` answers 503 and responses ask clients to close their connections. The chart sets it from `config.shutdownDrainSeconds` (default 5) |
 | `SHUTDOWN_TIMEOUT` | `10s` | How long requests in flight get to finish once the server has stopped listening; after that they are cut off. The chart sets `10s` and a termination grace period of drain + 15 seconds |

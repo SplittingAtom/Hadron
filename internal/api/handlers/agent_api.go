@@ -29,7 +29,7 @@ zero tool-schema overhead: fetch this document only when you need it.
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates, Telemetry (with stale lanes and overdue runs, the activity feed, and Prometheus metrics), Errors and strict inputs, Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates (with what a refusal means and the way out of it), Keys and who may do what (agent keys, owner keys, the web UI), Telemetry (with stale lanes and overdue runs, the activity feed, and Prometheus metrics), Errors and strict inputs (with every error code), Status flow
 - Rules
 
 ## Setup
@@ -48,7 +48,7 @@ Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` +
 
 - Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `. Two do not: ` + "`" + `GET /tickets/search` + "`" + ` answers ` + "`" + `{"data": {"query": "...", "results": [...]}}` + "`" + `, and ` + "`" + `GET /specs/{uuid}/tickets` + "`" + ` a plain array in ` + "`" + `data` + "`" + `.
 - Errors: non-2xx with ` + "`" + `{"error": {"code": "...", "message": "..."}}` + "`" + ` — the message states what to fix (e.g. names the blockers preventing a claim).
-- Auth: send the key as ` + "`" + `X-API-Key` + "`" + ` and nothing else. Every write (POST, PATCH, DELETE) without a valid key is 401. A credential in any other header, such as ` + "`" + `Authorization: Bearer` + "`" + `, is 401 too. Reads work without a key.
+- Auth: send the key as ` + "`" + `X-API-Key` + "`" + ` and nothing else. Every write (POST, PATCH, PUT, DELETE) without a valid key is 401; the one writer with no key is the web UI in a browser. A credential in any other header, such as ` + "`" + `Authorization: Bearer` + "`" + `, is 401 too. Reads work without a key, unless the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + `. A key belongs to one project (403 ` + "`" + `FORBIDDEN` + "`" + ` on another's address) and is an agent key or an owner key: yours is an agent key, and "Keys and who may do what" lists what only an owner key does.
 - Ids: a ticket's display id (` + "`" + `CAT-7` + "`" + `), a lane's (` + "`" + `CAT-L1` + "`" + `) and a wave's (` + "`" + `CAT-L1-W1` + "`" + `) work wherever the UUID does, in paths and in bodies. ` + "`" + `{id}` + "`" + ` in a path below takes either (for a decision, its key or its UUID); ` + "`" + `{uuid}` + "`" + ` takes a UUID only.
 - Schemas: ` + "`" + `GET /api/v1/openapi.json` + "`" + ` is the OpenAPI 3.0 description of every endpoint, generated from the server's own router and structs: the exact request and response fields, the enum values, the status codes and who may call what. This reference is checked against it.
 - Ticket JSON is large. Trim with jq to keep your context lean:
@@ -349,6 +349,8 @@ curl -s -H "$AUTH" "$BASE/lanes/CAT-L1/log?kind=plan_change,status,decision,cap_
 curl -s -H "$AUTH" "$BASE/runs?lane=CAT-L1" | jq -r '.data.items[] | "\(.role) \(.status) \(.duration_seconds)s $\(.dollars)"'
 ` + "```" + `
 
+This lane has no gate, so its coordinator closes it. A lane the owner has to approve ends at a gate instead: the coordinator opens the gate, resolves its checklist and submits it, the lane waits as ` + "`" + `at_gate` + "`" + `, and the owner's approval closes it. Closing such a lane by hand is refused. The calls are under "Lane gates".
+
 ### The same lane with the CLI
 
 ` + "`" + `hadron` + "`" + ` has a command for each call above, with the same ` + "`" + `HADRON_*` + "`" + ` variables. Each prints one line, shown here as the comment under the command, and an error prints the API's message and exits non-zero. A lane is named ` + "`" + `CAT-L1` + "`" + `, a wave ` + "`" + `CAT-L1-W1` + "`" + ` and a run by the UUID that ` + "`" + `run start` + "`" + ` prints second on its line.
@@ -510,7 +512,7 @@ That briefing was asked for as ` + "`" + `?agent=coord-1` + "`" + `, the lane's 
 - **Wave statuses.** planned -> active -> merged -> deployed -> closed. merged may go straight to closed, and a planned or active wave can be cancelled. closed and cancelled are final, and such a wave's tickets can no longer be changed. A move outside these is 400 and names the statuses allowed.
 - **A wave moves with its tickets.** It starts only in an active lane. It is marked merged (or deployed by hand, when the project keeps no deploy records) only when each ticket that is not cancelled is done or has a ` + "`" + `merged` + "`" + ` event, and closed only when each ticket is done or cancelled and no deploy of it is running. Cancelling needs a ` + "`" + `reason` + "`" + ` and no run of the wave still running. Each refusal is 400 and names the tickets, runs or deploys in the way; a ticket that will not finish in the wave is moved out of it first with ` + "`" + `PUT /waves/{id}/tickets` + "`" + ` and a reason.
 - **A ticket is in one open wave at a time.** Putting it in another moves it. It stays listed in a wave that closed.
-- **Not checked.** Hadron does not start, merge or deploy anything, and it does not hold a lane to its own record: a wave can be started in a lane that is not active, moved to merged while its tickets are not, and closed with runs still running. Move a wave when you have seen the work done, and end your runs.
+- **What is left to you.** Hadron starts, merges and deploys nothing and reads no repository: it holds a lane to its own record, and that record is what you report. A ` + "`" + `merged` + "`" + ` event is taken as a fact, and so is a deploy finished as ` + "`" + `succeeded` + "`" + `. A wave closes while a run of it is still running (only cancelling a wave, and closing or abandoning the lane, wait for runs). Report an event when you have seen the thing happen, and end your runs.
 - **The agent cap warns and never refuses.** It is the owner's limit on how many runs the lane has going: treat the warning as a reason to wait, and leave the cap to the owner.
 - **Only an owner key sets a cap.** A lane you create gets the project's ` + "`" + `settings.default_agent_cap` + "`" + ` (3 unless the owner changed it; reading the project at ` + "`" + `$BASE` + "`" + ` shows it). With an agent key, or no key, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `POST /lanes` + "`" + ` with any other number, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `PATCH /lanes/{id}` + "`" + ` with a number other than the lane's own, and a new ` + "`" + `settings.default_agent_cap` + "`" + ` in a PATCH of the project are each 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `, and nothing in the request is stored. Leave the field out: the other fields of a lane and the other settings take any key. A coordinator never holds an owner key: when a lane needs more agents, ask the owner (a decision record does it) and wait. The owner changes a lane's cap with ` + "`" + `hadron lane edit <lane> --cap=<N>` + "`" + `, which writes a ` + "`" + `plan_change` + "`" + ` entry with the old and new cap to the lane log, and the default with ` + "`" + `hadron settings set default-agent-cap <N>` + "`" + `, which changes the lanes created afterwards and no lane that exists.
 - **Heartbeat.** ` + "`" + `last_heartbeat_at` + "`" + ` on the lane is the last write that touched it: a change to the lane or one of its waves, a log entry, ` + "`" + `next` + "`" + `, a run of the lane starting, changing or ending, an event that carries the lane (on a ticket of one of its waves), a decision about the lane asked, answered or superseded, or ` + "`" + `POST /lanes/{id}/heartbeat` + "`" + `.
@@ -537,7 +539,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/{id}/dependencies | {blocked_by, blocks} | Add dependencies. Lists of display ids or UUIDs; at least one entry. Returns the ticket. See "Dependencies" below |
 | DELETE /tickets/{id}/dependencies | {blocked_by, blocks} or ?blocked_by= ?blocks= | Remove dependencies. Returns the ticket |
 | POST /tickets/{id}/notes | {notes} | Markdown; overwrites agent_notes |
-| POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type: started, progress, thought, error, completed. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused. 400 when the entry has neither a message nor metadata |
+| POST /tickets/{id}/log | {event_type, kind, message, metadata} | event_type is any word, and is not checked: progress, thought and error are the usual ones, and Hadron itself writes started, completed, reopened and milestone. kind: info (default), warning, decision, queue_drop, flake; any other kind is refused. 400 when the entry has neither a message nor metadata |
 | GET /tickets/{id}/log | — | Newest first, paginated. ?kind=warning (or a comma-separated list) returns only those kinds. Each entry carries the references of its message |
 | POST /tickets/{id}/events | {type*, data*, occurred_at, source, run_id} | Record a milestone event. 201 new / 200 already known. See "Milestone events" below |
 | GET /tickets/{id}/events | ?type= ?page= ?per_page= | Oldest first, paginated |
@@ -608,10 +610,10 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
 | PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409). Within settings only the settings sent change; see Project settings |
 | DELETE /api/v1/projects/{slug} | — | Deletes the project and everything in it |
-| GET /keys | — | Keys by prefix; secrets are never returned |
-| POST /keys | {name*, role, agent_id, expires_at} | role: agent (default) or owner, which takes an owner key. The secret is in api_key, once |
-| POST /keys/{uuid}/rotate | — | New secret in api_key, once |
-| DELETE /keys/{uuid} | — | Revoke. A project keeps at least one key |
+| GET /keys | — | Keys by prefix, each with its name, role, agent_id and expires_at; secrets are never returned |
+| POST /keys | {name*, role, agent_id, expires_at} | role: agent (default) or owner, which takes an owner key (403 OWNER_KEY_REQUIRED otherwise). agent_id labels what the key writes; expires_at is an RFC 3339 time in the future. The secret is in api_key, once. A project holds 10 keys at most: 409 KEY_LIMIT_REACHED, and 409 DUPLICATE_KEY_NAME for a name it has |
+| POST /keys/{uuid}/rotate | — | New secret in api_key, once; the name, role, label and expiry stay. Rotating an owner key takes an owner key |
+| DELETE /keys/{uuid} | — | Revoke. Revoking an owner key takes an owner key. A project keeps at least one key: 409 LAST_KEY |
 | POST /sub-projects | {name*, slug*, description, path} | Create a sub-project. slug: lower-case letters and digits, in words joined by single hyphens, 100 characters at most; 409 DUPLICATE_SUB_PROJECT_SLUG if the project already has it |
 | GET /sub-projects | ?page= ?per_page= | List sub-projects |
 | GET /sub-projects/{slug} | — | One sub-project |
@@ -619,7 +621,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | DELETE /sub-projects/{slug} | — | Delete a sub-project |
 | POST /specs | {title*, description*, author*, sub_project_id, goals, architecture, constraints, acceptance_criteria, reviewers} | Created as draft |
 | PATCH /specs/{uuid} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change |
-| POST /specs/{uuid}/transition | {status*, approved_by} | draft -> review -> approved -> in_progress -> complete; approved needs approved_by |
+| POST /specs/{uuid}/transition | {status*, approved_by} | draft -> review -> approved -> in_progress -> complete, and review may go back to draft; approved needs approved_by |
 | GET /specs/{uuid}/tickets | — | The spec's tickets, as a plain array in data |
 | DELETE /specs/{uuid} | ?agent_id= | See "Status flow" for what deleting does |
 | DELETE /tickets/{id} | ?agent_id= | See "Status flow" for what deleting does |
@@ -835,11 +837,12 @@ curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
 | merged_means_done | false | When true, milestone events move tickets; see below |
 | lane_stale_minutes | 30 | Minutes after a lane's last heartbeat at which its coordinator no longer counts as live and the lane is stale. Ignite's ` + "`" + `Coordinator:` + "`" + ` line uses it |
 | run_overdue_minutes | implementer 120, reviewer 45, chore 30, other 60 | Minutes an agent run may be running before it is overdue, by the run's role. A role with no threshold of its own has that of other |
-| default_agent_cap | not set | The agent cap a lane gets when it is created. Only an owner key may set it: 403 OWNER_KEY_REQUIRED otherwise |
+| default_agent_cap | 3 | The agent cap a lane gets when it is created: a whole number from 1 to 100. Only an owner key may change it: 403 OWNER_KEY_REQUIRED otherwise. A change applies to the lanes created afterwards, and to no lane that exists |
 
 - Only the settings sent change. A setting left out is kept, and ` + "`" + `run_overdue_minutes` + "`" + ` is merged role by role, so ` + "`" + `{"settings":{"run_overdue_minutes":{"reviewer":90}}}` + "`" + ` changes one threshold.
 - A threshold is a whole number of minutes from 1 to 10080 (a week). Anything else is 400 and names the setting: ` + "`" + `settings.lane_stale_minutes: expected a whole number of minutes from 1 to 10080, got 0` + "`" + `.
-- An agent key and the web UI may set ` + "`" + `merged_means_done` + "`" + ` and the thresholds. No setting is changed by a request that is refused.
+- An agent key and the web UI may set ` + "`" + `merged_means_done` + "`" + ` and the thresholds; ` + "`" + `default_agent_cap` + "`" + ` is the owner's. A request that sends the cap in effect beside other settings is not refused, so a client may send back what it read. No setting is changed by a request that is refused.
+- ` + "`" + `hadron settings set merged-means-done on|off` + "`" + `, ` + "`" + `lane-stale-minutes N` + "`" + `, ` + "`" + `run-overdue-minutes <role> N` + "`" + ` and ` + "`" + `default-agent-cap N` + "`" + ` set one setting each and print one line naming the setting and the value sent. The CLI has no command that reads the settings: read the project.
 
 With ` + "`" + `merged_means_done` + "`" + ` on:
 
@@ -855,7 +858,7 @@ With it off, no event of any type changes a ticket's status.
 
 ## Milestone events
 
-A milestone event records a pipeline stage a ticket passed through. It changes the ticket's status only in a project that has the ` + "`" + `merged_means_done` + "`" + ` setting on, which is off by default; see Project settings below.
+A milestone event records a pipeline stage a ticket passed through. It changes the ticket's status only in a project that has the ` + "`" + `merged_means_done` + "`" + ` setting on, which is off by default; see "Project settings" above.
 
 ` + "```bash" + `
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
@@ -944,11 +947,13 @@ A gate is where a lane ends when the owner has to approve it: the lane's agents 
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
   "$BASE/lanes/CAT-L1/gates" -d '{"title": "Rate limits are ready to ship", "agent_id": "coord-1"}'
 
-# Any agent adds what the gate must not pass without, as it finds it.
-curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/gates/CAT-L1-G1/items" -d '{"text": "Load test at 200 requests a second", "kind": "check", "source_ticket": "CAT-7", "agent_id": "agent-2"}'
+# Any agent adds what the gate must not pass without, as it finds it. An item is changed by its id.
+ITEM=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/gates/CAT-L1-G1/items" -d '{"text": "Load test at 200 requests a second", "kind": "check", "source_ticket": "CAT-7", "agent_id": "agent-2"}' | jq -r .data.id)
+ITEM2=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  "$BASE/gates/CAT-L1-G1/items" -d '{"text": "Reset mail arrives on staging", "kind": "deploy_step", "agent_id": "coord-1"}' | jq -r .data.id)
 
-# The items, with the id each is changed by.
+# The items again, with their ids, at any time.
 curl -s -H "$AUTH" "$BASE/gates/CAT-L1-G1" | jq -r '.data.items[] | "\(.id) \(.state) \(.kind): \(.text)"'
 
 # Resolve each item: done, or waived with the reason.
@@ -959,8 +964,21 @@ curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
 
 # Submit, with what the owner should look at. The lane moves to at_gate.
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/gates/CAT-L1-G1/submit" -d '{"evidence": "## Rate limits\n- Pull requests 41 and 42 merged\n- Load test: 0 errors at 200 rps", "agent_id": "coord-1"}'
+  "$BASE/gates/CAT-L1-G1/submit" -d '{"evidence": "## Rate limits\n- Pull requests 41 and 42 merged\n- Load test: 0 errors at 200 rps", "agent_id": "coord-1"}' | jq -r .data.status    # submitted
+curl -s -H "$AUTH" "$BASE/lanes/CAT-L1" | jq -r .data.status    # at_gate
 ` + "```" + `
+
+From here the lane waits for the owner, who decides in the web UI, on the Gate tab of the lane's page, or with the call below. It is the owner's call and takes the owner's key; it is shown so that you know what moves the lane, not for you to send.
+
+` + "```" + `bash
+# The owner, with an owner key. The same call with an agent key, or with no key, is 403 OWNER_KEY_REQUIRED.
+OWNER_AUTH="X-API-Key: $HADRON_OWNER_KEY"
+curl -s -X POST -H "$OWNER_AUTH" -H "Content-Type: application/json" \
+  "$BASE/gates/CAT-L1-G1/decide" -d '{"decision": "approve", "notes": "Checked on staging"}' | jq -r .data.status    # approved
+curl -s -H "$AUTH" "$BASE/lanes/CAT-L1" | jq -r .data.status    # closed
+` + "```" + `
+
+With the CLI: ` + "`" + `hadron gate new CAT-L1 "Rate limits are ready to ship"` + "`" + `, ` + "`" + `hadron gate item add CAT-L1-G1 --ticket=CAT-7 "Load test at 200 requests a second"` + "`" + `, ` + "`" + `hadron gate item done CAT-L1-G1 1` + "`" + `, ` + "`" + `hadron gate item waive CAT-L1-G1 2 --note="..."` + "`" + `, ` + "`" + `hadron gate submit CAT-L1-G1 --evidence="..."` + "`" + ` (or ` + "`" + `--evidence-file=PATH` + "`" + `), ` + "`" + `hadron gate show CAT-L1-G1` + "`" + ` and ` + "`" + `hadron gate withdraw CAT-L1-G1` + "`" + `. An item is its number in ` + "`" + `gate show` + "`" + `, or its UUID. There is no command that decides.
 
 - **Items.** An item is ` + "`" + `open` + "`" + `, ` + "`" + `done` + "`" + ` or ` + "`" + `waived` + "`" + `. Waiving needs ` + "`" + `waive_note` + "`" + `, which is kept on the item and in the lane log. ` + "`" + `kind` + "`" + ` is ` + "`" + `check` + "`" + `, ` + "`" + `decision` + "`" + ` or ` + "`" + `deploy_step` + "`" + `; a ` + "`" + `decision` + "`" + ` item is free text and is not tied to a decision record, so mark it done when the decision is answered. Items are added and changed only while the gate is ` + "`" + `open` + "`" + ` or ` + "`" + `rejected` + "`" + `: 409 ` + "`" + `GATE_NOT_EDITABLE` + "`" + ` otherwise.
 - **Submitting** is refused with 400 while any item is open, and the message lists the open items with their ids. It is also refused while a wave of the lane is neither closed nor cancelled, an agent run or a deploy of the lane is still running, or a decision about the lane or one of its tickets is open, naming each: approving closes the lane, so the owner is not asked to approve unfinished work. The approval checks the same again. The lane must be active.
@@ -968,6 +986,58 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 - **Deciding is the owner's.** ` + "`" + `POST /gates/{id}/decide` + "`" + ` takes an owner key; an agent key and a request with no key get 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `. A coordinator never holds an owner key and never decides its own gate. ` + "`" + `approve` + "`" + ` sets the gate to ` + "`" + `approved` + "`" + ` and the lane to ` + "`" + `closed` + "`" + `; both are final. ` + "`" + `reject` + "`" + ` needs notes, sets the gate to ` + "`" + `rejected` + "`" + ` and returns the lane to ` + "`" + `active` + "`" + `: read ` + "`" + `decision_notes` + "`" + ` on the gate (the briefing shows them), reopen or add items, do the work and submit the same gate again. ` + "`" + `round` + "`" + ` counts the submissions.
 - **A lane that waits on a gate.** ` + "`" + `requires_gate_id` + "`" + ` on a lane (in ` + "`" + `POST /lanes` + "`" + ` or ` + "`" + `PATCH /lanes/{id}` + "`" + `, by display id or UUID; ` + "`" + `null` + "`" + ` lifts it) names a gate of another lane. Starting the lane is 400 naming the gate until the owner has approved it. The gate must be another lane's, in the same project, and two lanes cannot wait on each other.
 - **The lane log** has a ` + "`" + `note` + "`" + ` entry for a gate opened and an item added, waived or reopened, and a ` + "`" + `status` + "`" + ` entry for each submission, withdrawal and decision, with the owner's notes as its reason. Every gate write is a heartbeat of the lane.
+
+### What a refusal means, and the way out
+
+Nothing on a lane is forced. A refusal names what is in the way by the id to act on it with, and the way past it is the call that deals with that. Each is 400 ` + "`" + `BAD_REQUEST` + "`" + ` unless a code is given.
+
+| You wanted to | Refused because | Do this |
+|---|---|---|
+| Start a wave | Its lane is not active | Start the lane (` + "`" + `POST /lanes/{id}/transition` + "`" + `); a lane at its gate takes the gate's withdrawal first |
+| Start a lane | It requires a gate that is not approved | Wait for the owner's approval of that gate, or lift the requirement: ` + "`" + `PATCH /lanes/{id}` + "`" + ` with ` + "`" + `"requires_gate_id": null` + "`" + ` |
+| Mark a wave merged | A ticket that is not cancelled is neither done nor has a ` + "`" + `merged` + "`" + ` event | Post the ticket's ` + "`" + `merged` + "`" + ` event when its pull request lands, or move it out of the wave with ` + "`" + `PUT /waves/{id}/tickets` + "`" + ` and a reason |
+| Start a deploy | 409 ` + "`" + `WAVE_NOT_MERGED` + "`" + `: the wave is not merged | Mark the wave merged first |
+| Start a deploy | 409 ` + "`" + `DEPLOY_RUNNING` + "`" + `: the wave has a running deploy to that environment | Finish that deploy, named in the message |
+| Finish a deploy | 409 ` + "`" + `DEPLOY_FINISHED` + "`" + `: it finished with another status | Start another deploy. Only succeeded to rolled_back is still open |
+| Finish a deploy by its wave | 409 ` + "`" + `DEPLOY_NOT_RUNNING` + "`" + `: the wave has no running deploy | Name the deploy by its id, or start one |
+| Close a wave | A ticket is neither done nor cancelled, or a deploy of the wave is running | Close or cancel the ticket, or move it to another wave; finish the deploy |
+| Cancel a wave | No ` + "`" + `reason` + "`" + `, or a run of the wave is running | Send the reason; end the run (` + "`" + `POST /runs/{id}/end` + "`" + `) |
+| Add a wave, or start a run | The lane's gate is submitted (a run: 409 ` + "`" + `GATE_SUBMITTED` + "`" + `) | Wait for the owner, or ` + "`" + `POST /gates/{id}/withdraw` + "`" + ` |
+| Open a gate | 409 ` + "`" + `LANE_HAS_GATE` + "`" + `: the lane has one that is not approved | Use that gate: a rejected gate is submitted again |
+| Add or change a gate item | 409 ` + "`" + `GATE_NOT_EDITABLE` + "`" + `: the gate is submitted or approved | Withdraw a submitted gate; an approved gate is final |
+| Submit a gate | An item is open; a wave is neither closed nor cancelled; a run or a deploy is running; a decision about the lane or its tickets is open; the lane is not active | Resolve each one named, then submit again |
+| Withdraw a gate | 409 ` + "`" + `GATE_NOT_SUBMITTED` + "`" + `: it is not submitted | Nothing to take back: the owner has decided, or it was never submitted |
+| Close a lane | A wave is open, a run or a deploy is running, or a decision is open | Close or cancel the wave, end the run, finish the deploy, have the decision answered |
+| Close a lane | It has a gate | Submit the gate: the owner's approval closes the lane. A lane that will not be finished is abandoned, with a reason |
+| Move a lane by hand | Its gate is submitted | Wait for the owner, or withdraw the gate |
+| Abandon a lane | No ` + "`" + `reason` + "`" + `; a wave is open; a run or a deploy is running; or a planned lane requires this lane's gate | Send the reason, deal with what is named, and lift the other lane's ` + "`" + `requires_gate_id` + "`" + ` |
+| Set an agent cap, decide a gate, reopen a ticket | 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + ` | It is the owner's: ask the owner, with a decision record. Do not look for an owner key |
+
+## Keys and who may do what
+
+A project has up to 10 API keys, each with a name, a role (` + "`" + `agent` + "`" + ` or ` + "`" + `owner` + "`" + `), and optionally an agent label (` + "`" + `agent_id` + "`" + `) and an expiry (` + "`" + `expires_at` + "`" + `). The role decides what the key may do.
+
+| Who | Reads | Ordinary writes | Owner-only actions |
+|---|---|---|---|
+| An agent key (` + "`" + `X-API-Key` + "`" + `) | Yes | Yes, recorded under the key's agent label, or its name | No: 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + ` |
+| An owner key | Yes | Yes | Yes |
+| The web UI in a browser, with no key | Yes | Yes, recorded as ` + "`" + `web_ui` + "`" + ` | No: 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `, until the owner enters an owner key in the page |
+| Any other request with no key | Yes, unless the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + ` | No: 401 ` + "`" + `UNAUTHORIZED` + "`" + ` | No |
+
+**The owner-only actions**, all of them:
+
+- deciding a gate: ` + "`" + `POST /gates/{id}/decide` + "`" + `;
+- reopening a done or cancelled ticket: ` + "`" + `POST /tickets/{id}/reopen` + "`" + `;
+- creating a key with ` + "`" + `"role": "owner"` + "`" + `, and rotating or revoking an owner key;
+- an agent cap: ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `POST /lanes` + "`" + ` when it is not the project's default, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `PATCH /lanes/{id}` + "`" + ` when it is not the lane's own, and ` + "`" + `settings.default_agent_cap` + "`" + ` on ` + "`" + `PATCH /api/v1/projects/{slug}` + "`" + ` when it is not the value in effect. ` + "`" + `POST /api/v1/projects` + "`" + ` takes no other default cap either: a new project has no owner key yet.
+
+Everything else takes any key of the project, the planning, the runs, the events, the deploys, the gate up to its submission, the decisions and the other settings included.
+
+**How an owner key is made.** The API never gives an owner key to a caller that does not hold one, so a project's first is created on the server, by a command that writes to the database directly: ` + "`" + `hadron keys create --project <slug> --name owner --role owner` + "`" + `, run where ` + "`" + `DATABASE_URL` + "`" + ` is set (in a cluster, ` + "`" + `kubectl exec` + "`" + ` into the Hadron deployment). It prints the secret once, alone on standard output. After that an owner key creates further ones with ` + "`" + `POST /keys` + "`" + ` and ` + "`" + `"role": "owner"` + "`" + `.
+
+**How the web UI uses one.** The web UI sends no key on its reads and ordinary writes. For an owner-only action it asks the owner for an owner key, checks it with the server, holds it in the memory of that browser tab, and sends it on the owner-only requests alone. It is never stored: a reload, closing the tab, leaving the page or 30 minutes without use forgets it.
+
+**An agent never holds an owner key**, and neither does a coordinator. The gate is where the owner checks the coordinator's work, the cap is the owner's limit on it, and a reopen undoes a close: a coordinator that could do these would be approving itself. When an owner-only action is needed, ask with a decision record and wait. If you find an owner key in your environment, do not use it; tell the owner.
 
 ## Telemetry
 
@@ -1112,6 +1182,30 @@ An error is ` + "`" + `{"error": {"code", "message"}}` + "`" + `. A request the 
 
 Fix what the message names and send the request again; nothing was written.
 
+Every value of ` + "`" + `error.code` + "`" + `:
+
+| Code | Status | Meaning |
+|---|---|---|
+| BAD_REQUEST | 400 | The body, a field or a parameter cannot be used, or the rules refuse the change. The message names it and says what is expected |
+| BLOCKED | 400 | The ticket cannot start: it has unfinished blockers, named in the message |
+| UNAUTHORIZED | 401 | No valid key where one is needed, or a credential in a header other than X-API-Key |
+| KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
+| FORBIDDEN | 403 | The key belongs to another project |
+| OWNER_KEY_REQUIRED | 403 | The action takes an owner key of the project. See "Keys and who may do what" |
+| NOT_FOUND | 404 | No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket |
+| CONFLICT | 409 | Another agent holds the ticket. The message names it |
+| DELETED | 409 | The record, or one the request names, was deleted and cannot be changed or used |
+| DUPLICATE_PROJECT_SLUG, DUPLICATE_PROJECT_CODE | 409 | Another project has this slug, or this code |
+| PROJECT_CODE_IN_USE | 409 | The project's tickets already use its code, so it cannot change |
+| DUPLICATE_SUB_PROJECT_SLUG | 409 | Another sub-project of the project has this slug |
+| DUPLICATE_KEY_NAME, KEY_LIMIT_REACHED, LAST_KEY | 409 | The project has a key of this name; it holds 10 keys already; its only key cannot be revoked |
+| RUN_ENDED | 409 | The agent run has already ended. A run ends once |
+| WAVE_NOT_MERGED, DEPLOY_RUNNING, DEPLOY_NOT_RUNNING, DEPLOY_FINISHED | 409 | Deploys: see "What a refusal means, and the way out" |
+| LANE_HAS_GATE, GATE_NOT_EDITABLE, GATE_SUBMITTED, GATE_NOT_SUBMITTED | 409 | Gates: see the same table |
+| DUPLICATE_DECISION_KEY, DECISION_ANSWERED, DECISION_SUPERSEDED | 409 | Decisions: see "Decisions" |
+| INTERNAL_ERROR | 500 | The server failed. The cause is in its log with the request id, not in the message |
+| METRICS_UNAVAILABLE | 503 | GET /api/v1/metrics could not read its figures in time. Scrape again |
+
 ## Status flow
 
 ` + "```" + `
@@ -1120,7 +1214,7 @@ backlog -> ready -> assigned -> in_progress -> in_review -> done
                                 in_review -> changes_requested -> in_progress | ready
 ` + "```" + `
 
-Agents pick up ` + "`" + `ready` + "`" + ` tickets only; humans promote backlog -> ready and review in_review -> done.
+Agents pick up ` + "`" + `ready` + "`" + ` tickets only; humans promote backlog -> ready and review in_review -> done. ` + "`" + `claim` + "`" + ` takes a ticket that is ready, assigned or changes_requested straight to in_progress; ` + "`" + `transition` + "`" + ` makes the moves drawn here, and also assigned -> ready. A move outside them is 400 and names the statuses allowed.
 
 Any open ticket can be cancelled: ` + "`" + `POST /tickets/{id}/transition` + "`" + ` with ` + "`" + `{"status":"cancelled","reason":"why","agent_id":"you"}` + "`" + `. The reason is required.
 ` + "`" + `done` + "`" + ` and ` + "`" + `cancelled` + "`" + ` are closed and final; entering either sets ` + "`" + `closed_at` + "`" + ` and ` + "`" + `closed_by` + "`" + `. A cancelled blocker no longer blocks. A transition to ` + "`" + `done` + "`" + ` writes a ` + "`" + `completed` + "`" + ` entry to the ticket's log, as ` + "`" + `complete` + "`" + ` does: "Marked done by coord-1: the reason", with ` + "`" + `closed_by` + "`" + `, ` + "`" + `from_status` + "`" + ` and ` + "`" + `reason` + "`" + ` in its metadata.

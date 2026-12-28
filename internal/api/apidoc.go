@@ -245,15 +245,16 @@ var routeDocs = map[string]routeDoc{
 		Data:    typeOf[models.Project](), Page: true,
 	},
 	"POST " + apiPrefix + "/projects": {
-		Summary:     "Create a project",
-		Description: "The answer carries the project's first API key in api_key. It is shown this once.",
-		Body:        typeOf[models.CreateProjectRequest](),
-		Data:        typeOf[models.ProjectWithKey](), Status: http.StatusCreated,
+		Summary: "Create a project",
+		Description: "The answer carries the project's first API key in api_key. It is shown this once; it is an agent key. " +
+			"settings takes what PATCH takes, but settings.default_agent_cap only as the default, 3: a new project has no owner key yet, so another number is 403 OWNER_KEY_REQUIRED and the owner sets it afterwards.",
+		Body: typeOf[models.CreateProjectRequest](),
+		Data: typeOf[models.ProjectWithKey](), Status: http.StatusCreated,
 		Errors: []int{http.StatusForbidden, http.StatusConflict},
 	},
 	"GET " + projectPath: {
 		Summary:     "Get a project",
-		Description: "settings carries every setting with the value in effect: merged_means_done, lane_stale_minutes and each role of run_overdue_minutes have their defaults when the project never set them.",
+		Description: "settings carries every setting with the value in effect: merged_means_done, lane_stale_minutes, each role of run_overdue_minutes and default_agent_cap have their defaults when the project never set them.",
 		Data:        typeOf[models.Project](),
 	},
 	"PATCH " + projectPath: {
@@ -1190,8 +1191,8 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 			"Every error is `{\"error\": {\"code\", \"message\"}, \"meta\": {...}}`.\n\n" +
 			"Each operation says who may call it in `" + openapi.AccessExtension + "`: " +
 			"`public` (anyone), `read` (no key needed unless the server runs with REQUIRE_API_KEY=true), " +
-			"`write` (a key in X-API-Key, or the bundled web UI from the same origin) or `owner` (an owner key of the project).\n\n" +
-			"GET /api/v1/agent-api is the same API as a short Markdown reference with curl examples.",
+			"`write` (a key in X-API-Key, or the web UI in a browser: a request whose Origin is the server's own host or one listed in CORS_ORIGINS) or `owner` (an owner key of the project).\n\n" +
+			"GET /api/v1/agent-api is the same API as a Markdown reference with curl examples.",
 		Version:    build.Version,
 		Commit:     build.Commit,
 		Meta:       typeOf[models.ResponseMeta](),

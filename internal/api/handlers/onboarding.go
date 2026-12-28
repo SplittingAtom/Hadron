@@ -44,7 +44,8 @@ curl -X POST http://localhost:18881/api/v1/projects \
 
 ### 2. Set Your API Key
 
-**In the Web UI:** Click "Set API Key" on the project list page and paste your key.
+**In the web UI** there is nothing to set: it reads and writes without a key. (It asks for an
+owner key only for the owner-only actions; see step 8.)
 
 **For CLI/agents:** Set environment variables:
 ` + "```" + `bash
@@ -106,7 +107,8 @@ Set ticket status to **ready** when it is ready for an agent to pick up.
 **Fast path:** in the web UI, open **Project Settings** (gear icon) and copy
 the **Agent Onboarding** block — install command, env vars, MCP registration,
 and workflow rules, ready to paste into your agent's prompt or CLAUDE.md.
-Rotate the API key first and the fresh key is embedded automatically.
+Create or rotate a key in the same dialog first and that key is embedded in the
+block; otherwise the block holds a placeholder for it.
 
 The manual steps below cover the same ground:
 
@@ -115,10 +117,10 @@ The manual steps below cover the same ground:
 The CLI/MCP binary is a static, dependency-free HTTP client:
 
 ` + "```" + `bash
-# On the Hadron host — copy it out of the Docker deployment:
-docker cp hadron-api:/usr/local/bin/hadron ~/.local/bin/hadron
+# From a clone of the repository (needs Go):
+make build && cp bin/hadron ~/.local/bin/hadron
 
-# On other machines — download a release build:
+# Or download a release build:
 curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-linux-amd64 \
   -o ~/.local/bin/hadron && chmod +x ~/.local/bin/hadron
 ` + "```" + `
@@ -235,7 +237,7 @@ pipeline:
   ticket, worktree and branch, and when it ends its outcome and token usage. A ticket's
   cost includes its ended runs. Starting a run over the lane's agent cap is recorded with
   a warning, not refused. The cap is the owner's: a new lane gets the project's default
-  agent cap, and only an owner key changes either.
+  agent cap (3 unless the owner changed it), and only an owner key changes either.
 - **Milestone event**: a pipeline step a ticket passed: ` + "`" + `pr_opened` + "`" + `, ` + "`" + `ci` + "`" + `, ` + "`" + `review` + "`" + `,
   ` + "`" + `fix_round` + "`" + `, ` + "`" + `merge_queued` + "`" + `, ` + "`" + `merge_dropped` + "`" + `, ` + "`" + `merged` + "`" + `, ` + "`" + `flaky_test` + "`" + `, ` + "`" + `deployed` + "`" + `.
 - **Stage**: where a ticket stands in the pipeline (` + "`" + `building` + "`" + `, ` + "`" + `in_ci` + "`" + `, ` + "`" + `in_review` + "`" + `,
@@ -244,6 +246,13 @@ pipeline:
   status.
 - **Decision**: a question for the owner and, once answered, the answer, kept as a record
   on a ticket, a spec or a lane. Answer it in the **Decisions** tab or through the API.
+- **Deploy record**: one deploy of a merged wave, started when the deploy begins and finished
+  as succeeded, failed or rolled back. A succeeded one moves the wave to ` + "`" + `deployed` + "`" + ` and writes
+  a ` + "`" + `deployed` + "`" + ` event on each of its merged tickets.
+- **Gate**: where a lane ends when the owner has to approve it. The coordinator opens the
+  gate (` + "`" + `MYP-L1-G1` + "`" + `), resolves its checklist items and submits it with evidence; the lane
+  waits as ` + "`" + `at_gate` + "`" + `; the owner approves, which closes the lane, or rejects with notes, which
+  returns it to the coordinator. Only an owner key decides a gate.
 
 ` + "```" + `bash
 BASE=$HADRON_API_URL/api/v1/projects/my-project
@@ -256,10 +265,19 @@ curl -s -X PUT -H "X-API-Key: $HADRON_API_KEY" -H "Content-Type: application/jso
 ` + "```" + `
 
 The whole loop, call by call with every body (plan, start, runs, events, ` + "`" + `next` + "`" + `,
-heartbeat, decisions, merged, close, and how a fresh session resumes from ` + "`" + `ignite` + "`" + `), is
-the "Coordinating a lane" section of the agent API reference, with curl and with the
-` + "`" + `hadron lane` + "`" + `, ` + "`" + `wave` + "`" + `, ` + "`" + `run` + "`" + `, ` + "`" + `event` + "`" + `, ` + "`" + `hb` + "`" + ` and ` + "`" + `decision` + "`" + ` commands:
-` + "`" + `curl -s $HADRON_API_URL/api/v1/agent-api` + "`" + `.
+heartbeat, decisions, merged, deploy, close, and how a fresh session resumes from ` + "`" + `ignite` + "`" + `),
+is the "Coordinating a lane" section of the agent API reference, with curl and with the
+` + "`" + `hadron lane` + "`" + `, ` + "`" + `wave` + "`" + `, ` + "`" + `run` + "`" + `, ` + "`" + `event` + "`" + `, ` + "`" + `deploy` + "`" + `, ` + "`" + `hb` + "`" + ` and ` + "`" + `decision` + "`" + ` commands:
+` + "`" + `curl -s $HADRON_API_URL/api/v1/agent-api` + "`" + `. Its "Lane gates" section has the gate, what each
+refusal means and the way out of it, and "Keys and who may do what" says what only the owner
+does.
+
+**Owner keys.** A key is an agent key unless it was created as an owner key. Deciding a gate,
+reopening a closed ticket, setting an agent cap and managing owner keys take an owner key;
+everything else takes any key. A project's first owner key is created on the server
+(` + "`" + `hadron keys create --project my-project --name owner --role owner` + "`" + `, run where
+` + "`" + `DATABASE_URL` + "`" + ` is set), and it belongs to the person who owns the project. Never give one to
+an agent or a coordinator: the gate is where the owner checks their work.
 
 ### 8. Monitor in the Web UI
 
@@ -268,9 +286,14 @@ Open **http://localhost:18881** in your browser:
 - **Dashboard** — Summary cards, recent tickets, cost breakdown
 - **Specs** — View and edit specifications; each spec card shows a color-coded status strip of its tickets
 - **Board** — Kanban view of all tickets by status
-- **Activity** — Real-time feed of agent actions
+- **Lanes** — Every lane with its waves, running agents, gate and telemetry; the gates that wait for the owner come first
+- **Activity** — The project's most recently changed tickets; **Live** in the header is the feed of agent actions across projects
 - **Decisions** — Open questions for the owner, and the decisions already made
 - **Analytics** — Velocity charts, cost tracking, agent performance, spec progress
+
+The owner approves or rejects a gate on the **Gate** tab of a lane's page, and can reopen a
+closed ticket and change an agent cap, each after entering an owner key. The page holds the
+key in memory only and forgets it on a reload.
 
 ### 9. Export Data
 
@@ -286,7 +309,7 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 
 | Concept | Description |
 |---------|-------------|
-| **Project** | A codebase or repository. Has its own API key. |
+| **Project** | A codebase or repository. Has its own API keys (up to 10), each an agent key or an owner key. |
 | **Sub-Project** | Optional grouping within a project (module, service). |
 | **Spec** | A feature design or architecture decision. The unit of planning. |
 | **Ticket** | An atomic unit of work. The unit of execution. |
@@ -298,6 +321,9 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 | **Milestone Event** | A pipeline step a ticket passed (pull request opened, CI, review, merged, deployed). |
 | **Stage** | Where a ticket stands in the pipeline, derived from its events and open decisions. |
 | **Decision** | A question for the owner and its answer, on a ticket, spec or lane. |
+| **Deploy Record** | One deploy of a merged wave and how it ended. |
+| **Gate** | A lane's checklist and evidence, submitted to the owner, who approves or rejects it with an owner key. |
+| **Owner Key** | The key of the person who owns the project. Agents never hold one. |
 | **Dependency** | Blocking relationship — a blocked ticket cannot be started by next, claim, transition or the board. |
 | **Link** | Informational relationship: duplicates, supersedes, related. |
 | **Completion Evidence** | Required summary + optional commit SHA and verification on completion. |
@@ -330,8 +356,9 @@ draft → review → approved → in_progress → complete
 
 ## API Reference
 
-All endpoints are under ` + "`" + `/api/v1` + "`" + `. Authenticated endpoints require ` + "`" + `X-API-Key` + "`" + ` header.
-This table is an overview. The agent API reference (` + "`" + `GET /api/v1/agent-api` + "`" + `) has every
+All endpoints are under ` + "`" + `/api/v1` + "`" + `. Writes need the ` + "`" + `X-API-Key` + "`" + ` header; reads do not, unless
+the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + `. This table is an overview: it leaves out some
+endpoints and every body. The agent API reference (` + "`" + `GET /api/v1/agent-api` + "`" + `) has every
 endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every field.
 
 | Method | Path | Description |
@@ -345,6 +372,8 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | POST | /projects/{slug}/keys | Create a named API key (max 10); role owner needs an owner key |
 | POST | /projects/{slug}/keys/{id}/rotate | Rotate an API key (an owner key: owner key only) |
 | DELETE | /projects/{slug}/keys/{id} | Revoke an API key (an owner key: owner key only) |
+| POST, GET | /projects/{slug}/sub-projects | Create and list sub-projects |
+| GET, PATCH, DELETE | /projects/{slug}/sub-projects/{sub} | Read, update and delete a sub-project |
 | POST | /projects/{slug}/specs | Create spec |
 | GET | /projects/{slug}/specs | List specs |
 | GET | /projects/{slug}/specs/{id} | Get spec |
@@ -355,6 +384,9 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | GET | /projects/{slug}/tickets | List tickets (filterable, text search) |
 | GET | /projects/{slug}/tickets/next | Get next ready ticket: active wave first, then priority, then age (skips blocked) |
 | GET | /projects/{slug}/tickets/search?q= | Similarity search, ranked with scores |
+| GET | /projects/{slug}/tickets/count | Count the tickets the list's filters select |
+| GET | /projects/{slug}/tickets/summary | Counts by status, label, lane and wave |
+| POST | /projects/{slug}/tickets/bulk/close | Close up to 100 merged tickets with evidence; also bulk/transition, bulk/label, bulk/link |
 | GET | /projects/{slug}/tickets/{id} | Get ticket |
 | PATCH | /projects/{slug}/tickets/{id} | Update ticket |
 | DELETE | /projects/{slug}/tickets/{id} | Delete ticket: hidden from lists, still readable by id, number not reused |
@@ -382,6 +414,19 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | PATCH | /projects/{slug}/waves/{id} | Rename a wave |
 | POST | /projects/{slug}/waves/{id}/transition | Change wave status |
 | PUT | /projects/{slug}/waves/{id}/tickets | Set a wave's tickets in rank order, with a reason |
+| POST, GET | /projects/{slug}/waves/{id}/deploys | Record that a deploy of a merged wave has begun; list the wave's deploys |
+| POST | /projects/{slug}/deploys/{id}/finish | Finish a deploy as succeeded, failed or rolled_back |
+| GET | /projects/{slug}/deploys/{id} | One deploy record |
+| GET | /projects/{slug}/lanes/{id}/deploys | The deploys of a lane's waves |
+| POST, GET | /projects/{slug}/lanes/{id}/gates | Open the lane's gate; read it |
+| GET | /projects/{slug}/gates/{id} | A gate with its checklist |
+| POST | /projects/{slug}/gates/{id}/items | Add a checklist item |
+| PATCH | /projects/{slug}/gate-items/{id} | Mark an item done, waive it with a note, or reopen it |
+| POST | /projects/{slug}/gates/{id}/submit | Submit the gate with evidence; the lane waits at its gate |
+| POST | /projects/{slug}/gates/{id}/withdraw | Take a submission back before the owner decides |
+| POST | /projects/{slug}/gates/{id}/decide | Owner key only: approve (the lane closes) or reject with notes |
+| GET | /projects/{slug}/lanes/{id}/telemetry | A lane's progress, stage durations, rework, cost, concurrency and health |
+| GET | /projects/{slug}/telemetry | The same for the project, over ?days= |
 | POST, GET | /projects/{slug}/runs | Start an agent run; list runs |
 | PATCH | /projects/{slug}/runs/{id} | Update a run and its usage so far |
 | POST | /projects/{slug}/runs/{id}/end | End a run with its status and usage |
@@ -394,6 +439,10 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | DELETE | /projects/{slug}/memories/{id} | Delete a project memory |
 | GET | /projects/{slug}/analytics | Get analytics summary |
 | GET | /projects/{slug}/analytics/export | Export tickets as CSV |
+| GET | /activity | Recent activity across projects: timeline, stale lanes, overdue runs |
+| GET | /metrics | Prometheus metrics, as text |
+| GET | /version | The running build's version and commit |
+| GET, POST, PATCH | /suggestions | The cross-project suggestion inbox |
 | GET | /onboarding | This document |
 | GET | /agent-api | Compact curl-first REST reference for agents |
 | GET | /openapi.json | OpenAPI 3.0 description of every endpoint, generated from the server's code |
