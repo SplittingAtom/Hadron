@@ -196,7 +196,8 @@ make test           # Run tests
 
 ## Access Control
 
-Hadron assumes a trusted network. These rules govern the API:
+Hadron assumes a trusted network. These rules govern the REST API; the
+[MCP endpoint](#mcp-server) always needs a key:
 
 - **Send the key as `X-API-Key`.** A request that carries a credential in a
   header the server does not read (`Authorization`, for example) is refused with
@@ -643,15 +644,30 @@ lists the types and their fields. Starting a run in a lane that is at its agent 
 starts it, and prints the server's warning at the end of the line
 (`; warning: over agent cap 3/2 in lane HDN-L3`).
 
-### MCP Server (for Claude Code; deprecated)
+### MCP Server
+
+`hadron serve` answers MCP clients at `/mcp`, on the same address as the REST API and the web
+UI: no second process, and nothing to install where the agent runs. It speaks MCP revision
+2026-07-28 over Streamable HTTP and also serves clients of older revisions that open with a
+handshake. The tools are being added release by release
+([Specs/Hadron-MCP-server.md](Specs/Hadron-MCP-server.md)).
+
+- **Every request needs a project API key**, reads included, as `Authorization: Bearer <key>`
+  or `X-API-Key`. The key fixes the project. An unknown, wrong or expired key gets 401.
+- **POST only.** The server keeps no session, so GET and DELETE answer 405.
+- **A request with an `Origin`**, which a browser sends, passes only from one of `CORS_ORIGINS`;
+  any other gets 403.
+- **Who did the work** is recorded as the key's agent label (`agent_id`), or the client's name
+  when the key has none, or the key's name when the client sends none.
+
+### The old MCP server (`hadron mcp-server`, deprecated)
 
 ```bash
 hadron mcp-server
 ```
 
-> **Deprecated.** `hadron mcp-server` is replaced by an MCP server inside `hadron serve`, reached
-> over HTTP at `/mcp` with a project API key and no local binary
-> ([Specs/Hadron-MCP-server.md](Specs/Hadron-MCP-server.md)). The command is removed in the release
+> **Deprecated.** `hadron mcp-server` is replaced by the [MCP server](#mcp-server) inside
+> `hadron serve`, reached over HTTP at `/mcp` with a project API key and no local binary. The command is removed in the release
 > that ships it. Until then, new agents are better served by the REST API or the CLI.
 
 Exposes 16 tools over JSON-RPC stdio: `hadron_ignite`, `hadron_create_ticket`, `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_link_tickets`, `hadron_remember`, `hadron_log`.
@@ -757,7 +773,7 @@ Environment variables for the API server:
 | `DATABASE_URL` | — | PostgreSQL connection string (required) |
 | `DB_CONNECT_TIMEOUT` | `30s` | How long `serve` and `migrate` wait at start-up for a database that does not answer yet, as a duration (`90s`, `10m`). `0` means one attempt. The chart sets it from `config.databaseWaitSeconds` (default 600) |
 | `PORT` | 18881 | API server port |
-| `CORS_ORIGINS` | `http://localhost:18882` | Comma-separated origins allowed to call the API from a browser. A keyless write is accepted from these and from the server's own host (see [Access Control](#access-control)) |
+| `CORS_ORIGINS` | `http://localhost:18882` | Comma-separated origins allowed to call the API from a browser. A keyless write is accepted from these and from the server's own host (see [Access Control](#access-control)). The [MCP endpoint](#mcp-server) accepts a browser's request from these only |
 | `AUTO_MIGRATE` | true | Apply pending migrations when `serve` starts |
 | `MIGRATE_LOCK_TIMEOUT` | `5m` | How long `migrate up`, `migrate down` and a migrating `serve` wait for another migration that is running, as a duration. `0` means do not wait |
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |

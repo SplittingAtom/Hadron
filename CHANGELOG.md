@@ -5,6 +5,14 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
+### Added
+
+- **An MCP server at `/mcp`** (HDN-112), inside `hadron serve`: MCP revision 2026-07-28 over
+  Streamable HTTP, and older revisions beside it. It holds no session. Every request needs a
+  project API key, as `Authorization: Bearer <key>` or `X-API-Key`; REST goes on refusing the
+  `Authorization` header. A reverse proxy that routes only `/api` to Hadron must route `/mcp` too.
+  Its tools arrive over the following entries.
+
 ### Deprecated
 
 - **`hadron mcp-server`** (HDN-111), the stdio MCP server with 16 tools. An MCP server inside

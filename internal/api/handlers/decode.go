@@ -78,10 +78,40 @@ func parseBody(r *http.Request, dst any, refused map[string]string) (map[string]
 	if err != nil {
 		return nil, &fieldError{Message: "the request body could not be read"}
 	}
-	target := reflect.TypeOf(dst).Elem()
 	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, &fieldError{EmptyBody: true, Message: "the request body is empty: expected a JSON object " + describeType(target)}
+		return nil, &fieldError{EmptyBody: true, Message: "the request body is empty: expected a JSON object " + describeType(reflect.TypeOf(dst).Elem())}
 	}
+	return decodeObject(data, dst, refused)
+}
+
+// DecodeArguments reads the arguments of an MCP tool call into dst, a pointer
+// to a struct, with the check a request body gets: every name must be a field
+// of the struct and every value must fit it. A field tagged
+// `openapi:"required"` must be there. Arguments left out are an empty object.
+func DecodeArguments(data []byte, dst any) error {
+	if len(bytes.TrimSpace(data)) == 0 {
+		data = []byte("{}")
+	}
+	sent, err := decodeObject(data, dst, nil)
+	if err != nil {
+		return err
+	}
+	target := reflect.TypeOf(dst).Elem()
+	for i := range target.NumField() {
+		f := target.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		value, isSent := sent[name]
+		if f.Tag.Get("openapi") == "required" && (!isSent || string(value) == "null" || string(value) == `""`) {
+			return &fieldError{Field: name, Message: "is required: " + describeType(f.Type)}
+		}
+	}
+	return nil
+}
+
+// decodeObject checks data, one JSON object, against the struct dst points to
+// and decodes it. It returns the top-level fields that were sent.
+func decodeObject(data []byte, dst any, refused map[string]string) (map[string]json.RawMessage, error) {
+	target := reflect.TypeOf(dst).Elem()
 
 	// Numbers are kept as written, so an integer field can refuse 1.5.
 	dec := json.NewDecoder(bytes.NewReader(data))

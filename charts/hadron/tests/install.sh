@@ -212,6 +212,14 @@ exercise() {
 		-d '{"title":"Smoke ticket","description":"created by the chart install test"}' \
 		"http://hadron/api/v1/projects/$slug/tickets")
 	echo "$body" | grep -q "\"display_id\":\"$code_-1\"" || { echo "ticket create: $body" >&2; return 1; }
+	# The MCP server is a path of the same Service: it needs a key, and lists its tools with one.
+	code=$(call "$ns" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://hadron/mcp)
+	[ "$code" = 401 ] || { echo "/mcp without a key answered $code" >&2; return 1; }
+	call "$ns" -X POST -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+		-H 'Accept: application/json, text/event-stream' \
+		-H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/list' \
+		-d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' \
+		http://hadron/mcp | grep -q '"name":"hadron_' || { echo "/mcp did not list its tools" >&2; return 1; }
 	call "$ns" -H "X-API-Key: $key" "http://hadron/api/v1/projects/$slug/tickets/search?q=smoke" \
 		| grep -q "$code_-1" || { echo "search did not find the ticket" >&2; return 1; }
 	echo "api: project, ticket and search work"

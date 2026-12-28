@@ -1,0 +1,198 @@
+// Package mcpserver is Hadron's MCP server: the tools an agent works Hadron
+// with, served over HTTP at /mcp by the same process as the REST API. The
+// requirement is Specs/Hadron-MCP-server.md.
+//
+// A tool calls the service layer, as a REST handler does, and holds no
+// business rule of its own: what REST refuses, a tool refuses, in the same
+// place. The server keeps nothing between requests. The transport is the
+// official Go SDK in stateless mode, which serves revision 2026-07-28 and,
+// beside it, the older revisions that open with a handshake.
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/splittingatom/hadron/internal/api/handlers"
+	"github.com/splittingatom/hadron/internal/api/middleware"
+	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/service"
+	"github.com/splittingatom/hadron/internal/version"
+)
+
+// Services is what the tools call.
+type Services struct {
+	Memories *service.MemoryService
+}
+
+// maxRequestBytes bounds one request. The largest thing an agent sends is a
+// spec.
+const maxRequestBytes = 2 << 20
+
+// How long a client may keep the tool list and the instructions. Both change
+// only with a release or with the key.
+const listTTLMs = 5 * 60 * 1000
+
+// NewHandler returns the handler of the MCP endpoint. It expects
+// middleware.MCPAuth in front of it.
+func NewHandler(svc Services) http.Handler {
+	server := newServer(&tools{Services: svc})
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+		Stateless:           true,
+		JSONResponse:        true,
+		MaxRequestBodyBytes: maxRequestBytes,
+		// A client that has gone away gets no answer, so its work stops.
+		PropagateRequestCancellation: true,
+		// The SDK's own check refuses a proxy on the same machine that keeps
+		// the public Host. MCPAuth checks the Origin, and needs a key.
+		DisableLocalhostProtection: true,
+		Logger:                     slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+}
+
+func newServer(t *tools) *mcp.Server {
+	server := mcp.NewServer(
+		&mcp.Implementation{Name: "hadron", Title: "Hadron", Version: version.Get().Version},
+		&mcp.ServerOptions{
+			Instructions: instructions,
+			// Tools only, and a list that does not change while a client
+			// watches: no logging and no listChanged.
+			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+			SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
+				c.TTLMs, c.CacheScope = listTTLMs, "private"
+			},
+		})
+	server.AddReceivingMiddleware(onlyWhatIsOffered)
+	for _, def := range t.all() {
+		server.AddTool(&mcp.Tool{
+			Name:        def.name,
+			Description: def.description,
+			Annotations: def.hints,
+			InputSchema: def.schema,
+		}, def.handler())
+	}
+	return server
+}
+
+// onlyWhatIsOffered refuses the parts of MCP that Hadron does not declare:
+// prompts, resources, completion, and streams of change notifications. The SDK
+// would answer some of them with an empty list, which says to a client that
+// they are there.
+func onlyWhatIsOffered(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		switch method {
+		case "server/discover", "tools/list", "tools/call",
+			// The handshake of older revisions, and what goes with it.
+			"initialize", "ping", "notifications/initialized", "notifications/cancelled":
+			return next(ctx, method, req)
+		}
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "method not found: " + method + "; Hadron offers tools only"}
+	}
+}
+
+// caller is who a tool call acts for, read off its key.
+type caller struct {
+	project *models.Project
+	key     *models.APIKey
+	// agent names the caller in every record of who did something: the key's
+	// agent label, else the client's own name, else the key's name.
+	agent string
+}
+
+func callerOf(ctx context.Context, req *mcp.CallToolRequest) *caller {
+	c := &caller{project: middleware.GetProject(ctx), key: middleware.GetAPIKey(ctx)}
+	c.agent = c.key.Actor()
+	if c.key.AgentID == nil || *c.key.AgentID == "" {
+		if info := req.ClientInfo(); info != nil && info.Name != "" {
+			c.agent = clip(info.Name, models.MaxKeyAgentIDLength)
+		}
+	}
+	return c
+}
+
+// tool is one tool: how it is described to a client, and what runs it.
+type tool struct {
+	name        string
+	description string
+	hints       *mcp.ToolAnnotations
+	schema      json.RawMessage
+	run         func(ctx context.Context, c *caller, arguments json.RawMessage) (string, error)
+}
+
+// define builds a tool from the function that runs it. The tool's input
+// schema is read off the function's argument struct, and the arguments of a
+// call are checked against the same struct, so the two cannot disagree.
+func define[A any](name, description string, hints *mcp.ToolAnnotations, run func(context.Context, *caller, A) (string, error)) tool {
+	return tool{
+		name: name, description: description, hints: hints, schema: schemaOf[A](),
+		run: func(ctx context.Context, c *caller, arguments json.RawMessage) (string, error) {
+			var args A
+			if err := handlers.DecodeArguments(arguments, &args); err != nil {
+				return "", err
+			}
+			return run(ctx, c, args)
+		},
+	}
+}
+
+func (d tool) handler() mcp.ToolHandler {
+	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		text, err := d.run(ctx, callerOf(ctx, req), req.Params.Arguments)
+		if err == nil {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+		}
+		message, refused := refusal(err)
+		if !refused {
+			slog.Error("MCP tool failed", "tool", d.name, "error", err)
+			message = "Hadron could not carry this out because of an error on the server. Nothing was changed; try again."
+		}
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: message}}}, nil
+	}
+}
+
+// refusal says what to tell an agent about an error, and whether it is the
+// answer to what the agent asked for rather than a fault of the server.
+func refusal(err error) (string, bool) {
+	var (
+		network net.Error
+		connect *pgconn.ConnectError
+	)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "not found in this project", true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded),
+		errors.As(err, &connect), errors.As(err, &network), errors.Is(err, pgx.ErrTxClosed):
+		return "", false
+	}
+	return handlers.RefusalText(err)
+}
+
+// hints are a tool's annotations. A client reads them to decide what to ask
+// a person about and what it may retry.
+func hints(readOnly, destructive, idempotent bool) *mcp.ToolAnnotations {
+	h := &mcp.ToolAnnotations{ReadOnlyHint: readOnly, IdempotentHint: idempotent}
+	if !readOnly {
+		h.DestructiveHint = &destructive
+	}
+	return h
+}
+
+// clip cuts a text to at most n bytes, on a character boundary.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}

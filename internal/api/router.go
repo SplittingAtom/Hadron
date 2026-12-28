@@ -43,7 +43,9 @@ type RouterConfig struct {
 	ReadyHandler      *handlers.ReadyHandler
 	EventHandler      *handlers.TicketEventHandler
 	RunHandler        *handlers.RunHandler
-	StaticFS          fs.FS // Embedded React SPA (nil in dev mode)
+	// MCP serves the MCP endpoint, behind middleware.MCPAuth.
+	MCP      http.Handler
+	StaticFS fs.FS // Embedded React SPA (nil in dev mode)
 }
 
 func NewRouter(cfg RouterConfig) *chi.Mux {
@@ -61,9 +63,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	}
 	allowedOrigins := strings.Split(origins, ",")
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   allowedOrigins,
-		AllowedMethods:   []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key", "X-Request-ID"},
+		AllowedOrigins: allowedOrigins,
+		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
+		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type", "X-API-Key", "X-Request-ID",
+			"MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"},
 		ExposedHeaders:   []string{"X-Request-ID"},
 		AllowCredentials: true,
 		MaxAge:           300,
@@ -84,6 +87,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	// Readiness check: 200 only when the database answers and the schema is
 	// current. Kubernetes stops routing to a pod that fails it.
 	r.Get("/ready", cfg.ReadyHandler.Get)
+
+	// The MCP server: the tools agents work Hadron with, over HTTP. Every
+	// request needs a project key.
+	r.With(middleware.MCPAuth(cfg.ProjectSvc, allowedOrigins)).Handle("/mcp", cfg.MCP)
 
 	// The OpenAPI document describes this router, so it is built from it, on
 	// the first request for it.
