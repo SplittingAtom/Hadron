@@ -76,7 +76,7 @@ func TestMCPFile(t *testing.T) {
 		"criteria": []string{"Tried four times", "Kept in order"}, "labels": []string{"queue"}, "spec": spec.DisplayID, "wave": lane + "-W1", "ready": true,
 		"links": map[string]any{"blocked_by": others[:1], "blocks": others[1:2], "related": others[2:]}})
 	id := strings.Fields(text)[0]
-	if text != id+" [ready] filed." {
+	if want := fmt.Sprintf("%s [ready] filed: spec %s; wave %s-W1; blocked by %s; blocks %s; related to %s; criteria 2.", id, spec.DisplayID, lane, others[0], others[1], others[2]); text != want {
 		t.Fatalf("answer %q", text)
 	}
 	got := f.task(t, id)
@@ -110,8 +110,8 @@ func TestMCPFile(t *testing.T) {
 		{map[string]any{"spec": "Nowhere"}, "spec: no record"},
 		{map[string]any{"spec": lane}, "is not a spec"},
 		{map[string]any{"wave": lane + "-W9"}, "wave: no wave"},
-		{map[string]any{"links": map[string]any{"blocked_by": []string{"NOPE-1"}}}, "blocked_by[0]: no ticket NOPE-1"},
-		{map[string]any{"links": map[string]any{"related": []string{others[0], "NOPE-1"}}}, "related[1]: no ticket NOPE-1"},
+		{map[string]any{"links": map[string]any{"blocked_by": []string{"NOPE-1"}}}, "blocked_by[0]: no task NOPE-1"},
+		{map[string]any{"links": map[string]any{"related": []string{others[0], "NOPE-1"}}}, "related[1]: no task NOPE-1"},
 		{map[string]any{"links": map[string]any{"related": []string{deleted}}}, "was deleted"},
 		{map[string]any{"links": map[string]any{"blocked_by": others[:1], "blocks": others[:1]}}, "cannot both block"},
 		{map[string]any{"links": map[string]any{"needs": others[:1]}}, "blocked_by, blocks, related"},
@@ -151,6 +151,9 @@ func TestMCPFileCloseMatch(t *testing.T) {
 			text := c.call(t, "hadron_file", args)
 			if !matches {
 				mustContain(t, text, "filed.")
+				if near := strings.Contains(text, "Is it one of these?") && strings.Contains(text, first); near != (title == "Sign webhook deliveries") {
+					t.Errorf("mentions the task that is a little like it: %v in %s", near, text)
+				}
 				return
 			}
 			mustContain(t, text, "Nothing was created", first+" [backlog, medium, feature] "+existing, "anyway true")
@@ -290,9 +293,12 @@ func TestMCPUpdateOneTask(t *testing.T) {
 			"add_criteria": []string{"One", "Four"}, "add_labels": []string{"a", "b"}},
 		"links": map[string]any{"blocked_by": []string{blocker}, "duplicates": []string{twin}, "supersedes": []string{wide}, "related": []string{wide}},
 	}))
-	if text != id+" [in_progress] After; labels a, b; added ac-4" {
+	if want := fmt.Sprintf("%s [in_progress] After; labels a, b; added ac-4\nSet: priority low; spec %s; blocked by %s; duplicates %s; supersedes %s; related to %s",
+		id, spec.DisplayID, blocker, twin, wide, wide); text != want {
 		t.Fatalf("answer %q", text)
 	}
+	mustContain(t, c.call(t, "hadron_read", map[string]any{"ref": id}), "\nlinks: ", "duplicates "+twin, "supersedes "+wide)
+	mustContain(t, c.call(t, "hadron_read", map[string]any{"ref": twin}), "has the duplicate "+id)
 	got := f.task(t, id)
 	if got.Title != "After" || got.Description != "New" || got.Type != "bug" || got.Priority != "low" || got.SpecID != spec.ID ||
 		fmt.Sprint(got.AC) != "[{ac-1 One} {ac-2 Two} {ac-3 Three} {ac-4 Four}]" || len(got.CriteriaResults) != 1 || got.CriteriaResults[0].CriterionID != "ac-2" {
@@ -306,16 +312,16 @@ func TestMCPUpdateOneTask(t *testing.T) {
 	// the call has been written.
 	set := map[string]any{"title": "Never", "add_labels": []string{"never"}, "add_criteria": []string{"Never"}}
 	for want, more := range map[string]map[string]any{
-		"blocked_by[1]: no ticket NOPE-1":                    {"links": map[string]any{"blocked_by": []string{twin, "NOPE-1"}}},
-		"unblock[0]: no ticket NOPE-1":                       {"links": map[string]any{"unblock": []string{"NOPE-1"}}},
-		"cannot depend on itself":                            {"links": map[string]any{"blocked_by": []string{id}}},
-		"cannot be linked to itself":                         {"links": map[string]any{"related": []string{id}}},
-		"from in_progress a ticket can move to":              {"status": "ready"},
-		"reason is required to cancel":                       {"status": "cancelled"},
-		"commit and pr_url required":                         {"status": "done", "summary": "x"},
-		"pr_url must be the URL":                             {"status": "done", "summary": "x", "commit": "abc", "pr_url": "7"},
-		"evidence[0]: is empty":                              {"status": "done", "summary": "x", "commit": "abc", "pr_url": "https://example.com/7", "evidence": []string{" "}},
-		"from in_progress a ticket can move to in_review, b": {"status": "done"},
+		"blocked_by[1]: no task NOPE-1":                    {"links": map[string]any{"blocked_by": []string{twin, "NOPE-1"}}},
+		"unblock[0]: no task NOPE-1":                       {"links": map[string]any{"unblock": []string{"NOPE-1"}}},
+		"cannot depend on itself":                          {"links": map[string]any{"blocked_by": []string{id}}},
+		"cannot be linked to itself":                       {"links": map[string]any{"related": []string{id}}},
+		"from in_progress a task can move to":              {"status": "ready"},
+		"reason is required to cancel":                     {"status": "cancelled"},
+		"commit and pr_url required":                       {"status": "done", "summary": "x"},
+		"pr_url must be the URL":                           {"status": "done", "summary": "x", "commit": "abc", "pr_url": "7"},
+		"evidence[0]: is empty":                            {"status": "done", "summary": "x", "commit": "abc", "pr_url": "https://example.com/7", "evidence": []string{" "}},
+		"from in_progress a task can move to in_review, b": {"status": "done"},
 	} {
 		more["set"] = set
 		mustNotContain(t, c.refuse(t, "hadron_update", update(more), want), "0 of 1", "POST ")
@@ -357,7 +363,7 @@ func TestMCPUpdateSeveralTasks(t *testing.T) {
 	text := c.call(t, "hadron_update", map[string]any{"tasks": []string{a, closed, "NOPE-1", deleted, strings.ToLower(a), b}, "status": "ready",
 		"set": map[string]any{"priority": "high", "add_labels": []string{"next"}}})
 	mustContain(t, text, "2 of 5 changed.\n", closed+" not changed: invalid transition from done to ready", "only the owner opens it again",
-		"NOPE-1 not changed: no such task", deleted+" not changed: ticket "+deleted+" was deleted", a+" [ready] Aa; labels next", b+" [ready] Bb")
+		"NOPE-1 not changed: no such task", deleted+" not changed: task "+deleted+" was deleted", a+" [ready] Aa; labels next", b+" [ready] Bb")
 	if got := f.task(t, a); got.Priority != "high" || got.Status != "ready" {
 		t.Errorf("%+v", got)
 	}
@@ -388,7 +394,7 @@ func TestMCPUpdateSeveralTasks(t *testing.T) {
 		"add_labels[0]: expected a label":           {"set": map[string]any{"add_labels": []string{""}}},
 		"remove_labels[0]: expected a label":        {"set": map[string]any{"remove_labels": []string{""}}},
 		`add_labels[0]: "x" is also in remove_la`:   {"set": map[string]any{"add_labels": []string{"x"}, "remove_labels": []string{"x"}}},
-		"related[0]: no ticket NOPE-1":              {"links": map[string]any{"related": []string{"NOPE-1"}}},
+		"related[0]: no task NOPE-1":                {"links": map[string]any{"related": []string{"NOPE-1"}}},
 		"with status done":                          {"commit": "abc"},
 		"reason: goes with the status":              {"reason": "x", "set": map[string]any{"priority": "low"}},
 		"spec: no record":                           {"set": map[string]any{"spec": "Nowhere"}},

@@ -36,6 +36,11 @@ func NewPlannerWorkService(tx *repository.Transactor, tickets *TicketService, sp
 // duplicate that is missed costs the work twice.
 const closeTitle = 0.55
 
+// nearTitle is the similarity from which a ticket is mentioned beside the one
+// just filed. Between the two are duplicates in other words and tickets that
+// only share a subject, which a title alone does not tell apart.
+const nearTitle = 0.35
+
 // maxTitleMatches is how many close matches are returned.
 const maxTitleMatches = 5
 
@@ -46,7 +51,8 @@ type Filed struct {
 	Ticket *models.Ticket
 	// Again is true when an earlier filing, the same as this one, made it.
 	Again bool
-	// Matches are the tickets with a closely matching title.
+	// Matches are the tickets with a closely matching title. Beside a Ticket
+	// they are those with a title less like it, for the caller to look at.
 	Matches []models.Ticket
 }
 
@@ -81,8 +87,11 @@ func (s *PlannerWorkService) File(ctx context.Context, projectID uuid.UUID, req 
 			return err
 		}
 		if !anyway {
-			out.Matches, err = s.tickets.repo.TitleMatches(ctx, projectID, req.Title, closeTitle, maxTitleMatches)
-			if err != nil || len(out.Matches) > 0 {
+			near := s.tickets.repo.TitleMatches
+			if out.Matches, err = near(ctx, projectID, req.Title, closeTitle, maxTitleMatches); err != nil || len(out.Matches) > 0 {
+				return err
+			}
+			if out.Matches, err = near(ctx, projectID, req.Title, nearTitle, maxTitleMatches); err != nil {
 				return err
 			}
 		}

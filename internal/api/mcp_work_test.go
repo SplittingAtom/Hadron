@@ -128,7 +128,7 @@ func TestMCPTake(t *testing.T) {
 	})
 	t.Run("nothing left", func(t *testing.T) {
 		c.call(t, "hadron_take", nil) // the gate ticket
-		c.refuse(t, "hadron_take", nil, "nothing is ready to take: 1 ready ticket waits")
+		c.refuse(t, "hadron_take", nil, "nothing is ready to take: 1 ready task waits")
 	})
 }
 

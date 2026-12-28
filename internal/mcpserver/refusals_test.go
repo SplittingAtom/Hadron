@@ -29,9 +29,10 @@ func TestToolWords(t *testing.T) {
 		`POST /specs/HDN-S3/transition {"status":"review"}`:                                                      "hadron_spec, status review",
 		"GET /specs/{id}":                                                                                        "GET /specs/{id}",
 		"DELETE /specs/{id}":                                                                                     "DELETE /specs/{id}",
-		"links[1].ticket_id: no ticket HDN-9":                                                                    "related[1]: no ticket HDN-9",
+		"links[1].ticket_id: no ticket HDN-9":                                                                    "related[1]: no task HDN-9",
 		"GET /elsewhere/{id}":                                                                                    "GET /elsewhere/{id}",
-		"closed; only POST /tickets/{id}/reopen with an owner key opens it again":                                "closed; only the owner opens it again",
+		"closed; only POST /tickets/{id}/reopen with an owner key opens it again":                                "closed; only the owner opens it again; ask with hadron_decision",
+		`no ticket HDN-9; the ticket "Ticket page" is another; ticket_id`:                                        `no task HDN-9; the task "Ticket page" is another; ticket_id`,
 		"deploy " + id + " of wave HDN-L1-W1 is running":                                                         "deploy of wave HDN-L1-W1 is running",
 		`1. "Look at it" (check, id ` + id + `)`:                                                                 `1. "Look at it" (check)`,
 	} {

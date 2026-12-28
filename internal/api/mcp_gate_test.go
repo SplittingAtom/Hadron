@@ -68,7 +68,7 @@ func TestMCPGate(t *testing.T) {
 		{map[string]any{"lane": lane, "waive": []map[string]any{{"item": 4}}}, "a waived item needs a note"},
 		{map[string]any{"lane": lane, "add": []map[string]any{{"text": " "}}}, "an item needs a text"},
 		{map[string]any{"lane": lane, "add": []map[string]any{{"text": "x", "kind": "wish"}}}, "check, decision, deploy_step"},
-		{map[string]any{"lane": lane, "add": []map[string]any{{"text": "x", "task": "NOPE-1"}}}, "no ticket NOPE-1"},
+		{map[string]any{"lane": lane, "add": []map[string]any{{"text": "x", "task": "NOPE-1"}}}, "no task NOPE-1"},
 	} {
 		c.refuse(t, "hadron_gate", tc.args, tc.want)
 	}

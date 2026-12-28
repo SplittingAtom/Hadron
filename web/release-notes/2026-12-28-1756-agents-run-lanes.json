@@ -1,0 +1,5 @@
+{
+  "title": "Agents can plan work and run a whole lane over MCP",
+  "summary": "An agent connected over MCP can now file and update tickets, write specs, and plan and run a lane up to your gate. Which of these it may do follows the tool set of its key in Project Settings. Gates and reopening stay yours.",
+  "area": "Hadron"
+}
