@@ -444,4 +444,25 @@ refuses sync-http 'apiUrl' $DIGEST $BASE $SYNC --set githubSync.apiUrl=http://gi
 refuses sync-token-value 'token' $DIGEST $BASE $SYNC --set githubSync.token.value=abc
 refuses sync-bad-schedule 'schedule' $DIGEST $BASE $SYNC --set githubSync.schedule=hourly
 
+# --- Sign-in --------------------------------------------------------------------------------
+SIGNIN="--set signIn.mode=optional --set signIn.catalystUrl=https://catalyst-api.example.com --set signIn.clientId=client-1 \
+	--set signIn.adminGroupId=11111111-1111-4111-8111-111111111111 --set signIn.userGroupId=22222222-2222-4222-8222-222222222222 \
+	--set signIn.sessionKey.existingSecret=hadron-sign-in"
+# Off by default, and then nothing but the mode is set.
+grep -A1 'name: HADRON_AUTH_MODE' "$OUT/defaults.yaml" | grep -q 'value: "off"' || fail "sign-in is not off by default"
+lacks defaults 'HADRON_CATALYST_URL'
+lacks defaults 'HADRON_SESSION_KEY'
+render signin $DIGEST $BASE $SIGNIN
+grep -A1 'name: HADRON_AUTH_MODE' "$OUT/signin.yaml" | grep -q 'value: "optional"' || fail "signin: the mode is not optional"
+grep -A1 'name: HADRON_PUBLIC_URL' "$OUT/signin.yaml" | grep -q 'value: "https://' || fail "signin: the public address is not the ingress host over https"
+grep -A4 'name: HADRON_SESSION_KEY' "$OUT/signin.yaml" | grep -q 'name: hadron-sign-in$' || fail "signin: the session key is not read from the Secret"
+if grep -A1 'name: HADRON_SESSION_KEY' "$OUT/signin.yaml" | grep -q 'value:'; then fail "signin: the session key is a literal value"; fi
+refuses signin-no-secret 'signIn.sessionKey.existingSecret is required' $DIGEST $BASE $SIGNIN --set signIn.sessionKey.existingSecret=
+refuses signin-no-url 'signIn.catalystUrl is required' $DIGEST $BASE $SIGNIN --set signIn.catalystUrl=
+refuses signin-no-group 'signIn.userGroupId is required' $DIGEST $BASE $SIGNIN --set signIn.userGroupId=
+refuses signin-group-name 'adminGroupId' $DIGEST $BASE $SIGNIN --set signIn.adminGroupId=admins
+refuses signin-http 'catalystUrl' $DIGEST $BASE $SIGNIN --set signIn.catalystUrl=http://catalyst.example.com
+refuses signin-key-value 'sessionKey' $DIGEST $BASE $SIGNIN --set signIn.sessionKey.value=abc
+refuses signin-required 'mode' $DIGEST $BASE $SIGNIN --set signIn.mode=required
+
 echo "chart: lint and render checks passed"

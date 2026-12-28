@@ -15,6 +15,7 @@ import (
 	"github.com/splittingatom/hadron/internal/githubsync"
 	"github.com/splittingatom/hadron/internal/keys"
 	"github.com/splittingatom/hadron/internal/server"
+	"github.com/splittingatom/hadron/internal/signin"
 	"github.com/splittingatom/hadron/internal/transfer"
 	"github.com/splittingatom/hadron/internal/version"
 	"github.com/splittingatom/hadron/web"
@@ -73,6 +74,14 @@ func runServer() {
 		logLevel = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel})))
+
+	// A sign-in setting that cannot be used stops the server; it never falls back to open access.
+	signIn, err := signin.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		slog.Error("invalid sign-in configuration", "error", err)
+		os.Exit(1)
+	}
+	slog.Info("sign-in", "mode", signIn.Mode)
 
 	// Connect to database
 	pool, err := database.Connect(ctx)

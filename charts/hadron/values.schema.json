@@ -112,6 +112,58 @@
         }
       }
     },
+    "signIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "optional"
+          ]
+        },
+        "catalystUrl": {
+          "type": "string",
+          "pattern": "^(https://[^/]+/?)?$"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "adminGroupId": {
+          "type": "string",
+          "pattern": "^([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})?$"
+        },
+        "userGroupId": {
+          "type": "string",
+          "pattern": "^([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})?$"
+        },
+        "sessionKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "sessionIdle": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s))+$"
+        },
+        "sessionMax": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s))+$"
+        },
+        "catalystGrace": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s))+$"
+        }
+      }
+    },
     "service": {
       "type": "object",
       "additionalProperties": false,
@@ -173,7 +225,10 @@
             "labels": {
               "type": "object",
               "additionalProperties": {
-                "type": ["string", "null"]
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "annotations": {

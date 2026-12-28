@@ -93,6 +93,7 @@ spec:
                   key: {{ .key }}
             {{- end }}
             {{- end }}
+            {{- include "hadron.signInEnv" . | nindent 12 }}
             {{- include "hadron.databaseEnv" . | nindent 12 }}
           # Liveness never touches the database: an outage there should take the pod out of
           # rotation (readiness), not restart it.

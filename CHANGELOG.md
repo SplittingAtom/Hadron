@@ -5,6 +5,12 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
+### Added
+
+- **Settings for signing in to the web UI** (HDN-136): `HADRON_AUTH_MODE` and, when it is not
+  `off`, the settings listed under "Sign-in" in the README; `signIn` in the chart. `off` is the
+  default and changes nothing. Sign-in itself follows; until it does, leave the mode off.
+
 ## v0.3.0 (2026-12-28)
 
 The MCP server: 15 tools at `/mcp` for working, planning and coordinating, in place of the
