@@ -23,6 +23,14 @@ func backfillClosedAt(doc *Document) error {
 			}
 		}
 	}
+	// An export from before the migration has no closed_at column at all.
+	// Every row gets one, null where the ticket is not closed: rows that
+	// carried different columns would be refused by the import as damaged.
+	for _, row := range tickets.Rows {
+		if _, has := row["closed_at"]; !has {
+			row["closed_at"] = json.RawMessage("null")
+		}
+	}
 	return nil
 }
 

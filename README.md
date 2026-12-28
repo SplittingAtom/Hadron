@@ -402,6 +402,12 @@ Binaries built without `-tags embedspa` serve no web UI; everything else
 image builds with the tag and carries the UI. `make release` cross-compiles
 linux/darwin × amd64/arm64 into `bin/release/` with checksums.
 
+**Releases.** A release is a tag `vX.Y.Z` on a commit of `main`. CI runs its checks on the tagged
+commit, publishes the image as `ghcr.io/splittingatom/hadron:vX.Y.Z` with that version built in
+(`hadron version` and `GET /api/v1/version` report it instead of `dev`), and attaches the CLI
+binaries and the release's section of `CHANGELOG.md` to a GitHub release. A tag on a commit
+that is not on `main` fails.
+
 ### REST API
 
 ```bash
