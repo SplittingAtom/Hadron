@@ -153,8 +153,10 @@ const doneSince = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().
 
 describe("what each page asks the server for", () => {
   const pages: Array<[name: string, path: string, pattern: string, page: ReactElement, asks: string[]]> = [
-    ["project list", "/projects", "/projects", <ProjectListPage />, [`GET /projects?${everyPage}`]],
+    ["project list", "/projects", "/projects", <ProjectListPage />, ["GET /me", `GET /projects?${everyPage}`]],
     ["project layout", "/projects/p", "/projects/:slug", <ProjectLayout />, [
+      // Who is signed in, for the header.
+      "GET /me",
       "GET /projects/p",
       // The count of open questions on the Decisions tab.
       `GET /projects/p/decisions?status=open&${everyPage}`,
@@ -259,7 +261,7 @@ describe("what each page asks the server for", () => {
       "/activity",
       "/activity",
       <AgentActivityPage />,
-      ["GET /activity?limit=50", `GET /projects?${everyPage}`],
+      ["GET /activity?limit=50", "GET /me", `GET /projects?${everyPage}`],
     ],
     ["suggestions", "/suggestions", "/suggestions", <SuggestionsPage />, ["GET /suggestions?status=open"]],
     ["onboarding", "/onboarding", "/onboarding", <OnboardingPage />, ["GET /onboarding?format=json"]],

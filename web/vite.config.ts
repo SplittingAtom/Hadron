@@ -18,6 +18,10 @@ export default defineConfig({
         target: "http://api:18881",
         changeOrigin: true,
       },
+      "/auth": {
+        target: "http://api:18881",
+        changeOrigin: true,
+      },
       "/health": {
         target: "http://api:18881",
         changeOrigin: true,

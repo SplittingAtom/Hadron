@@ -46,6 +46,8 @@ export const routes = serverRoutes as unknown as Record<string, RouteSpec>;
 // (internal/spa). The update notice asks for it. An answer under this key
 // replaces the default.
 export const BUILD_FILE_REQUEST = "GET /build.json";
+// And signing out, which is outside the API too. A test answers it as it does a route.
+export const SIGN_OUT_REQUEST = "POST /auth/sign-out";
 
 // One request the page made.
 export interface Call {
@@ -195,7 +197,7 @@ export function strictServer(answers: Record<string, Answer> = {}) {
     const method = init?.method ?? "GET";
     if (!url.pathname.startsWith("/api/v1/")) {
       const request = `${method} ${url.pathname}${url.search}`;
-      if (request !== BUILD_FILE_REQUEST) {
+      if (request !== BUILD_FILE_REQUEST && request !== SIGN_OUT_REQUEST) {
         refusals.push(`${request}: no such route`);
         return respond(404, { error: { code: "NOT_FOUND", message: "not found" } });
       }
@@ -207,7 +209,12 @@ export function strictServer(answers: Record<string, Answer> = {}) {
         query: url.searchParams,
         headers: headersOf(init),
       });
-      return respond(200, answers[request] ?? { id: "build-under-test" });
+      const answer = answers[request];
+      const data = typeof answer === "function" ? answer(calls[calls.length - 1]) : answer;
+      if (data instanceof Refusal) {
+        return respond(data.status, { error: { code: data.code, message: data.message } });
+      }
+      return respond(200, data ?? { id: "build-under-test" });
     }
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const request = `${method} ${path}${url.search}`;
@@ -241,7 +248,11 @@ export function strictServer(answers: Record<string, Answer> = {}) {
     };
     calls.push(call);
 
-    const answer = answers[`${method} ${path}`] ?? answers[matched.route];
+    // Unless a test says otherwise nobody signs in, as on a server with sign-in off.
+    const answer =
+      answers[`${method} ${path}`] ??
+      answers[matched.route] ??
+      (matched.route === "GET /me" ? { sign_in: "off" } : undefined);
     const data =
       typeof answer === "function"
         ? answer(call)

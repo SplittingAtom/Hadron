@@ -17,6 +17,9 @@ changes in a release is its merged pull requests.
 - **Hadron Admin and Hadron User** (HDN-139), from the two groups named in the settings, and
   `hadron admin recover <email>`, which makes one person an Admin for an hour. Migration 023 is
   additive.
+- **Sign-in in the web UI** (HDN-140), with the mode on: a sign-in page, which also says why a
+  person was refused and who to ask, the person's name and role in the header with a way to sign
+  out, and signing in again in a new tab when a session ends, without losing an open form.
 
 ## v0.3.0 (2026-12-28)
 

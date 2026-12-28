@@ -52,6 +52,7 @@ import type {
   Gate,
   GateDecideRequest,
   LaneCapRequest,
+  Me,
   TicketReopenRequest,
 } from "./types";
 import {
@@ -63,6 +64,8 @@ import {
   withoutSecret,
   type HeldOwnerKey,
 } from "./owner-key";
+
+import { SESSION_HEADERS, SessionEndedError, session } from "./session";
 
 const BASE_URL = "/api/v1";
 
@@ -93,8 +96,14 @@ class ApiError extends Error {
 }
 
 async function rawRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const isRead = (options.method ?? "GET") === "GET";
+  if (session.hasEnded()) {
+    if (!isRead) throw new SessionEndedError();
+    await session.restored();
+  }
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    ...SESSION_HEADERS,
     ...(options.headers as Record<string, string>),
   };
 
@@ -113,6 +122,11 @@ async function rawRequest<T>(path: string, options: RequestInit = {}): Promise<T
     } catch {
       // use raw body
     }
+    if (code === "SESSION_ENDED") {
+      session.markEnded();
+      if (!isRead) throw new SessionEndedError();
+      return rawRequest<T>(path, options);
+    }
     throw new ApiError(res.status, code, message);
   }
 
@@ -125,6 +139,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const resp = await rawRequest<ApiResponse<T>>(path, options);
   return resp.data;
 }
+
+// Who is signed in to the web UI. These two go past rawRequest, which waits
+// for the very thing they find out.
+export const account = {
+  me: async (): Promise<Me> => {
+    const res = await fetch(`${BASE_URL}/me`, { headers: SESSION_HEADERS });
+    if (!res.ok) throw new ApiError(res.status, "UNKNOWN", "The server did not say who is signed in.");
+    return session.learn(((await res.json()) as ApiResponse<Me>).data);
+  },
+  signOut: async (): Promise<void> => {
+    const res = await fetch("/auth/sign-out", { method: "POST", headers: SESSION_HEADERS });
+    if (!res.ok) throw new ApiError(res.status, "UNKNOWN", "Signing out failed.");
+  },
+};
 
 // The owner's actions.
 //
