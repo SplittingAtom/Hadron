@@ -40,6 +40,11 @@ var partialMarker = regexp.MustCompile(`(?i)(?:\b(?:part\s+of|refs?|references|r
 // resolve, resolves, resolved.
 var closingMarker = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*#?$`)
 
+// codeSpan matches a fenced code block or an inline code span of a Markdown
+// description. A key inside one is an example ("`hadron close HDN-1`"), not
+// a ticket the pull request is about, and is not read.
+var codeSpan = regexp.MustCompile("(?s)```.*?```|`[^`\n]*`")
+
 // Mentions finds the tickets of the project with the given code that a pull
 // request names, in the order they first appear in its title, its branch and
 // its body. This is the whole rule:
@@ -64,6 +69,7 @@ var closingMarker = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolv
 //     to be their work: a key the body only mentions is partial, unless the
 //     title or the branch names the ticket in full, when the mention says
 //     nothing more.
+//   - Code in the body, fenced or in backticks, is not read at all.
 //   - A ticket named as partial by a partial word anywhere in the title or
 //     body is partial for the pull request, whatever the branch is called and
 //     however else it is named: the author said the work is not all of the
@@ -127,7 +133,7 @@ func Mentions(code, title, body, branch string) []Mention {
 	}
 	scan(title, inTitle)
 	scan(branch, inBranch)
-	scan(body, inBody)
+	scan(codeSpan.ReplaceAllString(body, " "), inBody)
 	for _, name := range order {
 		if !whole[name] {
 			partial[name] = true

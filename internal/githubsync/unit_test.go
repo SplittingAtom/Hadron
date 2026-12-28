@@ -46,6 +46,7 @@ func TestMentions(t *testing.T) {
 		{"only the body, no closing word", "Fix", "This is HDN-12.", "patch-1", part("HDN-12")},
 		{"closing words", "x", "close HDN-1, closed HDN-2\nfix: HDN-3\nFixed HDN-4. Resolves #HDN-5, resolved HDN-6; resolve HDN-7", "", full("HDN-1", "HDN-2", "HDN-3", "HDN-4", "HDN-5", "HDN-6", "HDN-7")},
 		{"a closing word covers a list", "x", "Closes HDN-1, HDN-2 and HDN-3; mentions HDN-4", "", mentions{{Key: "HDN-1"}, {Key: "HDN-2"}, {Key: "HDN-3"}, {Key: "HDN-4", Partial: true}}},
+		{"code in the body is not read", "HDN-12: bulk close", "- `hadron close HDN-1 HDN-2 --pr 12` closes several.\n```\nfixes HDN-3\n```\nCloses HDN-4.", "", full("HDN-12", "HDN-4")},
 		{"a word that ends like a closing word", "x", "prefix HDN-1, enclosed HDN-2", "", part("HDN-1", "HDN-2")},
 		{"no key", "Fix the login", "nothing here", "main", nil},
 		{"another project's key", "CAT-12: fix", "KOBE-7", "ws-3", nil},
