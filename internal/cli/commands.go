@@ -102,7 +102,7 @@ Usage: hadron <command> [args]
 Server commands:
   serve                     Start the API server
   migrate <up|down|status>  Run database migrations; down reverses one (see: hadron migrate)
-  mcp-server                Start the MCP server
+  mcp-server                Start the old MCP server (deprecated)
   keys create               Create an API key on the server, such as a project's first owner key
   github-sync               One pass of the GitHub sync: record pull requests as events (see: hadron github-sync --help)
   project export|import     Move a project between instances, on the database (see: hadron project)

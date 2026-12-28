@@ -643,11 +643,16 @@ lists the types and their fields. Starting a run in a lane that is at its agent 
 starts it, and prints the server's warning at the end of the line
 (`; warning: over agent cap 3/2 in lane HDN-L3`).
 
-### MCP Server (for Claude Code)
+### MCP Server (for Claude Code; deprecated)
 
 ```bash
 hadron mcp-server
 ```
+
+> **Deprecated.** `hadron mcp-server` is replaced by an MCP server inside `hadron serve`, reached
+> over HTTP at `/mcp` with a project API key and no local binary
+> ([Specs/Hadron-MCP-server.md](Specs/Hadron-MCP-server.md)). The command is removed in the release
+> that ships it. Until then, new agents are better served by the REST API or the CLI.
 
 Exposes 16 tools over JSON-RPC stdio: `hadron_ignite`, `hadron_create_ticket`, `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_link_tickets`, `hadron_remember`, `hadron_log`.
 

@@ -18,8 +18,10 @@ func NewAgentAPIHandler() *AgentAPIHandler {
 
 const agentAPIMarkdown = `# Hadron Agent REST API — Compact Reference
 
-Work Hadron tickets with plain HTTP. Same capabilities as the MCP server,
-zero tool-schema overhead: fetch this document only when you need it.
+Work Hadron tickets with plain HTTP and no tool-schema overhead: fetch this
+document only when you need it. The old MCP server (` + "`" + `hadron mcp-server` + "`" + `) is
+deprecated: an MCP server at ` + "`" + `/mcp` + "`" + ` on this address replaces it, and the command
+is removed in the release that ships it.
 
 ## Contents
 

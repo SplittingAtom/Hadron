@@ -44,7 +44,8 @@ export HADRON_PROJECT=${project.slug}
 export HADRON_API_KEY=${key}
 \`\`\`
 
-Register the MCP server with Claude Code (16 tools; set
+Register the MCP server with Claude Code (deprecated: an MCP server at
+${url}/mcp replaces this command in a coming release; 16 tools; set
 HADRON_MCP_TOOLSET=worker for implementation agents or planner for
 triage agents):
 

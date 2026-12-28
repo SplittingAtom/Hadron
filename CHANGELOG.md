@@ -3,6 +3,15 @@
 API changes and other things an operator or a client author has to act on. The full list of
 changes in a release is its merged pull requests.
 
+## Unreleased
+
+### Deprecated
+
+- **`hadron mcp-server`** (HDN-111), the stdio MCP server with 16 tools. An MCP server inside
+  `hadron serve`, reached over HTTP at `/mcp` with a project API key and no local binary, replaces
+  it (`Specs/Hadron-MCP-server.md`). The command and its `HADRON_MCP_TOOLSET` variable are removed
+  in the release that ships it.
+
 ## v0.2.0 (2026-12-28)
 
 v0.2 moves Hadron to Kubernetes, makes the API stricter and more complete for agents, and adds

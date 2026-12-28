@@ -1,7 +1,8 @@
 # Hadron
 
 Ticketing for human and AI coding agents: one Go binary (`hadron`) with an embedded React UI,
-and PostgreSQL. The requirement for the current release is `Specs/Hadron-v0.2.md`.
+and PostgreSQL. The requirements are `Specs/Hadron-v0.2.md` and, for the MCP server,
+`Specs/Hadron-MCP-server.md`.
 
 **This repository is public.** Never put API keys, tokens, passwords, private IP addresses,
 internal hostnames or cluster details in a tracked file, a commit message, a pull request or
@@ -68,8 +69,10 @@ git-ignored.
   fix the document, not the test.
 - **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
   stale and overdue states are computed when read.
-- **No new MCP tools.** Existing endpoints, statuses and tickets keep working for projects
-  that do not use lanes.
+- **The MCP server follows `Specs/Hadron-MCP-server.md`**: its 15 tools, its token targets and its
+  decisions. The handlers call the service layer and hold no rule of their own and no state
+  between requests. A new tool, or an owner-only action in one, needs the spec changed first.
+- Existing endpoints, statuses and tickets keep working for projects that do not use lanes.
 - **Style.** Thin handlers, a service layer, repositories with plain SQL, and the
   `{data, meta}` response envelope. Run `gofmt`.
 - **Docker Compose is for local development and the tests only.**
