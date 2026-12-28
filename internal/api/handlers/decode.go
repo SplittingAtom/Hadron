@@ -66,6 +66,11 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 func decodeBodyFields(w http.ResponseWriter, r *http.Request, dst any, refused map[string]string) (map[string]json.RawMessage, bool) {
 	sent, err := parseBody(r, dst, refused)
 	if err != nil {
+		var refusal *fieldError
+		if !errors.As(err, &refusal) {
+			writeInternal(w, r, err, "failed to read the request")
+			return nil, false
+		}
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return nil, false
 	}
@@ -80,6 +85,9 @@ func parseBody(r *http.Request, dst any, refused map[string]string) (map[string]
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, &fieldError{EmptyBody: true, Message: "the request body is empty: expected a JSON object " + describeType(reflect.TypeOf(dst).Elem())}
+	}
+	if data, err = expandShortRefs(r, data, reflect.TypeOf(dst).Elem()); err != nil {
+		return nil, err
 	}
 	return decodeObject(data, dst, refused)
 }

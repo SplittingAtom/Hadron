@@ -19,6 +19,8 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+
+	"github.com/splittingatom/hadron/internal/models"
 )
 
 // Schema is the subset of the OpenAPI 3.0 schema object the document uses.
@@ -71,7 +73,9 @@ var (
 //
 // On an embedded struct, `openapi:"optional"` says that none of the fields it
 // brings is required here, whatever their own tags say. A `doc` tag becomes
-// the field's description.
+// the field's description. A UUID field tagged `ref:"spec"` or `ref:"run"`
+// also takes the record's short reference in a request, so there it is a
+// string.
 type Reflector struct {
 	schemas map[string]*Schema
 	owners  map[string]reflect.Type
@@ -276,7 +280,12 @@ func (r *Reflector) collect(properties map[string]*Schema, required map[string]b
 				isRequired = isRequired || !omitEmpty
 				nullable = nullable || (!omitEmpty && writesNull(field.Type))
 			}
-			properties[name] = decorate(schema, nullable, field.Tag.Get("doc"))
+			doc := field.Tag.Get("doc")
+			if kind := field.Tag.Get("ref"); kind != "" && input {
+				schema = &Schema{Type: "string"}
+				doc = strings.TrimSpace(doc + " Its display id (" + models.ShortRefKind(kind).Example() + ") or its UUID.")
+			}
+			properties[name] = decorate(schema, nullable, doc)
 			delete(required, name)
 			if isRequired && !optional {
 				required[name] = true

@@ -12,6 +12,11 @@ changes in a release is its merged pull requests.
   project API key, as `Authorization: Bearer <key>` or `X-API-Key`; REST goes on refusing the
   `Authorization` header. A reverse proxy that routes only `/api` to Hadron must route `/mcp` too.
   Its tools arrive over the following entries.
+- **Specs and agent runs have short references** (HDN-114): `HDN-S3` and `HDN-R12`, in
+  `display_id` on both and `spec_display_id` on a decision. REST takes them wherever it takes the
+  UUID: in `/specs/{id}` and `/runs/{id}`, in `spec_id`, `resumed_from` and `parent_run_id`, and in
+  the `spec_id` filters. Existing specs and runs are numbered in the order they were created
+  (migration 018); export and import carry the numbers, and an older export is numbered on import.
 
 ### Deprecated
 

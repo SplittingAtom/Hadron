@@ -4,8 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
@@ -74,9 +72,8 @@ func (h *SpecHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	specID, err := uuid.Parse(chi.URLParam(r, "specID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid spec ID")
+	specID, ok := pathShortRef(w, r, "specID", models.ShortRefSpec, http.StatusBadRequest)
+	if !ok {
 		return
 	}
 
@@ -99,9 +96,8 @@ func (h *SpecHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	specID, err := uuid.Parse(chi.URLParam(r, "specID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid spec ID")
+	specID, ok := pathShortRef(w, r, "specID", models.ShortRefSpec, http.StatusBadRequest)
+	if !ok {
 		return
 	}
 
@@ -132,9 +128,8 @@ func (h *SpecHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	specID, err := uuid.Parse(chi.URLParam(r, "specID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid spec ID")
+	specID, ok := pathShortRef(w, r, "specID", models.ShortRefSpec, http.StatusBadRequest)
+	if !ok {
 		return
 	}
 
@@ -162,9 +157,8 @@ func (h *SpecHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	specID, err := uuid.Parse(chi.URLParam(r, "specID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid spec ID")
+	specID, ok := pathShortRef(w, r, "specID", models.ShortRefSpec, http.StatusBadRequest)
+	if !ok {
 		return
 	}
 
@@ -186,9 +180,8 @@ func (h *SpecHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	specID, err := uuid.Parse(chi.URLParam(r, "specID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid spec ID")
+	specID, ok := pathShortRef(w, r, "specID", models.ShortRefSpec, http.StatusBadRequest)
+	if !ok {
 		return
 	}
 

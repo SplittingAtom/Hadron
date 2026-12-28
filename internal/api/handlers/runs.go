@@ -4,8 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/splittingatom/hadron/internal/api/middleware"
@@ -84,9 +82,8 @@ func (h *RunHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	id, err := uuid.Parse(chi.URLParam(r, "runID"))
-	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "run not found: a run is named by its UUID")
+	id, ok := pathShortRef(w, r, "runID", models.ShortRefRun, http.StatusNotFound)
+	if !ok {
 		return
 	}
 	run, err := h.svc.Update(r.Context(), project.ID, id, req)
@@ -108,9 +105,8 @@ func (h *RunHandler) End(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	id, err := uuid.Parse(chi.URLParam(r, "runID"))
-	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "run not found: a run is named by its UUID")
+	id, ok := pathShortRef(w, r, "runID", models.ShortRefRun, http.StatusNotFound)
+	if !ok {
 		return
 	}
 	run, err := h.svc.End(r.Context(), project.ID, id, req)

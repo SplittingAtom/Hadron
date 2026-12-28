@@ -1,0 +1,6 @@
+{
+  "title": "Specs have short references",
+  "summary": "Each spec now shows a reference such as HDN-S3 in the list and on its page, so you and your agents can name a spec in a sentence, the way you name a ticket.",
+  "area": "Specs",
+  "link": "/docs/specs-and-tickets"
+}

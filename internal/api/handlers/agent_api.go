@@ -48,10 +48,10 @@ Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` +
 
 ## Conventions
 
-- Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `. Two do not: ` + "`" + `GET /tickets/search` + "`" + ` answers ` + "`" + `{"data": {"query": "...", "results": [...]}}` + "`" + `, and ` + "`" + `GET /specs/{uuid}/tickets` + "`" + ` a plain array in ` + "`" + `data` + "`" + `.
+- Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `. Two do not: ` + "`" + `GET /tickets/search` + "`" + ` answers ` + "`" + `{"data": {"query": "...", "results": [...]}}` + "`" + `, and ` + "`" + `GET /specs/{id}/tickets` + "`" + ` a plain array in ` + "`" + `data` + "`" + `.
 - Errors: non-2xx with ` + "`" + `{"error": {"code": "...", "message": "..."}}` + "`" + ` — the message states what to fix (e.g. names the blockers preventing a claim).
 - Auth: send the key as ` + "`" + `X-API-Key` + "`" + ` and nothing else. Every write (POST, PATCH, PUT, DELETE) without a valid key is 401; the one writer with no key is the web UI in a browser. A credential in any other header, such as ` + "`" + `Authorization: Bearer` + "`" + `, is 401 too. Reads work without a key, unless the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + `. A key belongs to one project (403 ` + "`" + `FORBIDDEN` + "`" + ` on another's address) and is an agent key or an owner key: yours is an agent key, and "Keys and who may do what" lists what only an owner key does.
-- Ids: a ticket's display id (` + "`" + `CAT-7` + "`" + `), a lane's (` + "`" + `CAT-L1` + "`" + `) and a wave's (` + "`" + `CAT-L1-W1` + "`" + `) work wherever the UUID does, in paths and in bodies. ` + "`" + `{id}` + "`" + ` in a path below takes either (for a decision, its key or its UUID); ` + "`" + `{uuid}` + "`" + ` takes a UUID only.
+- Ids: a ticket's display id (` + "`" + `CAT-7` + "`" + `), a lane's (` + "`" + `CAT-L1` + "`" + `), a wave's (` + "`" + `CAT-L1-W1` + "`" + `), a spec's (` + "`" + `CAT-S3` + "`" + `) and an agent run's (` + "`" + `CAT-R12` + "`" + `) work wherever the UUID does, in paths and in bodies. ` + "`" + `{id}` + "`" + ` in a path below takes either (for a decision, its key or its UUID); ` + "`" + `{uuid}` + "`" + ` takes a UUID only.
 - Schemas: ` + "`" + `GET /api/v1/openapi.json` + "`" + ` is the OpenAPI 3.0 description of every endpoint, generated from the server's own router and structs: the exact request and response fields, the enum values, the status codes and who may call what. This reference is checked against it.
 - Ticket JSON is large. Trim with jq to keep your context lean:
   ` + "`" + `| jq '.data | {display_id, title, status, priority, description, acceptance_criteria, spec_id}'` + "`" + `
@@ -533,7 +533,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /tickets/count | Every filter of GET /tickets | {count} |
 | GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label, by_lane, by_wave} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | {query, results}: the tickets in data.results (not data.items), each with a score 0-1, best first. Not paginated |
-| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec UUID of this project) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
+| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec of this project, by display id or UUID) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, references (see "Ticket references" below) and decisions: every decision that bears on the ticket (see "Decisions") |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. A claim without agent_id is recorded under the key's agent label, or else its name; send agent_id when several agents share a key. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
@@ -555,7 +555,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/bulk/label | {tickets*, add, remove} | Adds and removes labels; the other labels stay |
 | POST /tickets/bulk/link | {tickets*, ticket_id*, link_type*} | Links every listed ticket to ticket_id |
 | POST /tickets/bulk/close | {tickets*, summary, branch, pr_url, commit_sha, verification, agent_id} | in_progress or in_review -> done, with evidence: every ticket needs pr_url and commit_sha, here or on its own entry, or that ticket is refused in its result |
-| GET /specs/{uuid} | — | Goals, architecture, constraints, criteria |
+| GET /specs/{id} | — | Goals, architecture, constraints, criteria |
 | GET /specs | ?status= | List specs |
 | POST /memories | {body*, author} | Max 4000 chars, one fact each |
 | GET /memories | — | List project memories |
@@ -591,9 +591,9 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /gates/{id}/submit | {evidence*, agent_id} | Ask the owner to decide. evidence is Markdown. 400 naming the open items, the waves not closed or cancelled, the runs and deploys still running and the open decisions about the lane or its tickets; the lane must be active. The gate becomes submitted and the lane at_gate |
 | POST /gates/{id}/withdraw | {reason, agent_id} | Take a submission back before the owner decides: the gate returns to open (or rejected) and the lane to active. 409 GATE_NOT_SUBMITTED otherwise |
 | POST /gates/{id}/decide | {decision*, notes} | Owner key only: you do not call this. decision: approve (closes the lane; 400 naming any wave, run, deploy or decision still open) or reject (needs notes; the lane returns to active). 403 OWNER_KEY_REQUIRED for an agent key or no key |
-| POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane, and a ticket without a wave puts it in the ticket's open wave and that wave's lane. They must agree: a wave that is not the lane's, a ticket that is not one of the wave's tickets (a closed wave may be named), or a lane that is not the lane of the ticket's open wave is 400 naming the field. resumed_from, parent_run_id: UUIDs of runs of this project. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer. 409 GATE_SUBMITTED naming the gate when the lane's gate is submitted |
-| PATCH /runs/{uuid} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
-| POST /runs/{uuid}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
+| POST /runs | {role, model, label, lane, wave, ticket, resumed_from, parent_run_id, worktree, branch, estimated} | Record the launch of a sub-agent; 201 with the run, status running. role: implementer (default), reviewer, chore, other. lane, wave, ticket: a display id (CAT-L1, CAT-L1-W1, CAT-7) or a UUID of this project; a wave without a lane puts the run in the wave's lane, and a ticket without a wave puts it in the ticket's open wave and that wave's lane. They must agree: a wave that is not the lane's, a ticket that is not one of the wave's tickets (a closed wave may be named), or a lane that is not the lane of the ticket's open wave is 400 naming the field. resumed_from, parent_run_id: runs of this project, by display id (CAT-R12) or UUID. estimated: false says the run's figures will be measured usage; left out, they count as an estimate (default true). A heartbeat of the lane. At the lane's agent cap the run still starts, with a warning in the answer. 409 GATE_SUBMITTED naming the gate when the lane's gate is submitted |
+| PATCH /runs/{id} | {model, label, worktree, branch, tokens_in, tokens_out, dollars, estimated} | Only the fields sent change. tokens_in, tokens_out, dollars: numbers, zero or more, the run's totals so far; they REPLACE what the run held. Works on an ended run too, and its ticket's cost follows |
+| POST /runs/{id}/end | {status*, outcome, model, tokens_in, tokens_out, dollars, estimated} | status: succeeded, failed or abandoned. Sets ended_at and the final figures; one left out stays as it was. Ending twice is 409 RUN_ENDED. With a ticket, the ticket's cost is recomputed: cost.runs is the sum of its ended runs (by model in cost.runs.by_model), cost.reported is what POST /tickets/{id}/cost added, and the totals and the measured/estimated split are the sum of both |
 | GET /runs | ?status= ?lane= ?wave= ?ticket= ?page= ?per_page= | Newest first. status: running, succeeded, failed, abandoned. Each run has duration_seconds: so far for a running run, start to end for an ended one. Every run answer, here and from the three calls above, also names its lane, wave and ticket by display id: lane_display_id, wave_display_id, ticket_display_id, beside the UUIDs, and carries overdue and, while it runs, overdue_after_seconds (see "Telemetry") |
 
 ## Everything else
@@ -622,10 +622,10 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | PATCH /sub-projects/{slug} | {name, description, path} | Only the fields sent change. The name cannot be emptied; the slug does not change |
 | DELETE /sub-projects/{slug} | — | Delete a sub-project |
 | POST /specs | {title*, description*, author*, sub_project_id, goals, architecture, constraints, acceptance_criteria, reviewers} | Created as draft |
-| PATCH /specs/{uuid} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change |
-| POST /specs/{uuid}/transition | {status*, approved_by} | draft -> review -> approved -> in_progress -> complete, and review may go back to draft; approved needs approved_by |
-| GET /specs/{uuid}/tickets | — | The spec's tickets, as a plain array in data |
-| DELETE /specs/{uuid} | ?agent_id= | See "Status flow" for what deleting does |
+| PATCH /specs/{id} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change |
+| POST /specs/{id}/transition | {status*, approved_by} | draft -> review -> approved -> in_progress -> complete, and review may go back to draft; approved needs approved_by |
+| GET /specs/{id}/tickets | — | The spec's tickets, as a plain array in data |
+| DELETE /specs/{id} | ?agent_id= | See "Status flow" for what deleting does |
 | DELETE /tickets/{id} | ?agent_id= | See "Status flow" for what deleting does |
 | DELETE /memories/{uuid} | — | Delete a memory |
 | GET /analytics | ?days= | Counts, velocity, cost and agent figures |
@@ -713,7 +713,8 @@ One ` + "`" + `POST /tickets` + "`" + ` creates a ticket with its labels, criter
 | priority | critical, high, medium (default), low |
 | effort | trivial, small, medium, large, epic |
 | status | backlog (default) or ready. Every later status is reached by claim and transition |
-| spec_id, sub_project_id | The UUID of a spec or sub-project of this project |
+| spec_id | A spec of this project, by display id (` + "`" + `CAT-S3` + "`" + `) or UUID |
+| sub_project_id | The UUID of a sub-project of this project |
 | parent_ticket_id, blocked_by, blocks, links[].ticket_id | Tickets of this project, each by display id (` + "`" + `CAT-7` + "`" + `) or UUID |
 | links[].link_type | duplicates, supersedes, related. The link goes from the new ticket to the one named |
 | idempotency_key | Or the ` + "`" + `Idempotency-Key` + "`" + ` header, which wins. Sending the same key again returns the ticket it created, with 200, and writes nothing |
@@ -732,7 +733,8 @@ Filters on ` + "`" + `GET /tickets` + "`" + ` combine with AND. Deleted tickets 
 | status, type, priority | Any of the comma-separated values. ` + "`" + `ticket_type` + "`" + ` is accepted as another name for ` + "`" + `type` + "`" + ` |
 | stage | Any of the comma-separated stages (see Stage below). A ticket with no stage matches none |
 | label | Tickets carrying every one of the comma-separated labels |
-| assigned_to, spec_id, sub_project_id | The exact value |
+| assigned_to, sub_project_id | The exact value |
+| spec_id | A spec of this project, by display id or UUID |
 | q | Free text, matched the way ` + "`" + `/tickets/search` + "`" + ` matches it: a similar title or description, or the start of a display id. The list is not ranked by score; use ` + "`" + `/tickets/search` + "`" + ` for that |
 | created_after, closed_after, updated_after | At or after the time (inclusive) |
 | created_before, closed_before | Before the time (exclusive) |
@@ -942,7 +944,7 @@ curl -s -H "$AUTH" "$BASE/decisions?q=export"
 curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, history: [.history[].chosen]}'
 ` + "```" + `
 
-- **Target.** Exactly one of ` + "`" + `ticket_id` + "`" + ` (display id or UUID), ` + "`" + `spec_id` + "`" + ` (UUID) and ` + "`" + `lane_id` + "`" + ` (display id or UUID). None or more than one: 400. A deleted ticket or spec: 409 ` + "`" + `DELETED` + "`" + `.
+- **Target.** Exactly one of ` + "`" + `ticket_id` + "`" + ` (display id or UUID), ` + "`" + `spec_id` + "`" + ` (display id or UUID) and ` + "`" + `lane_id` + "`" + ` (display id or UUID). None or more than one: 400. A deleted ticket or spec: 409 ` + "`" + `DELETED` + "`" + `.
 - **Key.** Letters, digits, dots, hyphens and underscores, up to 64 characters. One current decision per key in a project, whatever its case: a taken key is 409 ` + "`" + `DUPLICATE_DECISION_KEY` + "`" + `. ` + "`" + `{id}` + "`" + ` in a path is the key or the UUID; a key names the current record.
 - **Who.** Any key may ask and answer, and so may the web UI. ` + "`" + `asked_by` + "`" + ` is who created the record and ` + "`" + `recorded_by` + "`" + ` who entered the answer: ` + "`" + `agent_id` + "`" + ` when sent, otherwise the key's agent label or name, and ` + "`" + `web_ui` + "`" + ` for the web UI. ` + "`" + `decided_by` + "`" + ` is who made the decision and is always required with an answer; it is never guessed.
 - **Asking with the answer.** ` + "`" + `POST /decisions` + "`" + ` with ` + "`" + `chosen` + "`" + ` and ` + "`" + `decided_by` + "`" + ` records a decision that is already made. ` + "`" + `note` + "`" + `, ` + "`" + `decided_by` + "`" + ` and ` + "`" + `decided_at` + "`" + ` without ` + "`" + `chosen` + "`" + ` are refused. ` + "`" + `decided_at` + "`" + ` is now when left out. ` + "`" + `chosen` + "`" + ` is free text and need not be one of ` + "`" + `options` + "`" + `.
@@ -1236,7 +1238,7 @@ Any open ticket can be cancelled: ` + "`" + `POST /tickets/{id}/transition` + "`
 
 The one way back is a reopen, and it takes an owner key: ` + "`" + `POST /tickets/{id}/reopen` + "`" + ` with ` + "`" + `{"reason":"why","agent_id":"who"}` + "`" + ` returns a ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + ` ticket to ` + "`" + `ready` + "`" + `. The reason is required. An agent key, and a request with no key, get 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `; ` + "`" + `transition` + "`" + ` and ` + "`" + `PATCH` + "`" + ` do not reopen for any key. A reopen clears ` + "`" + `closed_at` + "`" + `, ` + "`" + `closed_by` + "`" + `, ` + "`" + `completed_at` + "`" + ` and the assignment, and writes a ` + "`" + `reopened` + "`" + ` log entry holding the reason and the values it cleared. The completion evidence, criteria results, cost, notes and attempt count stay as the record of the earlier attempt; the next ` + "`" + `complete` + "`" + ` replaces the evidence. The ticket is ordinary ready work again, and blocks again whatever waits on it. A deleted ticket cannot be reopened.
 
-Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{uuid}` + "`" + `) hides a record from lists, search, next and ignite. It can still be read by id, where it carries ` + "`" + `deleted_at` + "`" + `; any change to it is 409 ` + "`" + `DELETED` + "`" + `. Its display id is never reused, and a deleted blocker no longer blocks. To drop work, cancel it rather than delete it.
+Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{id}` + "`" + `) hides a record from lists, search, next and ignite. It can still be read by id, where it carries ` + "`" + `deleted_at` + "`" + `; any change to it is 409 ` + "`" + `DELETED` + "`" + `. Its display id is never reused, and a deleted blocker no longer blocks. To drop work, cancel it rather than delete it.
 
 ## Rules
 

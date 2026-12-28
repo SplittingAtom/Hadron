@@ -95,7 +95,7 @@ export function SpecDetailPage() {
             )}
           </h2>
           <p className="text-sm text-muted-foreground">
-            by {spec.author} &middot; Updated {new Date(spec.updated_at).toLocaleDateString()}
+            <span className="font-mono">{spec.display_id}</span> &middot; by {spec.author} &middot; Updated {new Date(spec.updated_at).toLocaleDateString()}
             {spec.approved_by && <> &middot; Approved by {spec.approved_by}</>}
           </p>
         </div>

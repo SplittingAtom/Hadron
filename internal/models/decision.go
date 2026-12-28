@@ -63,6 +63,7 @@ type Decision struct {
 	TicketID        *uuid.UUID `json:"ticket_id,omitempty"`
 	TicketDisplayID string     `json:"ticket_display_id,omitempty"`
 	SpecID          *uuid.UUID `json:"spec_id,omitempty"`
+	SpecDisplayID   string     `json:"spec_display_id,omitempty"`
 	SpecTitle       string     `json:"spec_title,omitempty"`
 	LaneID          *uuid.UUID `json:"lane_id,omitempty"`
 	LaneDisplayID   string     `json:"lane_display_id,omitempty"`
@@ -115,7 +116,7 @@ type CreateDecisionRequest struct {
 	Options  []string `json:"options,omitempty"`
 
 	TicketID string     `json:"ticket_id,omitempty" doc:"The ticket the decision is about: its display id or its UUID."`
-	SpecID   *uuid.UUID `json:"spec_id,omitempty" doc:"The spec the decision is about."`
+	SpecID   *uuid.UUID `json:"spec_id,omitempty" ref:"spec" doc:"The spec the decision is about."`
 	LaneID   string     `json:"lane_id,omitempty" doc:"The lane the decision is about: its display id, such as HDN-L2, or its UUID."`
 
 	// Supersedes names the record this one replaces, by UUID or key.

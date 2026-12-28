@@ -63,7 +63,7 @@ func parseTicketFilter(r *http.Request) (models.TicketFilter, error) {
 	if filter.Stage, err = enumList(q, "stage", models.Stages); err != nil {
 		return filter, err
 	}
-	if filter.SpecID, err = uuidParam(q, "spec_id"); err != nil {
+	if filter.SpecID, err = shortRefParam(r, q, "spec_id", models.ShortRefSpec); err != nil {
 		return filter, err
 	}
 	if filter.SubProjectID, err = uuidParam(q, "sub_project_id"); err != nil {

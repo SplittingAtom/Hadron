@@ -64,6 +64,8 @@ export interface AcceptanceCriterion {
 
 export interface Spec {
   id: string;
+  /** The spec's short reference, HDN-S3. */
+  display_id: string;
   project_id: string;
   sub_project_id?: string;
   title: string;

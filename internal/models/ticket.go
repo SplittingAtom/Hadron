@@ -151,7 +151,7 @@ type Ticket struct {
 // each by UUID or by display id such as HDN-12.
 type CreateTicketRequest struct {
 	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
-	SpecID             *uuid.UUID            `json:"spec_id,omitempty"`
+	SpecID             *uuid.UUID            `json:"spec_id,omitempty" ref:"spec"`
 	ParentID           string                `json:"parent_ticket_id,omitempty"`
 	Title              string                `json:"title" openapi:"required"`
 	Description        string                `json:"description" openapi:"required"`
@@ -185,7 +185,7 @@ type UpdateTicketRequest struct {
 	// sub_project_id out changes nothing.
 	DetachSubProject bool `json:"-"`
 	// SpecID moves the ticket to another spec of the same project.
-	SpecID *uuid.UUID `json:"spec_id,omitempty" openapi:"nullable" expect:"the UUID of a spec, or null to take the ticket out of its spec" doc:"A spec of this project to move the ticket to, or null to take it out of its spec."`
+	SpecID *uuid.UUID `json:"spec_id,omitempty" ref:"spec" openapi:"nullable" expect:"the display id (HDN-S3) or UUID of a spec, or null to take the ticket out of its spec" doc:"A spec of this project to move the ticket to, or null to take it out of its spec."`
 	// DetachSpec takes the ticket out of its spec. The handler sets it when
 	// the body carries "spec_id": null; leaving spec_id out changes nothing.
 	DetachSpec         bool                  `json:"-"`
