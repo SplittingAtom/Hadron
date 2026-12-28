@@ -81,6 +81,28 @@ metrics:
     # Extra labels for the ServiceMonitor, for a Prometheus that selects monitors by label
     # (kube-prometheus-stack selects `release: <its release name>` by default).
     labels: {}
+  # The Grafana dashboard "Hadron lanes" (dashboards/hadron-lanes.json) in a ConfigMap, for a
+  # Grafana whose dashboard sidecar loads ConfigMaps by label, as kube-prometheus-stack's
+  # does. Off by default. The sidecar must watch the release namespace (all namespaces, or a
+  # list with this one in it). The dashboard asks for its Prometheus data source when opened,
+  # and reads the series a scrape of this release collects: enable the ServiceMonitor above
+  # or scrape the endpoint some other way.
+  dashboard:
+    enabled: false
+    # The label the sidecar selects ConfigMaps by. Add to it, or set a key to null to drop it.
+    labels:
+      grafana_dashboard: "1"
+    # Annotations on the ConfigMap. A sidecar set up with a folder annotation files the
+    # dashboard under the folder named here, for example `grafana_folder: Hadron`.
+    annotations: {}
+  # Alert rules (rules/hadron-alerts.yaml) as a PrometheusRule for the Prometheus Operator,
+  # whose CRDs must be installed. Off by default. The rules for a failing scrape name the job
+  # of the ServiceMonitor above, so enable that too.
+  prometheusRule:
+    enabled: false
+    # Extra labels for the PrometheusRule, for a Prometheus that selects rules by label
+    # (kube-prometheus-stack selects `release: <its release name>` by default).
+    labels: {}
 
 ingress:
   enabled: true

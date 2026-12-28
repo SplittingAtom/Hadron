@@ -1,0 +1,384 @@
+# Unit tests for charts/hadron/rules/hadron-alerts.yaml, run by promtool:
+#   sh charts/hadron/tests/monitoring.sh
+# Every series is given once per pod (pod="a" and pod="b"), as a ServiceMonitor scrapes them:
+# an alert must fire once, with the figure of one pod, not twice and not doubled.
+rule_files:
+  - ../rules/hadron-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # --- A stale lane ---------------------------------------------------------------------------
+  # DEMO-L1 goes stale at minute 10 and stays so. DEMO-L2 is stale for 10 minutes only, which
+  # is shorter than the alert waits. DEMO-L3 is never stale.
+  - name: stale lane
+    interval: 1m
+    input_series:
+      - series: 'up{job="hadron", pod="a", instance="a:8080"}'
+        values: '1x60'
+      - series: 'up{job="hadron", pod="b", instance="b:8080"}'
+        values: '1x60'
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L1", pod="a"}'
+        values: '0x9 1x50'
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L1", pod="b"}'
+        values: '0x9 1x50'
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L2", pod="a"}'
+        values: '0x9 1x9 0x40'
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L2", pod="b"}'
+        values: '0x9 1x9 0x40'
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L3", pod="a"}'
+        values: '0x60'
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L3", pod="b"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HadronLaneStale
+        exp_alerts: []
+      # Stale for 14 minutes: still pending.
+      - eval_time: 24m
+        alertname: HadronLaneStale
+        exp_alerts: []
+      # Stale for 15 minutes: one alert for DEMO-L1, not one per pod, and none for the others.
+      - eval_time: 25m
+        alertname: HadronLaneStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              project: demo
+              lane: DEMO-L1
+            exp_annotations:
+              summary: "Lane DEMO-L1 of project demo is stale"
+              description: >-
+                Lane DEMO-L1 of project demo is active and has had no
+                heartbeat or other write for longer than the project's lane_stale_minutes, and has
+                stayed that way for 15 minutes. Its coordinator has probably stopped. Open the
+                lane's page in Hadron to see its last log entry and what is next, then resume the
+                coordinator session or start one that takes the lane over; abandon the lane if the
+                work is no longer wanted.
+      - eval_time: 60m
+        alertname: HadronLaneStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              project: demo
+              lane: DEMO-L1
+            exp_annotations:
+              summary: "Lane DEMO-L1 of project demo is stale"
+              description: >-
+                Lane DEMO-L1 of project demo is active and has had no
+                heartbeat or other write for longer than the project's lane_stale_minutes, and has
+                stayed that way for 15 minutes. Its coordinator has probably stopped. Open the
+                lane's page in Hadron to see its last log entry and what is next, then resume the
+                coordinator session or start one that takes the lane over; abandon the lane if the
+                work is no longer wanted.
+      # The scrapes work throughout.
+      - eval_time: 60m
+        alertname: HadronMetricsDown
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: HadronMetricsScrapeFailing
+        exp_alerts: []
+
+  # --- A lane that closes while stale ---------------------------------------------------------
+  # A closed lane has no series: the alert ends with them.
+  - name: stale lane closes
+    interval: 1m
+    input_series:
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L1", pod="a"}'
+        values: '1x30 stale'
+      - series: 'hadron_lane_stale{project="demo", lane="DEMO-L1", pod="b"}'
+        values: '1x30 stale'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HadronLaneStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              project: demo
+              lane: DEMO-L1
+            exp_annotations:
+              summary: "Lane DEMO-L1 of project demo is stale"
+              description: >-
+                Lane DEMO-L1 of project demo is active and has had no
+                heartbeat or other write for longer than the project's lane_stale_minutes, and has
+                stayed that way for 15 minutes. Its coordinator has probably stopped. Open the
+                lane's page in Hadron to see its last log entry and what is next, then resume the
+                coordinator session or start one that takes the lane over; abandon the lane if the
+                work is no longer wanted.
+      - eval_time: 32m
+        alertname: HadronLaneStale
+        exp_alerts: []
+
+  # --- Overdue runs ---------------------------------------------------------------------------
+  # One implementer run of DEMO-L1 is overdue from the start; a reviewer run outside a lane is
+  # overdue from minute 20; a chore run is overdue for 5 minutes only.
+  - name: overdue runs
+    interval: 1m
+    input_series:
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="DEMO-L1", role="implementer", pod="a"}'
+        values: '1x60'
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="DEMO-L1", role="implementer", pod="b"}'
+        values: '1x60'
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="DEMO-L1", role="reviewer", pod="a"}'
+        values: '0x60'
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="DEMO-L1", role="reviewer", pod="b"}'
+        values: '0x60'
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="DEMO-L1", role="chore", pod="a"}'
+        values: '0x9 1x4 0x45'
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="DEMO-L1", role="chore", pod="b"}'
+        values: '0x9 1x4 0x45'
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="", role="reviewer", pod="a"}'
+        values: '0x19 2x40'
+      - series: 'hadron_agent_runs_overdue{project="demo", lane="", role="reviewer", pod="b"}'
+        values: '0x19 2x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: HadronAgentRunOverdue
+        exp_alerts: []
+      # The value is one pod's figure (1), not the two pods added up.
+      - eval_time: 16m
+        alertname: HadronAgentRunOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              project: demo
+              lane: DEMO-L1
+              role: implementer
+            exp_annotations:
+              summary: "1 overdue implementer run(s) in project demo, lane DEMO-L1"
+              description: >-
+                1 agent run(s) with role implementer in project
+                demo, lane DEMO-L1, have been running for longer than the project's
+                run_overdue_minutes for that role, for 15 minutes now. The agent may be stuck or
+                may have stopped without ending its run. Look at the running runs on the lane's
+                page (or in the project's briefing) for each one's last sign of life; end a run
+                whose agent is gone, and raise run_overdue_minutes if runs of this role simply take
+                longer.
+      # From minute 35 the runs outside a lane alert too, and say so. promtool leaves the empty
+      # lane label out of the alert's labels.
+      - eval_time: 40m
+        alertname: HadronAgentRunOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              project: demo
+              lane: DEMO-L1
+              role: implementer
+            exp_annotations:
+              summary: "1 overdue implementer run(s) in project demo, lane DEMO-L1"
+              description: >-
+                1 agent run(s) with role implementer in project
+                demo, lane DEMO-L1, have been running for longer than the project's
+                run_overdue_minutes for that role, for 15 minutes now. The agent may be stuck or
+                may have stopped without ending its run. Look at the running runs on the lane's
+                page (or in the project's briefing) for each one's last sign of life; end a run
+                whose agent is gone, and raise run_overdue_minutes if runs of this role simply take
+                longer.
+          - exp_labels:
+              severity: warning
+              project: demo
+              role: reviewer
+            exp_annotations:
+              summary: "2 overdue reviewer run(s) in project demo, outside a lane"
+              description: >-
+                2 agent run(s) with role reviewer in project
+                demo, outside
+                a lane, have been running for longer than the project's
+                run_overdue_minutes for that role, for 15 minutes now. The agent may be stuck or
+                may have stopped without ending its run. Look at the running runs on the lane's
+                page (or in the project's briefing) for each one's last sign of life; end a run
+                whose agent is gone, and raise run_overdue_minutes if runs of this role simply take
+                longer.
+
+  # --- Agents over the cap --------------------------------------------------------------------
+  # DEMO-L1: 2 implementers and 1 reviewer against a cap of 3, on both pods. Added across pods
+  # that would be 6 and over the cap; it is 3 and is not. DEMO-L2: 3 implementers and 1
+  # reviewer against a cap of 3 from minute 5. Five runs outside a lane have no cap.
+  - name: agents over the cap
+    interval: 1m
+    input_series:
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L1", role="implementer", pod="a"}'
+        values: '2x40'
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L1", role="implementer", pod="b"}'
+        values: '2x40'
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L1", role="reviewer", pod="a"}'
+        values: '1x40'
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L1", role="reviewer", pod="b"}'
+        values: '1x40'
+      - series: 'hadron_lane_agent_cap{project="demo", lane="DEMO-L1", pod="a"}'
+        values: '3x40'
+      - series: 'hadron_lane_agent_cap{project="demo", lane="DEMO-L1", pod="b"}'
+        values: '3x40'
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L2", role="implementer", pod="a"}'
+        values: '1x4 3x35'
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L2", role="implementer", pod="b"}'
+        values: '1x4 3x35'
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L2", role="reviewer", pod="a"}'
+        values: '1x40'
+      - series: 'hadron_agent_runs_running{project="demo", lane="DEMO-L2", role="reviewer", pod="b"}'
+        values: '1x40'
+      - series: 'hadron_lane_agent_cap{project="demo", lane="DEMO-L2", pod="a"}'
+        values: '3x40'
+      - series: 'hadron_lane_agent_cap{project="demo", lane="DEMO-L2", pod="b"}'
+        values: '3x40'
+      - series: 'hadron_agent_runs_running{project="demo", lane="", role="chore", pod="a"}'
+        values: '5x40'
+      - series: 'hadron_agent_runs_running{project="demo", lane="", role="chore", pod="b"}'
+        values: '5x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: HadronAgentsOverCap
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HadronAgentsOverCap
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              project: demo
+              lane: DEMO-L2
+            exp_annotations:
+              summary: "Lane DEMO-L2 of project demo has 4 agents running, over its cap"
+              description: >-
+                Lane DEMO-L2 of project demo has had 4 agent
+                runs running at once for 10 minutes, more than its agent cap. Hadron warns when a
+                run starts over the cap and does not stop it. Check the running runs on the lane's
+                page: end the ones whose agents have finished, tell the coordinator to hold back,
+                or have the owner raise the lane's cap if this many agents is intended.
+
+  # --- A gate and a decision waiting for the owner --------------------------------------------
+  # Project demo: a gate waits from the start. Project other: a gate waits 23 hours and is
+  # then decided. Decisions: 2 open in demo throughout, none in other.
+  - name: gate and decisions waiting
+    interval: 5m
+    input_series:
+      - series: 'hadron_gates_awaiting_owner{project="demo", pod="a"}'
+        values: '1x400'
+      - series: 'hadron_gates_awaiting_owner{project="demo", pod="b"}'
+        values: '1x400'
+      - series: 'hadron_gates_awaiting_owner{project="other", pod="a"}'
+        values: '1x276 0x124'
+      - series: 'hadron_gates_awaiting_owner{project="other", pod="b"}'
+        values: '1x276 0x124'
+      - series: 'hadron_decisions_open{project="demo", pod="a"}'
+        values: '2x400'
+      - series: 'hadron_decisions_open{project="demo", pod="b"}'
+        values: '2x400'
+      - series: 'hadron_decisions_open{project="other", pod="a"}'
+        values: '0x400'
+      - series: 'hadron_decisions_open{project="other", pod="b"}'
+        values: '0x400'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: HadronGateAwaitingOwner
+        exp_alerts: []
+      - eval_time: 23h
+        alertname: HadronDecisionsOpen
+        exp_alerts: []
+      - eval_time: 24h5m
+        alertname: HadronGateAwaitingOwner
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              project: demo
+            exp_annotations:
+              summary: "Project demo has had a gate awaiting the owner for more than a day"
+              description: >-
+                Project demo has 1 gate(s) submitted and waiting for
+                the owner's decision, and has had at least one waiting for a day without a break.
+                The lane behind a gate does not move on until it is decided, and a lane that
+                requires it cannot start. The gate names no lane in the metrics: open the Lanes
+                page of the project in Hadron, find the lane at its gate, and approve or reject
+                the gate with an owner key.
+      - eval_time: 24h5m
+        alertname: HadronDecisionsOpen
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              project: demo
+            exp_annotations:
+              summary: "Project demo has had a decision waiting for the owner for more than a day"
+              description: >-
+                Project demo has 2 decision(s) asked of the owner and
+                not answered, and has had at least one open for a day without a break. Agents
+                working on the tickets a decision names are told it is open and may be waiting.
+                The decision names no lane in the metrics: read the open decisions in the
+                project's briefing or on its lane pages in Hadron and answer or supersede them.
+
+  # --- The scrape -----------------------------------------------------------------------------
+  # Pod b's scrapes fail from minute 5: a warning for that pod, and no "down" while pod a
+  # answers. From minute 30 pod a fails too: down.
+  - name: one pod's scrape fails, then both
+    interval: 1m
+    input_series:
+      - series: 'up{job="hadron", pod="a", instance="a:8080"}'
+        values: '1x29 0x30'
+      - series: 'up{job="hadron", pod="b", instance="b:8080"}'
+        values: '1x4 0x55'
+      - series: 'up{job="something-else", pod="c", instance="c:9090"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: HadronMetricsScrapeFailing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HadronMetricsScrapeFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: hadron
+              pod: b
+              instance: b:8080
+            exp_annotations:
+              summary: "Scrapes of Hadron pod b (b:8080) are failing"
+              description: >-
+                Prometheus has failed to scrape /api/v1/metrics on Hadron pod b
+                (b:8080) for 15 minutes. The endpoint answers 503 when the
+                database cannot be read within 5 seconds and 401 when it requires a token the
+                scrape does not send. This alert covers the whole instance and names no project or
+                lane. Check the pod's log and its readiness, the database, and the scrape's token.
+      - eval_time: 29m
+        alertname: HadronMetricsDown
+        exp_alerts: []
+      - eval_time: 39m
+        alertname: HadronMetricsDown
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: HadronMetricsDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "No Hadron pod has answered a metrics scrape for 10 minutes"
+              description: >-
+                Prometheus has had no successful scrape of /api/v1/metrics from any Hadron pod for
+                10 minutes, so no project or lane can be named and the other Hadron alerts cannot
+                fire. Check that the API pods are running and ready, that the scrape's target
+                exists (the ServiceMonitor is selected by this Prometheus), that the
+                NetworkPolicy admits the Prometheus namespace (networkPolicy.monitoring.namespace)
+                and that the scrape sends the token if metrics.token.existingSecret is set.
+
+  # --- No target at all -----------------------------------------------------------------------
+  # The job has no target (the ServiceMonitor is not selected, or was removed): down.
+  - name: no target
+    interval: 1m
+    input_series:
+      - series: 'up{job="something-else", pod="c", instance="c:9090"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HadronMetricsDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: HadronMetricsDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "No Hadron pod has answered a metrics scrape for 10 minutes"
+              description: >-
+                Prometheus has had no successful scrape of /api/v1/metrics from any Hadron pod for
+                10 minutes, so no project or lane can be named and the other Hadron alerts cannot
+                fire. Check that the API pods are running and ready, that the scrape's target
+                exists (the ServiceMonitor is selected by this Prometheus), that the
+                NetworkPolicy admits the Prometheus namespace (networkPolicy.monitoring.namespace)
+                and that the scrape sends the token if metrics.token.existingSecret is set.
