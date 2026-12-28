@@ -677,7 +677,10 @@ For the author of an API client:
   (`githubSync.enabled`, off by default, every five minutes, `concurrencyPolicy: Forbid`); the
   API process still runs no background work. README, "GitHub sync", has the rules, the token's
   permissions and the values.
-  - A pull request names a ticket by its key in the title, body or branch. A ticket named as
+  - A pull request names a ticket by its key in the title or the branch, or in the body after
+    one of GitHub's closing words ("Closes HDN-12"). A key the body only mentions is partial
+    (HDN-106: the first run on a real repository recorded 56 of its 89 events on tickets that
+    pull requests had only talked about). A ticket named as
     partial ("part of HDN-12", "refs HDN-12"; the words are listed in the README) gets a line
     in its log and no event, and never moves. A pull request closed without merging records no
     event.

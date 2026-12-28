@@ -40,7 +40,13 @@ func TestMentions(t *testing.T) {
 		{"in the body", "Fix", "Some words.\n\nCloses HDN-12.", "patch-1", full("HDN-12")},
 		{"named three times is one mention", "HDN-12 fix", "For HDN-12", "hdn-12", full("HDN-12")},
 		{"leading zeros", "HDN-012 fix", "", "", full("HDN-12")},
-		{"several tickets, in order of appearance", "HDN-3 and HDN-1", "Also HDN-2", "hdn-7-x", full("HDN-3", "HDN-1", "HDN-7", "HDN-2")},
+		{"several tickets, in order of appearance", "HDN-3 and HDN-1", "Fixes HDN-2", "hdn-7-x", full("HDN-3", "HDN-1", "HDN-7", "HDN-2")},
+		{"the body only mentions another ticket", "HDN-12: fix the login", "HDN-98 made the session UTC, so (HDN-7) is safe.", "hdn-12-login", mentions{{Key: "HDN-12"}, {Key: "HDN-98", Partial: true}, {Key: "HDN-7", Partial: true}}},
+		{"the body mentions the pull request's own ticket", "Fix the login (HDN-12)", "HDN-12 asked for this.", "", full("HDN-12")},
+		{"only the body, no closing word", "Fix", "This is HDN-12.", "patch-1", part("HDN-12")},
+		{"closing words", "x", "close HDN-1, closed HDN-2\nfix: HDN-3\nFixed HDN-4. Resolves #HDN-5, resolved HDN-6; resolve HDN-7", "", full("HDN-1", "HDN-2", "HDN-3", "HDN-4", "HDN-5", "HDN-6", "HDN-7")},
+		{"a closing word covers a list", "x", "Closes HDN-1, HDN-2 and HDN-3; mentions HDN-4", "", mentions{{Key: "HDN-1"}, {Key: "HDN-2"}, {Key: "HDN-3"}, {Key: "HDN-4", Partial: true}}},
+		{"a word that ends like a closing word", "x", "prefix HDN-1, enclosed HDN-2", "", part("HDN-1", "HDN-2")},
 		{"no key", "Fix the login", "nothing here", "main", nil},
 		{"another project's key", "CAT-12: fix", "KOBE-7", "ws-3", nil},
 		{"a longer code that ends with ours", "XHDN-12 fix", "", "", nil},
@@ -62,9 +68,9 @@ func TestMentions(t *testing.T) {
 		{"a list with & and /", "x", "Part of HDN-1 & HDN-2/HDN-3, and HDN-4", "", part("HDN-1", "HDN-2", "HDN-3", "HDN-4")},
 		{"the list ends at other words", "x", "Part of HDN-1 and closes HDN-2", "", mentions{{Key: "HDN-1", Partial: true}, {Key: "HDN-2"}}},
 		{"whole and partial in one sentence", "x", "Closes HDN-1, part of HDN-2", "", mentions{{Key: "HDN-1"}, {Key: "HDN-2", Partial: true}}},
-		{"the word must come directly before", "x", "This is part of the work. HDN-12 is done.", "", full("HDN-12")},
-		{"the word on the line above does not count", "x", "Part of\nHDN-12", "", full("HDN-12")},
-		{"a word that only ends like one", "x", "Oversee HDN-1, prefs HDN-2", "", full("HDN-1", "HDN-2")},
+		{"the word must come directly before", "This is part of the work. HDN-12 is done.", "", "", full("HDN-12")},
+		{"the word on the line above does not count", "x", "Part of\ncloses HDN-12", "", full("HDN-12")},
+		{"a word that only ends like one", "Oversee HDN-1, prefs HDN-2", "", "", full("HDN-1", "HDN-2")},
 		{"partial in the body wins over the branch", "Step one", "Part of HDN-12", "hdn-12-step-one", part("HDN-12")},
 		{"partial in the body wins over the title", "HDN-12: step one", "This is part of HDN-12.", "", part("HDN-12")},
 		{"a branch has no partial words", "x", "", "refs-hdn-12", full("HDN-12")},
@@ -84,11 +90,11 @@ func TestMentions(t *testing.T) {
 	for i := 1; i <= MaxTicketsPerPullRequest; i++ {
 		keys = append(keys, fmt.Sprintf("HDN-%d", i))
 	}
-	if got := Mentions("HDN", "Release", "Closes: "+strings.Join(keys, " "), ""); fmt.Sprint(got) != fmt.Sprint(full(keys...)) {
+	if got := Mentions("HDN", "Release", "Closes: "+strings.Join(keys, ", "), ""); fmt.Sprint(got) != fmt.Sprint(full(keys...)) {
 		t.Errorf("ten tickets: %v", got)
 	}
 	keys = append(keys, "HDN-11")
-	if got := Mentions("HDN", "Release", "Closes: "+strings.Join(keys, " "), ""); fmt.Sprint(got) != fmt.Sprint(part(keys...)) {
+	if got := Mentions("HDN", "Release", "Closes: "+strings.Join(keys, ", "), ""); fmt.Sprint(got) != fmt.Sprint(part(keys...)) {
 		t.Errorf("eleven tickets: %v", got)
 	}
 	if got := Mentions("", "HDN-1", "", ""); got != nil {
