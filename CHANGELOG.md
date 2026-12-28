@@ -898,6 +898,12 @@ these.
 
 ### Fixed
 
+- **CI gives the Go tests 20 minutes** (HDN-108). The API suite had grown to about ten minutes,
+  `go test`'s default limit for a package, and a slow run failed with no failing test.
+
+- **The web UI has a tab icon** (HDN-107). The page linked `/vite.svg`, which was never shipped,
+  so the server answered the request with the app page. It now ships and links `/favicon.svg`.
+
 - **The Analytics week by day uses UTC days** (HDN-105). `weekly_cost_by_day` built its seven days
   in the server process's local zone while the database's days are UTC, so on a server not
   running in UTC today's cost could fall outside the series. The days are now UTC days.

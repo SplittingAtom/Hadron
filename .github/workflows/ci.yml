@@ -47,7 +47,7 @@ jobs:
         run: |
           # Without pipefail the step would take tee's exit status and pass on a failing test.
           set -o pipefail
-          go test ./... -count=1 -coverpkg=./... -coverprofile=coverage.out 2>&1 | tee test.log
+          go test ./... -count=1 -timeout 20m -coverpkg=./... -coverprofile=coverage.out 2>&1 | tee test.log
           # The integration suite skips without a database; in CI that is a failure.
           if grep -q "HADRON_TEST_DATABASE_URL" test.log; then
             echo "integration tests were skipped" >&2; exit 1
