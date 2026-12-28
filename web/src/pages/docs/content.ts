@@ -681,7 +681,7 @@ Hadron holds a lane to what has been recorded. A step the record does not bear o
 | Submitting a gate | A checklist item is open, a wave is not finished, an agent or a deploy is running, or a question is open | Each thing the refusal names is dealt with, then the gate is submitted again |
 | Approving a gate | The same check is made again when you approve: a question asked since the gate was submitted is enough | The dialog shows what is in the way. Answer the question, then approve; or reject |
 | Closing a lane by hand | The lane has a gate | The gate is submitted, and your approval closes the lane |
-| Abandoning a lane | No reason was given, work is still running, or another lane waits on this lane's gate | The reason is given, the work is ended, the other lane's requirement is lifted |
+| Abandoning a lane | No reason was given, a wave is neither closed nor cancelled, an agent or a deploy is still running, or another lane waits on this lane's gate | The reason is given, the waves are closed or cancelled, the work is ended, the other lane's requirement is lifted |
 | Changing an agent cap, deciding a gate, reopening a ticket | The request came without an owner key | These are yours: do them in the web UI with your owner key |
 
 ## Who may do what

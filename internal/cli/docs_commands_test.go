@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,6 +33,17 @@ var undocumentedSubcommands = map[string]string{
 	"gate decide":  "refused: deciding a gate is the owner's",
 	"gate approve": "refused: deciding a gate is the owner's",
 	"gate reject":  "refused: deciding a gate is the owner's",
+}
+
+// packageDir is this package's directory. Other tests change the working
+// directory, so the source and the documents are found from this file.
+func packageDir(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot tell where this test file is")
+	}
+	return filepath.Dir(file)
 }
 
 // caseStrings returns the string literals of the case clauses of the first
@@ -63,7 +75,7 @@ func caseStrings(body *ast.BlockStmt) []string {
 // its own, that function's subcommands.
 func clientCommands(t *testing.T) map[string][]string {
 	t.Helper()
-	pkgs, err := parser.ParseDir(token.NewFileSet(), ".", func(info os.FileInfo) bool {
+	pkgs, err := parser.ParseDir(token.NewFileSet(), packageDir(t), func(info os.FileInfo) bool {
 		return !strings.HasSuffix(info.Name(), "_test.go")
 	}, 0)
 	if err != nil {
@@ -200,7 +212,7 @@ func TestDocumentsNameRealCommands(t *testing.T) {
 	commands := clientCommands(t)
 	checked := 0
 	for _, path := range documentsNamingCommands {
-		raw, err := os.ReadFile(filepath.FromSlash(path))
+		raw, err := os.ReadFile(filepath.Join(packageDir(t), filepath.FromSlash(path)))
 		if err != nil {
 			t.Errorf("%s: %v", path, err)
 			continue
