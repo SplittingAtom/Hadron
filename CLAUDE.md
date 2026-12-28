@@ -27,6 +27,8 @@ git-ignored.
 | `migrations/` | Numbered `NNN_name.up.sql` and `.down.sql` pairs |
 | `web/` | React UI (Vite, Tailwind, shadcn/ui); embedded with the `embedspa` build tag |
 | `web/release-notes` | One JSON file per user-visible change, shown in the UI's What's new dialog |
+| `internal/mcpserver` | The MCP server at `/mcp`: its tools call the service layer |
+| `test/mcp` | The MCP conformance run and the checks that cannot apply, with the reason |
 | `charts/hadron` | Helm chart, the only supported deployment |
 | `Specs/`, `docs/` | The release's requirement; operator guides (backup and restore, moving a project) |
 
@@ -83,6 +85,7 @@ git-ignored.
 make test-integration            # Go tests against a throwaway Postgres (Docker only)
 go vet ./... && gofmt -l ./cmd ./internal
 cd web && npm ci && npm run lint && npm run test:coverage && npm run build
+sh test/mcp/conformance.sh       # the official MCP suite (needs node, bin/hadron and DATABASE_URL)
 sh charts/hadron/tests/render.sh    # chart lint and render checks (needs helm)
 sh charts/hadron/tests/monitoring.sh   # the dashboard and alert rules (helm, python3, Docker)
 ```

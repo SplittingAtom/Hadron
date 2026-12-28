@@ -87,6 +87,41 @@ jobs:
           name: web-coverage
           path: web/coverage/lcov.info
 
+  mcp:
+    name: MCP (conformance)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: hadron_mcp
+          POSTGRES_USER: hadron
+          POSTGRES_PASSWORD: itest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hadron -d hadron_mcp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://hadron:itest@localhost:5432/hadron_mcp?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the server
+        run: go build -o bin/hadron ./cmd/hadron
+      # The official suite, at the revision the server targets. Checks that cannot apply to a
+      # server with tools only are listed, with the reason, in test/mcp/not-applicable.yml.
+      - name: MCP conformance suite, revision 2026-07-28
+        run: sh test/mcp/conformance.sh
+
   chart:
     name: Chart (lint, render)
     runs-on: ubuntu-latest
@@ -241,7 +276,7 @@ jobs:
   release:
     name: Release (CLI binaries and notes)
     if: github.ref_type == 'tag'
-    needs: [go, web, chart, image]
+    needs: [go, web, mcp, chart, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
