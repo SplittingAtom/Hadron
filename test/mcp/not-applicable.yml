@@ -1,0 +1,64 @@
+# Conformance checks that cannot apply to Hadron, for `conformance --expected-failures`.
+#
+# Hadron's MCP server offers tools only (Specs/Hadron-MCP-server.md, "Protocol"). The suite was
+# written for a test server that offers everything, and many scenarios call a tool, a prompt or a
+# resource of that server by name. An entry here is a check that needs something Hadron does not
+# have. It is never a check Hadron should pass and does not: fix the server for that.
+#
+# The run fails when a check that is not listed fails, and when one that is listed passes.
+# A scenario with some checks that do apply is listed check by check.
+server:
+  # Needs the test server's tool test_simple_text, test_image_content and so on. That a tool
+  # answers with one text, and that a refusal is a result with isError, is tested in
+  # internal/api/mcp_*_test.go against Hadron's own tools.
+  - tools-call-simple-text
+  - tools-call-image # and Hadron returns text only (decision 8)
+  - tools-call-audio
+  - tools-call-embedded-resource
+  - tools-call-mixed-content
+  - tools-call-error
+  - tools-call-with-progress # and no call lasts long enough to report progress
+
+  # Needs the test server's diagnostic tools: test_missing_capability, test_streaming_elicitation
+  # and test_logging_tool. Hadron asks a client for no capability, answers every request with one
+  # JSON object and sends no log messages. The other checks of server-stateless are enforced.
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  - server-stateless:sep-2575-missing-capability-http-400
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
+  - server-stateless:sep-2575-server-no-log-without-loglevel
+
+  # No completion: the capability is not declared.
+  - completion-complete
+
+  # No resources: the capability is not declared, and the methods answer 404 and -32601.
+  - resources-list
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  - sep-2164-resource-not-found
+  - caching:sep-2549-resources-list-caching-hints
+  - caching:sep-2549-resources-templates-list-caching-hints
+
+  # No prompts: the capability is not declared, and the methods answer 404 and -32601.
+  - prompts-list
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image
+  - caching:sep-2549-prompts-list-caching-hints
+
+  # No tool asks the client for input in the middle of a call (no elicitation, sampling or roots),
+  # so there is no input-required result to test. Each of these needs a tool or a prompt of the
+  # test server that returns one.
+  - input-required-result-basic-elicitation
+  - input-required-result-basic-sampling
+  - input-required-result-basic-list-roots
+  - input-required-result-request-state
+  - input-required-result-multiple-input-requests
+  - input-required-result-multi-round
+  - input-required-result-missing-input-response
+  - input-required-result-non-tool-request
+  - input-required-result-result-type
+  - input-required-result-tampered-state
+  - input-required-result-capability-check
+  - input-required-result-ignore-extra-params

@@ -316,6 +316,16 @@ tests use Vitest: `cd web && npm test`.
 Each test creates its own project. Every entity in Hadron is project-scoped, so
 that isolates tests without truncating tables between runs.
 
+CI also runs the official MCP conformance suite against the server (`test/mcp/conformance.sh`). To
+run it against an instance of yours, with a key of one of its projects:
+
+```bash
+TARGET=https://hadron.example.com HADRON_API_KEY=hdn_proj_... sh test/mcp/conformance.sh
+```
+
+It writes nothing. Checks that need something Hadron does not offer are listed with the reason in
+`test/mcp/not-applicable.yml`; any other failure fails the run.
+
 ## Moving a project between instances
 
 Two commands move one project, with its whole history, from one Hadron instance to another.
