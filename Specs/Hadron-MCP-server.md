@@ -68,12 +68,12 @@ complete responses return the same ticket JSON as get, and are counted at that s
 
 | Measure | Old | Target | Measured |
 |---|---|---|---|
-| Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 995 |
+| Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 997 |
 | Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,156 |
 | Work loop responses, one ticket (brief, take, three reports, complete) | about 5,800 | 1,500 or less | 937 |
-| Work loop in total | about 8,600 | 2,500 or less | 1,932 |
-| Resuming a lane (its state, what is next, open runs, open decisions) | about 6,600 over REST | 800 or less | with phase 2 |
-| Calls to run one lane of two tickets | about 40 | 25 or less | with phase 2 |
+| Work loop in total | about 8,600 | 2,500 or less | 1,934 |
+| Resuming a lane (its state, what is next, open runs, open decisions) | about 6,600 over REST | 800 or less | 568 |
+| Calls to run one lane of two tickets | about 40 | 25 or less | 18 |
 | Any single response | up to 61,300 | 2,000 or less by default, with a way to ask for more | 1,607, one page of a long spec section |
 
 The measured figures are from `test/mcp/measure.sh` on the project it seeds, with the `o200k_base`
