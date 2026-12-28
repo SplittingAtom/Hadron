@@ -194,7 +194,7 @@ func TestBodyValidationMessages(t *testing.T) {
 			"title: expected a string, got a number"},
 		{"a spec id that is not a UUID", http.MethodPost, base + "/tickets",
 			ticket(map[string]any{"spec_id": "the-spec"}),
-			`spec_id: expected a UUID, got "the-spec"`},
+			`spec_id: expected a spec's display id (such as HDN-S3) or UUID, got "the-spec"`},
 		{"links that are not objects", http.MethodPost, base + "/tickets",
 			ticket(map[string]any{"links": []any{"HDN-1"}}),
 			"links[0]: expected {ticket_id, link_type}, got a string"},
