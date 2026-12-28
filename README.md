@@ -271,6 +271,7 @@ of the project, or the web UI:
 | Create a lane with an agent cap other than the project's default | `agent_cap` on `POST /lanes`, `hadron lane new --cap=N` |
 | Change a lane's agent cap | `agent_cap` on `PATCH /lanes/{id}`, `hadron lane edit --cap=N` |
 | Change the agent cap new lanes get | `settings.default_agent_cap` on `PATCH /projects/{slug}`, `hadron settings set default-agent-cap N` |
+| Turn the GitHub sync on or off for the project | `settings.github_sync` on `PATCH /projects/{slug}`, `hadron settings set github-sync on` |
 
 Without one, each is refused with 403 `OWNER_KEY_REQUIRED` and nothing in the request is
 stored. A request that sends the cap already in effect is not a change and is not refused.
@@ -533,6 +534,7 @@ Project Settings in the web UI. Only the settings sent change.
 | `lane_stale_minutes` | `30` | Minutes after a lane's last heartbeat at which an active lane is stale | Any key, the web UI |
 | `run_overdue_minutes` | implementer `120`, reviewer `45`, chore `30`, other `60` | Minutes a run of each role may be running before it is overdue | Any key, the web UI |
 | `default_agent_cap` | `3` | The agent cap a lane gets when it is created (1 to 100). A change applies to lanes created afterwards | An owner key only |
+| `github_sync` | `false` | When on, and the deployment runs the [GitHub sync](#github-sync) job, pull requests in the project's repository record milestone events on the tickets they name | An owner key only |
 
 A threshold is a whole number of minutes from 1 to 10080. With `merged_means_done` on, a
 ticket closed wrongly is opened again with the owner-only reopen.

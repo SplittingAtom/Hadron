@@ -587,7 +587,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N [--measured]\` | Add a cost report to the ticket's total; \`--measured\` says the figures are measured usage, otherwise the report counts as an estimate |
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
 | \`hadron reopen HDN-1 --reason="..."\` | Return a done or cancelled ticket to ready (owner key only) |
-| \`hadron settings set default-agent-cap 4\` | The agent cap of lanes created from now on (owner key only); also \`merged-means-done on\`, \`lane-stale-minutes 30\`, \`run-overdue-minutes reviewer 45\` |
+| \`hadron settings set default-agent-cap 4\` | The agent cap of lanes created from now on (owner key only), as is \`github-sync on\`; also \`merged-means-done on\`, \`lane-stale-minutes 30\`, \`run-overdue-minutes reviewer 45\` |
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron block HDN-1 HDN-2\` | HDN-2 cannot start until HDN-1 is finished (\`hadron unblock\` removes it) |
@@ -778,6 +778,7 @@ An owner key is the key of the person who owns the project. It is the only thing
 - approve or reject a gate;
 - change a lane's agent cap, or the cap new lanes get;
 - reopen a done or cancelled ticket;
+- turn the project's GitHub sync on or off;
 - create another owner key, or rotate or revoke one.
 
 Everything else in Hadron works with an agent key, or in the web UI with no key at all.
