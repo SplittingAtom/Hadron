@@ -812,8 +812,14 @@ Environment variables for the API server:
 ### Sign-in
 
 People signing in to the web UI with a Catalyst account. It is being built
-([requirement](Specs/Hadron-sign-in.md)); the settings exist and sign-in itself does not yet, so
-leave the mode off. The server does not start when a setting is missing or malformed.
+([requirement](Specs/Hadron-sign-in.md)): the server can sign a person in and out, and the web UI
+has no page for it and no role holds anyone back yet, so leave the mode off. The server does not
+start when a setting is missing or malformed.
+
+With sign-in on, `/auth/sign-in`, `/auth/callback` and `/auth/sign-out` must reach Hadron through
+any proxy, and Hadron must reach Catalyst's API. `GET /api/v1/me` says who is signed in. Hadron
+asks Catalyst about a person again at least every 60 seconds while they work, so somebody
+deactivated there is out within that time. An API key works as it does without sign-in.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -834,6 +840,7 @@ leave the mode off. The server does not start when a setting is missing or malfo
 | `GET /health` | Liveness. Answers 200 whenever the process is serving; does not touch the database. Reports `version` and `commit`. |
 | `GET /ready` | Readiness. 200 when the database answers and no migration is pending; otherwise 503 with a `reason`. Also 503 (`shutting down`) from the moment the server is told to stop. |
 | `GET /api/v1/version` | The running build's `version` and `commit`. |
+| `GET /api/v1/me` | The sign-in mode, and who is signed in to the web UI. |
 | `GET /api/v1/metrics` | Prometheus metrics; see [Metrics](#metrics). 503 when the database cannot be read in time. |
 
 ### Metrics

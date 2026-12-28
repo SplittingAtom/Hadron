@@ -196,6 +196,12 @@ var routeDocs = map[string]routeDoc{
 		Summary: "The version and commit of the running server",
 		Data:    typeOf[version.Info](),
 	},
+	"GET " + apiPrefix + "/me": {
+		Summary: "Who is signed in to the web UI",
+		Description: "For the web UI. sign_in is the server's sign-in mode: with off nobody signs in, and user is always absent. " +
+			"With a session cookie, user is the signed-in person. An API key is not a person, so with one user is absent.",
+		Data: typeOf[handlers.Me](),
+	},
 	"GET " + apiPrefix + "/openapi.json": {
 		Summary:     "This document",
 		Description: "The OpenAPI description of every route under /api/v1, generated from the server's router and structs. It is not wrapped in the {data, meta} envelope.",
@@ -975,6 +981,9 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "BAD_REQUEST", Status: http.StatusBadRequest, Meaning: "The body, a field or a parameter cannot be used. The message names it and says what is expected."},
 	{Code: "UNAUTHORIZED", Status: http.StatusUnauthorized, Meaning: "No valid key where one is needed, or a credential in a header other than X-API-Key."},
 	{Code: "KEY_EXPIRED", Status: http.StatusUnauthorized, Meaning: "The key's expires_at has passed."},
+	{Code: "SESSION_ENDED", Status: http.StatusUnauthorized, Meaning: "The web UI's session has ended; the person signs in again. An API key never gets it."},
+	{Code: "CROSS_SITE_REQUEST", Status: http.StatusForbidden, Meaning: "A change made with a session did not come from Hadron's own pages. An API key never gets it."},
+	{Code: "SIGN_IN_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "Catalyst cannot be reached to check who is signed in. An API key never gets it."},
 	{Code: "FORBIDDEN", Status: http.StatusForbidden, Meaning: "The key belongs to another project."},
 	{Code: middleware.OwnerKeyRequiredCode, Status: http.StatusForbidden, Meaning: "The action takes an owner key of the project."},
 	{Code: "NOT_FOUND", Status: http.StatusNotFound, Meaning: "No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket."},
@@ -1120,10 +1129,15 @@ func tagOf(pattern string) string {
 // errorStatuses are the error statuses a route answers with because of its
 // shape, plus the ones its entry adds. Every route can be refused for a
 // credential in the wrong header (401) and for a query parameter it does not
-// take (400, from handlers.StrictQuery). One under a project can be asked
+// take (400, from handlers.StrictQuery), and a signed-in person's when
+// Catalyst cannot be asked about them (503); a write, when it does not come
+// from Hadron's own pages (403). One under a project can be asked
 // with another project's key (403) or for a project that does not exist (404).
 func errorStatuses(rt Route, doc routeDoc) []int {
-	statuses := map[int]bool{http.StatusUnauthorized: true, http.StatusBadRequest: true}
+	statuses := map[int]bool{http.StatusUnauthorized: true, http.StatusBadRequest: true, http.StatusServiceUnavailable: true}
+	if rt.Access == openapi.AccessWrite || rt.Access == openapi.AccessOwner {
+		statuses[http.StatusForbidden] = true
+	}
 	if strings.Contains(rt.Pattern, "{") {
 		statuses[http.StatusNotFound] = true
 	}

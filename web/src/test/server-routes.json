@@ -38,6 +38,7 @@
       "format": true
     }
   },
+  "GET /me": {},
   "GET /metrics": {},
   "GET /onboarding": {
     "query": {

@@ -9,6 +9,7 @@ import (
 	"github.com/splittingatom/hadron/internal/mcpserver"
 	"github.com/splittingatom/hadron/internal/repository"
 	"github.com/splittingatom/hadron/internal/service"
+	"github.com/splittingatom/hadron/internal/signin"
 )
 
 // BuildRouter wires the full dependency graph — repositories, services and
@@ -18,7 +19,14 @@ import (
 // wiring exercised by tests is the wiring that ships. staticFS carries the
 // embedded React build; it is nil when the binary is built without the
 // embedspa tag, and nil in tests.
-func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
+//
+// signIn is how people sign in, and is left out when they do not.
+func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) *chi.Mux {
+	var signInSvc *signin.Service
+	if len(signIn) > 0 {
+		signInSvc = signIn[0]
+	}
+
 	// Repositories
 	projectRepo := repository.NewProjectRepo(pool)
 	apiKeyRepo := repository.NewAPIKeyRepo(pool)
@@ -111,6 +119,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 		ReadyHandler:      handlers.NewReadyHandler(pool),
 		EventHandler:      handlers.NewTicketEventHandler(ticketEventSvc, ticketSvc),
 		RunHandler:        handlers.NewRunHandler(runSvc),
+		SignIn:            signInSvc,
 		MCP:               mcpHandler,
 		StaticFS:          staticFS,
 	})

@@ -527,6 +527,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 |---|---|---|
 | GET /ignite?agent= ?format= | — | Briefing Markdown in data.content, or alone as the body with format=text. With an active lane it has a Lanes section, with a submitted gate a Gates awaiting the owner section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
+| GET /api/v1/me (not under a project) | — | {sign_in, user} for the web UI: the sign-in mode and who is signed in. With an API key there is no user |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?stage= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
 | GET /tickets/count | Every filter of GET /tickets | {count} |
@@ -1207,6 +1208,9 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | BLOCKED | 400 | The ticket cannot start: it has unfinished blockers, named in the message |
 | UNAUTHORIZED | 401 | No valid key where one is needed, or a credential in a header other than X-API-Key |
 | KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
+| SESSION_ENDED | 401 | The web UI's session has ended. Never with an API key |
+| CROSS_SITE_REQUEST | 403 | A change made with a web UI session came from another site. Never with an API key |
+| SIGN_IN_UNAVAILABLE | 503 | Catalyst cannot be reached to check a web UI session. Never with an API key |
 | FORBIDDEN | 403 | The key belongs to another project |
 | OWNER_KEY_REQUIRED | 403 | The action takes an owner key of the project. See "Keys and who may do what" |
 | NOT_FOUND | 404 | No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket |

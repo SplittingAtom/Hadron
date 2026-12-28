@@ -9,7 +9,11 @@ changes in a release is its merged pull requests.
 
 - **Settings for signing in to the web UI** (HDN-136): `HADRON_AUTH_MODE` and, when it is not
   `off`, the settings listed under "Sign-in" in the README; `signIn` in the chart. `off` is the
-  default and changes nothing. Sign-in itself follows; until it does, leave the mode off.
+  default and changes nothing. Until sign-in is complete, leave the mode off.
+- **Signing in and out through Catalyst** (HDN-137, HDN-138), with the mode on: `/auth/sign-in`,
+  `/auth/callback` and `/auth/sign-out`. Migration 022 is additive. `GET /api/v1/me` answers in every
+  mode. A request with a session can get the new error codes `SESSION_ENDED`, `CROSS_SITE_REQUEST`
+  and `SIGN_IN_UNAVAILABLE`; one with an API key never does.
 
 ## v0.3.0 (2026-12-28)
 
