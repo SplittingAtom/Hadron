@@ -461,3 +461,41 @@ func TestDatabaseFailures(t *testing.T) {
 		}
 	})
 }
+
+// An export from schema 009 with both closed and open tickets imports: the
+// closed_at the upgrade gives a done ticket must not leave the other rows a
+// column short. (The fixture has no done ticket, and the first two projects
+// moved with one failed here: "tickets row 3 has 37 columns, the first row
+// has 38".)
+func TestImportV010WithClosedAndOpenTickets(t *testing.T) {
+	file, err := os.Open(filepath.Join("internal", "transfer", "testdata", "export-v0.1.0-schema-009.json"))
+	if err != nil {
+		if adminDSN == "" {
+			t.Skip("HADRON_TEST_DATABASE_URL not set")
+		}
+		t.Fatalf("open fixture: %v", err)
+	}
+	defer file.Close()
+	doc, err := Read(file)
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	rows := doc.Table("tickets").Rows
+	if len(rows) < 2 {
+		t.Fatalf("the fixture has %d tickets, want at least 2", len(rows))
+	}
+	rows[1]["status"] = json.RawMessage(`"done"`)
+
+	target := newDatabase(t, true)
+	if _, err := Import(context.Background(), target, doc, Options{}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	var closed, open int
+	if err := target.QueryRow(context.Background(),
+		`SELECT COUNT(*) FILTER (WHERE closed_at IS NOT NULL), COUNT(*) FILTER (WHERE closed_at IS NULL) FROM tickets`).Scan(&closed, &open); err != nil {
+		t.Fatal(err)
+	}
+	if closed != 1 || open != len(rows)-1 {
+		t.Errorf("closed_at set on %d tickets and null on %d, want 1 and %d", closed, open, len(rows)-1)
+	}
+}

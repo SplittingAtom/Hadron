@@ -31,11 +31,11 @@ func TestBackfillClosedAt(t *testing.T) {
 	}
 	want := map[string]string{
 		`"done"`:         `"2026-03-02T10:00:00+00:00"`, // updated_at
-		`"open"`:         ``,                            // not closed
+		`"open"`:         `null`,                        // not closed
 		`"no-updated"`:   `"2026-03-01T10:00:00+00:00"`, // completed_at
 		`"created-only"`: `"2026-02-01T10:00:00+00:00"`, // created_at
 		`"already"`:      `"2026-01-01T00:00:00+00:00"`, // left alone
-		`"nothing"`:      ``,
+		`"nothing"`:      `null`,
 	}
 	for _, row := range doc.Table("tickets").Rows {
 		if got := string(row["closed_at"]); got != want[string(row["id"])] {

@@ -898,6 +898,10 @@ these.
 
 ### Fixed
 
+- **`hadron project import` takes a v0.1 export that has both closed and open tickets** (HDN-109).
+  The upgrade gave `closed_at` to the done tickets only, and the import then refused the file as
+  damaged ("tickets row 3 has 37 columns, the first row has 38"). Nothing was imported.
+
 - **Releases are built by CI from a tag** (HDN-102). A tag `vX.Y.Z` on a commit of `main` publishes
   the image as `ghcr.io/splittingatom/hadron:vX.Y.Z`, reporting that version instead of `dev`, and
   creates the GitHub release with the CLI binaries. Until now every image reported `dev`.
