@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,9 @@ const (
 	ProblemCancelled Problem = "cancelled"
 	// ProblemUnavailable: Catalyst gave no usable answer.
 	ProblemUnavailable Problem = "unavailable"
+	// ProblemRefused: the person has an account and is in neither of the
+	// groups that may use Hadron.
+	ProblemRefused Problem = "refused"
 )
 
 func (p Problem) Error() string { return "sign-in failed: " + string(p) }
@@ -131,6 +135,18 @@ func (s *Service) Finish(ctx context.Context, back url.Values, state string) (co
 	}
 
 	user := models.User{ID: person.ID, Email: person.Email, DisplayName: person.Name}
+	recovered, err := s.repo.AdminRecovered(ctx, user.Email)
+	if err != nil {
+		return "", "", err
+	}
+	role := s.siteRole(person.GroupIDs, recovered)
+	if role == "" {
+		s.revoke(ctx, tokens.Refresh)
+		if err := s.record(ctx, models.AuditSignInRefused, &user, map[string]any{"reason": "no_group"}); err != nil {
+			return "", "", err
+		}
+		return "", "", ProblemRefused
+	}
 	if err := s.repo.SaveUser(ctx, &user); err != nil {
 		return "", "", err
 	}
@@ -140,7 +156,7 @@ func (s *Service) Finish(ctx context.Context, back url.Values, state string) (co
 	if err := s.repo.CreateSession(ctx, hashSecret(cookie), session, s.cfg.SessionMax); err != nil {
 		return "", "", err
 	}
-	if err := s.record(ctx, models.AuditSignIn, &user, nil); err != nil {
+	if err := s.record(ctx, models.AuditSignIn, &user, map[string]any{"site_role": role, "recovered": recovered}); err != nil {
 		return "", "", err
 	}
 	return cookie, started.ReturnTo, nil
@@ -167,18 +183,43 @@ func (s *Service) Current(ctx context.Context, cookie string) (*models.Session, 
 		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkLease)
 		defer cancel()
 		err := s.check(checkCtx, session)
-		if err == nil {
-			return session, nil
-		}
-		if !errors.Is(err, ErrUnavailable) {
+		if err != nil && !errors.Is(err, ErrUnavailable) {
 			return nil, err
 		}
-		slog.Warn("could not check a session with Catalyst", "error", err)
+		if err != nil {
+			slog.Warn("could not check a session with Catalyst", "error", err)
+		}
 	}
 	if time.Since(session.CheckedAt) > s.cfg.OfflineGrace {
 		return nil, ErrUnavailable
 	}
+	if session.SiteRole = s.siteRole(session.GroupIDs, session.Recovered); session.SiteRole == "" {
+		if refresh, err := s.sealer.open(session.RefreshToken, tokenName(session.ID, "refresh")); err == nil {
+			s.revoke(ctx, refresh)
+		}
+		return nil, s.end(ctx, session, "no_group")
+	}
 	return session, nil
+}
+
+// siteRole is the person's role in Hadron, empty when they have none. The
+// groups are known by id, so renaming one changes nothing.
+func (s *Service) siteRole(groupIDs []string, recovered bool) models.SiteRole {
+	switch {
+	case recovered || slices.Contains(groupIDs, s.cfg.AdminGroup):
+		return models.SiteAdmin
+	case slices.Contains(groupIDs, s.cfg.UserGroup):
+		return models.SiteUser
+	}
+	return ""
+}
+
+// revoke ends a sign-in in Catalyst. The person is out of Hadron whatever
+// Catalyst answers.
+func (s *Service) revoke(ctx context.Context, refreshToken string) {
+	if err := s.provider.Revoke(ctx, refreshToken); err != nil {
+		slog.Warn("could not revoke a sign-in in Catalyst", "error", err)
+	}
 }
 
 // check asks Catalyst about the session's person and brings the session up to
@@ -204,6 +245,7 @@ func (s *Service) check(ctx context.Context, session *models.Session) error {
 		if err := s.repo.SaveTokens(ctx, session.ID, sealedAccess, sealedRefresh, tokens.ExpiresAt); err != nil {
 			return err
 		}
+		session.RefreshToken = sealedRefresh
 		access = tokens.Access
 	}
 	person, err := s.provider.Person(ctx, access)
@@ -246,10 +288,7 @@ func (s *Service) SignOut(ctx context.Context, cookie string) error {
 		return err
 	}
 	if refresh, err := s.sealer.open(session.RefreshToken, tokenName(session.ID, "refresh")); err == nil {
-		// The person is signed out of Hadron whatever Catalyst answers.
-		if err := s.provider.Revoke(ctx, refresh); err != nil {
-			slog.Warn("could not revoke a sign-in in Catalyst", "error", err)
-		}
+		s.revoke(ctx, refresh)
 	}
 	return s.record(ctx, models.AuditSignOut, &session.User, nil)
 }

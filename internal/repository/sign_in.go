@@ -77,12 +77,13 @@ func (r *SignInRepo) Session(ctx context.Context, tokenHash []byte, idle, max ti
 	s := &models.Session{}
 	err := r.pool.QueryRow(ctx,
 		`SELECT s.id, s.access_token, s.refresh_token, s.access_expires_at, s.group_ids, s.created_at, s.last_used_at, s.checked_at,
-		        u.id, u.email, u.display_name, u.created_at, u.last_seen_at
+		        u.id, u.email, u.display_name, u.created_at, u.last_seen_at,
+		        EXISTS (SELECT 1 FROM admin_recoveries a WHERE a.email = LOWER(u.email) AND a.expires_at > NOW())
 		   FROM sessions s JOIN users u ON u.id = s.user_id
 		  WHERE s.token_hash = $1 AND s.last_used_at >= NOW() - $2::interval AND s.created_at >= NOW() - $3::interval`,
 		tokenHash, idle, max,
 	).Scan(&s.ID, &s.AccessToken, &s.RefreshToken, &s.AccessExpiresAt, &s.GroupIDs, &s.CreatedAt, &s.LastUsedAt, &s.CheckedAt,
-		&s.User.ID, &s.User.Email, &s.User.DisplayName, &s.User.CreatedAt, &s.User.LastSeenAt)
+		&s.User.ID, &s.User.Email, &s.User.DisplayName, &s.User.CreatedAt, &s.User.LastSeenAt, &s.Recovered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -121,6 +122,24 @@ func (r *SignInRepo) EndCheck(ctx context.Context, id uuid.UUID, groupIDs []stri
 func (r *SignInRepo) DeleteSession(ctx context.Context, id uuid.UUID) (bool, error) {
 	tag, err := r.pool.Exec(ctx, `DELETE FROM sessions WHERE id = $1`, id)
 	return tag.RowsAffected() == 1, err
+}
+
+// RecoverAdmin makes whoever has this email a Hadron Admin for a time, and
+// returns when it ends.
+func (r *SignInRepo) RecoverAdmin(ctx context.Context, email string, d time.Duration) (time.Time, error) {
+	var until time.Time
+	err := r.pool.QueryRow(ctx,
+		`INSERT INTO admin_recoveries (email, expires_at) VALUES (LOWER($1), NOW() + $2::interval)
+		 ON CONFLICT (email) DO UPDATE SET expires_at = EXCLUDED.expires_at RETURNING expires_at`, email, d).Scan(&until)
+	return until, err
+}
+
+// AdminRecovered reports whether whoever has this email is a Hadron Admin
+// through RecoverAdmin now.
+func (r *SignInRepo) AdminRecovered(ctx context.Context, email string) (bool, error) {
+	var yes bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM admin_recoveries WHERE email = LOWER($1) AND expires_at > NOW())`, email).Scan(&yes)
+	return yes, err
 }
 
 // AuditRepo writes and reads the audit log. It has no way to change an entry.

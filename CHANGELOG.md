@@ -14,6 +14,9 @@ changes in a release is its merged pull requests.
   `/auth/callback` and `/auth/sign-out`. Migration 022 is additive. `GET /api/v1/me` answers in every
   mode. A request with a session can get the new error codes `SESSION_ENDED`, `CROSS_SITE_REQUEST`
   and `SIGN_IN_UNAVAILABLE`; one with an API key never does.
+- **Hadron Admin and Hadron User** (HDN-139), from the two groups named in the settings, and
+  `hadron admin recover <email>`, which makes one person an Admin for an hour. Migration 023 is
+  additive.
 
 ## v0.3.0 (2026-12-28)
 
