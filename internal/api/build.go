@@ -68,7 +68,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS) *chi.Mux {
 	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
 		Briefing:  igniteSvc,
 		Work:      service.NewAgentWorkService(tx, ticketSvc, decisionSvc, specRepo, waveRepo, ticketEventSvc),
-		LaneWork:  service.NewLaneWorkService(tx, laneSvc),
+		LaneWork:  service.NewLaneWorkService(tx, laneSvc, deploySvc, runSvc),
 		Lookup:    service.NewLookupService(ticketRepo, specRepo, runSvc, laneSvc, decisionSvc, shortRefs),
 		Short:     shortRefs,
 		Tickets:   ticketSvc,

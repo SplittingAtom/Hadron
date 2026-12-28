@@ -17,12 +17,14 @@ import (
 // API makes for it, in one transaction, so the rules are theirs and a step
 // happens whole or not at all.
 type LaneWorkService struct {
-	tx    *repository.Transactor
-	lanes *LaneService
+	tx      *repository.Transactor
+	lanes   *LaneService
+	deploys *DeployService
+	runs    *AgentRunService
 }
 
-func NewLaneWorkService(tx *repository.Transactor, lanes *LaneService) *LaneWorkService {
-	return &LaneWorkService{tx: tx, lanes: lanes}
+func NewLaneWorkService(tx *repository.Transactor, lanes *LaneService, deploys *DeployService, runs *AgentRunService) *LaneWorkService {
+	return &LaneWorkService{tx: tx, lanes: lanes, deploys: deploys, runs: runs}
 }
 
 // WavePlan is one wave of a plan: a new one, or a change to the one that
@@ -153,4 +155,137 @@ func (s *LaneWorkService) wave(ctx context.Context, lane *models.Lane, plan Wave
 	}
 	_, err = s.lanes.SetWaveTickets(ctx, lane.ProjectID, wave, models.SetWaveTicketsRequest{Tickets: plan.Tickets, Reason: reason}, actor)
 	return err
+}
+
+// WaveStep is what MoveWave does to a wave: a move, the start of a deploy, or
+// the end of one. A deploy that ends is recorded before the move and one that
+// starts after it, so that merging and starting to deploy, or deploying and
+// closing, are one step.
+type WaveStep struct {
+	Status       models.WaveStatus
+	Reason       string
+	StartDeploy  *models.StartDeployRequest
+	FinishDeploy *models.FinishDeployRequest
+}
+
+// MoveWave carries out a step and returns the wave as it then is, with the
+// deploy the step was about.
+func (s *LaneWorkService) MoveWave(ctx context.Context, projectID uuid.UUID, wave *models.Wave, step WaveStep, actor string) (*models.WaveDetail, *models.DeployDetail, error) {
+	if step.Status == "" && step.StartDeploy == nil && step.FinishDeploy == nil {
+		return nil, nil, errors.New("nothing to change: send status, deploy or both")
+	}
+	var out *models.WaveDetail
+	var deploy *models.DeployDetail
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		if step.FinishDeploy != nil {
+			ref, err := s.deployToFinish(ctx, wave, step.FinishDeploy)
+			if err != nil {
+				return err
+			}
+			if deploy, err = s.deploys.Finish(ctx, projectID, ref, *step.FinishDeploy, actor); err != nil {
+				return err
+			}
+			if wave, err = s.lanes.waves.GetByID(ctx, projectID, wave.ID); err != nil {
+				return err
+			}
+		}
+		if step.Status != "" {
+			if wave, err = s.lanes.TransitionWave(ctx, projectID, wave, models.TransitionWaveRequest{Status: step.Status, Reason: step.Reason}, actor); err != nil {
+				return err
+			}
+		}
+		if step.StartDeploy != nil {
+			if deploy, err = s.deploys.Start(ctx, projectID, wave, *step.StartDeploy, actor); err != nil {
+				return err
+			}
+		}
+		out, err = s.lanes.WaveDetail(ctx, wave)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, deploy, nil
+}
+
+// deployToFinish names the deploy of the wave that a finish is about: the
+// running one, which the wave's name finds, or for a rollback with none
+// running the last one that succeeded.
+func (s *LaneWorkService) deployToFinish(ctx context.Context, wave *models.Wave, req *models.FinishDeployRequest) (string, error) {
+	if req.Status != models.DeployStatusRolledBack {
+		return wave.DisplayID, nil
+	}
+	deploys, err := s.deploys.ListByWave(ctx, wave, nil)
+	if err != nil {
+		return "", err
+	}
+	environment := strings.TrimSpace(req.Environment)
+	succeeded := ""
+	for _, d := range deploys {
+		if environment != "" && d.Environment != environment {
+			continue
+		}
+		switch {
+		case d.Status == models.DeployStatusRunning:
+			return wave.DisplayID, nil
+		case d.Status == models.DeployStatusSucceeded && succeeded == "":
+			succeeded = d.ID.String()
+		}
+	}
+	if succeeded == "" {
+		return wave.DisplayID, nil
+	}
+	return succeeded, nil
+}
+
+// RunRecord is what RecordRun records of an agent run. Task, Wave, Lane and
+// Role are those of a run that starts; Status ends it.
+type RunRecord struct {
+	Task, Wave, Lane string
+	Role             models.RunRole
+	Change           models.UpdateRunRequest
+	Status           models.RunStatus
+	Outcome          string
+}
+
+// RecordRun starts a run, or changes the one named by id: its description,
+// its usage so far, its end. A run that is over already is recorded with its
+// start, usage and end in one step.
+func (s *LaneWorkService) RecordRun(ctx context.Context, project *models.Project, id *uuid.UUID, r RunRecord) (*models.AgentRunView, error) {
+	if id != nil && (r.Task != "" || r.Wave != "" || r.Lane != "" || r.Role != "") {
+		return nil, errors.New("task, wave, lane and role are set when a run starts and do not change; leave them out, or leave run out to start another")
+	}
+	if r.Status == "" && strings.TrimSpace(r.Outcome) != "" {
+		return nil, &InvalidFieldError{Field: "outcome", Message: "goes with the status that ends the run: succeeded, failed or abandoned"}
+	}
+	changes := r.Change != models.UpdateRunRequest{}
+	if id != nil && !changes && r.Status == "" {
+		return nil, errors.New("nothing to change: send usage, label, model, branch or worktree, or the status that ends the run")
+	}
+	var run *models.AgentRunView
+	warning := ""
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		if id == nil {
+			if run, err = s.runs.Start(ctx, project, models.StartRunRequest{Ticket: r.Task, Wave: r.Wave, Lane: r.Lane, Role: r.Role}); err != nil {
+				return err
+			}
+			id, warning = &run.ID, run.Warning
+		}
+		if changes {
+			if run, err = s.runs.Update(ctx, project.ID, *id, r.Change); err != nil {
+				return err
+			}
+		}
+		if r.Status != "" {
+			run, err = s.runs.End(ctx, project.ID, *id, models.EndRunRequest{Status: r.Status, Outcome: strings.TrimSpace(r.Outcome)})
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	run.Warning = warning
+	return run, nil
 }

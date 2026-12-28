@@ -42,6 +42,10 @@ func (t *tools) all() []tool {
 			hints(false, false, false), t.remember),
 		define(coordinator, "hadron_lane", "Plan a lane, change its plan, or move it.",
 			hints(false, false, false), t.lane),
+		define(coordinator, "hadron_wave", "Move a wave, or record its deploy.",
+			hints(false, false, false), t.wave),
+		define(coordinator, "hadron_run", "Record a sub-agent: launch, usage, end.",
+			hints(false, false, false), t.agentRun),
 	}
 }
 

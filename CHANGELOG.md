@@ -30,6 +30,8 @@ changes in a release is its merged pull requests.
   `coordinator`. REST is not affected.
 - **MCP tool `hadron_lane`** (HDN-121), for coordinators: a lane and all its waves are planned in one
   call. `hadron_brief` takes a `lane` and gives what it takes to resume it, in 800 tokens or less.
+- **MCP tools `hadron_wave` and `hadron_run`** (HDN-122), for coordinators: a wave's moves and its
+  deploys, and the runs of sub-agents. A tool's refusal names the tool that puts a thing right.
 - **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
   `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
 

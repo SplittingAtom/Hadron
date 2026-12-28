@@ -1,0 +1,49 @@
+package mcpserver
+
+import (
+	"regexp"
+	"strings"
+)
+
+// The services word their refusals for REST, and name the request that puts a
+// thing right. toolWords names the tool that makes that request instead, and
+// leaves out the UUIDs, which no tool takes.
+
+var (
+	restCall   = regexp.MustCompile(`(?:GET|POST|PATCH|PUT|DELETE) /([a-z-]+)((?:/[\w{}-]+)*)`)
+	refusedID  = regexp.MustCompile(`(?:, id | )[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b`)
+	twiceNamed = regexp.MustCompile(`(hadron_\w+), or (hadron_\w+)`)
+)
+
+var restTools = map[string]string{
+	"waves": "hadron_wave", "deploys": "hadron_wave", "lanes": "hadron_lane", "gates": "hadron_gate",
+	"gate-items": "hadron_gate", "runs": "hadron_run", "decisions": "hadron_decision",
+}
+
+func toolWords(message string) string {
+	message = strings.ReplaceAll(message, "only POST /tickets/{id}/reopen with an owner key opens", "only the owner opens")
+	message = restCall.ReplaceAllStringFunc(message, func(call string) string {
+		m := restCall.FindStringSubmatch(call)
+		what, rest := m[1], m[2]
+		switch {
+		case what == "waves" && strings.HasSuffix(rest, "/tickets"):
+			return "hadron_lane"
+		case what == "tickets" && strings.HasSuffix(rest, "/events"):
+			return "hadron_report"
+		case strings.HasPrefix(call, "PATCH /lanes"):
+			// The gate a lane requires, and its agent cap: no tool changes them.
+			return call
+		}
+		if tool, ok := restTools[what]; ok {
+			return tool
+		}
+		return call
+	})
+	message = twiceNamed.ReplaceAllStringFunc(message, func(pair string) string {
+		if m := twiceNamed.FindStringSubmatch(pair); m[1] == m[2] {
+			return m[1]
+		}
+		return pair
+	})
+	return refusedID.ReplaceAllString(message, "")
+}
