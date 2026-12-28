@@ -32,6 +32,10 @@ changes in a release is its merged pull requests.
   call. `hadron_brief` takes a `lane` and gives what it takes to resume it, in 800 tokens or less.
 - **MCP tools `hadron_wave` and `hadron_run`** (HDN-122), for coordinators: a wave's moves and its
   deploys, and the runs of sub-agents. A tool's refusal names the tool that puts a thing right.
+- **MCP tool `hadron_gate`** (HDN-123), for coordinators: opens a lane's gate, works its checklist by
+  item number, submits and withdraws it. No MCP tool does what takes an owner key, whatever the key.
+- **Entries written together keep their order** (HDN-129, migration 021): the lane log, a ticket's log
+  and a gate's checklist read back what one call wrote in the order it was written.
 - **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
   `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
 

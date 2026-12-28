@@ -712,6 +712,7 @@ What the `coordinator` set adds:
 | `hadron_lane` | Creates a lane from a plan, or changes one: goal, waves in order with their tasks and the reason, status, what is next, a log note. One call, stored whole or not at all |
 | `hadron_wave` | Moves a wave to active, merged, deployed, closed or cancelled, and records the start and the result of its deploys. A refusal says what the wave waits for |
 | `hadron_run` | Records a sub-agent: its launch, its usage so far, its end with an outcome. Warns when the lane is over its agent cap |
+| `hadron_gate` | Opens the lane's gate, adds items, marks them done or waived by their number, submits it with evidence, withdraws it. No tool decides a gate: that is the owner's, in the web UI |
 
 ## API Overview
 

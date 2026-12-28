@@ -21,10 +21,11 @@ type LaneWorkService struct {
 	lanes   *LaneService
 	deploys *DeployService
 	runs    *AgentRunService
+	gates   *GateService
 }
 
-func NewLaneWorkService(tx *repository.Transactor, lanes *LaneService, deploys *DeployService, runs *AgentRunService) *LaneWorkService {
-	return &LaneWorkService{tx: tx, lanes: lanes, deploys: deploys, runs: runs}
+func NewLaneWorkService(tx *repository.Transactor, lanes *LaneService, deploys *DeployService, runs *AgentRunService, gates *GateService) *LaneWorkService {
+	return &LaneWorkService{tx: tx, lanes: lanes, deploys: deploys, runs: runs, gates: gates}
 }
 
 // WavePlan is one wave of a plan: a new one, or a change to the one that
@@ -183,7 +184,16 @@ func (s *LaneWorkService) MoveWave(ctx context.Context, projectID uuid.UUID, wav
 			if err != nil {
 				return err
 			}
-			if deploy, err = s.deploys.Finish(ctx, projectID, ref, *step.FinishDeploy, actor); err != nil {
+			deploy, err = s.deploys.Finish(ctx, projectID, ref, *step.FinishDeploy, actor)
+			var conflict *DeployConflictError
+			if errors.As(err, &conflict) && conflict.Code == DeployCodeNotRunning {
+				where := ""
+				if step.FinishDeploy.Environment != "" {
+					where = " to " + step.FinishDeploy.Environment
+				}
+				return fmt.Errorf("wave %s has no running deploy%s to end; start one first with the same call without the deploy's status", wave.DisplayID, where)
+			}
+			if err != nil {
 				return err
 			}
 			if wave, err = s.lanes.waves.GetByID(ctx, projectID, wave.ID); err != nil {
@@ -288,4 +298,118 @@ func (s *LaneWorkService) RecordRun(ctx context.Context, project *models.Project
 	}
 	run.Warning = warning
 	return run, nil
+}
+
+// Waived is an item of a gate that is waived, by its number, and why.
+type Waived struct {
+	Item int
+	Note string
+}
+
+// GateStep is what WorkGate does to a lane's gate, in this order: take a
+// submission back, open the gate, add items, resolve items, submit.
+type GateStep struct {
+	// Gate is the gate meant; nil means the one the lane is working on.
+	Gate     *models.Gate
+	Withdraw string // why
+	Title    string // opens a gate
+	Add      []models.AddGateItemRequest
+	Done     []int // item numbers in the gate, from 1, the added ones included
+	Waive    []Waived
+	Evidence string // submits it
+}
+
+// WorkGate carries out a step on a lane's gate and returns the gate as it
+// then is. It never decides one.
+func (s *LaneWorkService) WorkGate(ctx context.Context, lane *models.Lane, step GateStep, actor string) (*models.GateDetail, error) {
+	if step.Withdraw == "" && step.Title == "" && step.Evidence == "" && len(step.Add)+len(step.Done)+len(step.Waive) == 0 {
+		return nil, errors.New("nothing to change: send title, add, done, waive, submit or withdraw")
+	}
+	var out *models.GateDetail
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		gate := step.Gate
+		var err error
+		if gate == nil && step.Title == "" {
+			if gate, err = s.currentGate(ctx, lane); err != nil {
+				return err
+			}
+		}
+		if step.Title != "" {
+			opened, err := s.gates.Create(ctx, lane, models.CreateGateRequest{Title: step.Title}, actor)
+			if err != nil {
+				return err
+			}
+			gate = &opened.Gate
+		}
+		if step.Withdraw != "" {
+			taken, err := s.gates.Withdraw(ctx, gate, models.WithdrawGateRequest{Reason: step.Withdraw}, actor)
+			if err != nil {
+				return err
+			}
+			gate = &taken.Gate
+		}
+		for i, item := range step.Add {
+			if _, err := s.gates.AddItem(ctx, gate, item, actor); err != nil {
+				return fmt.Errorf("add[%d]: %w", i, err)
+			}
+		}
+		if err := s.resolveItems(ctx, gate, step, actor); err != nil {
+			return err
+		}
+		if step.Evidence != "" {
+			out, err = s.gates.Submit(ctx, gate, models.SubmitGateRequest{Evidence: step.Evidence}, actor)
+			return err
+		}
+		out, err = s.gates.read(ctx, gate.ProjectID, gate.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// currentGate is the gate a lane is working on: the one that is not approved,
+// of which a lane has one at most.
+func (s *LaneWorkService) currentGate(ctx context.Context, lane *models.Lane) (*models.Gate, error) {
+	gates, err := s.gates.LaneGates(ctx, lane)
+	if err != nil {
+		return nil, err
+	}
+	for i := range gates {
+		if gates[i].Status != models.GateStatusApproved {
+			return &gates[i].Gate, nil
+		}
+	}
+	return nil, fmt.Errorf("lane %s has no gate that is open; send title to open one", lane.DisplayID)
+}
+
+func (s *LaneWorkService) resolveItems(ctx context.Context, gate *models.Gate, step GateStep, actor string) error {
+	if len(step.Done)+len(step.Waive) == 0 {
+		return nil
+	}
+	detail, err := s.gates.Detail(ctx, gate)
+	if err != nil {
+		return err
+	}
+	resolve := func(field string, number int, state models.GateItemState, note string) error {
+		if number < 1 || number > len(detail.Items) {
+			return &InvalidFieldError{Field: field, Message: fmt.Sprintf("gate %s has no item %d; its items are numbered 1 to %d", gate.DisplayID, number, len(detail.Items))}
+		}
+		if _, err := s.gates.UpdateItem(ctx, gate.ProjectID, detail.Items[number-1].ID, models.UpdateGateItemRequest{State: &state, WaiveNote: note}, actor); err != nil {
+			return fmt.Errorf("%s, item %d: %w", field, number, err)
+		}
+		return nil
+	}
+	for _, number := range step.Done {
+		if err := resolve("done", number, models.GateItemStateDone, ""); err != nil {
+			return err
+		}
+	}
+	for _, w := range step.Waive {
+		if err := resolve("waive", w.Item, models.GateItemStateWaived, w.Note); err != nil {
+			return err
+		}
+	}
+	return nil
 }

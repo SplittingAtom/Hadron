@@ -33,6 +33,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"017_deploys_gates":              clearRequiredGates,
 	"018_spec_run_references":        numberSpecsAndRuns,
 	"019_ticket_evidence":            nil, // new column; an older ticket takes the default, no items
+	"021_entry_order":                nil, // new columns; the import numbers the entries of an older export as it writes them
 	"020_key_tool_set":               nil, // new column; an older key takes the default, core
 }
 

@@ -115,7 +115,7 @@ func (r *LaneRepo) LatestLogEntries(ctx context.Context, laneIDs []uuid.UUID) (m
 	rows, err := r.pool.Query(ctx,
 		`SELECT DISTINCT ON (lane_id) id, lane_id, at, kind, message
 		   FROM lane_log WHERE lane_id = ANY($1)
-		  ORDER BY lane_id, at DESC, id`, laneIDs)
+		  ORDER BY lane_id, at DESC, seq DESC`, laneIDs)
 	if err != nil {
 		return nil, err
 	}

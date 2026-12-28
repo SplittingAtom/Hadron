@@ -183,6 +183,9 @@ func TestMCPLaneBrief(t *testing.T) {
 	mustContain(t, brief(r.lane.DisplayID), r.lane.DisplayID+" Phase two", "active", "0 of 3 agents", "Next (now): Merge",
 		r.first.DisplayID+" [merged]", r.second.DisplayID+" [planned]", r.blocked.DisplayID+" [ready, blocked by "+r.ready.DisplayID+"]", "PR #56")
 
+	c.call(t, "hadron_report", map[string]any{"task": r.building.DisplayID, "blocked": "The owner has to choose a region"})
+	mustContain(t, brief(r.lane.DisplayID), r.building.DisplayID+" [blocked]", "blocked: The owner has to choose a region")
+
 	long := strings.Repeat("Every message that fails is kept, tried again and shown to whoever sent it. ", 30)
 	var tasks []string
 	for i := range 5 {
