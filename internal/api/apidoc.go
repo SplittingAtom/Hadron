@@ -872,8 +872,9 @@ var routeDocs = map[string]routeDoc{
 		Description: "data holds the fields of the event's type and is checked against them. " +
 			"The event takes lane_id and wave_id from the open wave the ticket is in, or when it is in none from the closed wave it was put in last, so an event reported after its wave closed keeps that wave. It is written to the ticket's execution log as a milestone entry, and counts as a heartbeat for the lane. It does not change the ticket's status. " +
 			"An event the ticket already has is not stored again: the answer is 200 with the event stored first, where a new event is 201. " +
-			"pr_opened and merged are the same event when they name the same pull request; ci when it names the same attempt; " +
-			"merge_queued when it names the same pull request and no merge_dropped came in between; merge_dropped when no merge_queued came in between. Every other event is stored.",
+			"pr_opened and merged are the same event when they name the same pull request; ci when it names the same attempt of the same pull request; " +
+			"merge_queued when it names the same pull request and no merge_dropped came in between; merge_dropped when no merge_queued came in between. Every other event is stored. " +
+			"A ci or fix_round event sent without pr_number gets the pr_number of the ticket's newest pr_opened event at or before it, so two pull requests of one ticket each record their own attempts; a ticket with no pr_opened event by then leaves it out, and its ci events are told apart by attempt alone.",
 		Body: typeOf[models.CreateTicketEventRequest](),
 		Data: typeOf[models.TicketEvent](), Status: http.StatusCreated, AlsoSuccess: []int{http.StatusOK},
 		Errors: []int{http.StatusConflict},
