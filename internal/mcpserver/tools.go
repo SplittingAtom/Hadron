@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -17,21 +18,21 @@ type tools struct{ Services }
 // all lists the tools in the order a client is shown them.
 func (t *tools) all() []tool {
 	return []tool{
-		define("hadron_brief", "Where the project stands: notes, lanes, open decisions, work in progress, ready and blocked. Start a session with it.",
+		define("hadron_brief", "Where the project stands. Start with it.",
 			hints(true, false, true), t.brief),
-		define("hadron_take", "Claim the next ready task, or the one named, and get all you need to start on it.",
+		define("hadron_take", "Claim the next ready task, or a named one, with all you need to start.",
 			hints(false, false, false), t.take),
-		define("hadron_report", "Report on a task you hold: any of these in one call, stored together or not at all.",
+		define("hadron_report", "Report on your task: any of these in one call.",
 			hints(false, false, false), t.report),
-		define("hadron_complete", "Finish a task: what was done, with evidence. It moves to review.",
+		define("hadron_complete", "Finish your task, with evidence. It moves to review.",
 			hints(false, false, false), t.complete),
-		define("hadron_read", "Read one record by its reference, or one part of it. A long spec answers with its outline.",
+		define("hadron_read", "Read a record, or a part of it.",
 			hints(true, false, true), t.read),
-		define("hadron_find", "Search or list tasks, or another kind. Text and filters combine.",
+		define("hadron_find", "Search or list tasks, or other records.",
 			hints(true, false, true), t.find),
-		define("hadron_decision", "Ask what the owner must settle, or record their answer. Send question, or chosen, or both.",
+		define("hadron_decision", "Ask the owner a question, or record the answer.",
 			hints(false, false, false), t.decision),
-		define("hadron_remember", "Store a fact for later sessions of this project: a convention, a gotcha.",
+		define("hadron_remember", "Store a fact later sessions need.",
 			hints(false, false, false), t.remember),
 	}
 }
@@ -48,7 +49,7 @@ func (t *tools) brief(ctx context.Context, c *caller, _ briefArgs) (string, erro
 
 type takeArgs struct {
 	Task  string `json:"task"`
-	Agent string `json:"agent" doc:"Your name, when several agents share the key"`
+	Agent string `json:"agent" doc:"Your name, if agents share the key"`
 }
 
 func (t *tools) take(ctx context.Context, c *caller, a takeArgs) (string, error) {
@@ -68,6 +69,11 @@ func (t *tools) take(ctx context.Context, c *caller, a takeArgs) (string, error)
 		id = &named
 	}
 	brief, err := t.Work.Take(ctx, c.project.ID, id, claim)
+	var blocked *service.BlockedError
+	if errors.As(err, &blocked) {
+		return "", fmt.Errorf("%w. A blocker counts as finished when it is done or cancelled, not while it is in review. "+
+			"hadron_take without a task gives the next one that is free", err)
+	}
 	if err != nil {
 		return "", err
 	}

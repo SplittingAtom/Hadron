@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/service"
 )
@@ -30,8 +32,8 @@ func (findKind) EnumValues() []string {
 type findArgs struct {
 	Text     string            `json:"text"`
 	In       findKind          `json:"in" doc:"Default tasks"`
-	Status   []string          `json:"status" doc:"Any of these; open for all that is not finished"`
-	Under    string            `json:"under" doc:"A spec, lane or wave; for decisions also a task"`
+	Status   []string          `json:"status" doc:"open is all unfinished"`
+	Under    string            `json:"under" doc:"Spec, lane or wave"`
 	Labels   []string          `json:"labels"`
 	Type     models.TicketType `json:"type"`
 	Priority models.Priority   `json:"priority"`
@@ -44,6 +46,15 @@ const openStatus = "open"
 
 // find lists the records of one kind that match, one line each.
 func (t *tools) find(ctx context.Context, c *caller, a findArgs) (string, error) {
+	text, err := t.found(ctx, c, a)
+	if err == nil && len(strings.Fields(a.Text)) > 1 && strings.HasSuffix(text, ": none.") {
+		// The words are matched as written: a synonym finds nothing.
+		text += " Try fewer or other words."
+	}
+	return text, err
+}
+
+func (t *tools) found(ctx context.Context, c *caller, a findArgs) (string, error) {
 	cursor, err := parseCursor(a.Cursor)
 	if err != nil {
 		return "", err
@@ -113,7 +124,11 @@ func (t *tools) find(ctx context.Context, c *caller, a findArgs) (string, error)
 		return rows(cursor, "Specs", func(p models.PaginationParams) ([]models.Spec, int, error) {
 			return t.Specs.List(ctx, project, models.SpecFilter{Words: words, Statuses: status}, p)
 		}, func(s *models.Spec) string {
-			return fmt.Sprintf("%s [%s] %s", s.DisplayID, s.Status, line(s.Title, maxTitle))
+			row := fmt.Sprintf("%s [%s] %s", s.DisplayID, s.Status, line(s.Title, maxTitle))
+			if len(words) > 0 {
+				row += labelled(", in part", sectionsWith(s, words))
+			}
+			return row
 		})
 	case findNotes:
 		if len(a.Status) > 0 {
@@ -154,9 +169,19 @@ func (t *tools) find(ctx context.Context, c *caller, a findArgs) (string, error)
 			return "", errors.New("under: tasks are listed under a spec, a lane or a wave")
 		}
 	}
+	var blockers map[uuid.UUID][]string
 	return rows(cursor, "Tasks", func(p models.PaginationParams) ([]models.Ticket, int, error) {
-		return t.Tickets.List(ctx, project, filter, p)
-	}, taskRow)
+		tasks, total, err := t.Tickets.List(ctx, project, filter, p)
+		if err != nil {
+			return nil, 0, err
+		}
+		waiting, err := t.Tickets.OpenBlockers(ctx, tasks)
+		if blockers == nil {
+			blockers = waiting
+		}
+		maps.Copy(blockers, waiting)
+		return tasks, total, err
+	}, func(task *models.Ticket) string { return taskRow(task, blockers[task.ID]) })
 }
 
 // statuses reads the names of statuses of one kind of record. isOpen says

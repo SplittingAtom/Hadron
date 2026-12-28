@@ -29,26 +29,35 @@ type costArg struct {
 	Measured  bool    `json:"measured"`
 }
 
+// messageKind is the kind of a reported message. The log's other kinds,
+// queue_drop and flake, are written with the events that say the same.
+type messageKind string
+
+func (messageKind) EnumName() string { return "kind" }
+func (messageKind) EnumValues() []string {
+	return []string{string(models.LogKindInfo), string(models.LogKindWarning), string(models.LogKindDecision)}
+}
+
 type reportArgs struct {
 	Task     string         `json:"task" openapi:"required"`
 	Message  string         `json:"message"`
-	Kind     models.LogKind `json:"kind"`
-	Criteria []criterionArg `json:"criteria"`
-	Cost     *costArg       `json:"cost" doc:"Since your last report"`
-	Blocked  string         `json:"blocked" doc:"What it waits for"`
-	Resumed  bool           `json:"resumed" doc:"No longer blocked"`
-	Event    map[string]any `json:"event" doc:"type and its fields: pr_opened pr_number pr_url; ci result(pass|fail); review verdict(approved|changes_requested|rejected); fix_round round; merge_queued pr_number; merge_dropped reason(conflict|flaky|failure); merged pr_number commit_sha; flaky_test test; deployed deploy_id"`
-	Run      string         `json:"run"`
+	Kind     messageKind    `json:"kind"`
+	Criteria []criterionArg `json:"criteria" schema:"names"`
+	Cost     *costArg       `json:"cost" schema:"names" doc:"since your last report; an estimate unless measured"`
+	Blocked  string         `json:"blocked" doc:"By what"`
+	Resumed  bool           `json:"resumed"`
+	Event    map[string]any `json:"event" doc:"type and fields: pr_opened pr_number pr_url; ci result (pass, fail); review verdict (approved, changes_requested, rejected); fix_round round; merge_queued pr_number; merge_dropped reason; merged pr_number commit_sha; flaky_test test; deployed deploy_id"`
+	Run      string         `json:"run" doc:"Your run"`
 }
 
 type completeArgs struct {
 	Task     string         `json:"task" openapi:"required"`
 	Summary  string         `json:"summary" openapi:"required"`
-	Evidence []string       `json:"evidence" doc:"URLs, or Markdown: a table, how it was verified"`
-	PR       string         `json:"pr" doc:"URL"`
+	Evidence []string       `json:"evidence" doc:"URLs or Markdown"`
+	PR       string         `json:"pr_url"`
 	Commit   string         `json:"commit"`
-	Criteria []criterionArg `json:"criteria"`
-	Cost     *costArg       `json:"cost"`
+	Criteria []criterionArg `json:"criteria" schema:"names"`
+	Cost     *costArg       `json:"cost" schema:"names"`
 }
 
 // report records anything there is to say about a task, whole or not at all.
@@ -131,6 +140,19 @@ func (t *tools) complete(ctx context.Context, c *caller, a completeArgs) (string
 		return "", err
 	}
 	line := fmt.Sprintf("%s is %s.", taskRef(done), done.Status)
+	var failed []string
+	for _, r := range done.CriteriaResults {
+		if !r.Passed {
+			failed = append(failed, r.CriterionID)
+		}
+	}
+	if n := len(done.CriteriaResults); n > 0 {
+		line += fmt.Sprintf(" %d of %d criteria passed", n-len(failed), len(done.AcceptanceCriteria))
+		if len(failed) > 0 {
+			line += ", failed: " + strings.Join(failed, ", ")
+		}
+		line += "."
+	}
 	if open := unreported(done); len(open) > 0 {
 		line += " No result yet for " + strings.Join(open, ", ") + ": send them with hadron_report."
 	}

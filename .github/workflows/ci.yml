@@ -88,7 +88,7 @@ jobs:
           path: web/coverage/lcov.info
 
   mcp:
-    name: MCP (conformance)
+    name: MCP (conformance, token targets)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -121,6 +121,10 @@ jobs:
       # server with tools only are listed, with the reason, in test/mcp/not-applicable.yml.
       - name: MCP conformance suite, revision 2026-07-28
         run: sh test/mcp/conformance.sh
+      # Tokens of the tool definitions and of one task worked through /mcp, against the targets in
+      # Specs/Hadron-MCP-server.md.
+      - name: MCP token targets
+        run: sh test/mcp/measure.sh
 
   chart:
     name: Chart (lint, render)

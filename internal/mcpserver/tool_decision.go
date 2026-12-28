@@ -12,14 +12,14 @@ import (
 )
 
 type decisionArgs struct {
-	Key       string   `json:"key" openapi:"required" doc:"Short name, such as CR-4"`
+	Key       string   `json:"key" openapi:"required" doc:"Short name you choose"`
 	Question  string   `json:"question"`
-	About     string   `json:"about" doc:"The task, spec or lane a question is about"`
+	About     string   `json:"about" doc:"Task, spec or lane"`
 	Options   []string `json:"options"`
 	Chosen    string   `json:"chosen" doc:"The answer"`
-	DecidedBy string   `json:"decided_by" doc:"The person who decided"`
+	DecidedBy string   `json:"decided_by"`
 	Note      string   `json:"note"`
-	Supersede bool     `json:"supersede" doc:"Replace the question or answer there is"`
+	Supersede bool     `json:"supersede" doc:"Replace the existing one"`
 }
 
 // decision asks a question or records an answer. A question with an answer

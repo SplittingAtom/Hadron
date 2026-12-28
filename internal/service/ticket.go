@@ -362,6 +362,16 @@ func (s *TicketService) Unlink(ctx context.Context, projectID, sourceID, targetI
 	return s.repo.RemoveLink(ctx, sourceID, targetID, linkType)
 }
 
+// OpenBlockers returns the unfinished blockers of each of the tickets, by
+// ticket; one that waits for nothing is not in the map.
+func (s *TicketService) OpenBlockers(ctx context.Context, tickets []models.Ticket) (map[uuid.UUID][]string, error) {
+	ids := make([]uuid.UUID, len(tickets))
+	for i := range tickets {
+		ids[i] = tickets[i].ID
+	}
+	return s.repo.OpenBlockers(ctx, ids)
+}
+
 // Search finds tickets similar to the free-text query, ranked by trigram
 // similarity, so agents can detect near-duplicates before creating a ticket.
 func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query string, limit int) ([]models.TicketSearchResult, error) {

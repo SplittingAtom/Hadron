@@ -41,16 +41,24 @@ type Found struct {
 }
 
 // NoSuchRecordError says that a reference names nothing in the project.
-type NoSuchRecordError struct{ Ref string }
+// Alike are the lanes and specs that have its words in their name.
+type NoSuchRecordError struct {
+	Ref   string
+	Alike []string
+}
 
 func (e *NoSuchRecordError) Error() string {
+	if len(e.Alike) > 0 {
+		return fmt.Sprintf("no record %q in this project; by that name there is %s", e.Ref, strings.Join(e.Alike, ", "))
+	}
 	return fmt.Sprintf("no record %q in this project: a reference looks like HDN-12 (task), HDN-S3 (spec), HDN-L1 (lane), "+
 		"HDN-L1-W2 (wave), HDN-L1-G1 (gate), HDN-R7 (run) or is a decision's key", e.Ref)
 }
 
 // Find returns the record ref names, in any case. A decision's key can look
 // like another reference; the other record is found first. A ticket's UUID
-// is a reference too, for a ticket from before projects had codes.
+// is a reference too, for a ticket from before projects had codes. So is the
+// whole name of a lane or a spec, when only one has it.
 func (s *LookupService) Find(ctx context.Context, project *models.Project, ref string) (*Found, error) {
 	ref = strings.TrimSpace(ref)
 	out := &Found{}
@@ -97,12 +105,64 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 
 	decision, err := s.decisions.Get(ctx, project.ID, ref)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, &NoSuchRecordError{Ref: ref}
+		return s.byName(ctx, project, ref)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return &Found{Decision: decision}, nil
+}
+
+// byName finds the lane or spec called name, in any case. With none or more
+// than one of that name the refusal lists those that come near.
+func (s *LookupService) byName(ctx context.Context, project *models.Project, name string) (*Found, error) {
+	refused := &NoSuchRecordError{Ref: name}
+	words := strings.Fields(name)
+	if len(words) == 0 {
+		return nil, refused
+	}
+	few := models.PaginationParams{Page: 1, PerPage: 100}
+	lanes, _, err := s.lanes.ListLanes(ctx, project.ID, nil, words, few)
+	if err != nil {
+		return nil, err
+	}
+	specs, _, err := s.specs.List(ctx, project.ID, models.SpecFilter{Words: words}, few)
+	if err != nil {
+		return nil, err
+	}
+	var named []*Found
+	near := func(ref, title string, found *Found) {
+		if strings.EqualFold(title, name) {
+			named = append(named, found)
+		}
+		if len(refused.Alike) < 5 {
+			refused.Alike = append(refused.Alike, fmt.Sprintf("%s %q", ref, title))
+		}
+	}
+	for i := range lanes {
+		near(lanes[i].DisplayID, lanes[i].Name, &Found{Lane: &lanes[i]})
+	}
+	for i := range specs {
+		if containsWords(specs[i].Title, words) {
+			near(specs[i].DisplayID, specs[i].Title, &Found{Spec: &specs[i]})
+		}
+	}
+	if len(named) == 1 {
+		return named[0], nil
+	}
+	return nil, refused
+}
+
+// containsWords reports whether text has every one of words in it, in any
+// case.
+func containsWords(text string, words []string) bool {
+	text = strings.ToLower(text)
+	for _, w := range words {
+		if !strings.Contains(text, strings.ToLower(w)) {
+			return false
+		}
+	}
+	return true
 }
 
 // Task returns the id of the ticket ref names. Another kind of record is

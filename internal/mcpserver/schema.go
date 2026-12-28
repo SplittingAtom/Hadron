@@ -13,7 +13,8 @@ import (
 // schemaOf writes the JSON Schema of a tool's arguments from their struct, as
 // small as it can be, because every client puts it in its model's context.
 // The properties keep the struct's order. A `doc` tag is the description, and
-// `openapi:"required"` makes a field required; an enum's values come from the
+// `openapi:"required"` makes a field required, and `schema:"names"` cuts an
+// object down to the names of its fields; an enum's values come from the
 // type (models.Enum), where the check of a call reads them too.
 //
 // The schema does not say that other properties are refused. They are, with
@@ -54,7 +55,11 @@ func schemaFor(t reflect.Type, doc string) string {
 		for i := range t.NumField() {
 			f := t.Field(i)
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-			properties = append(properties, quote(name)+":"+schemaFor(f.Type, f.Tag.Get("doc")))
+			property := schemaFor(f.Type, f.Tag.Get("doc"))
+			if f.Tag.Get("schema") == "names" {
+				property = namesOnly(f.Type, f.Tag.Get("doc"))
+			}
+			properties = append(properties, quote(name)+":"+property)
 			if f.Tag.Get("openapi") == "required" {
 				required = append(required, quote(name))
 			}
@@ -66,6 +71,29 @@ func schemaFor(t reflect.Type, doc string) string {
 		return out + description + `}`
 	}
 	panic(fmt.Sprintf("mcpserver: no schema for an argument of type %s", t))
+}
+
+// namesOnly is the schema of an object, or of a list of them, that says what
+// its fields are called and no more. It costs half of a full schema; the
+// check of a call is the same, and its refusal says what type a field takes.
+func namesOnly(t reflect.Type, note string) string {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	list := t.Kind() == reflect.Slice
+	if list {
+		t = t.Elem()
+	}
+	var names []string
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		names = append(names, name)
+	}
+	doc := `"description":` + quote(joined("; ", strings.Join(names, ", "), note))
+	if list {
+		return `{"type":"array","items":{"type":"object"},` + doc + `}`
+	}
+	return `{"type":"object",` + doc + `}`
 }
 
 // quote is a JSON string that keeps <, > and & as they are.
