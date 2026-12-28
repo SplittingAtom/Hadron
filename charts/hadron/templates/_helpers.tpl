@@ -160,3 +160,34 @@ this has passed, so it must be longer than the server takes to stop by itself.
 {{- define "hadron.terminationGracePeriodSeconds" -}}
 {{- add (int .Values.config.shutdownDrainSeconds) (int (include "hadron.shutdownTimeoutSeconds" .)) 5 -}}
 {{- end -}}
+
+{{/* The API's sign-in settings. With signIn.mode off only the mode is set. */}}
+{{- define "hadron.signInEnv" -}}
+- name: HADRON_AUTH_MODE
+  value: {{ .Values.signIn.mode | quote }}
+{{- if ne .Values.signIn.mode "off" }}
+{{- $s := .Values.signIn }}
+{{- if not .Values.ingress.host }}{{ fail "ingress.host is required when signIn.mode is not off: Catalyst sends people back to it" }}{{ end }}
+- name: HADRON_PUBLIC_URL
+  value: {{ printf "https://%s" .Values.ingress.host | quote }}
+- name: HADRON_CATALYST_URL
+  value: {{ required "signIn.catalystUrl is required when signIn.mode is not off" $s.catalystUrl | quote }}
+- name: HADRON_CATALYST_CLIENT_ID
+  value: {{ required "signIn.clientId is required when signIn.mode is not off" $s.clientId | quote }}
+- name: HADRON_ADMIN_GROUP_ID
+  value: {{ required "signIn.adminGroupId is required when signIn.mode is not off" $s.adminGroupId | quote }}
+- name: HADRON_USER_GROUP_ID
+  value: {{ required "signIn.userGroupId is required when signIn.mode is not off" $s.userGroupId | quote }}
+- name: HADRON_SESSION_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "signIn.sessionKey.existingSecret is required when signIn.mode is not off" $s.sessionKey.existingSecret }}
+      key: {{ $s.sessionKey.key }}
+- name: HADRON_SESSION_IDLE
+  value: {{ $s.sessionIdle | quote }}
+- name: HADRON_SESSION_MAX
+  value: {{ $s.sessionMax | quote }}
+- name: HADRON_CATALYST_GRACE
+  value: {{ $s.catalystGrace | quote }}
+{{- end }}
+{{- end }}

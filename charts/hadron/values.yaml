@@ -54,6 +54,33 @@ config:
   # seconds (10 for requests in flight to finish, 5 of margin). 0 turns the drain off.
   shutdownDrainSeconds: 5
 
+# People signing in to the web UI with their Catalyst account. Off by default: Hadron then works
+# on API keys alone. README: "Sign-in".
+signIn:
+  # off: no sign-in. optional: people can sign in, and a request without a session or a key is
+  # treated as with off. (required is not available yet.)
+  mode: "off"
+  # The address of Catalyst's API, e.g. https://catalyst-api.example.com. The pods must reach it.
+  catalystUrl: ""
+  # The client Hadron is registered as in Catalyst. Its return address there is
+  # https://<ingress.host>/auth/callback, and the resource it asks for https://<ingress.host>.
+  clientId: ""
+  # The ids (UUIDs, not names) of the Catalyst groups whose members are Hadron Admins and
+  # Hadron Users. Someone in neither cannot sign in.
+  adminGroupId: ""
+  userGroupId: ""
+  # Required when mode is not off: a Secret in the release namespace that holds, under `key`,
+  # the key that encrypts Catalyst's tokens in the database: the output of
+  # `openssl rand -base64 32`. It is never a value. Changing it signs everyone out.
+  sessionKey:
+    existingSecret: ""
+    key: session-key
+  # A session ends after this long without use, and after this long in any case.
+  sessionIdle: 8h
+  sessionMax: 12h
+  # How long the last good answer about a person counts while Catalyst cannot be reached.
+  catalystGrace: 1h
+
 service:
   port: 80
 

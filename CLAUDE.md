@@ -22,13 +22,13 @@ git-ignored.
 | `internal/database` | Pool and the file-based migration runner |
 | `internal/cli` | A thin HTTP client of the REST API |
 | `internal/mcpserver` | The MCP server at `/mcp`: tools over the service layer, results as compact text |
+| `internal/signin` | Signing in to the web UI with a Catalyst account: settings, flow, sessions |
 | `internal/openapi` | Builds the OpenAPI document from the router and the structs |
 | `internal/spa` | Serves the embedded web UI |
 | `internal/transfer` | `hadron project export` and `import`: move a project between instances |
 | `migrations/` | Numbered `NNN_name.up.sql` and `.down.sql` pairs |
 | `web/` | React UI (Vite, Tailwind, shadcn/ui); embedded with the `embedspa` build tag |
 | `web/release-notes` | One JSON file per user-visible change, shown in the UI's What's new dialog |
-| `internal/mcpserver` | The MCP server at `/mcp`: its tools call the service layer |
 | `test/mcp` | The MCP conformance run, with the checks that cannot apply and why, and the token measurement |
 | `charts/hadron` | Helm chart, the only supported deployment |
 | `Specs/`, `docs/` | The release's requirement; operator guides (backup and restore, moving a project) |

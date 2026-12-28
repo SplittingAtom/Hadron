@@ -809,6 +809,24 @@ Environment variables for the API server:
 | `SHUTDOWN_DRAIN` | `0` | How long `serve` keeps serving after SIGTERM or an interrupt before it shuts down, as a duration (`5s`). During it `/ready` answers 503 and responses ask clients to close their connections. The chart sets it from `config.shutdownDrainSeconds` (default 5) |
 | `SHUTDOWN_TIMEOUT` | `10s` | How long requests in flight get to finish once the server has stopped listening; after that they are cut off. The chart sets `10s` and a termination grace period of drain + 15 seconds |
 
+### Sign-in
+
+People signing in to the web UI with a Catalyst account. It is being built
+([requirement](Specs/Hadron-sign-in.md)); the settings exist and sign-in itself does not yet, so
+leave the mode off. The server does not start when a setting is missing or malformed.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HADRON_AUTH_MODE` | `off` | `off` or `optional`. With `off` none of the settings below is read |
+| `HADRON_PUBLIC_URL` | — | Hadron's address in a browser, with no path: `https://hadron.example.com`. Required. The return address to register in Catalyst is this plus `/auth/callback` |
+| `HADRON_CATALYST_URL` | — | The address of Catalyst's API. Required; `https`, or `http` for localhost |
+| `HADRON_CATALYST_CLIENT_ID` | — | The client Hadron is registered as in Catalyst. Required |
+| `HADRON_ADMIN_GROUP_ID`, `HADRON_USER_GROUP_ID` | — | The ids of the Catalyst groups whose members are Hadron Admins and Hadron Users. Required, and different |
+| `HADRON_SESSION_KEY` | — | Encrypts Catalyst's tokens in the database: the output of `openssl rand -base64 32`. Required. The chart reads it from the Secret in `signIn.sessionKey.existingSecret` |
+| `HADRON_SESSION_IDLE` | `8h` | A session ends after this long without use |
+| `HADRON_SESSION_MAX` | `12h` | A session ends after this long in any case |
+| `HADRON_CATALYST_GRACE` | `1h` | How long the last good answer about a person counts while Catalyst cannot be reached |
+
 ### Health endpoints
 
 | Endpoint | Purpose |
