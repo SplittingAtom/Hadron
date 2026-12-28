@@ -51,19 +51,40 @@ func (t *tools) file(ctx context.Context, c *caller, a fileArgs) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if len(filed.Matches) > 0 {
+	if filed.Ticket == nil {
 		return matchesText(filed.Matches), nil
 	}
 	if filed.Again {
 		return fmt.Sprintf("%s [%s] was filed by this same call before; nothing new was created. For another task, change the title or the description.",
 			taskRef(filed.Ticket), filed.Ticket.Status), nil
 	}
-	return fmt.Sprintf("%s [%s] filed.", taskRef(filed.Ticket), filed.Ticket.Status), nil
+	return filedText(filed, a), nil
+}
+
+// filedText is the new task, what it was tied to, and the tasks its title is
+// a little like.
+func filedText(filed *service.Filed, a fileArgs) string {
+	with := []string{labelled("spec", a.Spec), labelled("wave", a.Wave), labelled("blocked by", strings.Join(a.Links.BlockedBy, ", ")),
+		labelled("blocks", strings.Join(a.Links.Blocks, ", ")), labelled("related to", strings.Join(a.Links.Related, ", "))}
+	if n := len(filed.Ticket.AcceptanceCriteria); n > 0 {
+		with = append(with, fmt.Sprintf("criteria %d", n))
+	}
+	text := fmt.Sprintf("%s [%s] filed%s.", taskRef(filed.Ticket), filed.Ticket.Status, labelled(":", joined("; ", with...)))
+	if len(filed.Matches) == 0 {
+		return text
+	}
+	return text + "\nIs it one of these? If so, cancel it with hadron_update, duplicates:\n" + matchRows(filed.Matches)
 }
 
 // matchesText is the answer to a filing that made nothing.
 func matchesText(matches []models.Ticket) string {
-	rows := []string{"Nothing was created. Tasks with nearly this title:"}
+	return "Nothing was created. Tasks with nearly this title:\n" + matchRows(matches) +
+		"\nIf yours is another, send the same call with anyway true. To change one of these, use hadron_update."
+}
+
+// matchRows is one line for each task, with those that are closed marked.
+func matchRows(matches []models.Ticket) string {
+	var rows []string
 	for i := range matches {
 		row := taskRow(&matches[i], nil)
 		if matches[i].Status.IsClosed() {
@@ -71,7 +92,7 @@ func matchesText(matches []models.Ticket) string {
 		}
 		rows = append(rows, row)
 	}
-	return strings.Join(append(rows, "If yours is another, send the same call with anyway true. To change one of these, use hadron_update."), "\n")
+	return strings.Join(rows, "\n")
 }
 
 // taskMove is a status a task can be moved to.
@@ -143,10 +164,31 @@ func (t *tools) update(ctx context.Context, c *caller, a updateArgs) (string, er
 		return "", err
 	}
 	text, any := changedText(changed, len(set.AddLabels)+len(set.RemoveLabels) > 0)
+	if any {
+		text += alsoSet(a)
+	}
 	if !any {
 		return "", errors.New(text)
 	}
 	return text, nil
+}
+
+// alsoSet repeats what a change gave every task that the lines of the tasks do
+// not show, so that nobody has to read them again to be sure.
+func alsoSet(a updateArgs) string {
+	var priority, spec string
+	if a.Set.Priority != nil {
+		priority = string(*a.Set.Priority)
+	}
+	if a.Set.Spec != nil {
+		if spec = strings.TrimSpace(*a.Set.Spec); spec == "" {
+			spec = "none"
+		}
+	}
+	list := func(refs []string) string { return strings.Join(refs, ", ") }
+	return labelled("\nSet:", joined("; ", labelled("priority", priority), labelled("spec", spec),
+		labelled("blocked by", list(a.Links.BlockedBy)), labelled("no longer blocked by", list(a.Links.Unblock)),
+		labelled("duplicates", list(a.Links.Duplicates)), labelled("supersedes", list(a.Links.Supersedes)), labelled("related to", list(a.Links.Related))))
 }
 
 // changedText is one line for each task, the refused ones first, and whether

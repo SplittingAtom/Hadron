@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/splittingatom/hadron/internal/models"
@@ -82,6 +83,9 @@ func taskBrief(t *models.Ticket, spec *models.Spec, place taskPlace) string {
 			}
 		}
 		fmt.Fprintf(&b, "%s %s [%s] %s\n", word, dependencyRef(d), d.Status, line(d.Title, 80))
+	}
+	if links := linkList(t.Links); links != "" {
+		b.WriteString("links: " + links + "\n")
 	}
 
 	if t.Description != "" {
@@ -177,4 +181,28 @@ func decisionRow(d *models.Decision) string {
 		row += " Options: " + line(strings.Join(d.Options, " | "), 200)
 	}
 	return row
+}
+
+// linkList names the tasks a task is linked to: a cancelled duplicate says of
+// which, and the one that was kept says that it has duplicates.
+func linkList(links []models.TicketLink) string {
+	const most = 6
+	words := map[models.TicketLinkType]string{models.LinkTypeDuplicates: "has the duplicate", models.LinkTypeSupersedes: "superseded by"}
+	var out []string
+	for i, l := range links {
+		if i == most {
+			out = append(out, fmt.Sprintf("and %d more", len(links)-most))
+			break
+		}
+		word := string(l.Type)
+		if in, has := words[l.Type]; has && l.Direction == "in" {
+			word = in
+		}
+		ref := l.DisplayID
+		if ref == "" {
+			ref = strconv.Quote(line(l.Title, 60)) // the project numbers no tickets
+		}
+		out = append(out, word+" "+ref)
+	}
+	return strings.Join(out, ", ")
 }

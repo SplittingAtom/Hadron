@@ -121,7 +121,7 @@ func TestMCPLanePlan(t *testing.T) {
 		{map[string]any{"name": "x", "spec": "Nowhere"}, "spec: "},
 		{map[string]any{"name": "x", "spec": lane}, "is not a spec"},
 		{map[string]any{"lane": lane, "reason": "r", "waves": []map[string]any{{"wave": other + "-W1", "tasks": []string{}}}}, "no wave " + other + "-W1 in lane " + lane},
-		{map[string]any{"lane": lane, "reason": "r", "waves": []map[string]any{{"name": "x", "tasks": []string{"NOPE-1"}}}}, "no ticket NOPE-1"},
+		{map[string]any{"lane": lane, "reason": "r", "waves": []map[string]any{{"name": "x", "tasks": []string{"NOPE-1"}}}}, "no task NOPE-1"},
 		{map[string]any{"lane": lane, "waves": []map[string]any{{"tickets": []string{}}}}, "wave, name, tasks"},
 		{map[string]any{"lane": lane, "agent_cap": 9}, "agent_cap"},
 	} {

@@ -16,7 +16,10 @@ var (
 	bodyHint  = regexp.MustCompile(`(hadron_\w+) \{"(\w+)": ?"(\w+)"\}`)
 	// relatedLink is how a create names the tickets it links to.
 	relatedLink = regexp.MustCompile(`\blinks\[(\d+)\]\.ticket_id`)
-	twiceNamed  = regexp.MustCompile(`(hadron_\w+), or (hadron_\w+)`)
+	// ticketWord finds what the tools call a task, and with it what stays as
+	// it is: quoted texts, REST paths and the names of fields.
+	ticketWord = regexp.MustCompile(`"[^"]*"|/tickets?\b|\btickets?[:\[]|\b[Tt]ickets?\b`)
+	twiceNamed = regexp.MustCompile(`(hadron_\w+), or (hadron_\w+)`)
 )
 
 var restTools = map[string]string{
@@ -42,7 +45,8 @@ func ticketTool(call, rest string) string {
 }
 
 func toolWords(message string) string {
-	message = strings.ReplaceAll(message, "only POST /tickets/{id}/reopen with an owner key opens", "only the owner opens")
+	message = strings.ReplaceAll(message, "only POST /tickets/{id}/reopen with an owner key opens it again", "only the owner opens it again; ask with hadron_decision")
+	message = strings.ReplaceAll(message, "only a ticket that is in progress or in review can be closed", "only a task that is in progress or in review can be closed; hadron_take it first")
 	message = restCall.ReplaceAllStringFunc(message, func(call string) string {
 		m := restCall.FindStringSubmatch(call)
 		what, rest := m[1], m[2]
@@ -70,5 +74,11 @@ func toolWords(message string) string {
 		return pair
 	})
 	message = bodyHint.ReplaceAllString(cliHint.ReplaceAllString(message, ""), `$1, $2 $3`)
-	return refusedID.ReplaceAllString(message, "")
+	message = refusedID.ReplaceAllString(message, "")
+	return ticketWord.ReplaceAllStringFunc(message, func(word string) string {
+		if strings.ContainsAny(word, "\"/:[") {
+			return word
+		}
+		return strings.NewReplacer("ticket", "task", "Ticket", "Task").Replace(word)
+	})
 }
