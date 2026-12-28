@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/splittingatom/hadron/internal/models"
@@ -86,7 +87,7 @@ func taskBrief(t *models.Ticket, spec *models.Spec, place taskPlace) string {
 		fmt.Fprintf(&b, "\n%s\n", excerpt(t.Description, briefDescription, `hadron_read `+ref+` part "description"`))
 	}
 	if len(t.AcceptanceCriteria) > 0 {
-		b.WriteString("\nCriteria:\n" + criteria(t, briefCriterion, ref))
+		b.WriteString("\nCriteria:\n" + criteria(t, briefCriterion))
 	}
 	if len(t.Decisions) > 0 {
 		b.WriteString("\nDecisions:\n")
@@ -112,7 +113,7 @@ func taskBrief(t *models.Ticket, spec *models.Spec, place taskPlace) string {
 }
 
 // criteria lists a task's acceptance criteria with the result of each.
-func criteria(t *models.Ticket, budget int, ref string) string {
+func criteria(t *models.Ticket, budget int) string {
 	results := map[string]models.CriterionResult{}
 	for _, r := range t.CriteriaResults {
 		results[r.CriterionID] = r
@@ -135,6 +136,24 @@ func criteria(t *models.Ticket, budget int, ref string) string {
 	return b.String()
 }
 
+// criteriaInFull lists the criteria uncut, each with what was reported on it.
+func criteriaInFull(t *models.Ticket) string {
+	notes := map[string]string{}
+	for _, r := range t.CriteriaResults {
+		notes[r.CriterionID] = r.Notes
+	}
+	var b strings.Builder
+	for _, c := range t.AcceptanceCriteria {
+		one := *t
+		one.AcceptanceCriteria = []models.AcceptanceCriterion{c}
+		b.WriteString(criteria(&one, math.MaxInt))
+		if notes[c.ID] != "" {
+			b.WriteString("  " + notes[c.ID] + "\n")
+		}
+	}
+	return b.String()
+}
+
 func dependencyRef(d models.TicketDependency) string {
 	if d.DisplayID != "" {
 		return d.DisplayID
@@ -145,7 +164,7 @@ func dependencyRef(d models.TicketDependency) string {
 // decisionRow is one decision in a line: its key, what was asked, and the
 // answer when there is one.
 func decisionRow(d *models.Decision) string {
-	about := joined("", d.TicketDisplayID, d.SpecDisplayID, d.LaneDisplayID)
+	about := decisionAbout(d)
 	row := fmt.Sprintf("%s [%s] %s", d.Key, joined(", ", string(d.Status), about), line(d.Question, 200))
 	switch {
 	case d.Chosen != "":

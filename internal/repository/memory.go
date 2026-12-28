@@ -10,11 +10,11 @@ import (
 )
 
 type MemoryRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewMemoryRepo(pool *pgxpool.Pool) *MemoryRepo {
-	return &MemoryRepo{pool: pool}
+	return &MemoryRepo{pool: db{pool}}
 }
 
 func (r *MemoryRepo) Create(ctx context.Context, projectID uuid.UUID, m *models.ProjectMemory) error {
@@ -70,4 +70,11 @@ func (r *MemoryRepo) Delete(ctx context.Context, projectID, memoryID uuid.UUID) 
 		return pgx.ErrNoRows
 	}
 	return nil
+}
+
+// Count returns how many memories the project has.
+func (r *MemoryRepo) Count(ctx context.Context, projectID uuid.UUID) (int, error) {
+	var n int
+	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM project_memories WHERE project_id = $1`, projectID).Scan(&n)
+	return n, err
 }

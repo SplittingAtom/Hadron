@@ -25,11 +25,11 @@ var (
 
 // DeployRepo reads and writes deploy records.
 type DeployRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewDeployRepo(pool *pgxpool.Pool) *DeployRepo {
-	return &DeployRepo{pool: pool}
+	return &DeployRepo{pool: db{pool}}
 }
 
 // deploySelect reads a deploy with its wave's lane and display id.

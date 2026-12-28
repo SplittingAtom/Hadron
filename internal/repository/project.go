@@ -36,11 +36,11 @@ func duplicateProject(err error, slug, code string) error {
 }
 
 type ProjectRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewProjectRepo(pool *pgxpool.Pool) *ProjectRepo {
-	return &ProjectRepo{pool: pool}
+	return &ProjectRepo{pool: db{pool}}
 }
 
 func (r *ProjectRepo) Create(ctx context.Context, p *models.Project) error {

@@ -11,7 +11,7 @@ import (
 )
 
 type AnalyticsRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 // Sums of ticket cost in dollars: the total, and the measured and estimated
@@ -43,7 +43,7 @@ const (
 )
 
 func NewAnalyticsRepo(pool *pgxpool.Pool) *AnalyticsRepo {
-	return &AnalyticsRepo{pool: pool}
+	return &AnalyticsRepo{pool: db{pool}}
 }
 
 func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*models.AnalyticsOverview, error) {

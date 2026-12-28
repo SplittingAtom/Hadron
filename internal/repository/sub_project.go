@@ -11,11 +11,11 @@ import (
 )
 
 type SubProjectRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewSubProjectRepo(pool *pgxpool.Pool) *SubProjectRepo {
-	return &SubProjectRepo{pool: pool}
+	return &SubProjectRepo{pool: db{pool}}
 }
 
 // DuplicateSubProjectError is returned when the project already has a

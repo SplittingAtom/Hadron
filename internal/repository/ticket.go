@@ -14,11 +14,11 @@ import (
 )
 
 type TicketRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewTicketRepo(pool *pgxpool.Pool) *TicketRepo {
-	return &TicketRepo{pool: pool}
+	return &TicketRepo{pool: db{pool}}
 }
 
 const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, parent_ticket_id,
@@ -947,6 +947,18 @@ func (r *TicketRepo) GetNextReady(ctx context.Context, projectID uuid.UUID, tick
 		return nil, err
 	}
 	return t, r.fillStages(ctx, t)
+}
+
+// LockNextReady returns the ticket GetNextReady would and holds its row until
+// the caller's transaction ends. A ticket that another transaction holds is
+// passed over. It gives pgx.ErrNoRows when there is none.
+func (r *TicketRepo) LockNextReady(ctx context.Context, projectID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.pool.QueryRow(ctx,
+		`SELECT id FROM tickets `+activeWaveJoin+`
+		  WHERE project_id = $1 AND deleted_at IS NULL AND status = 'ready' AND `+noOpenBlockersClause+`
+		  ORDER BY `+readyOrder+` LIMIT 1 FOR UPDATE OF tickets SKIP LOCKED`, projectID).Scan(&id)
+	return id, err
 }
 
 func (r *TicketRepo) ListBySpec(ctx context.Context, projectID, specID uuid.UUID) ([]models.Ticket, error) {

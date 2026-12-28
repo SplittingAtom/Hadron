@@ -19,11 +19,11 @@ import (
 // in the API reference ("Telemetry"). The queries here follow those
 // definitions; change them together.
 type TelemetryRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewTelemetryRepo(pool *pgxpool.Pool) *TelemetryRepo {
-	return &TelemetryRepo{pool: pool}
+	return &TelemetryRepo{pool: db{pool}}
 }
 
 // TelemetryScope says what a telemetry query covers: one lane, or a project

@@ -16,11 +16,11 @@ import (
 
 // TicketEventRepo reads and writes milestone events.
 type TicketEventRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewTicketEventRepo(pool *pgxpool.Pool) *TicketEventRepo {
-	return &TicketEventRepo{pool: pool}
+	return &TicketEventRepo{pool: db{pool}}
 }
 
 const ticketEventColumns = `id, ticket_id, lane_id, wave_id, run_id, type, occurred_at, source, data, created_at`

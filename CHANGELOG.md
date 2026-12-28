@@ -18,6 +18,10 @@ changes in a release is its merged pull requests.
   event's `run_id`, and in the `spec_id` filters. Existing specs and runs are numbered in the order they were created
   (migration 018); export and import carry the numbers, and an older export is numbered on import.
 
+- **MCP tools `hadron_brief`, `hadron_take`, `hadron_read` and `hadron_remember`** (HDN-115). Results
+  are compact text of at most 2,000 tokens, with a cursor when there is more. `hadron_take` picks and
+  claims in one transaction.
+
 ### Deprecated
 
 - **`hadron mcp-server`** (HDN-111), the stdio MCP server with 16 tools. An MCP server inside

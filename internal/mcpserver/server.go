@@ -31,7 +31,18 @@ import (
 
 // Services is what the tools call.
 type Services struct {
-	Memories *service.MemoryService
+	Briefing  *service.IgniteService
+	Work      *service.AgentWorkService
+	Lookup    *service.LookupService
+	Tickets   *service.TicketService
+	Specs     *service.SpecService
+	Lanes     *service.LaneService
+	Runs      *service.AgentRunService
+	Deploys   *service.DeployService
+	Gates     *service.GateService
+	Decisions *service.DecisionService
+	Telemetry *service.TelemetryService
+	Memories  *service.MemoryService
 }
 
 // maxRequestBytes bounds one request. The largest thing an agent sends is a
@@ -106,15 +117,18 @@ type caller struct {
 	// agent names the caller in every record of who did something: the key's
 	// agent label, else the client's own name, else the key's name.
 	agent string
+	// client is the name the MCP client gives itself, empty without one.
+	client string
 }
 
 func callerOf(ctx context.Context, req *mcp.CallToolRequest) *caller {
 	c := &caller{project: middleware.GetProject(ctx), key: middleware.GetAPIKey(ctx)}
+	if info := req.ClientInfo(); info != nil {
+		c.client = clip(info.Name, models.MaxKeyAgentIDLength)
+	}
 	c.agent = c.key.Actor()
-	if c.key.AgentID == nil || *c.key.AgentID == "" {
-		if info := req.ClientInfo(); info != nil && info.Name != "" {
-			c.agent = clip(info.Name, models.MaxKeyAgentIDLength)
-		}
+	if (c.key.AgentID == nil || *c.key.AgentID == "") && c.client != "" {
+		c.agent = c.client
 	}
 	return c
 }
@@ -170,7 +184,7 @@ func refusal(err error) (string, bool) {
 	case errors.Is(err, pgx.ErrNoRows):
 		return "not found in this project", true
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded),
-		errors.As(err, &connect), errors.As(err, &network), errors.Is(err, pgx.ErrTxClosed):
+		errors.As(err, &connect), errors.As(err, &network), errors.Is(err, pgx.ErrTxClosed), errors.Is(err, pgx.ErrTxCommitRollback):
 		return "", false
 	}
 	return handlers.RefusalText(err)

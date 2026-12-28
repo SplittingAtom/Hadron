@@ -16,11 +16,11 @@ import (
 var ErrDuplicateKeyName = errors.New("a key with that name already exists")
 
 type APIKeyRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewAPIKeyRepo(pool *pgxpool.Pool) *APIKeyRepo {
-	return &APIKeyRepo{pool: pool}
+	return &APIKeyRepo{pool: db{pool}}
 }
 
 const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, role, agent_id, expires_at, last_used_at, created_at`

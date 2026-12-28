@@ -13,11 +13,11 @@ import (
 )
 
 type SpecRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewSpecRepo(pool *pgxpool.Pool) *SpecRepo {
-	return &SpecRepo{pool: pool}
+	return &SpecRepo{pool: db{pool}}
 }
 
 func scanSpec(row pgx.Row) (*models.Spec, error) {

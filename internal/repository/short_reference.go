@@ -19,11 +19,11 @@ const (
 
 // ShortReferenceRepo finds the specs and runs that short references name.
 type ShortReferenceRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewShortReferenceRepo(pool *pgxpool.Pool) *ShortReferenceRepo {
-	return &ShortReferenceRepo{pool: pool}
+	return &ShortReferenceRepo{pool: db{pool}}
 }
 
 // Find returns the id of the project's spec or run with that number, or

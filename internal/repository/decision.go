@@ -27,11 +27,11 @@ var (
 // record: an answer fills in an open one, once, and every other change is a
 // new record.
 type DecisionRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewDecisionRepo(pool *pgxpool.Pool) *DecisionRepo {
-	return &DecisionRepo{pool: pool}
+	return &DecisionRepo{pool: db{pool}}
 }
 
 // decisionSelect reads a decision with what it takes to show it: the display

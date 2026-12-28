@@ -26,11 +26,11 @@ var ErrTicketAlreadyInWave = errors.New("the ticket is already in this wave")
 
 // LaneRepo reads and writes lanes.
 type LaneRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewLaneRepo(pool *pgxpool.Pool) *LaneRepo {
-	return &LaneRepo{pool: pool}
+	return &LaneRepo{pool: db{pool}}
 }
 
 // laneSelect reads a lane with its project's code, which its display id is
@@ -175,11 +175,11 @@ func (r *LaneRepo) Touch(ctx context.Context, projectID, laneID uuid.UUID) error
 
 // WaveRepo reads and writes waves and the tickets they hold.
 type WaveRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewWaveRepo(pool *pgxpool.Pool) *WaveRepo {
-	return &WaveRepo{pool: pool}
+	return &WaveRepo{pool: db{pool}}
 }
 
 // waveSelect reads a wave with its lane's number and its project's code,
@@ -371,11 +371,11 @@ func (r *WaveRepo) ListTickets(ctx context.Context, waveID uuid.UUID) ([]models.
 
 // LaneLogRepo reads and writes lane log entries.
 type LaneLogRepo struct {
-	pool *pgxpool.Pool
+	pool db
 }
 
 func NewLaneLogRepo(pool *pgxpool.Pool) *LaneLogRepo {
-	return &LaneLogRepo{pool: pool}
+	return &LaneLogRepo{pool: db{pool}}
 }
 
 // Append writes an entry and fills in its id and time. An entry that names no
@@ -938,6 +938,23 @@ func (r *WaveRepo) OpenWaveOf(ctx context.Context, ticketID uuid.UUID) (*uuid.UU
 		return nil, err
 	}
 	return waveID, nil
+}
+
+// OpenPlaceOf returns the wave the ticket is in now and its rank there, from
+// 1. The wave is nil for a ticket in no open wave.
+func (r *WaveRepo) OpenPlaceOf(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Wave, int, error) {
+	waveID, err := r.OpenWaveOf(ctx, ticketID)
+	if err != nil || waveID == nil {
+		return nil, 0, err
+	}
+	wave, err := r.GetByID(ctx, projectID, *waveID)
+	if err != nil {
+		return nil, 0, err
+	}
+	var rank int
+	err = r.pool.QueryRow(ctx,
+		`SELECT position FROM wave_tickets WHERE wave_id = $1 AND ticket_id = $2`, *waveID, ticketID).Scan(&rank)
+	return wave, rank, err
 }
 
 // HasTicket reports whether the ticket is one of the wave's tickets, or was
