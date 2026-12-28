@@ -69,6 +69,16 @@ func (r *SpecRepo) GetByID(ctx context.Context, projectID, specID uuid.UUID) (*m
 	return scanSpec(row)
 }
 
+// Lock holds the spec's row until the caller's transaction ends, so that a
+// text read from it can be written back without losing another change. Tickets
+// can still be filed under the spec meanwhile. It gives pgx.ErrNoRows when
+// the project has no such spec.
+func (r *SpecRepo) Lock(ctx context.Context, projectID, specID uuid.UUID) error {
+	var one int
+	return r.pool.QueryRow(ctx,
+		`SELECT 1 FROM specs WHERE id = $1 AND project_id = $2 FOR NO KEY UPDATE`, specID, projectID).Scan(&one)
+}
+
 func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.SpecFilter, params models.PaginationParams) ([]models.Spec, int, error) {
 	where := []string{"project_id = $1", "deleted_at IS NULL"}
 	args := []any{projectID}

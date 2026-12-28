@@ -51,6 +51,8 @@ func toolWords(message string) string {
 			return "hadron_lane"
 		case what == "tickets":
 			return ticketTool(call, rest)
+		case what == "specs" && !strings.HasPrefix(call, "GET ") && !strings.HasPrefix(call, "DELETE "):
+			return "hadron_spec"
 		case strings.HasPrefix(call, "PATCH /lanes"):
 			// The gate a lane requires, and its agent cap: no tool changes them.
 			return call

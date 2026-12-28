@@ -176,3 +176,96 @@ func changedText(changed []service.ChangedTicket, labels bool) (text string, any
 	}
 	return excerpt(strings.Join(rows, "\n"), maxTokens, "hadron_find lists the tasks"), len(done) > 0
 }
+
+type specArgs struct {
+	Spec       string            `json:"spec" doc:"None creates one"`
+	Title      *string           `json:"title"`
+	Text       *string           `json:"text" doc:"Markdown"`
+	Section    string            `json:"section" doc:"Number or heading that text replaces; end adds one"`
+	Status     models.SpecStatus `json:"status"`
+	ApprovedBy string            `json:"approved_by" doc:"The person"`
+}
+
+// spec creates a spec, or revises one and moves it.
+func (t *tools) spec(ctx context.Context, c *caller, a specArgs) (string, error) {
+	if a.Section != "" && a.Text == nil {
+		return "", errors.New("section: goes with the text that replaces it")
+	}
+	move := models.TransitionSpecRequest{Status: a.Status, ApprovedBy: a.ApprovedBy}
+	if strings.TrimSpace(a.Spec) == "" {
+		if a.Section != "" {
+			return "", errors.New("section: goes with the spec it is in; leave it out to create a spec")
+		}
+		req := models.CreateSpecRequest{Author: c.agent}
+		if a.Title != nil {
+			req.Title = *a.Title
+		}
+		if a.Text != nil {
+			req.Description = *a.Text
+		}
+		spec, err := t.Planning.CreateSpec(ctx, c.project.ID, req, move)
+		if err != nil {
+			return "", specWords(err)
+		}
+		return specLine(spec, "created"), nil
+	}
+	id, err := t.findSpec(ctx, c, a.Spec)
+	if err != nil {
+		return "", err
+	}
+	var before models.SpecStatus
+	did := ""
+	spec, err := t.Planning.ReviseSpec(ctx, c.project.ID, *id, service.SpecChange{Title: a.Title, Text: a.Text, Move: move,
+		Revise: func(s *models.Spec) (models.UpdateSpecRequest, error) {
+			before = s.Status
+			if a.Text == nil {
+				return models.UpdateSpecRequest{}, nil
+			}
+			if a.Section == "" {
+				did = "text replaced" + labelled("; unchanged:", otherFields(s))
+				return models.UpdateSpecRequest{Description: a.Text}, nil
+			}
+			r, err := reviseSection(s, a.Section, *a.Text)
+			if err != nil {
+				return models.UpdateSpecRequest{}, err
+			}
+			did = r.did
+			return r.fields, nil
+		}})
+	if err != nil {
+		return "", specWords(err)
+	}
+	titled, moved := "", ""
+	if a.Title != nil {
+		titled = "title changed"
+	}
+	if a.Status != "" {
+		moved = "moved from " + string(before)
+	}
+	return specLine(spec, titled, did, moved), nil
+}
+
+// specWords is a refusal of the REST body's description under the name it has
+// here.
+func specWords(err error) error {
+	if err.Error() == "description is required" {
+		return errors.New("text is required")
+	}
+	return err
+}
+
+// specLine is the answer about a spec that was written.
+func specLine(s *models.Spec, did ...string) string {
+	return joined("; ", append([]string{fmt.Sprintf("%s [%s] %s", s.DisplayID, s.Status, line(s.Title, 60))}, did...)...)
+}
+
+// otherFields names the parts of a spec that are not in its Markdown text.
+func otherFields(s *models.Spec) string {
+	var names []string
+	for _, sec := range sectionsOf(s) {
+		if sec.level == 1 && sec.field != specDescription {
+			names = append(names, sec.title)
+		}
+	}
+	return strings.Join(names, ", ")
+}

@@ -69,7 +69,7 @@ complete responses return the same ticket JSON as get, and are counted at that s
 | Measure | Old | Target | Measured |
 |---|---|---|---|
 | Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 995 |
-| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | with phase 3 |
+| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,156 |
 | Work loop responses, one ticket (brief, take, three reports, complete) | about 5,800 | 1,500 or less | 937 |
 | Work loop in total | about 8,600 | 2,500 or less | 1,932 |
 | Resuming a lane (its state, what is next, open runs, open decisions) | about 6,600 over REST | 800 or less | with phase 2 |

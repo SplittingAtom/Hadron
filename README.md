@@ -711,6 +711,7 @@ What the `planner` set adds:
 |---|---|
 | `hadron_file` | Files a task, with its criteria, spec, wave, blockers and related tasks. When tasks with nearly its title exist, finished ones included, it returns them and creates nothing; `anyway` creates it all the same. The same call sent again returns the first task |
 | `hadron_update` | Changes one task or several: status with a reason, fields, added criteria, labels, blockers, links. With status `done` and a commit and pull request it closes merged tasks. Each task is changed whole or not at all, and one that is refused does not stop the others |
+| `hadron_spec` | Creates a spec, revises its title, its text or one `section`, and moves it between statuses: any of them in one call, stored together or not at all. A section is named by its number or heading, as `hadron_read` shows them, and is replaced with the sections inside it; `end` adds one. Revisions of different sections that arrive together are both kept. Approval needs `approved_by` |
 
 What the `coordinator` set adds, beside those:
 

@@ -44,6 +44,8 @@ func (t *tools) all() []tool {
 			hints(false, false, true), t.file),
 		define(planner, "hadron_update", "Change tasks, or close merged ones with evidence.",
 			hints(false, false, false), t.update),
+		define(planner, "hadron_spec", "Write a spec, revise it, or move it.",
+			hints(false, false, false), t.spec),
 		define(coordinator, "hadron_lane", "Plan a lane, change its plan, or move it.",
 			hints(false, false, false), t.lane),
 		define(coordinator, "hadron_wave", "Move a wave, or record its deploy.",

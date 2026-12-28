@@ -39,6 +39,9 @@ changes in a release is its merged pull requests.
 - **MCP tools `hadron_file` and `hadron_update`** (HDN-125), for planners: a task is filed unless one
   with nearly its title exists, and the same filing sent again returns the first task. One call changes
   a task or several, or closes merged ones with their evidence, with one line of answer a task.
+- **MCP tool `hadron_spec`** (HDN-126), for planners: creates a spec, revises it whole or one section of
+  it, and moves it between statuses. Agents that revise different sections at once do not undo each
+  other. The server's instructions tell a planner's key how to use its tools.
 - **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
   `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
 
