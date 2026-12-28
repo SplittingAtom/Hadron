@@ -118,10 +118,20 @@ func TestMCPNoOwnerActions(t *testing.T) {
 	c.refuse(t, "hadron_take", map[string]any{"task": tasks[0]}, "done")
 	c.refuse(t, "hadron_report", map[string]any{"task": tasks[0], "resumed": true}, "only the owner opens it again")
 	c.refuse(t, "hadron_report", map[string]any{"task": tasks[0], "blocked": "x"}, "done")
-	var ticket struct{ Status string }
+	var ticket struct{ Status, Title string }
 	f.do(http.MethodGet, "/tickets/"+tasks[0], nil).decodeData(t, &ticket)
 	if ticket.Status != "done" {
 		t.Errorf("the closed task is %s", ticket.Status)
+	}
+
+	// Changing a task does not open a closed one, by any status or by the way.
+	for _, status := range []string{"ready", "in_progress", "in_review", "changes_requested", "blocked"} {
+		c.refuse(t, "hadron_update", map[string]any{"tasks": tasks, "status": status, "reason": "x", "set": map[string]any{"title": "Opened"}}, "only the owner opens it again")
+	}
+	c.refuse(t, "hadron_update", map[string]any{"tasks": tasks, "reopen": true}, "unknown field")
+	f.do(http.MethodGet, "/tickets/"+tasks[0], nil).decodeData(t, &ticket)
+	if ticket.Status != "done" || ticket.Title == "Opened" {
+		t.Errorf("the closed task is %+v", ticket)
 	}
 
 	c.refuse(t, "hadron_lane", map[string]any{"lane": lane, "agent_cap": 9}, "unknown field")

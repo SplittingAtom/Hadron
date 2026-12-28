@@ -705,7 +705,14 @@ The `core` set:
 | `hadron_decision` | Asks a question about a task, spec or lane, records the answer with who decided, or replaces an answer |
 | `hadron_remember` | Stores a project note |
 
-What the `coordinator` set adds:
+What the `planner` set adds:
+
+| Tool | What it does |
+|---|---|
+| `hadron_file` | Files a task, with its criteria, spec, wave, blockers and related tasks. When tasks with nearly its title exist, finished ones included, it returns them and creates nothing; `anyway` creates it all the same. The same call sent again returns the first task |
+| `hadron_update` | Changes one task or several: status with a reason, fields, added criteria, labels, blockers, links. With status `done` and a commit and pull request it closes merged tasks. Each task is changed whole or not at all, and one that is refused does not stop the others |
+
+What the `coordinator` set adds, beside those:
 
 | Tool | What it does |
 |---|---|

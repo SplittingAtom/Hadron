@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/service"
 )
@@ -42,14 +43,10 @@ func (t *tools) lane(ctx context.Context, c *caller, a laneArgs) (string, error)
 		plan.Waves = append(plan.Waves, service.WavePlan{Wave: w.Wave, Name: w.Name, Tickets: w.Tasks})
 	}
 	if strings.TrimSpace(a.Spec) != "" {
-		found, err := t.Lookup.Find(ctx, c.project, a.Spec)
-		if err != nil {
-			return "", fmt.Errorf("spec: %w", err)
+		var err error
+		if plan.SpecID, err = t.findSpec(ctx, c, a.Spec); err != nil {
+			return "", err
 		}
-		if found.Spec == nil {
-			return "", fmt.Errorf("spec: %s is not a spec", clip(a.Spec, 80))
-		}
-		plan.SpecID = &found.Spec.ID
 	}
 	var lane *models.Lane
 	if strings.TrimSpace(a.Lane) != "" {
@@ -69,6 +66,18 @@ func (t *tools) lane(ctx context.Context, c *caller, a laneArgs) (string, error)
 		return "", err
 	}
 	return laneLines(detail), nil
+}
+
+// findSpec finds the spec an argument names.
+func (t *tools) findSpec(ctx context.Context, c *caller, ref string) (*uuid.UUID, error) {
+	found, err := t.Lookup.Find(ctx, c.project, ref)
+	if err != nil {
+		return nil, fmt.Errorf("spec: %w", err)
+	}
+	if found.Spec == nil {
+		return nil, fmt.Errorf("spec: %s is not a spec", clip(ref, 80))
+	}
+	return &found.Spec.ID, nil
 }
 
 // findLane finds the lane an argument names.
