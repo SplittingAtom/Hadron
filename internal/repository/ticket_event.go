@@ -109,21 +109,32 @@ func createTicketEvent(ctx context.Context, q querier, e *models.TicketEvent) (c
 		occurredAt = e.OccurredAt
 	}
 
-	// A queueing and a drop are told apart by what came before them; see
-	// models.TicketEvent.QueueRound.
-	if counterpart := queueCounterpart(e.Type); counterpart != "" {
-		if err := q.QueryRow(ctx,
-			`SELECT count(*) FROM ticket_events
-			  WHERE ticket_id = $1 AND type = $2 AND occurred_at <= COALESCE($3, NOW())`,
-			e.TicketID, string(counterpart), occurredAt).Scan(&e.QueueRound); err != nil {
+	// Reports of one CI run or one queueing can reach the ticket by two
+	// routes at once; the ticket's row is the lock that makes them decide one
+	// after the other. It holds for the caller's transaction.
+	if e.Type == models.EventTypeCI || queueCounterpart(e.Type) != "" {
+		var locked bool
+		if err := q.QueryRow(ctx, `SELECT true FROM tickets WHERE id = $1 FOR UPDATE`, e.TicketID).Scan(&locked); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return false, err
 		}
+	}
+
+	// A queueing and a drop are told apart by what came before them; see
+	// models.TicketEvent.QueueRound.
+	if err := placeInQueue(ctx, q, e, occurredAt); err != nil {
+		return false, err
 	}
 	var dedupeKey *string
 	if key := e.DedupeKey(); key != "" {
 		dedupeKey = &key
 	}
 	if found, err := legacyCIEvent(ctx, q, e); err != nil || found {
+		return false, err
+	}
+	if found, err := pairCIEvent(ctx, q, e, occurredAt); err != nil || found {
+		return false, err
+	}
+	if found, err := syncedQueueEvent(ctx, q, e, occurredAt); err != nil || found {
 		return false, err
 	}
 

@@ -1,0 +1,6 @@
+{
+  "title": "Project Settings shows whether the GitHub sync is on",
+  "summary": "Under Workflow you can see if pull requests on GitHub record a ticket's milestones, and close it on merge, without an agent reporting them. The project's owner switches it with an owner key.",
+  "area": "Projects",
+  "icon": "link"
+}

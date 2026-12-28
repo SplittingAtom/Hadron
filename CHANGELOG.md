@@ -553,6 +553,36 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
   - The write calls gain two lines: a ticket log entry, and planning (add a wave to a lane, set
     a wave's tickets). `{lane}` is a new placeholder.
 
+- **The GitHub sync** (HDN-79, spec R1c). `hadron github-sync` makes one pass over the pull
+  requests of every project that has the new `github_sync` setting on, and records
+  `pr_opened`, `ci`, `merge_queued`, `merge_dropped` and `merged` events on the tickets they
+  name, with source `github_sync` and GitHub's times. The chart runs it as a CronJob
+  (`githubSync.enabled`, off by default, every five minutes, `concurrencyPolicy: Forbid`); the
+  API process still runs no background work. README, "GitHub sync", has the rules, the token's
+  permissions and the values.
+  - A pull request names a ticket by its key in the title, body or branch. A ticket named as
+    partial ("part of HDN-12", "refs HDN-12"; the words are listed in the README) gets a line
+    in its log and no event, and never moves. A pull request closed without merging records no
+    event.
+  - With `merged_means_done` on, the sync's `merged` closes the ticket with the merge as
+    evidence and `closed_by` `github_sync`. With it off nothing moves.
+  - `settings.github_sync` is off by default and only an owner key changes it (403
+    `OWNER_KEY_REQUIRED` otherwise): `hadron settings set github-sync on`. Project Settings
+    shows it under Workflow.
+  - The job works on the database directly, as `hadron migrate` does, through the service
+    layer the API uses. It needs no Hadron API key. It keeps no cursor and adds no migration:
+    each run reads the open pull requests and the closed ones updated within
+    `githubSync.lookBack` (24 hours), and a ticket's own events say what is recorded.
+  - The token is a fine-grained, read-only personal access token (Pull requests, Actions,
+    Commit statuses, Metadata) read from a Secret the chart is given the name of
+    (`githubSync.token.existingSecret`). It is sent only to the API host named, never over
+    plain http, and never printed. A run stops cleanly, exit 0, when GitHub's rate limit is
+    reached or nearly so (`X-RateLimit-Remaining`, `Retry-After`) or after
+    `githubSync.maxRequestsPerRun` requests, and the next run carries on; it exits 1 for a real
+    failure.
+  - `hadron github-sync --dry-run` records nothing and prints what it would record;
+    `--project <slug>` limits a run to one project.
+
 ### Changed
 
 - **Behaviour change (CLI): `hadron migrate down` reverses one migration, not all of them**
@@ -733,6 +763,30 @@ Entries marked **Breaking** can stop a client that worked against v0.1.
     implementer (impl-b), 12 min`.
   - In progress gives a ticket with a running run that run's clock (`running: implementer
     (impl-c), 44 min`) in place of `claimed 43 min ago`, so one ticket has one age.
+
+- **A coordinator's event and the GitHub sync's are one event for every type the sync writes**
+  (HDN-79). What changed in how events are told apart:
+  - `ci` takes an optional `head_sha`, the commit the run was on (7 to 40 hexadecimal
+    characters, stored in lower case, compared by its first twelve). A `ci` event with a pull
+    request and a commit and no attempt is the same event as another with the same commit and
+    result. A report by attempt and a report by commit of one pull request are the same run
+    when the results agree and the report by attempt is not older than the start of the run;
+    the stored event then takes the field it lacked (and `minutes` or the run id when it had
+    none), so it is matched once. A `ci` event with neither `attempt` nor `head_sha` is always
+    stored, as before.
+  - `merge_dropped` takes an optional `pr_number`; left out, the server fills it with that of
+    the ticket's newest `merge_queued` event at or before the drop. Queueings and drops are
+    now counted for each pull request, not over the ticket: `merge_queued` is the same event
+    when no drop of that pull request came in between, and `merge_dropped` when no queueing of
+    it did. For a ticket with one pull request nothing changes. A drop stored before this is
+    still found by a repeat of it.
+  - Once the sync has recorded a queueing (or a drop) of a pull request, a coordinator's
+    `merge_queued` (or `merge_dropped`) for that pull request is answered 200 with the newest
+    one the sync recorded: GitHub's history is the record.
+  - An event with source `github_sync` no longer counts as a heartbeat for the ticket's lane:
+    the sync is not the lane's coordinator.
+  - The CLI takes `hadron event T ci result=pass head_sha=<commit>` and
+    `hadron event T merge_dropped reason=flaky pr_number=65`. No migration.
 
 ### Fixed
 

@@ -48,11 +48,17 @@ var CIResults = []CIResult{CIResultPass, CIResultFail}
 // server fills it with the pull request the ticket opened last before the
 // run (TicketEventService.fillPullRequest), and a ticket with no pr_opened
 // event has none, so that its attempts count for the ticket.
+//
+// HeadSHA is the commit the run was on. The GitHub sync sends it instead of
+// an attempt, which it cannot know; TicketEvent.DedupeKey and the repository
+// (pairCIEvent) say how a report by attempt and a report by commit are found
+// to be one run.
 type CIData struct {
 	Result   CIResult `json:"result" openapi:"required"`
 	Minutes  *float64 `json:"minutes,omitempty" min:"0"`
 	Attempt  int      `json:"attempt,omitempty" min:"1"`
 	PRNumber int      `json:"pr_number,omitempty" min:"1"`
+	HeadSHA  string   `json:"head_sha,omitempty"`
 }
 
 // ReviewVerdict is what a review concluded.
@@ -104,9 +110,13 @@ const (
 // MergeDropReasons lists every merge drop reason.
 var MergeDropReasons = []MergeDropReason{MergeDropReasonConflict, MergeDropReasonFlaky, MergeDropReasonFailure}
 
-// MergeDroppedData is the data of a merge_dropped event.
+// MergeDroppedData is the data of a merge_dropped event. PRNumber is the
+// pull request that left the queue: left out, the server fills it with the
+// pull request of the ticket's newest merge_queued event at or before the
+// drop (TicketEventService.fillPullRequest).
 type MergeDroppedData struct {
-	Reason MergeDropReason `json:"reason" openapi:"required"`
+	Reason   MergeDropReason `json:"reason" openapi:"required"`
+	PRNumber int             `json:"pr_number,omitempty" min:"1"`
 }
 
 // MergedData is the data of a merged event.

@@ -12,6 +12,7 @@ import (
 	"github.com/splittingatom/hadron/internal/api"
 	"github.com/splittingatom/hadron/internal/cli"
 	"github.com/splittingatom/hadron/internal/database"
+	"github.com/splittingatom/hadron/internal/githubsync"
 	"github.com/splittingatom/hadron/internal/keys"
 	"github.com/splittingatom/hadron/internal/mcp"
 	"github.com/splittingatom/hadron/internal/server"
@@ -47,6 +48,9 @@ func main() {
 	case "keys":
 		// Creating a key on the server, the first owner key included, works on the database directly.
 		os.Exit(keys.Main(context.Background(), os.Args[2:], os.Stdout, os.Stderr, database.Connect))
+	case "github-sync":
+		// One pass of the GitHub sync, for a CronJob. It works on the database directly.
+		os.Exit(githubsync.Main(context.Background(), os.Args[2:], os.Stdout, os.Stderr, os.Getenv, database.Connect))
 	case "version", "--version":
 		build := version.Get()
 		fmt.Printf("hadron %s (commit %s)\n", build.Version, build.Commit)

@@ -29,6 +29,9 @@ type ProjectSettings struct {
 	// DefaultAgentCap is the agent cap a new lane gets: see NewLaneAgentCap.
 	// Only an owner key changes it.
 	DefaultAgentCap *int `json:"default_agent_cap,omitempty" doc:"The agent cap a lane gets when it is created, unless an owner key creates it with another. A whole number from 1 to 100; 3 by default. Only an owner key may change it, and a change applies to lanes created afterwards: the lanes that exist keep their caps."`
+	// GitHubSync lets the GitHub sync job report this project's pull
+	// requests: see SyncsGitHub. Only an owner key changes it.
+	GitHubSync *bool `json:"github_sync,omitempty" doc:"When true, and the deployment runs the GitHub sync job, the job reads the pull requests of the project's repository and records pr_opened, ci, merge_queued, merge_dropped and merged events on the tickets they name, with source github_sync. With merged_means_done also on, a merge then closes its ticket with no agent call. False by default. Only an owner key may change it."`
 }
 
 type AgentDefaults struct {
@@ -90,6 +93,13 @@ func (s *ProjectSettings) ClosesOnMerge() bool {
 	return s != nil && s.MergedMeansDone != nil && *s.MergedMeansDone
 }
 
+// SyncsGitHub reports whether github_sync is on: the GitHub sync job then
+// reads the pull requests of the project's repository and records their
+// events. It is off unless the project's owner set it.
+func (s *ProjectSettings) SyncsGitHub() bool {
+	return s != nil && s.GitHubSync != nil && *s.GitHubSync
+}
+
 // LaneStaleAfter is how long after a lane's last heartbeat the lane is stale
 // and its coordinator no longer counts as live: the project's
 // lane_stale_minutes, or the default.
@@ -143,6 +153,8 @@ func (s *ProjectSettings) WithDefaults() *ProjectSettings {
 	}
 	on := out.ClosesOnMerge()
 	out.MergedMeansDone = &on
+	sync := out.SyncsGitHub()
+	out.GitHubSync = &sync
 	agentCap := out.NewLaneAgentCap()
 	out.DefaultAgentCap = &agentCap
 	stale := int(out.LaneStaleAfter() / time.Minute)

@@ -231,7 +231,7 @@ func TestMilestoneEventValidation(t *testing.T) {
 		{"an empty type", object("type", "", "data", object()), []string{"type: is required"}},
 		{"an unknown field of the body", object("type", "merged", "data", object(), "colour", "red"), []string{"colour: unknown field"}},
 		{"no data", object("type", "pr_opened"), []string{"data: is required for a pr_opened event", "{pr_number, pr_url, branch?}"}},
-		{"null data", object("type", "ci", "data", nil), []string{"data: is required for a ci event", "{result, minutes?, attempt?, pr_number?}"}},
+		{"null data", object("type", "ci", "data", nil), []string{"data: is required for a ci event", "{result, minutes?, attempt?, pr_number?, head_sha?}"}},
 		{"data that is not an object", object("type", "merged", "data", "pr 41"), []string{"data: expected an object, got a string"}},
 		{"a number sent as text", object("type", "pr_opened", "data", object("pr_number", "41", "pr_url", "u")),
 			[]string{"data.pr_number: expected an integer, got a string"}},
@@ -496,7 +496,7 @@ func TestMilestoneEventIsALaneHeartbeat(t *testing.T) {
 
 	// The same event again is still a heartbeat.
 	time.Sleep(10 * time.Millisecond)
-	e.report(t, ticket, map[string]any{"type": "merged", "source": "github_sync", "data": map[string]any{"pr_number": 41, "commit_sha": "abc1234"}}).
+	e.report(t, ticket, map[string]any{"type": "merged", "data": map[string]any{"pr_number": 41, "commit_sha": "abc1234"}}).
 		expectStatus(t, http.StatusOK)
 	if second := heartbeat(); second == nil || !second.After(*first) {
 		t.Errorf("heartbeat after a duplicate = %v, want later than %s", second, first)

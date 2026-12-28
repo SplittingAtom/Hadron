@@ -20,11 +20,11 @@ const eventUsage = `usage: hadron event <ticket> <type> key=value ... [--at=<RFC
        hadron event <ticket> [--type=T] [--page=N]        (no type: list the ticket's events, oldest first)
 types and their data (* is required):
   pr_opened      pr_number* pr_url* branch
-  ci             result*(pass|fail) minutes attempt pr_number
+  ci             result*(pass|fail) minutes attempt pr_number head_sha
   review         verdict*(approved|changes_requested|rejected) run_id fix_now follow_up dropped
   fix_round      round* reason pr_number
   merge_queued   pr_number*
-  merge_dropped  reason*(conflict|flaky|failure)
+  merge_dropped  reason*(conflict|flaky|failure) pr_number
   merged         pr_number* commit_sha*
   flaky_test     test* ticket
   deployed       deploy_id*

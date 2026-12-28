@@ -402,6 +402,27 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               />
             </div>
 
+            {/* Also the owner's: shown here, changed only with the CLI */}
+            <div>
+              <p className="text-sm font-medium">
+                GitHub sync:{" "}
+                <span data-testid="github-sync" className="font-mono">
+                  {project.settings?.github_sync ? "on" : "off"}
+                </span>
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                When on, and this Hadron runs its GitHub sync job, pull
+                requests in the project's repository that name a ticket
+                record its milestones without an agent reporting them, and
+                with the switch above a merge closes the ticket. Only the
+                project's owner changes it, with an owner key:{" "}
+                <span className="font-mono">
+                  hadron settings set github-sync {project.settings?.github_sync ? "off" : "on"}
+                </span>
+                .
+              </p>
+            </div>
+
             {!workflowToSend && (
               <p className="text-sm text-destructive">
                 Every threshold needs a number of minutes.

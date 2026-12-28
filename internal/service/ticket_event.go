@@ -54,7 +54,23 @@ func (s *TicketEventService) Record(ctx context.Context, projectID, ticketID uui
 // the move, and actor is recorded as closed_by when the move closes the
 // ticket. A duplicate event moves nothing.
 func (s *TicketEventService) RecordAs(ctx context.Context, projectID, ticketID uuid.UUID, req models.CreateTicketEventRequest, actor string) (*models.TicketEvent, bool, error) {
-	event := &models.TicketEvent{TicketID: ticketID, Type: req.Type, Source: req.Source, RunID: req.RunID, Data: req.Data}
+	return s.record(ctx, projectID, ticketID, req, actor, 0)
+}
+
+// RecordFromGitHub is Record for the GitHub sync, which reads a pull
+// request's whole history: the event's source is github_sync, and for a
+// merge_queued or merge_dropped event queueOrdinal says which queueing or
+// drop of the pull request it is, counted from 1 (0 for any other type). The
+// rules of Record are the rules here: the same deduplication against what a
+// coordinator reported, and the same moves when merged_means_done is on,
+// with github_sync as closed_by.
+func (s *TicketEventService) RecordFromGitHub(ctx context.Context, projectID, ticketID uuid.UUID, req models.CreateTicketEventRequest, queueOrdinal int) (*models.TicketEvent, bool, error) {
+	req.Source = models.EventSourceGitHubSync
+	return s.record(ctx, projectID, ticketID, req, string(models.EventSourceGitHubSync), queueOrdinal)
+}
+
+func (s *TicketEventService) record(ctx context.Context, projectID, ticketID uuid.UUID, req models.CreateTicketEventRequest, actor string, queueOrdinal int) (*models.TicketEvent, bool, error) {
+	event := &models.TicketEvent{TicketID: ticketID, Type: req.Type, Source: req.Source, RunID: req.RunID, Data: req.Data, QueueOrdinal: queueOrdinal}
 	if req.OccurredAt != nil {
 		if ahead := req.OccurredAt.Sub(s.now()); ahead > EventClockSkew {
 			return nil, false, &InvalidFieldError{Field: "occurred_at", Message: fmt.Sprintf(
@@ -112,8 +128,10 @@ func (s *TicketEventService) RecordAs(ctx context.Context, projectID, ticketID u
 		return nil, false, err
 	}
 	// A report is a sign of life from the lane's coordinator, also when the
-	// event was already known.
-	if event.LaneID != nil {
+	// event was already known. The GitHub sync is not the coordinator: a
+	// lane whose coordinator has gone quiet is stale however many of its
+	// pull requests the sync reads.
+	if event.LaneID != nil && req.Source != models.EventSourceGitHubSync {
 		if err := s.lanes.Touch(ctx, projectID, *event.LaneID); err != nil {
 			return nil, false, err
 		}
@@ -126,6 +144,8 @@ func (s *TicketEventService) RecordAs(ctx context.Context, projectID, ticketID u
 // same project.
 func (s *TicketEventService) checkData(ctx context.Context, projectID uuid.UUID, event *models.TicketEvent) error {
 	switch event.Type {
+	case models.EventTypeCI:
+		return checkHeadSHA(event)
 	case models.EventTypeReview:
 		raw, _ := event.Data["run_id"].(string)
 		if raw == "" {
@@ -147,24 +167,62 @@ func (s *TicketEventService) checkData(ctx context.Context, projectID uuid.UUID,
 	return nil
 }
 
-// fillPullRequest gives a ci or fix_round event that names no pull request
-// the one the ticket had opened last when the event occurred: the pr_number
-// of its newest pr_opened event at or before it. A client that does not send
-// pr_number so has each pull request's attempts told apart all the same, and
-// its repeat of a report is filled the same way and stored once. A ticket
-// with no pull request opened by then leaves the event as it was sent.
-//
-// It is the latest pull request, not necessarily the one the run was on: a
-// client that has two pull requests of one ticket open at once sends
-// pr_number itself.
-func (s *TicketEventService) fillPullRequest(ctx context.Context, event *models.TicketEvent) error {
-	if event.Type != models.EventTypeCI && event.Type != models.EventTypeFixRound {
+// checkHeadSHA checks a ci event's head_sha, when it carries one, and writes
+// it in lower case: a commit id is 7 to 40 hexadecimal characters. Events
+// compare its first twelve (models.ShortSHA), so a shorter one is accepted
+// and matches only the same short text.
+func checkHeadSHA(event *models.TicketEvent) error {
+	raw, sent := event.Data["head_sha"].(string)
+	if !sent {
 		return nil
 	}
+	sha := strings.ToLower(strings.TrimSpace(raw))
+	valid := len(sha) >= 7 && len(sha) <= 40
+	for _, c := range sha {
+		valid = valid && strings.ContainsRune("0123456789abcdef", c)
+	}
+	if !valid {
+		return &InvalidFieldError{Field: "data.head_sha", Message: fmt.Sprintf(
+			"expected a commit id, 7 to 40 hexadecimal characters (12 or more to match the GitHub sync), got %q", raw)}
+	}
+	if sha != raw {
+		data := models.EventData{}
+		for key, value := range event.Data {
+			data[key] = value
+		}
+		data["head_sha"] = sha
+		event.Data = data
+	}
+	return nil
+}
+
+// fillPullRequest gives an event that names no pull request the one it is
+// most likely about, so that each pull request of a ticket has its own
+// history and a repeat of a report is filled the same way and stored once:
+//
+//   - a ci or fix_round event gets the pull request the ticket had opened
+//     last when the event occurred: the pr_number of its newest pr_opened
+//     event at or before it;
+//   - a merge_dropped event gets the pull request that was queued last: the
+//     pr_number of the ticket's newest merge_queued event at or before it.
+//
+// A ticket with no such event by then leaves the event as it was sent.
+//
+// It is the latest pull request, not necessarily the one the event was
+// about: a client that has two pull requests of one ticket open at once
+// sends pr_number itself.
+func (s *TicketEventService) fillPullRequest(ctx context.Context, event *models.TicketEvent) error {
 	if sent := event.Data["pr_number"]; sent != nil {
 		return nil
 	}
-	number, err := s.events.PullRequestAt(ctx, event.TicketID, event.OccurredAt)
+	var number int
+	var err error
+	switch event.Type {
+	case models.EventTypeCI, models.EventTypeFixRound:
+		number, err = s.events.PullRequestAt(ctx, event.TicketID, event.OccurredAt)
+	case models.EventTypeMergeDropped:
+		number, err = s.events.QueuedPullRequestAt(ctx, event)
+	}
 	if err != nil || number == 0 {
 		return err
 	}

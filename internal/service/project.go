@@ -76,13 +76,31 @@ func (e *ProjectCodeInUseError) Error() string {
 var ErrOwnerKeyForAgentCap = errors.New("settings.default_agent_cap: an owner API key for this project is required to change the default agent cap; " +
 	"an agent key and the web UI cannot change it. The owner changes it with `hadron settings set default-agent-cap N`")
 
+// ErrOwnerKeyForGitHubSync is returned when github_sync is changed by anyone
+// but an owner key of the project. Handlers answer it with 403.
+var ErrOwnerKeyForGitHubSync = errors.New("settings.github_sync: an owner API key for this project is required to turn the GitHub sync on or off, " +
+	"because with merged_means_done it lets merges on GitHub close this project's tickets; " +
+	"an agent key and the web UI cannot change it. The owner changes it with `hadron settings set github-sync on`")
+
+// ownerSettings is what checkProjectSettings needs to know about the caller
+// and the project when a request names a setting that is the owner's: whether
+// the key is an owner key of the project, and what each such setting is now.
+// A request that names the value in effect changes nothing, so it is taken
+// from anyone, and a client may send back the settings it read.
+type ownerSettings struct {
+	owner      bool
+	agentCap   int
+	githubSync bool
+}
+
 // checkProjectSettings checks the settings a create or update request sent:
 // each value against its range (models.ProjectSettings.Validate), and that a
 // new default_agent_cap comes with an owner key. current is the cap new lanes
 // get now: a request that names it changes nothing, so it is taken from
 // anyone, and a client may send back the settings it read. A refused value is
 // a ProjectValidationError naming the setting.
-func checkProjectSettings(settings *models.ProjectSettings, owner bool, current int) error {
+func checkProjectSettings(settings *models.ProjectSettings, now ownerSettings) error {
+	owner, current := now.owner, now.agentCap
 	if settings == nil {
 		return nil
 	}
@@ -100,6 +118,12 @@ func checkProjectSettings(settings *models.ProjectSettings, owner bool, current 
 		// Nothing changes, and nothing is stored: the project keeps
 		// following the default until its owner sets a cap.
 		settings.DefaultAgentCap = nil
+	}
+	if settings.GitHubSync != nil && !owner {
+		if *settings.GitHubSync != now.githubSync {
+			return ErrOwnerKeyForGitHubSync
+		}
+		settings.GitHubSync = nil
 	}
 	return nil
 }
@@ -128,7 +152,7 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	}
 	// A project has no owner key until one is created on the server, so
 	// nobody creating it can set what only an owner key may.
-	if err := checkProjectSettings(req.Settings, false, models.DefaultAgentCap); err != nil {
+	if err := checkProjectSettings(req.Settings, ownerSettings{agentCap: models.DefaultAgentCap}); err != nil {
 		return nil, err
 	}
 
@@ -188,19 +212,19 @@ func (s *ProjectService) Update(ctx context.Context, slug string, req models.Upd
 	if req.Settings != nil {
 		// Whether the key is an owner key of this project is asked only when
 		// the answer matters.
-		owner, current := false, models.DefaultAgentCap
-		if req.Settings.DefaultAgentCap != nil {
+		now := ownerSettings{agentCap: models.DefaultAgentCap}
+		if req.Settings.DefaultAgentCap != nil || req.Settings.GitHubSync != nil {
 			p, err := s.repo.GetBySlug(ctx, slug)
 			if err != nil {
 				return nil, err
 			}
-			owner, current = IsOwnerKey(actor, p.ID), p.Settings.NewLaneAgentCap()
+			now = ownerSettings{owner: IsOwnerKey(actor, p.ID), agentCap: p.Settings.NewLaneAgentCap(), githubSync: p.Settings.SyncsGitHub()}
 		}
 		// The request's settings are checked on a copy: the check drops a
 		// cap that changes nothing.
 		settings := *req.Settings
 		req.Settings = &settings
-		if err := checkProjectSettings(req.Settings, owner, current); err != nil {
+		if err := checkProjectSettings(req.Settings, now); err != nil {
 			return nil, err
 		}
 	}

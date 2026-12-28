@@ -70,11 +70,20 @@ type TicketEvent struct {
 	// ticket's history of queueing and dropping, for DedupeKey. The
 	// repository fills it in when it stores the event:
 	//
-	//   - for merge_queued, the number of the ticket's merge_dropped events
-	//     that occurred at or before it;
-	//   - for merge_dropped, the number of the ticket's merge_queued events
-	//     that occurred at or before it.
+	//   - for merge_queued, the number of merge_dropped events of the same
+	//     pull request that occurred at or before it;
+	//   - for merge_dropped, the number of merge_queued events of the same
+	//     pull request that occurred at or before it (of the ticket, for a
+	//     drop that names no pull request).
 	QueueRound int `json:"-"`
+
+	// QueueOrdinal is set by a reporter that knows the pull request's whole
+	// queue history, which the GitHub sync does: 1 for the first time the
+	// pull request was queued (or dropped), 2 for the second. The repository
+	// then works QueueRound out from it instead of from the times of the
+	// events it has, so a report that arrives late gets the key it would
+	// have had on time. Zero means not known.
+	QueueOrdinal int `json:"-"`
 }
 
 // EventTransition is a ticket's move from one status to another, made by an
@@ -95,9 +104,14 @@ type EventTransition struct {
 //     the pull request has not been dropped from the queue in between:
 //     "pr:41", and "pr:41:requeue:1" after one merge_dropped. Queueing a pull
 //     request again after a drop is a new event.
-//   - merge_dropped is the same event when no merge_queued came in between:
-//     "queue:2" is the drop that followed the second queueing. A drop
-//     reported for a ticket with no merge_queued event has no key.
+//   - merge_dropped is the same event when it is of the same pull request
+//     and no merge_queued of it came in between: "pr:41:drop:2" is the drop
+//     that followed the pull request's second queueing. A drop names its
+//     pull request or is given the one queued last
+//     (TicketEventService.fillPullRequest); one reported for a ticket with
+//     no merge_queued event has neither a pull request nor a key. ("queue:2"
+//     is the key of a drop stored before drops carried pr_number, counted
+//     over the ticket; the repository still finds such a drop.)
 //   - ci is the same event when it names the same attempt of the same pull
 //     request: "pr:65:attempt:2". One that names no pull request (the ticket
 //     had no pr_opened event to take it from, or the event was stored before
@@ -105,6 +119,12 @@ type EventTransition struct {
 //     repository treats such an older event as the same as a new one that
 //     names the pull request the ticket had opened last when the older one
 //     occurred (legacyCIEvent).
+//     A ci event that names no attempt but names its pull request and the
+//     commit it ran on is told by those and its result:
+//     "pr:65:sha:0123456789ab:pass" (the first twelve characters of
+//     head_sha). That is what the GitHub sync writes. How a report by attempt
+//     and a report by commit are found to be the same run is the
+//     repository's pairCIEvent.
 //   - deployed is the same event when it names the same deploy:
 //     "deploy:<deploy_id>" (DeployDedupeKey). A succeeded deploy record
 //     writes the event with its UUID as deploy_id, so finishing a deploy
@@ -126,11 +146,19 @@ func (e TicketEvent) DedupeKey() string {
 		}
 	case EventTypeMergeDropped:
 		if e.QueueRound > 0 {
+			if n, ok := wholeNumber(e.Data["pr_number"]); ok {
+				return "pr:" + n + ":drop:" + strconv.Itoa(e.QueueRound)
+			}
 			return "queue:" + strconv.Itoa(e.QueueRound)
 		}
 	case EventTypeCI:
 		if n, ok := wholeNumber(e.Data["attempt"]); ok {
 			return CIDedupeKey(e.Data["pr_number"], n)
+		}
+		pr, named := wholeNumber(e.Data["pr_number"])
+		sha := ShortSHA(e.Data["head_sha"])
+		if result, _ := e.Data["result"].(string); named && sha != "" && result != "" {
+			return "pr:" + pr + ":sha:" + sha + ":" + result
 		}
 	case EventTypeDeployed:
 		if id, ok := e.Data["deploy_id"].(string); ok {
@@ -149,6 +177,27 @@ func CIDedupeKey(prNumber any, attempt string) string {
 	}
 	return "attempt:" + attempt
 }
+
+// ShortSHADigits is how many characters of a commit's id identify it in a
+// dedupe key and when two reports are compared: a person writes twelve, and
+// GitHub sends forty.
+const ShortSHADigits = 12
+
+// ShortSHA is a commit id as events compare it: trimmed, in lower case, and
+// cut to ShortSHADigits, so that "ABC1234DEF567" and the forty characters
+// that start with it are one commit. Empty for anything that is not text.
+func ShortSHA(v any) string {
+	text, _ := v.(string)
+	text = strings.ToLower(strings.TrimSpace(text))
+	if len(text) > ShortSHADigits {
+		text = text[:ShortSHADigits]
+	}
+	return text
+}
+
+// EventNumber reads a positive whole number out of an event's data, as text:
+// its pr_number or attempt, however the JSON carried it.
+func EventNumber(v any) (string, bool) { return wholeNumber(v) }
 
 // maxDedupeKey is the width of ticket_events.dedupe_key.
 const maxDedupeKey = 100

@@ -36,7 +36,8 @@ spec:
           port: http
 {{- if eq .Values.postgres.mode "cnpg" }}
 ---
-# Who may reach the database: the API pods and the migrate Job, the Postgres instances
+# Who may reach the database: the API pods, the migrate Job and (when githubSync.enabled) the
+# GitHub sync's pods, the Postgres instances
 # themselves, the CloudNativePG operator, and the monitoring scraper on the metrics port.
 # Operators reach it with `kubectl port-forward`, which NetworkPolicy does not see.
 apiVersion: networking.k8s.io/v1
@@ -58,7 +59,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["api", "migrate"]
+                values: ["api", "migrate"{{ if .Values.githubSync.enabled }}, "github-sync"{{ end }}]
       ports:
         - protocol: TCP
           port: 5432
