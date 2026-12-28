@@ -55,8 +55,8 @@ Link tickets to a spec so agents get the full context when they pick up work.
 ## 6. Connect an Agent
 
 **The fast path:** open **Project Settings** (the gear icon in the header).
-The **Agent Onboarding** section contains a ready-made block — install
-command, environment variables, MCP registration, and workflow rules — to
+The **Agent Onboarding** section contains a ready-made block — the
+address, the key, the MCP connection, and workflow rules — to
 paste into your coding agent's prompt or CLAUDE.md. Create or rotate a key
 in the same dialog first and that key is embedded in the block, so no editing
 is needed; otherwise the block holds a placeholder. Keys made here are agent
@@ -82,18 +82,18 @@ hadron next        # Get next ready ticket
 hadron claim APP-1 # Claim and start working
 \`\`\`
 
-### MCP Server (Claude Code; deprecated)
-\`hadron mcp-server\` is deprecated. An MCP server inside \`hadron serve\`, reached
-over HTTP at \`/mcp\` with the project API key, replaces it, and the command is
-removed in the release that ships it. Use the CLI or REST for new agents.
+### MCP Server
+Hadron is an MCP server itself, at \`/mcp\` on its own address: nothing to
+install, and the key says which project it is about.
 
 \`\`\`bash
-hadron mcp-server  # Starts JSON-RPC stdio server (16 tools)
+claude mcp add --transport http hadron https://hadron.example.com/mcp \\
+  --header "Authorization: Bearer $HADRON_API_KEY"
 \`\`\`
 
-Agents should call \`hadron_ignite\` first each session for a compact
-briefing. Set \`HADRON_MCP_TOOLSET=worker\` or \`planner\` to scope the
-toolset to the agent's role (see Specs and Tickets → MCP Toolset Profiles (deprecated)).
+Other MCP clients take the same address and header. The agent starts with
+\`hadron_brief\`, claims work with \`hadron_take\`, reports with
+\`hadron_report\` and finishes with \`hadron_complete\`.
 
 ## 7. Agent Workflow
 
@@ -304,7 +304,7 @@ Agents interact with tickets through a standard workflow:
 
 ### Session Briefing (Ignite)
 
-\`hadron ignite\` (CLI), the \`hadron_ignite\` MCP tool, or
+\`hadron ignite\` (CLI), or
 \`GET /projects/{slug}/ignite\` returns a compact markdown briefing:
 remembered project notes, the agent's in-progress work, the unblocked
 ready queue (tickets of an active wave first, then by priority, then the
@@ -314,23 +314,20 @@ progress. Agents should call it first every session — one call replaces
 several list queries and keeps context usage low. Drop it into a
 session-start hook or CLAUDE.md to orient agents automatically.
 
-### MCP Toolset Profiles (deprecated)
+### MCP Tools
 
-These belong to the deprecated \`hadron mcp-server\` command. Its replacement, at
-\`/mcp\`, takes the tool set from the API key.
+An agent that connects over MCP works with these tools:
 
-The MCP server exposes 16 tools by default. Set \`HADRON_MCP_TOOLSET\`
-to scope the toolset to an agent's role and keep its context lean:
+- \`hadron_brief\`: where the project stands, for the start of a session
+- \`hadron_take\`: claim the next ready ticket, or a named one, with all it takes to start
+- \`hadron_report\`: progress, criteria results, cost, a milestone, or being blocked, in one call
+- \`hadron_complete\`: finish with a summary and evidence
+- \`hadron_read\`: one record by its reference, or a part of it, such as a spec's section
+- \`hadron_find\`: search or list tickets, decisions, lanes, specs and notes
+- \`hadron_decision\`: ask the owner a question, or record the answer
+- \`hadron_remember\`: keep a note for later sessions
 
-- \`full\` (default) — all tools
-- \`worker\` — the execution loop only: ignite, next, get ticket/spec,
-  claim, update status, notes, cost, criteria, complete, log, remember
-- \`planner\` — triage and planning only: ignite, list, search, create,
-  link, get ticket/spec, update status, remember
-
-Calling a tool outside the active profile fails with an error naming the
-profile. Use \`worker\` for implementation agents and \`planner\` for
-agents that break specs into tickets.
+Results are short text and not JSON, so they take little of an agent's context.
 
 ### Project Memories
 
@@ -348,7 +345,7 @@ Review with \`hadron memories\` and prune stale ones with
 
 Before creating a ticket, search for existing ones that may already cover
 the work: \`GET /tickets/search?q=...\` (REST), \`hadron search "query"\`
-(CLI), or the \`hadron_search_tickets\` MCP tool. Results are ranked by
+(CLI), or \`hadron_find\` (MCP). Results are ranked by
 trigram similarity (score 0–1) across title, description, and display ID,
 so paraphrased duplicates surface even when the wording differs. A match
 scoring 0.5 or higher usually means the work is already tracked — reference
@@ -402,8 +399,7 @@ Tickets can also carry informational links that don't affect scheduling:
 - **supersedes** — This ticket replaces an older one
 - **related** — Loose association
 
-Create them with \`hadron link HDN-2 duplicates HDN-1\`, the
-\`hadron_link_tickets\` MCP tool, or \`POST /tickets/{id}/links\`. Links show
+Create them with \`hadron link HDN-2 duplicates HDN-1\` or \`POST /tickets/{id}/links\`. Links show
 up on both tickets' detail pages. When a similarity search surfaces
 overlapping work, link it instead of leaving the connection implicit.
 

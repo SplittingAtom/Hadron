@@ -105,7 +105,7 @@ Set ticket status to **ready** when it is ready for an agent to pick up.
 ### 5. Configure Your Agent
 
 **Fast path:** in the web UI, open **Project Settings** (gear icon) and copy
-the **Agent Onboarding** block — install command, env vars, MCP registration,
+the **Agent Onboarding** block — the connection, the key
 and workflow rules, ready to paste into your agent's prompt or CLAUDE.md.
 Create or rotate a key in the same dialog first and that key is embedded in the
 block; otherwise the block holds a placeholder for it.
@@ -114,7 +114,7 @@ The manual steps below cover the same ground:
 
 #### Install the hadron binary
 
-The CLI/MCP binary is a static, dependency-free HTTP client:
+The CLI is a static, dependency-free HTTP client:
 
 ` + "```" + `bash
 # From a clone of the repository (needs Go):
@@ -125,35 +125,52 @@ curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-
   -o ~/.local/bin/hadron && chmod +x ~/.local/bin/hadron
 ` + "```" + `
 
-#### Claude Code (MCP Server; deprecated)
+#### Claude Code (MCP)
 
-` + "`" + `hadron mcp-server` + "`" + ` is deprecated. An MCP server inside ` + "`" + `hadron serve` + "`" + `, reached over
-HTTP at ` + "`" + `/mcp` + "`" + ` with the project API key and no local binary, replaces it, and the
-command is removed in the release that ships it. For a new agent use the CLI or
-REST, below.
+Hadron is an MCP server itself, at ` + "`" + `/mcp` + "`" + ` on the address of its API. There is
+nothing to install; the project's key says which project it is about:
 
-Add to your project's ` + "`" + `.claude/settings.json` + "`" + `:
+` + "`" + `` + "`" + `` + "`" + `bash
+export HADRON_API_KEY=hdn_proj_...
+claude mcp add --transport http hadron https://hadron.example.com/mcp \
+  --header "Authorization: Bearer $HADRON_API_KEY"
+` + "`" + `` + "`" + `` + "`" + `
 
-` + "```" + `json
+To share the connection with everyone who works in a repository, put it in the
+repository's ` + "`" + `.mcp.json` + "`" + ` instead. The key stays in each person's environment:
+
+` + "`" + `` + "`" + `` + "`" + `json
 {
   "mcpServers": {
     "hadron": {
-      "command": "hadron",
-      "args": ["mcp-server"],
-      "env": {
-        "HADRON_API_URL": "http://localhost:18881",
-        "HADRON_API_KEY": "hdn_proj_...",
-        "HADRON_PROJECT": "my-project",
-        "HADRON_MCP_TOOLSET": "worker"
-      }
+      "type": "http",
+      "url": "https://hadron.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${HADRON_API_KEY}" }
     }
   }
 }
-` + "```" + `
+` + "`" + `` + "`" + `` + "`" + `
 
-The MCP server exposes 16 tools. ` + "`" + `HADRON_MCP_TOOLSET` + "`" + ` scopes them by
-agent role: ` + "`" + `worker` + "`" + ` (the execution loop, 12 tools), ` + "`" + `planner` + "`" + ` (triage and
-planning, 9 tools), or ` + "`" + `full` + "`" + ` (default, all 16).
+#### Cursor and other MCP clients
+
+Any client that speaks MCP over Streamable HTTP connects with the same address
+and header. For Cursor, in ` + "`" + `.cursor/mcp.json` + "`" + `:
+
+` + "`" + `` + "`" + `` + "`" + `json
+{
+  "mcpServers": {
+    "hadron": {
+      "url": "https://hadron.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${env:HADRON_API_KEY}" }
+    }
+  }
+}
+` + "`" + `` + "`" + `` + "`" + `
+
+A client that cannot send an ` + "`" + `Authorization` + "`" + ` header can send the key as
+` + "`" + `X-API-Key` + "`" + `. The agent starts with ` + "`" + `hadron_brief` + "`" + `, takes work with
+` + "`" + `hadron_take` + "`" + `, reports with ` + "`" + `hadron_report` + "`" + ` and finishes with
+` + "`" + `hadron_complete` + "`" + `; the server tells it so when it connects.
 
 #### Claude Code (CLI)
 
@@ -183,10 +200,10 @@ creating a duplicate. Learned something durable? ` + "`" + `hadron remember "ins
 
 #### REST only (lowest token overhead)
 
-MCP tool schemas cost every session a fixed chunk of context before any work
-happens. Agents that can run shell commands can skip MCP entirely and drive
-the REST API with curl — nothing is preloaded, and the compact curl-first
-reference is fetched only when needed:
+The MCP tools cost a session about 1,000 tokens of definitions. Agents that can
+run shell commands can skip MCP entirely and drive the REST API with curl:
+nothing is preloaded, and the compact curl-first reference is fetched only when
+needed:
 
 ` + "```" + `bash
 curl -s http://localhost:18881/api/v1/agent-api
@@ -458,7 +475,6 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 |---------|-------------|
 | ` + "`" + `hadron serve` + "`" + ` | Start the API server |
 | ` + "`" + `hadron migrate up/down` + "`" + ` | Run database migrations |
-| ` + "`" + `hadron mcp-server` + "`" + ` | Start the old MCP server for Claude Code (deprecated: an MCP server at ` + "`" + `/mcp` + "`" + ` replaces it) |
 | ` + "`" + `hadron ignite` + "`" + ` | Session briefing: notes, your work, ready queue |
 | ` + "`" + `hadron next` + "`" + ` | Get next ready ticket (skips blocked) |
 | ` + "`" + `hadron search "query"` + "`" + ` | Similarity search — duplicate check before creating |

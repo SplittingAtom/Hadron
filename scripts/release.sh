@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-compile release binaries for the hadron CLI / MCP server.
+# Cross-compile release binaries for the hadron CLI.
 # These build WITHOUT the embedded web UI (no -tags embedspa), so they need
 # no web/dist — the UI is served by the Docker deployment.
 #

@@ -465,17 +465,16 @@ func TestIgniteCoordinator(t *testing.T) {
 }
 
 // TestIgniteRemindersWithLane is fault 7: with a lane active the reminders
-// give each call as REST, CLI and MCP tool, and say lanes have no MCP tools.
+// give each call as REST and CLI.
 func TestIgniteRemindersWithLane(t *testing.T) {
 	r := newResumeLane(t)
 	got := section(r.briefing(t), "Workflow reminders")
 	want := strings.Join([]string{
-		"## Workflow reminders (each as REST | CLI | MCP tool; REST paths are under " + r.base + ")",
-		`- Search before creating: GET /tickets/search?q=... | hadron search "query" | hadron_search_tickets (avoid duplicates; link overlaps: POST /tickets/{id}/links | hadron link | hadron_link_tickets)`,
-		"- Claim before working: POST /tickets/{id}/claim | hadron claim <ticket> | hadron_claim_ticket (blocked tickets cannot be claimed)",
-		"- Complete with evidence: POST /tickets/{id}/complete | hadron done <ticket> --summary=... | hadron_complete_ticket (a summary is required; include commit_sha and verification)",
-		`- Learned something durable (a convention, gotcha, or decision)? POST /memories | hadron remember "insight" | hadron_remember`,
-		"- Lanes, waves, runs, milestone events and decisions: REST or CLI only (hadron lane, wave, run, event, hb, decision); they have no MCP tools",
+		"## Workflow reminders (each as REST | CLI; REST paths are under " + r.base + ")",
+		`- Search before creating: GET /tickets/search?q=... | hadron search "query" (avoid duplicates; link overlaps: POST /tickets/{id}/links | hadron link)`,
+		"- Claim before working: POST /tickets/{id}/claim | hadron claim <ticket> (blocked tickets cannot be claimed)",
+		"- Complete with evidence: POST /tickets/{id}/complete | hadron done <ticket> --summary=... (a summary is required; include commit_sha and verification)",
+		`- Learned something durable (a convention, gotcha, or decision)? POST /memories | hadron remember "insight"`,
 	}, "\n")
 	if got != want {
 		t.Errorf("Workflow reminders:\n%s\n\nwant:\n%s", got, want)
@@ -524,11 +523,11 @@ func TestIgniteWithoutLanesIsPinned(t *testing.T) {
 		"## In review, awaiting human (1)",
 		"- " + review.DisplayID + " Reviewed work",
 		"",
-		"## Workflow reminders",
-		"- Search before creating: hadron_search_tickets (avoid duplicates; link overlaps with hadron_link_tickets)",
-		"- Claim before working: hadron_claim_ticket (blocked tickets cannot be claimed)",
-		"- Complete with evidence: hadron_complete_ticket requires a summary; include commit_sha and verification",
-		"- Learned something durable (a convention, gotcha, or decision)? Store it with hadron_remember",
+		"## Workflow reminders (each as REST | CLI; REST paths are under /api/v1/projects/" + f.project.Slug + ")",
+		`- Search before creating: GET /tickets/search?q=... | hadron search "query" (avoid duplicates; link overlaps: POST /tickets/{id}/links | hadron link)`,
+		"- Claim before working: POST /tickets/{id}/claim | hadron claim <ticket> (blocked tickets cannot be claimed)",
+		"- Complete with evidence: POST /tickets/{id}/complete | hadron done <ticket> --summary=... (a summary is required; include commit_sha and verification)",
+		`- Learned something durable (a convention, gotcha, or decision)? POST /memories | hadron remember "insight"`,
 		"",
 	}, "\n")
 	if got := f.briefing(t); got != want {
@@ -539,7 +538,7 @@ func TestIgniteWithoutLanesIsPinned(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		f.ticket(t, "More ready work", map[string]any{"status": "ready"})
 	}
-	wantLines(t, f.briefing(t), "(2 more — use hadron_next_ticket to claim the top one)")
+	wantLines(t, f.briefing(t), "(2 more; GET /tickets/next or hadron next gives the top one)")
 }
 
 // threeWaveNext is a next line of the length the live lane had: about 600

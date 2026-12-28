@@ -11,7 +11,6 @@ changes in a release is its merged pull requests.
   Streamable HTTP, and older revisions beside it. It holds no session. Every request needs a
   project API key, as `Authorization: Bearer <key>` or `X-API-Key`; REST goes on refusing the
   `Authorization` header. A reverse proxy that routes only `/api` to Hadron must route `/mcp` too.
-  Its tools arrive over the following entries.
 - **Specs and agent runs have short references** (HDN-114): `HDN-S3` and `HDN-R12`, in
   `display_id` on both and `spec_display_id` on a decision. REST takes them wherever it takes the
   UUID: in `/specs/{id}` and `/runs/{id}`, in `spec_id`, `resumed_from`, `parent_run_id` and an
@@ -33,12 +32,33 @@ changes in a release is its merged pull requests.
   /tickets/{id}/criteria/{ac-id}` read the list, changed it and wrote it back, so of two results that
   arrived together one could be lost, although both were answered with 200.
 
-### Deprecated
+### Changed
 
-- **`hadron mcp-server`** (HDN-111), the stdio MCP server with 16 tools. An MCP server inside
-  `hadron serve`, reached over HTTP at `/mcp` with a project API key and no local binary, replaces
-  it (`Specs/Hadron-MCP-server.md`). The command and its `HADRON_MCP_TOOLSET` variable are removed
-  in the release that ships it.
+- **The briefing's workflow reminders name REST and the CLI only** (HDN-119), with or without an
+  active lane. They named the tools of the MCP server that is gone.
+
+### Removed
+
+- **Breaking. The `mcp-server` command** (HDN-119), the MCP server over stdio with 16 tools, and its
+  `HADRON_MCP_TOOLSET` variable. The MCP server at `/mcp` replaces it. In an agent's configuration,
+  remove the entry that starts it and connect with a URL and a project key:
+
+  ```bash
+  claude mcp remove hadron
+  claude mcp add --transport http hadron https://hadron.example.com/mcp \
+    --header "Authorization: Bearer $HADRON_API_KEY"
+  ```
+
+  | Old tool | Now |
+  |---|---|
+  | `hadron_ignite` | `hadron_brief` |
+  | `hadron_next_ticket`, `hadron_claim_ticket` | `hadron_take` |
+  | `hadron_get_ticket`, `hadron_get_spec` | `hadron_read` |
+  | `hadron_list_tickets`, `hadron_search_tickets` | `hadron_find` |
+  | `hadron_log`, `hadron_post_notes`, `hadron_report_criterion`, `hadron_report_cost` | `hadron_report` |
+  | `hadron_complete_ticket` | `hadron_complete` |
+  | `hadron_remember` | `hadron_remember`, with `note` |
+  | `hadron_create_ticket`, `hadron_link_tickets`, `hadron_update_status` | REST or the CLI for now |
 
 ## v0.2.0 (2026-12-28)
 

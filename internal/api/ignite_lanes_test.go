@@ -105,7 +105,7 @@ var runID = regexp.MustCompile(`run [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 // noRunIDs writes each run's id in a briefing as "run ID".
 func noRunIDs(briefing string) string { return runID.ReplaceAllString(briefing, "run ID") }
 
-const lanesFooter = "(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools. " +
+const lanesFooter = "(Addresses are paths of the API; `hadron ...` is the CLI. " +
 	`Every call with every field: GET /api/v1/agent-api, section "Coordinating a lane".)`
 
 // staleElsewhere closes the Coordinator line of a lane nobody has written to

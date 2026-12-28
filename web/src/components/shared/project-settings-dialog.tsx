@@ -750,7 +750,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               Paste this into a coding agent's prompt or CLAUDE.md to connect
               it to this project.
               {onboardingMode === "mcp"
-                ? " MCP registers 16 Hadron tools with Claude Code."
+                ? " MCP gives the agent Hadron's tools, with nothing to install."
                 : " REST is curl-only — lowest token overhead, nothing to install."}
               {!revealed && " Create or rotate a key above to embed a working API key."}
             </p>

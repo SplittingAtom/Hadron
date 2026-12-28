@@ -7,7 +7,7 @@ VERSION ?= dev
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS = -X github.com/splittingatom/hadron/internal/version.Version=$(VERSION) -X github.com/splittingatom/hadron/internal/version.Commit=$(COMMIT)
 
-# CLI / MCP-server binary; no web/dist needed (the API serves no SPA).
+# CLI binary; no web/dist needed (the API serves no SPA).
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/hadron ./cmd/hadron
 

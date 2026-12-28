@@ -231,33 +231,20 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 		}
 	}
 
-	if lanes.active() {
-		writeRemindersWithLanes(&b, lanes.base)
-	} else {
-		b.WriteString(igniteReminders)
-	}
+	writeReminders(&b, lanes.base)
 
 	return b.String(), nil
 }
 
-// igniteReminders closes the briefing of a project with no active lane. It
-// names the MCP tools, as it did before lanes.
-const igniteReminders = "\n## Workflow reminders\n" +
-	"- Search before creating: hadron_search_tickets (avoid duplicates; link overlaps with hadron_link_tickets)\n" +
-	"- Claim before working: hadron_claim_ticket (blocked tickets cannot be claimed)\n" +
-	"- Complete with evidence: hadron_complete_ticket requires a summary; include commit_sha and verification\n" +
-	"- Learned something durable (a convention, gotcha, or decision)? Store it with hadron_remember\n"
-
-// writeRemindersWithLanes closes the briefing of a project with an active
-// lane. The Lanes section speaks REST and CLI, because lanes have no MCP
-// tools, so each reminder gives all three forms of the same call.
-func writeRemindersWithLanes(b *strings.Builder, base string) {
-	fmt.Fprintf(b, "\n## Workflow reminders (each as REST | CLI | MCP tool; REST paths are under %s)\n", base)
-	b.WriteString("- Search before creating: GET /tickets/search?q=... | hadron search \"query\" | hadron_search_tickets (avoid duplicates; link overlaps: POST /tickets/{id}/links | hadron link | hadron_link_tickets)\n" +
-		"- Claim before working: POST /tickets/{id}/claim | hadron claim <ticket> | hadron_claim_ticket (blocked tickets cannot be claimed)\n" +
-		"- Complete with evidence: POST /tickets/{id}/complete | hadron done <ticket> --summary=... | hadron_complete_ticket (a summary is required; include commit_sha and verification)\n" +
-		"- Learned something durable (a convention, gotcha, or decision)? POST /memories | hadron remember \"insight\" | hadron_remember\n" +
-		"- Lanes, waves, runs, milestone events and decisions: REST or CLI only (hadron lane, wave, run, event, hb, decision); they have no MCP tools\n")
+// writeReminders closes the briefing with the calls every session needs. A
+// briefing is read over REST or with the CLI, so each is given in both forms;
+// a client of the MCP server has hadron_brief instead.
+func writeReminders(b *strings.Builder, base string) {
+	fmt.Fprintf(b, "\n## Workflow reminders (each as REST | CLI; REST paths are under %s)\n", base)
+	b.WriteString("- Search before creating: GET /tickets/search?q=... | hadron search \"query\" (avoid duplicates; link overlaps: POST /tickets/{id}/links | hadron link)\n" +
+		"- Claim before working: POST /tickets/{id}/claim | hadron claim <ticket> (blocked tickets cannot be claimed)\n" +
+		"- Complete with evidence: POST /tickets/{id}/complete | hadron done <ticket> --summary=... (a summary is required; include commit_sha and verification)\n" +
+		"- Learned something durable (a convention, gotcha, or decision)? POST /memories | hadron remember \"insight\"\n")
 }
 
 // writeReady writes the ready queue of a project with no active lane: the
@@ -275,7 +262,7 @@ func (s *IgniteService) writeReady(ctx context.Context, b *strings.Builder, proj
 		fmt.Fprintf(b, "- %s [%s/%s] %s\n", ticketRef(&t), t.Priority, t.TicketType, t.Title)
 	}
 	if readyTotal > len(ready) {
-		fmt.Fprintf(b, "(%d more — use hadron_next_ticket to claim the top one)\n", readyTotal-len(ready))
+		fmt.Fprintf(b, "(%d more; GET /tickets/next or hadron next gives the top one)\n", readyTotal-len(ready))
 	}
 	return nil
 }

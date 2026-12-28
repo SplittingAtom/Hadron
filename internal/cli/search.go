@@ -39,7 +39,6 @@ func cmdSearch(c *Client, base string, args []string) error {
 }
 
 // FormatSearchResults renders a ticket search response as a ranked table.
-// Shared by the CLI and the MCP server so agents and humans see the same view.
 func FormatSearchResults(data json.RawMessage) (string, error) {
 	var resp struct {
 		Query   string `json:"query"`
