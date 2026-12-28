@@ -696,7 +696,7 @@ The `core` set:
 
 | Tool | What it does |
 |---|---|
-| `hadron_brief` | Where the project stands, for the start of a session: notes, lanes, gates waiting for the owner, open decisions, work in progress, ready and blocked tasks |
+| `hadron_brief` | Where the project stands, for the start of a session: notes, lanes, gates waiting for the owner, open decisions, work in progress, ready and blocked tasks. With `lane`, what it takes to resume that lane |
 | `hadron_take` | Claims the next ready task, or the one named, and returns all that is needed to start on it. Agents that call at the same time never get the same task |
 | `hadron_report` | Records a message, results of acceptance criteria, cost, one milestone event, and that a task is blocked or no longer is: any of them in one call, stored together or not at all |
 | `hadron_complete` | Finishes a task with a summary and evidence, and moves it to review |
@@ -704,6 +704,12 @@ The `core` set:
 | `hadron_find` | Searches or lists tasks, or decisions, lanes, specs and notes. Text and filters combine; 20 rows a page, one line each |
 | `hadron_decision` | Asks a question about a task, spec or lane, records the answer with who decided, or replaces an answer |
 | `hadron_remember` | Stores a project note |
+
+What the `coordinator` set adds:
+
+| Tool | What it does |
+|---|---|
+| `hadron_lane` | Creates a lane from a plan, or changes one: goal, waves in order with their tasks and the reason, status, what is next, a log note. One call, stored whole or not at all |
 
 ## API Overview
 

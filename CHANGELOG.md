@@ -28,6 +28,8 @@ changes in a release is its merged pull requests.
   do Project Settings, `hadron keys ls`, `hadron keys set` and `hadron keys create --tools`. **Every
   key there is, and a key created without one, has `core`** (migration 020): give a coordinator's key
   `coordinator`. REST is not affected.
+- **MCP tool `hadron_lane`** (HDN-121), for coordinators: a lane and all its waves are planned in one
+  call. `hadron_brief` takes a `lane` and gives what it takes to resume it, in 800 tokens or less.
 - **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
   `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
 

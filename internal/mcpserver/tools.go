@@ -24,7 +24,7 @@ const (
 // all lists the tools in the order a client is shown them.
 func (t *tools) all() []tool {
 	return []tool{
-		define(core, "hadron_brief", "Where the project stands. Start with it.",
+		define(core, "hadron_brief", "Where the project or a lane stands. Start here.",
 			hints(true, false, true), t.brief),
 		define(core, "hadron_take", "Claim the next ready task, or a named one, with all you need to start.",
 			hints(false, false, false), t.take),
@@ -40,12 +40,23 @@ func (t *tools) all() []tool {
 			hints(false, false, false), t.decision),
 		define(core, "hadron_remember", "Store a fact later sessions need.",
 			hints(false, false, false), t.remember),
+		define(coordinator, "hadron_lane", "Plan a lane, change its plan, or move it.",
+			hints(false, false, false), t.lane),
 	}
 }
 
-type briefArgs struct{}
+type briefArgs struct {
+	Lane string `json:"lane"`
+}
 
-func (t *tools) brief(ctx context.Context, c *caller, _ briefArgs) (string, error) {
+func (t *tools) brief(ctx context.Context, c *caller, a briefArgs) (string, error) {
+	if strings.TrimSpace(a.Lane) != "" {
+		lane, err := t.findLane(ctx, c, a.Lane)
+		if err != nil {
+			return "", err
+		}
+		return t.laneBrief(ctx, c, lane, time.Now(), laneBriefTokens)
+	}
 	brief, err := t.Briefing.Brief(ctx, c.project, c.agent, briefRows)
 	if err != nil {
 		return "", err
