@@ -35,6 +35,7 @@ type Services struct {
 	Briefing  *service.IgniteService
 	Work      *service.AgentWorkService
 	LaneWork  *service.LaneWorkService
+	Planning  *service.PlannerWorkService
 	Lookup    *service.LookupService
 	Short     *service.ShortReferenceService
 	Tickets   *service.TicketService
@@ -202,14 +203,19 @@ func (d tool) handler() mcp.ToolHandler {
 		if err == nil {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 		}
-		message, refused := refusal(err)
-		message = toolWords(message)
-		if !refused {
-			slog.Error("MCP tool failed", "tool", d.name, "error", err)
-			message = "Hadron could not carry this out because of an error on the server. Nothing was changed; try again."
-		}
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: message}}}, nil
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: told(d.name, err)}}}, nil
 	}
+}
+
+// told is what an agent reads about an error of a tool. A fault of the server
+// goes to its log and not to the agent.
+func told(tool string, err error) string {
+	message, refused := refusal(err)
+	if !refused {
+		slog.Error("MCP tool failed", "tool", tool, "error", err)
+		return "Hadron could not carry this out because of an error on the server. Nothing was changed; try again."
+	}
+	return toolWords(message)
 }
 
 // refusal says what to tell an agent about an error, and whether it is the

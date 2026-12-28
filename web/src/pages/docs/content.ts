@@ -329,7 +329,12 @@ Settings: **core** to work a ticket, **planner** to file and shape work as well,
 - \`hadron_decision\`: ask the owner a question, or record the answer
 - \`hadron_remember\`: keep a note for later sessions
 
-A coordinator's key adds these:
+A planner's key adds these:
+
+- \`hadron_file\`: file a ticket, unless one with nearly the same title exists
+- \`hadron_update\`: change one ticket or several, or close merged ones with their evidence
+
+A coordinator's key adds these as well:
 
 - \`hadron_lane\`: plan a lane with its waves in one call, change the plan with a reason, move the lane, say what is next
 - \`hadron_wave\`: move a wave, or record a deploy and how it went

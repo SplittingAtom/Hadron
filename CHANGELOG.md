@@ -36,6 +36,9 @@ changes in a release is its merged pull requests.
   item number, submits and withdraws it. No MCP tool does what takes an owner key, whatever the key.
 - **Entries written together keep their order** (HDN-129, migration 021): the lane log, a ticket's log
   and a gate's checklist read back what one call wrote in the order it was written.
+- **MCP tools `hadron_file` and `hadron_update`** (HDN-125), for planners: a task is filed unless one
+  with nearly its title exists, and the same filing sent again returns the first task. One call changes
+  a task or several, or closes merged ones with their evidence, with one line of answer a task.
 - **Evidence items on a completion** (HDN-116): `evidence` on `POST /tickets/{id}/complete` and
   `/tickets/bulk/close`, and on the ticket: up to 20 texts, each a URL or Markdown (migration 019).
 
@@ -71,7 +74,8 @@ changes in a release is its merged pull requests.
   | `hadron_log`, `hadron_post_notes`, `hadron_report_criterion`, `hadron_report_cost` | `hadron_report` |
   | `hadron_complete_ticket` | `hadron_complete` |
   | `hadron_remember` | `hadron_remember`, with `note` |
-  | `hadron_create_ticket`, `hadron_link_tickets`, `hadron_update_status` | REST or the CLI for now |
+  | `hadron_create_ticket` | `hadron_file` |
+  | `hadron_link_tickets`, `hadron_update_status` | `hadron_update` |
 
 ## v0.2.0 (2026-12-28)
 

@@ -10,16 +10,35 @@ import (
 // leaves out the UUIDs, which no tool takes.
 
 var (
-	restCall   = regexp.MustCompile(`(?:GET|POST|PATCH|PUT|DELETE) /([a-z-]+)((?:/[\w{}-]+)*)`)
-	refusedID  = regexp.MustCompile(`(?:, id | )[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b`)
-	cliHint    = regexp.MustCompile(` \(hadron [a-z][^)]*\)`)
-	bodyHint   = regexp.MustCompile(`(hadron_\w+) \{"(\w+)": ?"(\w+)"\}`)
-	twiceNamed = regexp.MustCompile(`(hadron_\w+), or (hadron_\w+)`)
+	restCall  = regexp.MustCompile(`(?:GET|POST|PATCH|PUT|DELETE) /([a-z-]+)((?:/[\w{}-]+)*)`)
+	refusedID = regexp.MustCompile(`(?:, id | )[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b`)
+	cliHint   = regexp.MustCompile(` \(hadron [a-z][^)]*\)`)
+	bodyHint  = regexp.MustCompile(`(hadron_\w+) \{"(\w+)": ?"(\w+)"\}`)
+	// relatedLink is how a create names the tickets it links to.
+	relatedLink = regexp.MustCompile(`\blinks\[(\d+)\]\.ticket_id`)
+	twiceNamed  = regexp.MustCompile(`(hadron_\w+), or (hadron_\w+)`)
 )
 
 var restTools = map[string]string{
 	"waves": "hadron_wave", "deploys": "hadron_wave", "lanes": "hadron_lane", "gates": "hadron_gate",
 	"gate-items": "hadron_gate", "runs": "hadron_run", "decisions": "hadron_decision",
+}
+
+// ticketTool names the tool for a request about tickets.
+func ticketTool(call, rest string) string {
+	switch {
+	case strings.HasPrefix(call, "GET "), strings.HasSuffix(rest, "/reopen"):
+		return call
+	case strings.HasSuffix(rest, "/events"), strings.HasSuffix(rest, "/cost"), strings.HasSuffix(rest, "/log"), strings.Contains(rest, "/criteria"):
+		return "hadron_report"
+	case strings.HasSuffix(rest, "/claim"):
+		return "hadron_take"
+	case strings.HasSuffix(rest, "/complete"):
+		return "hadron_complete"
+	case rest == "":
+		return "hadron_file"
+	}
+	return "hadron_update"
 }
 
 func toolWords(message string) string {
@@ -30,8 +49,8 @@ func toolWords(message string) string {
 		switch {
 		case what == "waves" && strings.HasSuffix(rest, "/tickets"):
 			return "hadron_lane"
-		case what == "tickets" && strings.HasSuffix(rest, "/events"):
-			return "hadron_report"
+		case what == "tickets":
+			return ticketTool(call, rest)
 		case strings.HasPrefix(call, "PATCH /lanes"):
 			// The gate a lane requires, and its agent cap: no tool changes them.
 			return call
@@ -41,6 +60,7 @@ func toolWords(message string) string {
 		}
 		return call
 	})
+	message = relatedLink.ReplaceAllString(message, "related[$1]")
 	message = twiceNamed.ReplaceAllStringFunc(message, func(pair string) string {
 		if m := twiceNamed.FindStringSubmatch(pair); m[1] == m[2] {
 			return m[1]

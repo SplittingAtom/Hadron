@@ -12,10 +12,11 @@ import (
 
 // schemaOf writes the JSON Schema of a tool's arguments from their struct, as
 // small as it can be, because every client puts it in its model's context.
-// The properties keep the struct's order. A `doc` tag is the description, and
-// `openapi:"required"` makes a field required, and `schema:"names"` cuts an
-// object down to the names of its fields; an enum's values come from the
-// type (models.Enum), where the check of a call reads them too.
+// The properties keep the struct's order. A `doc` tag is the description,
+// `openapi:"required"` makes a field required, `schema:"names"` cuts an
+// object down to the names of its fields, and `schema:"plain"` leaves out the
+// values of an enum that another tool lists already. An enum's values come
+// from the type (models.Enum), where the check of a call reads them too.
 //
 // The schema does not say that other properties are refused. They are, with
 // the accepted names in the answer.
@@ -56,8 +57,11 @@ func schemaFor(t reflect.Type, doc string) string {
 			f := t.Field(i)
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			property := schemaFor(f.Type, f.Tag.Get("doc"))
-			if f.Tag.Get("schema") == "names" {
+			switch f.Tag.Get("schema") {
+			case "names":
 				property = namesOnly(f.Type, f.Tag.Get("doc"))
+			case "plain":
+				property = `{"type":"string"}`
 			}
 			properties = append(properties, quote(name)+":"+property)
 			if f.Tag.Get("openapi") == "required" {
