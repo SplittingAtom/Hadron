@@ -1,0 +1,83 @@
+package mcpserver
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/service"
+)
+
+type waveArg struct {
+	Wave  string   `json:"wave"`
+	Name  *string  `json:"name"`
+	Tasks []string `json:"tasks"`
+}
+
+type laneArgs struct {
+	Lane        string            `json:"lane" doc:"Leave out to create one"`
+	Name        *string           `json:"name"`
+	Goal        *string           `json:"goal"`
+	Spec        string            `json:"spec"`
+	Coordinator *string           `json:"coordinator"`
+	Waves       []waveArg         `json:"waves" schema:"names" doc:"in order. Without wave it is a new one; tasks replaces its list"`
+	Reason      string            `json:"reason" doc:"Why the plan changes"`
+	Status      models.LaneStatus `json:"status"`
+	Next        string            `json:"next"`
+	Note        string            `json:"note" doc:"For its log"`
+}
+
+// lane creates a lane from a plan, or changes one.
+func (t *tools) lane(ctx context.Context, c *caller, a laneArgs) (string, error) {
+	plan := service.LanePlan{Name: a.Name, Goal: a.Goal, Coordinator: a.Coordinator, Reason: a.Reason, Status: a.Status,
+		Next: strings.TrimSpace(a.Next), Note: strings.TrimSpace(a.Note)}
+	for _, w := range a.Waves {
+		plan.Waves = append(plan.Waves, service.WavePlan{Wave: w.Wave, Name: w.Name, Tickets: w.Tasks})
+	}
+	if strings.TrimSpace(a.Spec) != "" {
+		found, err := t.Lookup.Find(ctx, c.project, a.Spec)
+		if err != nil {
+			return "", fmt.Errorf("spec: %w", err)
+		}
+		if found.Spec == nil {
+			return "", fmt.Errorf("spec: %s is not a spec", clip(a.Spec, 80))
+		}
+		plan.SpecID = &found.Spec.ID
+	}
+	var lane *models.Lane
+	if strings.TrimSpace(a.Lane) != "" {
+		var err error
+		if lane, err = t.findLane(ctx, c, a.Lane); err != nil {
+			return "", err
+		}
+	} else if plan.Coordinator == nil {
+		plan.Coordinator = &c.agent
+	}
+	saved, err := t.LaneWork.Save(ctx, c.project, lane, plan, c.lane())
+	if err != nil {
+		return "", err
+	}
+	detail, err := t.Lanes.LaneDetail(ctx, saved)
+	if err != nil {
+		return "", err
+	}
+	return laneLines(detail), nil
+}
+
+// findLane finds the lane an argument names.
+func (t *tools) findLane(ctx context.Context, c *caller, ref string) (*models.Lane, error) {
+	found, err := t.Lookup.Find(ctx, c.project, ref)
+	if err != nil {
+		return nil, fmt.Errorf("lane: %w", err)
+	}
+	if found.Lane == nil {
+		return nil, fmt.Errorf("lane: %s is not a lane", clip(ref, 80))
+	}
+	return found.Lane, nil
+}
+
+// lane is the caller as the lane rules see it.
+func (c *caller) lane() service.LaneCaller {
+	return service.LaneCaller{Actor: c.agent, Owner: service.IsOwnerKey(c.key, c.project.ID)}
+}

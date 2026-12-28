@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
 )
 
@@ -89,12 +90,15 @@ func runRow(r *models.AgentRunView) string {
 	return row
 }
 
-// waveTaskRow is one task of a wave.
-func waveTaskRow(t *models.WaveTicketRef) string {
-	ref := t.DisplayID
-	if ref == "" {
-		ref = t.TicketID.String()
+func waveTaskRef(t *models.WaveTicketRef) string {
+	if t.DisplayID == "" {
+		return t.TicketID.String()
 	}
+	return t.DisplayID
+}
+
+// waveTaskRow is one task of a wave.
+func waveTaskRow(t *models.WaveTicketRef, blockers map[uuid.UUID][]string, title int) string {
 	state := string(t.Status)
 	if t.Stage != "" && t.Status == models.TicketStatusInProgress {
 		state = string(t.Stage)
@@ -103,7 +107,11 @@ func waveTaskRow(t *models.WaveTicketRef) string {
 	if t.PullRequest != nil {
 		pull = fmt.Sprintf("PR #%d", t.PullRequest.Number)
 	}
-	return fmt.Sprintf("%s [%s] %s", ref, joined(", ", state, pull), line(t.Title, 90))
+	waits := ""
+	if on := blockers[t.TicketID]; len(on) > 0 && !t.Status.IsClosed() {
+		waits = line("blocked by "+strings.Join(on, ", "), 70)
+	}
+	return fmt.Sprintf("%s [%s] %s", waveTaskRef(t), joined(", ", state, pull, waits), line(t.Title, title))
 }
 
 func waveHead(w *models.WaveDetail) string {
@@ -129,13 +137,50 @@ func deployRow(d *models.Deploy, now time.Time) string {
 	return row
 }
 
-// laneRunning is how many running agents a lane's text lists.
-const laneRunning = 6
+// laneBriefTokens is the most a lane's brief holds: 800 tokens, less some room
+// as in maxTokens.
+const laneBriefTokens = 760
+
+// laneView is a lane with what is read beside it.
+type laneView struct {
+	lane    *models.LaneDetail
+	spec    *models.Spec
+	running []models.AgentRunView
+	open    []models.Decision
+	// blockers is what each task waits for.
+	blockers map[uuid.UUID][]string
+}
+
+// laneSize is how much of a lane laneText writes.
+type laneSize struct {
+	title, text, running int
+	// later writes the tasks of the waves that are not started as references.
+	later bool
+}
+
+var laneSizes = []laneSize{
+	{title: 90, text: 120, running: 6},
+	{title: 60, text: 80, running: 5},
+	{title: 60, text: 80, running: 4, later: true},
+	{title: 40, text: 50, running: 2, later: true},
+}
 
 // laneText is a lane as whoever resumes it needs it: where it stands, what is
 // next, its waves with the tasks of those that are open, who is working, the
-// open questions and the gate.
-func laneText(l *models.LaneDetail, spec *models.Spec, running []models.AgentRunView, open []models.Decision, now time.Time) string {
+// open questions and the gate. It writes as much as fits in the budget.
+func laneText(v *laneView, now time.Time, budget int) string {
+	text := ""
+	for _, size := range laneSizes {
+		text = laneTextSized(v, now, size)
+		if countTokens(text) <= budget {
+			return text
+		}
+	}
+	return excerpt(text, budget-20, "read a wave by its reference")
+}
+
+func laneTextSized(v *laneView, now time.Time, size laneSize) string {
+	l, running, open := v.lane, v.running, v.open
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s\n", l.DisplayID, line(l.Name, 200))
 	state := string(l.Status)
@@ -147,8 +192,8 @@ func laneText(l *models.LaneDetail, spec *models.Spec, running []models.AgentRun
 		beat = "heartbeat " + age(now, *l.LastHeartbeatAt)
 	}
 	specRef := ""
-	if spec != nil {
-		specRef = spec.DisplayID
+	if v.spec != nil {
+		specRef = v.spec.DisplayID
 	}
 	b.WriteString(joined(", ", state, labelled("coordinator", l.Coordinator), beat,
 		fmt.Sprintf("%d of %d agents", len(running), l.AgentCap), labelled("spec", specRef)) + "\n")
@@ -160,10 +205,10 @@ func laneText(l *models.LaneDetail, spec *models.Spec, running []models.AgentRun
 		if l.NextUpdatedAt != nil {
 			said = " (" + age(now, *l.NextUpdatedAt) + ")"
 		}
-		fmt.Fprintf(&b, "Next%s: %s\n", said, excerpt(l.Next, 120, "hadron_read "+l.DisplayID+` part "log"`))
+		fmt.Fprintf(&b, "Next%s: %s\n", said, excerpt(l.Next, size.text, "hadron_read "+l.DisplayID+` part "log"`))
 	}
 	if l.Goal != "" {
-		fmt.Fprintf(&b, "Goal: %s\n", excerpt(l.Goal, 100, "hadron_read "+l.DisplayID+` part "goal"`))
+		fmt.Fprintf(&b, "Goal: %s\n", excerpt(l.Goal, size.text, "hadron_read "+l.DisplayID+` part "goal"`))
 	}
 	for i := range l.Waves {
 		w := &l.Waves[i]
@@ -171,14 +216,18 @@ func laneText(l *models.LaneDetail, spec *models.Spec, running []models.AgentRun
 		if w.Status == models.WaveStatusClosed || w.Status == models.WaveStatusCancelled {
 			continue
 		}
+		if size.later && w.Status == models.WaveStatusPlanned {
+			b.WriteString(waveRefs(w) + "\n")
+			continue
+		}
 		for j := range w.Tickets {
-			b.WriteString(waveTaskRow(&w.Tickets[j]) + "\n")
+			b.WriteString(waveTaskRow(&w.Tickets[j], v.blockers, size.title) + "\n")
 		}
 	}
 	if len(running) > 0 {
 		b.WriteString("\nRunning\n")
 		for i := range running {
-			if i == laneRunning {
+			if i == size.running {
 				fmt.Fprintf(&b, "(%d more: hadron_read %s part \"runs\")\n", len(running)-i, l.DisplayID)
 				break
 			}
@@ -198,11 +247,33 @@ func laneText(l *models.LaneDetail, spec *models.Spec, running []models.AgentRun
 		}
 		fmt.Fprintf(&b, "\nGate %s [%s, %d of %d items open] %s\n", g.DisplayID, g.Status, g.OpenItems, len(g.Items), line(g.Title, 100))
 	}
-	return excerpt(b.String(), maxTokens, "read a wave by its reference")
+	return strings.TrimSpace(b.String())
+}
+
+// waveRefs is the tasks of a wave by reference, on one line.
+func waveRefs(w *models.WaveDetail) string {
+	refs := make([]string, len(w.Tickets))
+	for i := range w.Tickets {
+		refs[i] = waveTaskRef(&w.Tickets[i])
+	}
+	return strings.Join(refs, ", ")
+}
+
+// laneLines is a lane in a few lines: what hadron_lane answers.
+func laneLines(l *models.LaneDetail) string {
+	rows := []string{fmt.Sprintf("%s [%s] %s", l.DisplayID, l.Status, line(l.Name, 200))}
+	for i := range l.Waves {
+		w := &l.Waves[i]
+		rows = append(rows, joined(": ", waveHead(w), line(waveRefs(w), 300)))
+	}
+	if l.Next != "" {
+		rows = append(rows, "Next: "+line(l.Next, 200))
+	}
+	return excerpt(strings.Join(rows, "\n"), maxTokens-20, "hadron_read "+l.DisplayID)
 }
 
 // waveText is a wave with its tasks in order and its last deploys.
-func waveText(w *models.WaveDetail, deploys []models.Deploy, cursor int, now time.Time) string {
+func waveText(w *models.WaveDetail, blockers map[uuid.UUID][]string, deploys []models.Deploy, cursor int, now time.Time) string {
 	head := waveHead(w)
 	for i := range deploys {
 		if i == 2 {
@@ -212,7 +283,7 @@ func waveText(w *models.WaveDetail, deploys []models.Deploy, cursor int, now tim
 	}
 	rows := make([]string, 0, len(w.Tickets))
 	for i := range w.Tickets {
-		rows = append(rows, waveTaskRow(&w.Tickets[i]))
+		rows = append(rows, waveTaskRow(&w.Tickets[i], blockers, 90))
 	}
 	return list(head, rows[min(cursor, len(rows)):], cursor, len(rows))
 }

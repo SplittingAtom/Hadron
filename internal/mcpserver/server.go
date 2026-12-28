@@ -34,6 +34,7 @@ import (
 type Services struct {
 	Briefing  *service.IgniteService
 	Work      *service.AgentWorkService
+	LaneWork  *service.LaneWorkService
 	Lookup    *service.LookupService
 	Short     *service.ShortReferenceService
 	Tickets   *service.TicketService

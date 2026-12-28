@@ -6,13 +6,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
 type readArgs struct {
-	Ref    string `json:"ref" openapi:"required" doc:"Such as HDN-12, HDN-S3, HDN-L1-W2 or a decision's key"`
-	Part   string `json:"part" doc:"Such as log, runs, evidence, a lane's telemetry or a spec's section number"`
+	Ref    string `json:"ref" openapi:"required" doc:"Such as HDN-12, HDN-S3, HDN-L1, a decision's key"`
+	Part   string `json:"part" doc:"log, runs, evidence, a lane's telemetry, a spec's section number"`
 	Cursor string `json:"cursor"`
 }
 
@@ -162,7 +163,7 @@ func (r *reading) spec(s *models.Spec, part string) (string, error) {
 func (r *reading) lane(ctx context.Context, l *models.Lane) (string, error) {
 	switch r.part {
 	case "":
-		return r.laneBrief(ctx, r.c, l, r.now)
+		return r.laneBrief(ctx, r.c, l, r.now, maxTokens)
 	case "goal":
 		return r.text(l.DisplayID, "goal", l.Goal)
 	case "log":
@@ -187,8 +188,8 @@ func (r *reading) lane(ctx context.Context, l *models.Lane) (string, error) {
 	return "", r.noPart("lane", "goal", "log", "runs", "deploys", "telemetry")
 }
 
-// laneBrief is what whoever resumes a lane needs.
-func (t *tools) laneBrief(ctx context.Context, c *caller, l *models.Lane, now time.Time) (string, error) {
+// laneBrief is what whoever resumes a lane needs, in at most budget tokens.
+func (t *tools) laneBrief(ctx context.Context, c *caller, l *models.Lane, now time.Time, budget int) (string, error) {
 	detail, err := t.Lanes.LaneDetail(ctx, l)
 	if err != nil {
 		return "", err
@@ -212,7 +213,22 @@ func (t *tools) laneBrief(ctx context.Context, c *caller, l *models.Lane, now ti
 			return "", err
 		}
 	}
-	return laneText(detail, spec, running, open, now), nil
+	blockers, err := t.waveBlockers(ctx, detail.Waves)
+	if err != nil {
+		return "", err
+	}
+	return laneText(&laneView{lane: detail, spec: spec, running: running, open: open, blockers: blockers}, now, budget), nil
+}
+
+// waveBlockers is what each task of the waves waits for.
+func (t *tools) waveBlockers(ctx context.Context, waves []models.WaveDetail) (map[uuid.UUID][]string, error) {
+	var tasks []models.Ticket
+	for _, w := range waves {
+		for _, ref := range w.Tickets {
+			tasks = append(tasks, models.Ticket{ID: ref.TicketID})
+		}
+	}
+	return t.Tickets.OpenBlockers(ctx, tasks)
 }
 
 func (r *reading) wave(ctx context.Context, w *models.Wave) (string, error) {
@@ -227,7 +243,11 @@ func (r *reading) wave(ctx context.Context, w *models.Wave) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return waveText(detail, deploys, r.cursor, r.now), nil
+	blockers, err := r.waveBlockers(ctx, []models.WaveDetail{*detail})
+	if err != nil {
+		return "", err
+	}
+	return waveText(detail, blockers, deploys, r.cursor, r.now), nil
 }
 
 func (r *reading) gate(ctx context.Context, g *models.Gate) (string, error) {
