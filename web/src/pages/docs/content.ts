@@ -333,6 +333,7 @@ A planner's key adds these:
 
 - \`hadron_file\`: file a ticket, unless one with nearly the same title exists
 - \`hadron_update\`: change one ticket or several, or close merged ones with their evidence
+- \`hadron_spec\`: write a spec, revise it or one section of it, or move it to its next status; approving one names the person who did
 
 A coordinator's key adds these as well:
 

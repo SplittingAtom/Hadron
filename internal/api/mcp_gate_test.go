@@ -134,6 +134,16 @@ func TestMCPNoOwnerActions(t *testing.T) {
 		t.Errorf("the closed task is %+v", ticket)
 	}
 
+	// Approving a spec names the person who did.
+	spec := strings.Fields(c.call(t, "hadron_spec", map[string]any{"title": "The plan", "text": "Do it.", "status": "review"}))[0]
+	c.refuse(t, "hadron_spec", map[string]any{"spec": spec, "status": "approved"}, "approved_by is required")
+	for _, name := range []string{"approve", "delete"} {
+		c.refuse(t, "hadron_spec", map[string]any{"spec": spec, name: true}, "unknown field")
+	}
+	if got := f.spec(t, spec).Status; got != "review" {
+		t.Errorf("the spec is %s", got)
+	}
+
 	c.refuse(t, "hadron_lane", map[string]any{"lane": lane, "agent_cap": 9}, "unknown field")
 	if got := f.getLane(t, lane).AgentCap; got != 3 {
 		t.Errorf("the cap is %d", got)

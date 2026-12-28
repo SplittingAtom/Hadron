@@ -13,6 +13,11 @@ While you work, hadron_report what happens: progress, criteria, cost, being bloc
 A choice that is the owner's to make is a hadron_decision; go on with something else until it is answered.
 Learned something the next session needs? hadron_remember.`
 
+// planning is what a key that files and shapes work is told as well.
+const planning = `
+
+You also shape work. hadron_file searches for a match itself; give a task criteria, or its result cannot be verified. hadron_update closes tasks once merged. hadron_spec writes specs; approving one is a person's decision: ask, and name them.`
+
 // leading is what a key that runs lanes is told as well.
 const leading = `
 
@@ -21,8 +26,12 @@ Say with hadron_lane what is next before you stop. The lane ends at its gate: ha
 
 // instructionsFor are the instructions of the keys that carry set.
 func instructionsFor(set models.ToolSet) string {
-	if set.Has(coordinator) {
-		return instructions + leading
+	text := instructions
+	if set.Has(planner) {
+		text += planning
 	}
-	return instructions
+	if set.Has(coordinator) {
+		text += leading
+	}
+	return text
 }

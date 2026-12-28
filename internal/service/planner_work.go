@@ -16,16 +16,17 @@ import (
 	"github.com/splittingatom/hadron/internal/repository"
 )
 
-// PlannerWorkService is the work of an agent that files and shapes tickets as
-// whole steps, as AgentWorkService is that of one who works them. Each part of
+// PlannerWorkService is the work of an agent that files and shapes tickets and
+// writes specs as whole steps, as AgentWorkService is that of one who works them. Each part of
 // a step is the call the REST API makes for it, in one transaction.
 type PlannerWorkService struct {
 	tx      *repository.Transactor
 	tickets *TicketService
+	specs   *SpecService
 }
 
-func NewPlannerWorkService(tx *repository.Transactor, tickets *TicketService) *PlannerWorkService {
-	return &PlannerWorkService{tx: tx, tickets: tickets}
+func NewPlannerWorkService(tx *repository.Transactor, tickets *TicketService, specs *SpecService) *PlannerWorkService {
+	return &PlannerWorkService{tx: tx, tickets: tickets, specs: specs}
 }
 
 // closeTitle is the trigram similarity from which two titles count as a close
@@ -350,4 +351,97 @@ func (s *PlannerWorkService) move(ctx context.Context, t *models.Ticket, c Ticke
 	}
 	_, err := s.tickets.AppendLog(ctx, t.ProjectID, t.ID, entry)
 	return err
+}
+
+// SpecChange is what ReviseSpec does to a spec. What is nil or empty stays as
+// it is.
+type SpecChange struct {
+	Title *string
+	// Text is the text the caller sends, for the whole spec or a section.
+	Text *string
+	// Revise says which fields Text changes, given the spec as it is stored.
+	// The spec is locked meanwhile, so what Revise leaves alone is not older
+	// than what another caller wrote.
+	Revise func(*models.Spec) (models.UpdateSpecRequest, error)
+	// Move is the change of status, made after the revision.
+	Move models.TransitionSpecRequest
+}
+
+func (c *SpecChange) check() error {
+	if c.Title == nil && c.Text == nil && c.Move.Status == "" && c.Move.ApprovedBy == "" {
+		return errors.New("nothing to change: send at least one of title, text and status")
+	}
+	for name, text := range map[string]*string{"title": c.Title, "text": c.Text} {
+		if text != nil && strings.TrimSpace(*text) == "" {
+			return &InvalidFieldError{Field: name, Message: "cannot be empty; leave it out to keep it"}
+		}
+	}
+	return nil
+}
+
+// CreateSpec creates a spec and, when move has a status, moves it there: both
+// or neither.
+func (s *PlannerWorkService) CreateSpec(ctx context.Context, projectID uuid.UUID, req models.CreateSpecRequest, move models.TransitionSpecRequest) (*models.Spec, error) {
+	req.Title = strings.TrimSpace(req.Title)
+	if strings.TrimSpace(req.Description) == "" {
+		req.Description = ""
+	}
+	var out *models.Spec
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		spec, err := s.specs.Create(ctx, projectID, req)
+		if err != nil {
+			return err
+		}
+		out, err = s.moveSpec(ctx, projectID, spec.ID, move)
+		return err
+	})
+	return out, err
+}
+
+// ReviseSpec changes a spec and moves it, all of it or nothing. Revisions of
+// one spec that arrive together are made one after the other.
+func (s *PlannerWorkService) ReviseSpec(ctx context.Context, projectID, specID uuid.UUID, change SpecChange) (*models.Spec, error) {
+	if err := change.check(); err != nil {
+		return nil, err
+	}
+	var out *models.Spec
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.specs.repo.Lock(ctx, projectID, specID); err != nil {
+			return err
+		}
+		spec, err := s.specs.live(ctx, projectID, specID)
+		if err != nil {
+			return err
+		}
+		fields, err := change.Revise(spec)
+		if err != nil {
+			return err
+		}
+		if change.Title != nil {
+			title := strings.TrimSpace(*change.Title)
+			fields.Title = &title
+		}
+		if change.Title != nil || change.Text != nil {
+			if _, err := s.specs.Update(ctx, projectID, specID, fields); err != nil {
+				return err
+			}
+		}
+		out, err = s.moveSpec(ctx, projectID, specID, change.Move)
+		return err
+	})
+	return out, err
+}
+
+// moveSpec changes a spec's status, when move has one, and returns the spec.
+func (s *PlannerWorkService) moveSpec(ctx context.Context, projectID, specID uuid.UUID, move models.TransitionSpecRequest) (*models.Spec, error) {
+	move.ApprovedBy = strings.TrimSpace(move.ApprovedBy)
+	if move.ApprovedBy != "" && move.Status != models.SpecStatusApproved {
+		return nil, &InvalidFieldError{Field: "approved_by", Message: "goes with status approved"}
+	}
+	if move.Status != "" {
+		if err := s.specs.Transition(ctx, projectID, specID, move); err != nil {
+			return nil, err
+		}
+	}
+	return s.specs.GetByID(ctx, projectID, specID)
 }
