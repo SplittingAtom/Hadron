@@ -928,7 +928,8 @@ turned the `github_sync` setting on:
 
 1. reads the open pull requests of the project's repository and the closed ones updated in
    the last 24 hours (`githubSync.lookBack`);
-2. finds the tickets each names by key (`HDN-12`, in any case) in its title, body or branch;
+2. finds the tickets each names by key (`HDN-12`, in any case) in its title or branch, or after
+   a closing word in its body (`Closes HDN-12`);
 3. records `pr_opened`, `ci`, `merge_queued`, `merge_dropped` and `merged` events on them,
    with source `github_sync` and GitHub's times.
 
@@ -941,6 +942,8 @@ With it off the events are recorded and nothing moves.
 | | Rule |
 |---|---|
 | Ticket key | The project's code, a hyphen and the number, standing alone: `HDN-12`, `hdn-12`, a branch `hdn-12-fix-login`. Other projects' keys are not read. A key that names no ticket is counted in the run's summary and passed over |
+| In full | A key in the title or the branch name, or in the body directly after one of GitHub's closing words: `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved` (the word covers a list: "Closes HDN-12 and HDN-13"). These tickets get the events |
+| Only mentioned | A key anywhere else in the body ("HDN-98 made this possible") is treated as partial: a description that talks about a ticket does not claim to be its work. If the title or branch already names the ticket in full, the mention changes nothing. Code in the body, fenced or in backticks, is not read |
 | Partial | A key directly after `part of`, `partial`, `partially`, `partly`, `refs`, `ref`, `references`, `related to`, `relates to`, `see`, `see also`, `towards`, `toward`, `follow-up to`, `prepares`, `prepares for` or `preparation for`, in the title or body (the word covers a list: "Refs HDN-12, HDN-13 and HDN-14"). The ticket gets a line in its log when the pull request is first seen and when it merges; no event is recorded on it and it never moves. Partial in the title or body wins over the branch name |
 | Several tickets | Each ticket named in full gets the events, and a merge closes each. More than 10 named in full is taken for a list: all are logged only |
 | CI | Read from the GitHub Actions runs on the head commit (each workflow's latest run) and the commit's combined status. Nothing is recorded while any is running, queued or waiting for approval. Then any `failure`, `timed_out` or `startup_failure` run, or a failed or errored status, is `fail`; at least one success and no failure is `pass`. Cancelled, skipped and neutral runs say nothing. `minutes` is from the first start to the last end. Checks that are neither Actions runs nor commit statuses are not seen |

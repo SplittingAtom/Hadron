@@ -34,6 +34,17 @@ const MaxTicketsPerPullRequest = 10
 // is not a form GitHub uses, but it costs nothing).
 var partialMarker = regexp.MustCompile(`(?i)(?:\b(?:part\s+of|refs?|references|related\s+to|relates\s+to|see(?:\s+also)?|towards?|follow(?:-|\s)?up\s+(?:to|for|on)|prepares(?:\s+for)?|preparation\s+for)|\b(?:partial(?:ly)?|partly)(?:\s+[a-z]+){0,2})\s*:?\s*#?$`)
 
+// closingMarker matches the end of the text that comes before a ticket key
+// when the pull request's description says it finishes the ticket. These are
+// GitHub's own closing words: close, closes, closed, fix, fixes, fixed,
+// resolve, resolves, resolved.
+var closingMarker = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*#?$`)
+
+// codeSpan matches a fenced code block or an inline code span of a Markdown
+// description. A key inside one is an example ("`hadron close HDN-1`"), not
+// a ticket the pull request is about, and is not read.
+var codeSpan = regexp.MustCompile("(?s)```.*?```|`[^`\n]*`")
+
 // Mentions finds the tickets of the project with the given code that a pull
 // request names, in the order they first appear in its title, its branch and
 // its body. This is the whole rule:
@@ -48,11 +59,21 @@ var partialMarker = regexp.MustCompile(`(?i)(?:\b(?:part\s+of|refs?|references|r
 //   - In the title and the body a key is partial when a partial word (see
 //     partialMarker) comes directly before it on the same line, or before a
 //     list it is in: in "Refs HDN-12, HDN-13 and HDN-14" all three are
-//     partial. Any other mention is in full ("HDN-12: fix login",
-//     "Closes HDN-12", "(HDN-12)").
-//   - A ticket named as partial anywhere in the title or body is partial for
-//     the pull request, whatever the branch is called and however else it is
-//     named: the author said the work is not all of the ticket.
+//     partial.
+//   - Any other mention in the title is in full ("HDN-12: fix login",
+//     "(HDN-12)").
+//   - In the body a key names its ticket in full only after a closing word
+//     (see closingMarker), which covers a list as a partial word does:
+//     "Closes HDN-12 and HDN-13". A description talks about other tickets
+//     all the time ("HDN-98 made the session UTC"), and that is not a claim
+//     to be their work: a key the body only mentions is partial, unless the
+//     title or the branch names the ticket in full, when the mention says
+//     nothing more.
+//   - Code in the body, fenced or in backticks, is not read at all.
+//   - A ticket named as partial by a partial word anywhere in the title or
+//     body is partial for the pull request, whatever the branch is called and
+//     however else it is named: the author said the work is not all of the
+//     ticket.
 //   - More than MaxTicketsPerPullRequest tickets named in full makes every
 //     one of them partial.
 func Mentions(code, title, body, branch string) []Mention {
@@ -65,7 +86,13 @@ func Mentions(code, title, body, branch string) []Mention {
 	var order []string
 	partial := map[string]bool{}
 	seen := map[string]bool{}
-	scan := func(text string, mayBePartial bool) {
+	whole := map[string]bool{}
+	const (
+		inTitle = iota
+		inBranch
+		inBody
+	)
+	scan := func(text string, where int) {
 		for _, line := range strings.Split(text, "\n") {
 			for _, at := range key.FindAllStringSubmatchIndex(line, -1) {
 				if at[0] > 0 && alphanumeric(line[at[0]-1]) {
@@ -82,7 +109,8 @@ func Mentions(code, title, body, branch string) []Mention {
 					seen[name] = true
 					order = append(order, name)
 				}
-				if !mayBePartial {
+				if where == inBranch {
+					whole[name] = true
 					continue
 				}
 				// Step back over the keys listed before this one.
@@ -94,15 +122,23 @@ func Mentions(code, title, body, branch string) []Mention {
 					}
 					before = before[:cut[0]]
 				}
-				if partialMarker.MatchString(before) {
+				switch {
+				case partialMarker.MatchString(before):
 					partial[name] = true
+				case where == inTitle || closingMarker.MatchString(before):
+					whole[name] = true
 				}
 			}
 		}
 	}
-	scan(title, true)
-	scan(branch, false)
-	scan(body, true)
+	scan(title, inTitle)
+	scan(branch, inBranch)
+	scan(codeSpan.ReplaceAllString(body, " "), inBody)
+	for _, name := range order {
+		if !whole[name] {
+			partial[name] = true
+		}
+	}
 
 	full := 0
 	for _, name := range order {
