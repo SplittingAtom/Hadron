@@ -5,6 +5,13 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
+## v0.3.0 (2026-12-28)
+
+The MCP server: 15 tools at `/mcp` for working, planning and coordinating, in place of the
+one over stdio. **Before upgrading**, route `/mcp` to Hadron where a proxy routes only
+`/api`. **After it**, connect agents by URL (see "Removed") and give a planner's or coordinator's key
+its tool set. Migrations 018 to 021 are additive.
+
 ### Added
 
 - **An MCP server at `/mcp`** (HDN-112), inside `hadron serve`: MCP revision 2026-07-28 over
