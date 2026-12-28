@@ -88,6 +88,14 @@ func shortRefParam(r *http.Request, q url.Values, name string, kind models.Short
 // UUIDs they stand for, in the fields of target tagged `ref`. A body it
 // cannot read is returned as it is, for the decoder to refuse.
 func expandShortRefs(r *http.Request, data []byte, target reflect.Type) ([]byte, error) {
+	return expandRefs(data, target, "", func(kind models.ShortRefKind, raw string) (uuid.UUID, error) {
+		return resolveShortRef(r, kind, raw)
+	})
+}
+
+// expandRefs is expandShortRefs for an object that sits under prefix in the
+// body, with what looks a reference up.
+func expandRefs(data []byte, target reflect.Type, prefix string, resolve func(models.ShortRefKind, string) (uuid.UUID, error)) ([]byte, error) {
 	kinds := map[string]models.ShortRefKind{}
 	for i := range target.NumField() {
 		f := target.Field(i)
@@ -112,11 +120,11 @@ func expandShortRefs(r *http.Request, data []byte, target reflect.Type) ([]byte,
 		if _, err := uuid.Parse(text); err == nil {
 			continue
 		}
-		id, err := resolveShortRef(r, kind, text)
+		id, err := resolve(kind, text)
 		if err != nil {
 			var unknown *service.UnknownReferenceError
 			if errors.As(err, &unknown) {
-				return nil, &fieldError{Field: name, Message: err.Error()}
+				return nil, &fieldError{Field: prefix + name, Message: err.Error()}
 			}
 			return nil, err
 		}

@@ -77,7 +77,7 @@ var ReviewVerdicts = []ReviewVerdict{ReviewVerdictApproved, ReviewVerdictChanges
 // run, of the same project. The counts are the review's findings by what was
 // decided about them.
 type ReviewData struct {
-	RunID    *uuid.UUID    `json:"run_id,omitempty"`
+	RunID    *uuid.UUID    `json:"run_id,omitempty" ref:"run"`
 	Verdict  ReviewVerdict `json:"verdict" openapi:"required"`
 	FixNow   int           `json:"fix_now" min:"0"`
 	FollowUp int           `json:"follow_up" min:"0"`
@@ -177,7 +177,7 @@ type CreateTicketEventRequest struct {
 	// Source is who reports it; coordinator when left out.
 	Source EventSource `json:"source,omitempty" doc:"Who reports it. coordinator when left out."`
 	// RunID is the agent run the event belongs to, of the same project.
-	RunID *uuid.UUID `json:"run_id,omitempty" doc:"The agent run the event belongs to. It must be a run of this project."`
+	RunID *uuid.UUID `json:"run_id,omitempty" ref:"run" doc:"The agent run the event belongs to. It must be a run of this project."`
 }
 
 // EventLogKind is the kind of the execution log entry that mirrors an event

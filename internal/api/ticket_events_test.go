@@ -266,11 +266,11 @@ func TestMilestoneEventValidation(t *testing.T) {
 		{"an empty enum value", object("type", "merge_dropped", "data", object("reason", "")),
 			[]string{"data.reason: is required for a merge_dropped event"}},
 		{"a reviewer run that is not a UUID", object("type", "review", "data", object("verdict", "approved", "run_id", "run-1")),
-			[]string{`data.run_id: expected a UUID, got "run-1"`}},
+			[]string{`data.run_id: expected a run's display id (such as HDN-R12) or UUID, got "run-1"`}},
 		{"a source that is not one", object("type", "merge_queued", "data", object("pr_number", 41), "source", "rumour"),
 			[]string{`source: "rumour" is not a valid event source; valid values are coordinator, github_sync`}},
 		{"a run that is not a UUID", object("type", "merge_queued", "data", object("pr_number", 41), "run_id", "run-1"),
-			[]string{`run_id: expected a UUID, got "run-1"`}},
+			[]string{`run_id: expected a run's display id (such as HDN-R12) or UUID, got "run-1"`}},
 		{"a time that is not one", object("type", "merge_queued", "data", object("pr_number", 41), "occurred_at", "yesterday"),
 			[]string{"occurred_at: expected an RFC 3339 timestamp"}},
 	} {

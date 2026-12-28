@@ -125,6 +125,24 @@ func TestShortReferences(t *testing.T) {
 		if len(runs) != 3 || runs[0].ResumedFrom != one.ID || runs[1].ParentRunID != one.ID || runs[0].DisplayID != code+"-R3" {
 			t.Fatalf("runs: %+v", runs)
 		}
+		// An event names its run, and a review the reviewer's, the same way.
+		ticket := ts.newTicket(p, "Reviewed")
+		var event struct {
+			RunID string `json:"run_id"`
+			Data  struct {
+				RunID string `json:"run_id"`
+			} `json:"data"`
+		}
+		ts.do(http.MethodPost, base+"/tickets/"+ticket+"/events", p.APIKey, map[string]any{
+			"type": "review", "run_id": one.DisplayID, "data": map[string]any{"verdict": "approved", "run_id": one.DisplayID}}).
+			expectStatus(t, http.StatusCreated).decodeData(t, &event)
+		if event.RunID != one.ID || event.Data.RunID != one.ID {
+			t.Fatalf("event: %+v", event)
+		}
+		refused := ts.do(http.MethodPost, base+"/tickets/"+ticket+"/events", p.APIKey, map[string]any{
+			"type": "review", "data": map[string]any{"verdict": "approved", "run_id": code + "-R99"}}).expectStatus(t, http.StatusBadRequest)
+		mustContain(t, refused.errorMessage(t), "data.run_id: no run "+code+"-R99")
+
 		resp := ts.do(http.MethodPost, base+"/runs/"+code+"-R9/end", p.APIKey, map[string]any{"status": "failed"}).expectStatus(t, http.StatusNotFound)
 		mustContain(t, resp.errorMessage(t), "no run "+code+"-R9")
 	})

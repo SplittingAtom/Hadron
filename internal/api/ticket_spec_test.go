@@ -185,9 +185,9 @@ func TestPatchTicketSpec(t *testing.T) {
 			{"a spec of another project", foreign, "spec_id: no spec " + foreign + " in this project"},
 			{"an unknown spec", "00000000-0000-4000-8000-000000000001", "spec_id: no spec 00000000-0000-4000-8000-000000000001 in this project"},
 			{"a deleted spec", deleted, "spec_id: spec " + deleted + " was deleted"},
-			{"text that is not a UUID", "the-v0.2-spec", `spec_id: expected the UUID of a spec`},
-			{"an empty string", "", `spec_id: expected the UUID of a spec`},
-			{"a number", 7, `spec_id: expected the UUID of a spec`},
+			{"text that is not a UUID", "the-v0.2-spec", `spec_id: expected a spec's display id`},
+			{"an empty string", "", `spec_id: expected a spec's display id`},
+			{"a number", 7, `spec_id: expected the display id (HDN-S3) or UUID of a spec`},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
