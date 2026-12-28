@@ -22,53 +22,31 @@ function exampleId(project: Project): string {
   return project.code ? `${project.code}-7` : "HDN-7";
 }
 
-// buildMcpOnboarding renders the MCP/CLI connection path: install the hadron
-// binary, export env vars, register the MCP server with Claude Code.
+// buildMcpOnboarding renders the MCP connection: one command, nothing to
+// install. The server itself tells the agent how to work.
 function buildMcpOnboarding(project: Project, url: string, key: string): string {
   return `${header(project)}
-If the \`hadron\` binary is not on PATH, install it (static, no dependencies):
+Connect over MCP. For Claude Code:
 
 \`\`\`bash
-# On the Hadron host:
-docker cp hadron-api:/usr/local/bin/hadron ~/.local/bin/hadron
-# On other machines, download a release build:
-curl -L https://github.com/SplittingAtom/Hadron/releases/latest/download/hadron-linux-amd64 \\
-  -o ~/.local/bin/hadron && chmod +x ~/.local/bin/hadron
-\`\`\`
-
-Connect via environment variables:
-
-\`\`\`bash
-export HADRON_API_URL=${url}
-export HADRON_PROJECT=${project.slug}
 export HADRON_API_KEY=${key}
+claude mcp add --transport http hadron ${url}/mcp \\
+  --header "Authorization: Bearer $HADRON_API_KEY"
 \`\`\`
 
-Register the MCP server with Claude Code (deprecated: an MCP server at
-${url}/mcp replaces this command in a coming release; 16 tools; set
-HADRON_MCP_TOOLSET=worker for implementation agents or planner for
-triage agents):
-
-\`\`\`bash
-claude mcp add hadron \\
-  --env HADRON_API_URL=${url} \\
-  --env HADRON_PROJECT=${project.slug} \\
-  --env HADRON_API_KEY=$HADRON_API_KEY \\
-  --env HADRON_MCP_TOOLSET=worker \\
-  -- hadron mcp-server
-\`\`\`
+Any other MCP client: Streamable HTTP at ${url}/mcp, with the header
+\`Authorization: Bearer <key>\` (or \`X-API-Key: <key>\`).
 
 ### Workflow
 
-1. Start every session with \`hadron ignite\` (MCP: \`hadron_ignite\`) — it briefs you on remembered project notes, your in-progress work, and the ready queue.
-2. \`hadron next\` gets the highest-priority ready ticket (blocked tickets are skipped). Claim it with \`hadron claim <id>\` before working.
-3. Read the linked spec (\`hadron spec <id>\`) for full context before writing code.
-4. Report as you go: \`hadron note <id> "..."\`, \`hadron log <id> "..."\`, \`hadron criterion <id> ac-1 pass\`.
-5. Complete with evidence — a summary is required: \`hadron done <id> --summary="what was done" --commit=SHA --verified="how it was checked"\`. Then report cost: \`hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N\`.
-6. Before filing new work, \`hadron search "draft title"\` — if a similar ticket exists, update or link it (\`hadron link A duplicates B\`) instead of duplicating. When creating via API, always send an Idempotency-Key header.
-7. Learned a durable convention, gotcha, or decision? \`hadron remember "insight"\` — future sessions start with it.
+1. Start every session with \`hadron_brief\`.
+2. Claim work with \`hadron_take\` before you start on it: the next ready ticket, or one you name.
+3. Report as you go with \`hadron_report\`: progress, criteria results, cost, a milestone, or being blocked.
+4. A choice that is the owner's to make is a \`hadron_decision\`.
+5. Finish with \`hadron_complete\`: a summary and evidence.
+6. Learned a durable convention or gotcha? \`hadron_remember\`: later sessions start with it.
 
-Ticket IDs like ${exampleId(project)} work everywhere a UUID does. Full guide: ${url}/api/v1/onboarding · REST reference: ${url}/api/v1/agent-api
+\`hadron_read\` reads any record by its reference, such as ${exampleId(project)}, and \`hadron_find\` searches. Full guide: ${url}/api/v1/onboarding
 `;
 }
 

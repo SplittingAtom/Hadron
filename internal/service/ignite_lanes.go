@@ -399,8 +399,7 @@ func (lb *laneBriefing) writeLanes(b *strings.Builder, open []models.Decision, n
 	// What the section names and does not spell out is one read away, with
 	// {id} a ticket's display id.
 	fmt.Fprintf(b, "Read a ticket: GET %[1]s/tickets/{id} (hadron ticket {id}); its log: GET %[1]s/tickets/{id}/log; its milestone events: GET %[1]s/tickets/{id}/events (hadron event {id}); decisions about it: GET %[1]s/decisions?ticket_id={id} (hadron decision ls --ticket={id}).\n", lb.base)
-	b.WriteString("(Addresses are paths of the API; `hadron ...` is the CLI. Lanes, waves, runs, events and decisions have no MCP tools. " +
-		"Every call with every field: GET /api/v1/agent-api, section \"Coordinating a lane\".)\n")
+	b.WriteString("(Addresses are paths of the API; `hadron ...` is the CLI. Every call with every field: GET /api/v1/agent-api, section \"Coordinating a lane\".)\n")
 }
 
 // unfinishedIn counts the tickets of a wave that are neither done nor

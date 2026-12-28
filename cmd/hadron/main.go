@@ -14,7 +14,6 @@ import (
 	"github.com/splittingatom/hadron/internal/database"
 	"github.com/splittingatom/hadron/internal/githubsync"
 	"github.com/splittingatom/hadron/internal/keys"
-	"github.com/splittingatom/hadron/internal/mcp"
 	"github.com/splittingatom/hadron/internal/server"
 	"github.com/splittingatom/hadron/internal/transfer"
 	"github.com/splittingatom/hadron/internal/version"
@@ -36,8 +35,6 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
-	case "mcp-server":
-		runMCPServer()
 	case "project":
 		// Moving a project between instances works on the database directly.
 		if err := transfer.RunCLIStreams(context.Background(), os.Args[2:],
@@ -134,18 +131,5 @@ func autoMigrateEnabled() bool {
 	default:
 		slog.Warn("unrecognized AUTO_MIGRATE value, treating as enabled", "value", os.Getenv("AUTO_MIGRATE"))
 		return true
-	}
-}
-
-func runMCPServer() {
-	server, err := mcp.NewServer()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to start MCP server: %v\n", err)
-		os.Exit(1)
-	}
-
-	if err := server.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "MCP server error: %v\n", err)
-		os.Exit(1)
 	}
 }

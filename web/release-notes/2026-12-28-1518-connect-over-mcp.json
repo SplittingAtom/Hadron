@@ -1,0 +1,6 @@
+{
+  "title": "Connect an agent over MCP with one command",
+  "summary": "The Agent Onboarding block in Project Settings now gives one command to connect Claude Code to Hadron, or the address for any other MCP client. Nothing to install.",
+  "area": "Projects",
+  "link": "/docs/onboarding"
+}

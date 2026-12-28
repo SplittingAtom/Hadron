@@ -397,7 +397,8 @@ Hadron provides three integration paths for AI agents:
 
 ### Installing the `hadron` binary
 
-The CLI and MCP server are thin HTTP clients — no database or local state.
+The CLI is a thin HTTP client: no database or local state. An agent that uses the
+[MCP server](#mcp-server) does not need it.
 The binary is static (CGO disabled). Get it onto an agent machine with any of:
 
 ```bash
@@ -413,7 +414,7 @@ go install github.com/splittingatom/hadron/cmd/hadron@latest
 ```
 
 Binaries built without `-tags embedspa` serve no web UI; everything else
-(CLI, MCP server, API server, migrations) works identically. The Docker
+(CLI, API server, MCP server, migrations) works identically. The Docker
 image builds with the tag and carries the UI. `make release` cross-compiles
 linux/darwin × amd64/arm64 into `bin/release/` with checksums.
 
@@ -665,8 +666,16 @@ starts it, and prints the server's warning at the end of the line
 `hadron serve` answers MCP clients at `/mcp`, on the same address as the REST API and the web
 UI: no second process, and nothing to install where the agent runs. It speaks MCP revision
 2026-07-28 over Streamable HTTP and also serves clients of older revisions that open with a
-handshake. The tools are being added release by release
-([Specs/Hadron-MCP-server.md](Specs/Hadron-MCP-server.md)).
+handshake. What it is for and why it is built this way is in
+[Specs/Hadron-MCP-server.md](Specs/Hadron-MCP-server.md).
+
+```bash
+claude mcp add --transport http hadron https://hadron.example.com/mcp \
+  --header "Authorization: Bearer $HADRON_API_KEY"
+```
+
+Other clients need the same address and header; the onboarding guide
+(`GET /api/v1/onboarding`) shows them.
 
 - **Every request needs a project API key**, reads included, as `Authorization: Bearer <key>`
   or `X-API-Key`. The key fixes the project. An unknown, wrong or expired key gets 401.
@@ -686,41 +695,6 @@ handshake. The tools are being added release by release
 | `hadron_find` | Searches or lists tasks, or decisions, lanes, specs and notes. Text and filters combine; 20 rows a page, one line each |
 | `hadron_decision` | Asks a question about a task, spec or lane, records the answer with who decided, or replaces an answer |
 | `hadron_remember` | Stores a project note |
-
-### The old MCP server (`hadron mcp-server`, deprecated)
-
-```bash
-hadron mcp-server
-```
-
-> **Deprecated.** `hadron mcp-server` is replaced by the [MCP server](#mcp-server) inside
-> `hadron serve`, reached over HTTP at `/mcp` with a project API key and no local binary. The command is removed in the release
-> that ships it. Until then, new agents are better served by the REST API or the CLI.
-
-Exposes 16 tools over JSON-RPC stdio: `hadron_ignite`, `hadron_create_ticket`, `hadron_list_tickets`, `hadron_search_tickets`, `hadron_next_ticket`, `hadron_get_ticket`, `hadron_get_spec`, `hadron_claim_ticket`, `hadron_update_status`, `hadron_post_notes`, `hadron_report_cost`, `hadron_report_criterion`, `hadron_complete_ticket`, `hadron_link_tickets`, `hadron_remember`, `hadron_log`.
-
-Agents should call `hadron_ignite` first each session: it returns a compact
-briefing (remembered project notes, in-progress work, the unblocked ready
-queue, blocked tickets, recent completions with evidence, spec progress)
-that replaces several list calls. `hadron_create_ticket` requires an
-idempotency key and instructs agents to search for duplicates before filing.
-`hadron_remember` stores durable project memories — conventions, gotchas,
-decisions — that surface at the top of every subsequent briefing.
-
-Set `HADRON_MCP_TOOLSET` to scope the toolset to an agent's role and keep
-its context lean:
-
-| Profile | Tools | For |
-|---------|-------|-----|
-| `full` (default) | all 16 | general-purpose agents |
-| `worker` | 12 — the execution loop (ignite, next, get ticket, get spec, claim, status, notes, cost, criteria, complete, log, remember) | agents that implement tickets |
-| `planner` | 9 — triage and planning (ignite, list, search, create, link, get ticket, get spec, status, remember) | agents that file and organize work, but don't execute it |
-
-Calling a tool outside the active profile returns an error naming the
-profile, so misconfigured agents fail loudly rather than silently.
-
-Lanes, waves, agent runs, milestone events, deploys, gates and decisions have no MCP tools:
-a coordinator works them through the REST API or the CLI.
 
 ## API Overview
 

@@ -12,7 +12,6 @@ var (
 	// A command of the Lanes section ends at a ")" or a ";", or with its line.
 	briefingLaneCommand = regexp.MustCompile(`(?m)hadron ((?:lane|wave|hb|run|ticket|event|log|decision|deploy|close) [^);\n]*)(?:[);]|$)`)
 	reminderCommand     = regexp.MustCompile(`\| hadron ([a-z]+)`)
-	reminderLaneWords   = regexp.MustCompile(`\(hadron ([a-z, ]+)\)`)
 )
 
 // TestBriefingCommandsRun is HDN-101, fault 7 for the CLI: every command the
@@ -170,10 +169,7 @@ func TestBriefingCommandsRun(t *testing.T) {
 	for _, m := range reminderCommand.FindAllStringSubmatch(reminders, -1) {
 		words = append(words, m[1])
 	}
-	if m := reminderLaneWords.FindStringSubmatch(reminders); m != nil {
-		words = append(words, strings.Split(m[1], ", ")...)
-	}
-	if got, want := strings.Join(words, " "), "search link claim done remember lane wave run event hb decision"; got != want {
+	if got, want := strings.Join(words, " "), "search link claim done remember"; got != want {
 		t.Errorf("commands of the reminders: %s\nwant: %s", got, want)
 	}
 	for _, word := range words {

@@ -14,13 +14,14 @@ git-ignored.
 
 | Path | What |
 |---|---|
-| `cmd/hadron` | Entry point: `serve`, `migrate`, `mcp-server`, and the CLI client |
+| `cmd/hadron` | Entry point: `serve`, `migrate`, and the CLI client |
 | `internal/api` | Router, middleware, handlers, and the integration test suite |
 | `internal/service` | Business rules |
 | `internal/repository` | Plain SQL through pgx. No ORM |
 | `internal/models` | Structs, enums, allowed status transitions |
 | `internal/database` | Pool and the file-based migration runner |
-| `internal/cli`, `internal/mcp` | Thin HTTP clients of the REST API |
+| `internal/cli` | A thin HTTP client of the REST API |
+| `internal/mcpserver` | The MCP server at `/mcp`: tools over the service layer, results as compact text |
 | `internal/openapi` | Builds the OpenAPI document from the router and the structs |
 | `internal/spa` | Serves the embedded web UI |
 | `internal/transfer` | `hadron project export` and `import`: move a project between instances |
