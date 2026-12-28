@@ -203,6 +203,7 @@ func (d tool) handler() mcp.ToolHandler {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 		}
 		message, refused := refusal(err)
+		message = toolWords(message)
 		if !refused {
 			slog.Error("MCP tool failed", "tool", d.name, "error", err)
 			message = "Hadron could not carry this out because of an error on the server. Nothing was changed; try again."
