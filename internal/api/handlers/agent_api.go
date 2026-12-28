@@ -842,7 +842,7 @@ curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
 - Only the settings sent change. A setting left out is kept, and ` + "`" + `run_overdue_minutes` + "`" + ` is merged role by role, so ` + "`" + `{"settings":{"run_overdue_minutes":{"reviewer":90}}}` + "`" + ` changes one threshold.
 - A threshold is a whole number of minutes from 1 to 10080 (a week). Anything else is 400 and names the setting: ` + "`" + `settings.lane_stale_minutes: expected a whole number of minutes from 1 to 10080, got 0` + "`" + `.
 - An agent key and the web UI may set ` + "`" + `merged_means_done` + "`" + ` and the thresholds; ` + "`" + `default_agent_cap` + "`" + ` is the owner's. A request that sends the cap in effect beside other settings is not refused, so a client may send back what it read. No setting is changed by a request that is refused.
-- ` + "`" + `hadron settings set merged-means-done on|off` + "`" + `, ` + "`" + `lane-stale-minutes N` + "`" + `, ` + "`" + `run-overdue-minutes <role> N` + "`" + ` and ` + "`" + `default-agent-cap N` + "`" + ` set one setting each and print the value now in effect. The CLI has no command that reads the settings: read the project.
+- ` + "`" + `hadron settings set merged-means-done on|off` + "`" + `, ` + "`" + `lane-stale-minutes N` + "`" + `, ` + "`" + `run-overdue-minutes <role> N` + "`" + ` and ` + "`" + `default-agent-cap N` + "`" + ` set one setting each and print one line naming the setting and the value sent. The CLI has no command that reads the settings: read the project.
 
 With ` + "`" + `merged_means_done` + "`" + ` on:
 

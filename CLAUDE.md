@@ -20,11 +20,14 @@ git-ignored.
 | `internal/models` | Structs, enums, allowed status transitions |
 | `internal/database` | Pool and the file-based migration runner |
 | `internal/cli`, `internal/mcp` | Thin HTTP clients of the REST API |
+| `internal/openapi` | Builds the OpenAPI document from the router and the structs |
+| `internal/spa` | Serves the embedded web UI |
 | `internal/transfer` | `hadron project export` and `import`: move a project between instances |
 | `migrations/` | Numbered `NNN_name.up.sql` and `.down.sql` pairs |
 | `web/` | React UI (Vite, Tailwind, shadcn/ui); embedded with the `embedspa` build tag |
 | `web/release-notes` | One JSON file per user-visible change, shown in the UI's What's new dialog |
 | `charts/hadron` | Helm chart, the only supported deployment |
+| `Specs/`, `docs/` | The release's requirement; operator guides (backup and restore, moving a project) |
 
 ## Rules
 
@@ -56,6 +59,13 @@ git-ignored.
   from the server; `HADRON_UPDATE_WEB=1 go test ./internal/models ./internal/api -run TestWeb`
   writes them again. A change to the transitions changes what a person sees, so it needs a
   release note.
+- **Documents say what the code does.** A change to an endpoint, a command, a setting, a
+  status flow, an error code or a page changes its documents in the same pull request: the
+  agent API reference (`internal/api/handlers/agent_api.go`), the onboarding guide, the
+  README, the in-app docs (`web/src/pages/docs/content.ts`) and `CHANGELOG.md`. Tests hold
+  them to the code (`internal/api/apidoc_*_test.go`, `internal/cli/docs_commands_test.go`,
+  `internal/cli/reference_test.go`) and run the reference's walkthroughs against the server:
+  fix the document, not the test.
 - **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
   stale and overdue states are computed when read.
 - **No new MCP tools.** Existing endpoints, statuses and tickets keep working for projects
