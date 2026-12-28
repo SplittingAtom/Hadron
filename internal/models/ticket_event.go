@@ -98,7 +98,13 @@ type EventTransition struct {
 //   - merge_dropped is the same event when no merge_queued came in between:
 //     "queue:2" is the drop that followed the second queueing. A drop
 //     reported for a ticket with no merge_queued event has no key.
-//   - ci is the same event when it names the same attempt: "attempt:2".
+//   - ci is the same event when it names the same attempt of the same pull
+//     request: "pr:65:attempt:2". One that names no pull request (the ticket
+//     had no pr_opened event to take it from, or the event was stored before
+//     ci carried pr_number) is told by its attempt alone: "attempt:2". The
+//     repository treats such an older event as the same as a new one that
+//     names the pull request the ticket had opened last when the older one
+//     occurred (legacyCIEvent).
 //   - deployed is the same event when it names the same deploy:
 //     "deploy:<deploy_id>" (DeployDedupeKey). A succeeded deploy record
 //     writes the event with its UUID as deploy_id, so finishing a deploy
@@ -124,7 +130,7 @@ func (e TicketEvent) DedupeKey() string {
 		}
 	case EventTypeCI:
 		if n, ok := wholeNumber(e.Data["attempt"]); ok {
-			return "attempt:" + n
+			return CIDedupeKey(e.Data["pr_number"], n)
 		}
 	case EventTypeDeployed:
 		if id, ok := e.Data["deploy_id"].(string); ok {
@@ -132,6 +138,16 @@ func (e TicketEvent) DedupeKey() string {
 		}
 	}
 	return ""
+}
+
+// CIDedupeKey is the dedupe key of a ci event that names an attempt:
+// "pr:65:attempt:2" when it also names a pull request, and "attempt:2" when
+// it does not.
+func CIDedupeKey(prNumber any, attempt string) string {
+	if pr, ok := wholeNumber(prNumber); ok {
+		return "pr:" + pr + ":attempt:" + attempt
+	}
+	return "attempt:" + attempt
 }
 
 // maxDedupeKey is the width of ticket_events.dedupe_key.

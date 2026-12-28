@@ -1009,6 +1009,8 @@ export interface Deploy {
   started_by?: string;
   started_at: string;
   finished_at?: string;
+  // Only while the deploy is running: seconds since started_at when read.
+  running_seconds?: number;
   created_at: string;
   updated_at: string;
 }

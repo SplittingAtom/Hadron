@@ -20,14 +20,15 @@ const eventUsage = `usage: hadron event <ticket> <type> key=value ... [--at=<RFC
        hadron event <ticket> [--type=T] [--page=N]        (no type: list the ticket's events, oldest first)
 types and their data (* is required):
   pr_opened      pr_number* pr_url* branch
-  ci             result*(pass|fail) minutes attempt
+  ci             result*(pass|fail) minutes attempt pr_number
   review         verdict*(approved|changes_requested|rejected) run_id fix_now follow_up dropped
-  fix_round      round* reason
+  fix_round      round* reason pr_number
   merge_queued   pr_number*
   merge_dropped  reason*(conflict|flaky|failure)
   merged         pr_number* commit_sha*
   flaky_test     test* ticket
-  deployed       deploy_id*`
+  deployed       deploy_id*
+ci and fix_round take the ticket's latest pull request when pr_number is left out; attempt counts a pull request's CI runs.`
 
 // eventView is a milestone event as the CLI prints it.
 type eventView struct {

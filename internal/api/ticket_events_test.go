@@ -231,7 +231,7 @@ func TestMilestoneEventValidation(t *testing.T) {
 		{"an empty type", object("type", "", "data", object()), []string{"type: is required"}},
 		{"an unknown field of the body", object("type", "merged", "data", object(), "colour", "red"), []string{"colour: unknown field"}},
 		{"no data", object("type", "pr_opened"), []string{"data: is required for a pr_opened event", "{pr_number, pr_url, branch?}"}},
-		{"null data", object("type", "ci", "data", nil), []string{"data: is required for a ci event", "{result, minutes?, attempt?}"}},
+		{"null data", object("type", "ci", "data", nil), []string{"data: is required for a ci event", "{result, minutes?, attempt?, pr_number?}"}},
 		{"data that is not an object", object("type", "merged", "data", "pr 41"), []string{"data: expected an object, got a string"}},
 		{"a number sent as text", object("type", "pr_opened", "data", object("pr_number", "41", "pr_url", "u")),
 			[]string{"data.pr_number: expected an integer, got a string"}},

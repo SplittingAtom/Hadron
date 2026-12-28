@@ -427,6 +427,19 @@ func seedLanes(t *testing.T, pool *pgxpool.Pool, projectID, specID, parent, chil
 		Data: map[string]any{"round": 1, "reason": "review"}})
 	must(err)
 
+	// CI runs keyed three ways: with its pull request ("pr:1:attempt:1"), a
+	// fix round that names it (no key), and one stored before ci carried
+	// pr_number, whose key is the attempt alone ("attempt:2").
+	_, err = events.Create(ctx, &models.TicketEvent{TicketID: parentID, Type: models.EventTypeCI,
+		Data: map[string]any{"result": "fail", "minutes": 7, "attempt": 1, "pr_number": 1}})
+	must(err)
+	_, err = events.Create(ctx, &models.TicketEvent{TicketID: parentID, Type: models.EventTypeFixRound,
+		Data: map[string]any{"round": 2, "pr_number": 1}})
+	must(err)
+	_, err = events.Create(ctx, &models.TicketEvent{TicketID: parentID, Type: models.EventTypeCI,
+		Data: map[string]any{"result": "pass", "attempt": 2}})
+	must(err)
+
 	seedGates(t, pool, project, lane.ID, open.ID, parentID)
 }
 
