@@ -35,6 +35,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"019_ticket_evidence":            nil, // new column; an older ticket takes the default, no items
 	"021_entry_order":                nil, // new columns; the import numbers the entries of an older export as it writes them
 	"020_key_tool_set":               nil, // new column; an older key takes the default, core
+	"022_sign_in":                    nil, // new tables, none of them a project's
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the
