@@ -3,7 +3,7 @@
 API changes and other things an operator or a client author has to act on. The full list of
 changes in a release is its merged pull requests.
 
-## Unreleased (v0.2)
+## v0.2.0 (2026-12-28)
 
 v0.2 moves Hadron to Kubernetes, makes the API stricter and more complete for agents, and adds
 what a coordinating agent needs to run a larger stretch of work: lanes of waves, agent runs,
@@ -897,6 +897,10 @@ these.
     `hadron event T merge_dropped reason=flaky pr_number=65`. No migration.
 
 ### Fixed
+
+- **Releases are built by CI from a tag** (HDN-102). A tag `vX.Y.Z` on a commit of `main` publishes
+  the image as `ghcr.io/splittingatom/hadron:vX.Y.Z`, reporting that version instead of `dev`, and
+  creates the GitHub release with the CLI binaries. Until now every image reported `dev`.
 
 - **CI gives the Go tests 20 minutes** (HDN-108). The API suite had grown to about ten minutes,
   `go test`'s default limit for a package, and a slow run failed with no failing test.
