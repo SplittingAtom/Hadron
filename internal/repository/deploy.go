@@ -35,7 +35,8 @@ func NewDeployRepo(pool *pgxpool.Pool) *DeployRepo {
 // deploySelect reads a deploy with its wave's lane and display id.
 const deploySelect = `SELECT d.id, d.project_id, d.wave_id, w.seq, l.number, COALESCE(p.code, ''), w.lane_id,
 		d.environment, d.version, d.commit_sha, d.status, d.browser_passed, d.browser_failed, d.notes,
-		d.started_by, d.started_at, d.finished_at, d.created_at, d.updated_at
+		d.started_by, d.started_at, d.finished_at, d.created_at, d.updated_at,
+		CASE WHEN d.status = 'running' THEN GREATEST(FLOOR(EXTRACT(EPOCH FROM NOW() - d.started_at)), 0)::bigint END
 	FROM deploys d JOIN waves w ON w.id = d.wave_id JOIN lanes l ON l.id = w.lane_id
 	JOIN projects p ON p.id = l.project_id `
 
@@ -45,7 +46,7 @@ func scanDeploy(row pgx.Row) (*models.Deploy, error) {
 	var code string
 	if err := row.Scan(&d.ID, &d.ProjectID, &d.WaveID, &waveSeq, &laneNumber, &code, &d.LaneID,
 		&d.Environment, &d.Version, &d.CommitSHA, &d.Status, &d.BrowserPassed, &d.BrowserFailed, &d.Notes,
-		&d.StartedBy, &d.StartedAt, &d.FinishedAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		&d.StartedBy, &d.StartedAt, &d.FinishedAt, &d.CreatedAt, &d.UpdatedAt, &d.RunningSeconds); err != nil {
 		return nil, err
 	}
 	d.WaveDisplayID = models.WaveDisplayID(code, laneNumber, waveSeq)

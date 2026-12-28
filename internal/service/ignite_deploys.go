@@ -30,12 +30,19 @@ func (s *IgniteService) lastDeploys(ctx context.Context, waveIDs []uuid.UUID) (m
 // session is most likely to be asked about.
 const igniteClosedWaveDeploys = 24 * time.Hour
 
+// igniteDeployLeftRunning is how long a deploy may be running before the
+// Last deploys line says it was probably left: nothing ends a deploy but a
+// finish call, and until then its wave cannot be deployed to that
+// environment again.
+const igniteDeployLeftRunning = time.Hour
+
 // deployLine is the last deploy of each open wave of a lane, and of each wave
 // closed within igniteClosedWaveDeploys, on one line, with its status and
 // age: "" when none of those waves was ever deployed. A closed wave says when
 // it closed. A deploy that failed or was rolled back is written in capitals
 // with the wave's status, since the wave did not move, and with the start of
-// its notes.
+// its notes. One still running after igniteDeployLeftRunning is marked, with
+// the call that finishes it as failed.
 func (lb *laneBriefing) deployLine(waves []models.Wave, now time.Time) string {
 	var parts []string
 	for _, w := range waves {
@@ -62,6 +69,11 @@ func (lb *laneBriefing) deployLine(waves []models.Wave, now time.Time) string {
 		switch d.Status {
 		case models.DeployStatusRunning:
 			what += fmt.Sprintf(" running for %s", waited(now, d.StartedAt))
+			if now.Sub(d.StartedAt) >= igniteDeployLeftRunning {
+				what += fmt.Sprintf(", STILL RUNNING: if it is gone, finish it as failed: "+
+					"POST %s/deploys/%s/finish {\"status\":\"failed\",\"notes\":\"...\"} | hadron deploy finish %s failed --notes=...",
+					lb.base, d.ID, d.ID)
+			}
 		case models.DeployStatusSucceeded:
 			what += fmt.Sprintf(" succeeded %s ago", waited(now, ended))
 		default:

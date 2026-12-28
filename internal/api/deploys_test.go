@@ -751,3 +751,51 @@ func TestDeployAndTheLaneGate(t *testing.T) {
 	}
 	conflict(t, f.do(http.MethodPost, "/waves/"+second.DisplayID+"/deploys", map[string]any{"environment": "production"}), "WAVE_NOT_MERGED")
 }
+
+// TestDeployLeftRunning is the first point of HDN-103 ac-2: a deploy nobody
+// finished. Its record says how long it has been running, and after an hour
+// the briefing marks it and prints the call that ends it, which works as
+// printed.
+func TestDeployLeftRunning(t *testing.T) {
+	f, tickets := newDeployFixture(t, "Done")
+	f.done(t, tickets[0])
+	f.merged(t)
+
+	d := f.start(t, map[string]any{"environment": "production", "version": "v1.4.0"})
+	read := func() map[string]any {
+		t.Helper()
+		var out map[string]any
+		f.do(http.MethodGet, "/deploys/"+d.ID, nil).expectStatus(t, http.StatusOK).decodeData(t, &out)
+		return out
+	}
+	if seconds, ok := read()["running_seconds"].(float64); !ok || seconds < 0 || seconds > 60 {
+		t.Errorf("running_seconds of a deploy just started = %v", read()["running_seconds"])
+	}
+	if lanes := section(f.briefing(t), "Lanes"); strings.Contains(lanes, "STILL RUNNING") {
+		t.Errorf("a deploy just started is marked as left running:\n%s", lanes)
+	}
+
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE deploys SET started_at = NOW() - INTERVAL '125 minutes' WHERE id = $1`, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if seconds, _ := read()["running_seconds"].(float64); seconds < 7500 || seconds > 7560 {
+		t.Errorf("running_seconds after 125 minutes = %v", read()["running_seconds"])
+	}
+	call := "POST " + f.base + "/deploys/" + d.ID + "/finish {\"status\":\"failed\",\"notes\":\"...\"}"
+	wantLines(t, section(f.briefing(t), "Lanes"), "Last deploys (open waves, and waves closed in the last 24h): "+f.wave.DisplayID+
+		" v1.4.0 to production running for 2h, STILL RUNNING: if it is gone, finish it as failed: "+
+		call+" | hadron deploy finish "+d.ID+" failed --notes=...")
+
+	// The call, as printed.
+	failed := f.finish(t, d.ID, map[string]any{"status": "failed", "notes": "..."})
+	if failed.Status != "failed" {
+		t.Errorf("finished as %s", failed.Status)
+	}
+	if _, has := read()["running_seconds"]; has {
+		t.Errorf("a finished deploy has running_seconds: %v", read())
+	}
+	if lanes := section(f.briefing(t), "Lanes"); strings.Contains(lanes, "STILL RUNNING") {
+		t.Errorf("a finished deploy is marked as left running:\n%s", lanes)
+	}
+}

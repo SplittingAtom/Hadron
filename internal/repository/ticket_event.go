@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -121,6 +123,9 @@ func createTicketEvent(ctx context.Context, q querier, e *models.TicketEvent) (c
 	if key := e.DedupeKey(); key != "" {
 		dedupeKey = &key
 	}
+	if found, err := legacyCIEvent(ctx, q, e); err != nil || found {
+		return false, err
+	}
 
 	err = scanTicketEvent(q.QueryRow(ctx,
 		`INSERT INTO ticket_events (ticket_id, lane_id, wave_id, run_id, type, occurred_at, source, data, dedupe_key)
@@ -142,6 +147,59 @@ func createTicketEvent(ctx context.Context, q querier, e *models.TicketEvent) (c
 		e.TicketID, string(e.Type), dedupeKey,
 	), e)
 	return false, err
+}
+
+// pullRequestBefore is the number of the pull request a ticket had opened
+// last at an instant, as text: the pr_number of its newest pr_opened event
+// that occurred at or before the instant. ticket and at are SQL expressions.
+func pullRequestBefore(ticket, at string) string {
+	return `(SELECT p.data->>'pr_number' FROM ticket_events p
+	          WHERE p.ticket_id = ` + ticket + ` AND p.type = 'pr_opened' AND p.occurred_at <= ` + at + `
+	          ORDER BY p.occurred_at DESC, p.created_at DESC, p.id DESC LIMIT 1)`
+}
+
+// PullRequestAt returns the number of the pull request the ticket had opened
+// last at an instant (now when at is zero), and 0 when it had opened none.
+func (r *TicketEventRepo) PullRequestAt(ctx context.Context, ticketID uuid.UUID, at time.Time) (int, error) {
+	var instant any // NULL is now
+	if !at.IsZero() {
+		instant = at
+	}
+	var number *int
+	err := r.pool.QueryRow(ctx, `SELECT `+pullRequestBefore("$1", "COALESCE($2, NOW())")+`::int`, ticketID, instant).Scan(&number)
+	if err != nil || number == nil {
+		return 0, err
+	}
+	return *number, nil
+}
+
+// legacyCIEvent looks, for a ci event that names a pull request and an
+// attempt, for the same attempt stored without a pull request: an event from
+// before ci carried pr_number. That one is of the pull request the ticket
+// had opened last when it occurred, so it is the same event when that is the
+// pull request e names, and e then becomes it, as for any duplicate. An
+// older event of another pull request, or of a time the ticket had opened
+// none, is a different event.
+func legacyCIEvent(ctx context.Context, q querier, e *models.TicketEvent) (bool, error) {
+	if e.Type != models.EventTypeCI {
+		return false, nil
+	}
+	// "pr:65:attempt:2" is "attempt:2" without its pull request.
+	withPR := e.DedupeKey()
+	rest, named := strings.CutPrefix(withPR, "pr:")
+	if !named {
+		return false, nil
+	}
+	_, without, _ := strings.Cut(rest, ":")
+	err := scanTicketEvent(q.QueryRow(ctx,
+		`SELECT `+ticketEventColumns+` FROM ticket_events
+		  WHERE ticket_id = $1 AND type = 'ci' AND dedupe_key = $2
+		    AND 'pr:' || `+pullRequestBefore("ticket_events.ticket_id", "ticket_events.occurred_at")+` || ':' || dedupe_key = $3`,
+		e.TicketID, without, withPR), e)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // queueCounterpart is the event type whose count places a merge_queued or a

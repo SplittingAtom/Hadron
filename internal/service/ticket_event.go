@@ -74,6 +74,9 @@ func (s *TicketEventService) RecordAs(ctx context.Context, projectID, ticketID u
 	if err := s.checkData(ctx, projectID, event); err != nil {
 		return nil, false, err
 	}
+	if err := s.fillPullRequest(ctx, event); err != nil {
+		return nil, false, err
+	}
 
 	if event.LaneID, event.WaveID, err = s.events.WaveOf(ctx, ticketID); err != nil {
 		return nil, false, err
@@ -141,6 +144,36 @@ func (s *TicketEventService) checkData(ctx context.Context, projectID uuid.UUID,
 		_, err := s.tickets.ticketRef(ctx, projectID, "data.ticket", raw)
 		return err
 	}
+	return nil
+}
+
+// fillPullRequest gives a ci or fix_round event that names no pull request
+// the one the ticket had opened last when the event occurred: the pr_number
+// of its newest pr_opened event at or before it. A client that does not send
+// pr_number so has each pull request's attempts told apart all the same, and
+// its repeat of a report is filled the same way and stored once. A ticket
+// with no pull request opened by then leaves the event as it was sent.
+//
+// It is the latest pull request, not necessarily the one the run was on: a
+// client that has two pull requests of one ticket open at once sends
+// pr_number itself.
+func (s *TicketEventService) fillPullRequest(ctx context.Context, event *models.TicketEvent) error {
+	if event.Type != models.EventTypeCI && event.Type != models.EventTypeFixRound {
+		return nil
+	}
+	if sent := event.Data["pr_number"]; sent != nil {
+		return nil
+	}
+	number, err := s.events.PullRequestAt(ctx, event.TicketID, event.OccurredAt)
+	if err != nil || number == 0 {
+		return err
+	}
+	// The request's data is not written to: the event gets a map of its own.
+	data := models.EventData{"pr_number": number}
+	for key, value := range event.Data {
+		data[key] = value
+	}
+	event.Data = data
 	return nil
 }
 
