@@ -4,11 +4,25 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // HDN-94 ac-2: analytics return token totals overall, by type and by agent,
 // each split into measured and estimated, beside the dollar figures. The costs
 // here are tokens only (dollars 0), which is what read as $0.00 everywhere.
+// The week's days are UTC days whatever zone the server's process runs in. Of
+// these two zones at least one is always on another date than UTC.
+func TestAnalyticsTokenTotalsInAnyZone(t *testing.T) {
+	for _, zone := range []*time.Location{time.FixedZone("UTC-12", -12*60*60), time.FixedZone("UTC+14", 14*60*60)} {
+		t.Run(zone.String(), func(t *testing.T) {
+			saved := time.Local
+			time.Local = zone
+			t.Cleanup(func() { time.Local = saved })
+			TestAnalyticsTokenTotals(t)
+		})
+	}
+}
+
 func TestAnalyticsTokenTotals(t *testing.T) {
 	l := newLifecycle(t)
 	root := "/api/v1/projects/" + l.project.Slug

@@ -895,6 +895,10 @@ these.
 
 ### Fixed
 
+- **The Analytics week by day uses UTC days** (HDN-105). `weekly_cost_by_day` built its seven days
+  in the server process's local zone while the database's days are UTC, so on a server not
+  running in UTC today's cost could fall outside the series. The days are now UTC days.
+
 - **Runs, events and decisions stay attached to their lane** (HDN-97).
   - `POST /runs` with a `ticket` and no `wave` puts the run in the ticket's open wave and
     that wave's lane, as an event on the ticket is. Such a run now counts against the agent

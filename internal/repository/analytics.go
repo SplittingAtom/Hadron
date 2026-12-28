@@ -166,8 +166,10 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 
 	// Weekly cost by calendar day — a dense 7-point series (today-6 .. today)
 	// with zero-spend days filled, for the This Week heatmap.
-	now := time.Now()
-	startDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
+	// The days are UTC days: the database session is UTC, so updated_at::date
+	// is one, whatever zone this process runs in.
+	now := time.Now().UTC()
+	startDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -6)
 	dayRows, err := r.pool.Query(ctx,
 		`SELECT updated_at::date AS day, `+sumDollars+`, `+sumTokens+`
 		 FROM tickets
