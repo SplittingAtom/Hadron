@@ -121,6 +121,8 @@ jobs:
       # server with tools only are listed, with the reason, in test/mcp/not-applicable.yml.
       - name: MCP conformance suite, revision 2026-07-28
         run: sh test/mcp/conformance.sh
+      - name: The conformance run's proxy
+        run: node --test test/mcp/upstream-headers.test.mjs
       # Tokens of the tool definitions and of one task worked through /mcp, against the targets in
       # Specs/Hadron-MCP-server.md.
       - name: MCP token targets
