@@ -377,6 +377,26 @@ func TestSessionsAreCheckedWithCatalyst(t *testing.T) {
 	}
 }
 
+// Introspection calls a token inactive when Catalyst has trouble of its own.
+// That must not sign everybody out.
+func TestAFaultInCatalystDoesNotEndASession(t *testing.T) {
+	s := newSignInServer(t)
+	ada, b := s.newPerson(userGroup), s.newBrowser()
+	b.open("/auth/sign-in")
+	s.catalyst.SetFaulty(true)
+	s.age(ada, "checked_at", "26 seconds")
+	if m := b.me(); m.User == nil {
+		t.Fatal("signed out by a fault in Catalyst")
+	}
+	s.catalyst.SetFaulty(false)
+	if _, err := testPool.Exec(context.Background(), `UPDATE sessions SET checking_until = NULL WHERE user_id = $1`, ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m := b.me(); m.User == nil || s.audited(ada) != "sign_in" {
+		t.Errorf("after it: %+v, audit %q", m.User, s.audited(ada))
+	}
+}
+
 func TestSessionsEnd(t *testing.T) {
 	s := newSignInServer(t)
 	for column, by := range map[string]string{"last_used_at": "481 minutes", "created_at": "721 minutes"} {

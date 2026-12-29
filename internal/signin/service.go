@@ -229,31 +229,27 @@ func (s *Service) check(ctx context.Context, session *models.Session) error {
 	if err != nil {
 		return s.end(ctx, session, "unreadable")
 	}
+	fresh := false
 	if time.Until(session.AccessExpiresAt) < refreshBefore {
-		refresh, err := s.sealer.open(session.RefreshToken, tokenName(session.ID, "refresh"))
-		if err != nil {
-			return s.end(ctx, session, "unreadable")
+		if access, err = s.refresh(ctx, session); err != nil {
+			return s.endIfInactive(ctx, session, err)
 		}
-		tokens, err := s.provider.Refresh(ctx, refresh)
-		if errors.Is(err, ErrInactive) {
-			return s.end(ctx, session, "inactive")
-		}
-		if err != nil {
-			return err
-		}
-		sealedAccess, sealedRefresh := s.sealTokens(session.ID, tokens)
-		if err := s.repo.SaveTokens(ctx, session.ID, sealedAccess, sealedRefresh, tokens.ExpiresAt); err != nil {
-			return err
-		}
-		session.RefreshToken = sealedRefresh
-		access = tokens.Access
+		fresh = true
 	}
 	person, err := s.provider.Person(ctx, access)
-	if errors.Is(err, ErrInactive) || (err == nil && person.ID != session.User.ID) {
-		return s.end(ctx, session, "inactive")
+	if errors.Is(err, ErrInactive) && !fresh {
+		// Catalyst says this of an ended sign-in and also when it has trouble
+		// of its own. Its token endpoint tells the two apart.
+		if access, err = s.refresh(ctx, session); err != nil {
+			return s.endIfInactive(ctx, session, err)
+		}
+		person, err = s.provider.Person(ctx, access)
 	}
 	if err != nil {
-		return err
+		return s.endIfInactive(ctx, session, err)
+	}
+	if person.ID != session.User.ID {
+		return s.end(ctx, session, "inactive")
 	}
 	session.User.Email, session.User.DisplayName, session.GroupIDs = person.Email, person.Name, person.GroupIDs
 	if err := s.repo.SaveUser(ctx, &session.User); err != nil {
@@ -261,6 +257,28 @@ func (s *Service) check(ctx context.Context, session *models.Session) error {
 	}
 	session.CheckedAt = time.Now()
 	return s.repo.EndCheck(ctx, session.ID, person.GroupIDs)
+}
+
+// refresh replaces the session's tokens and returns the new access token.
+func (s *Service) refresh(ctx context.Context, session *models.Session) (string, error) {
+	refresh, err := s.sealer.open(session.RefreshToken, tokenName(session.ID, "refresh"))
+	if err != nil {
+		return "", ErrInactive
+	}
+	tokens, err := s.provider.Refresh(ctx, refresh)
+	if err != nil {
+		return "", err
+	}
+	access, sealed := s.sealTokens(session.ID, tokens)
+	session.RefreshToken = sealed
+	return tokens.Access, s.repo.SaveTokens(ctx, session.ID, access, sealed, tokens.ExpiresAt)
+}
+
+func (s *Service) endIfInactive(ctx context.Context, session *models.Session, err error) error {
+	if errors.Is(err, ErrInactive) {
+		return s.end(ctx, session, "inactive")
+	}
+	return err
 }
 
 // end deletes a session that Catalyst no longer stands behind.
