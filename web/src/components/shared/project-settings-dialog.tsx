@@ -261,11 +261,12 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
         <div ref={contentRef} className="space-y-4">
           <div>
             <p className="mb-1 text-sm font-medium">Name</p>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
+            <Input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div>
             <p className="mb-1 text-sm font-medium">Description</p>
             <Textarea
+              aria-label="Description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What is this project about?"
@@ -276,6 +277,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             <div>
               <p className="mb-1 text-sm font-medium">Repository</p>
               <Input
+                aria-label="Repository"
                 value={repository}
                 onChange={(e) => setRepository(e.target.value)}
                 placeholder="github.com/org/repo"
@@ -284,6 +286,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             <div>
               <p className="mb-1 text-sm font-medium">Default Branch</p>
               <Input
+                aria-label="Default Branch"
                 value={defaultBranch}
                 onChange={(e) => setDefaultBranch(e.target.value)}
                 placeholder="main"
@@ -815,10 +818,10 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                   onValueChange={(v) => setOnboardingMode(v as OnboardingMode)}
                 >
                   <TabsList className="h-8">
-                    <TabsTrigger value="mcp" className="px-3 text-xs">
+                    <TabsTrigger value="mcp" aria-controls="agent-setup" className="px-3 text-xs">
                       MCP
                     </TabsTrigger>
-                    <TabsTrigger value="rest" className="px-3 text-xs">
+                    <TabsTrigger value="rest" aria-controls="agent-setup" className="px-3 text-xs">
                       REST API
                     </TabsTrigger>
                   </TabsList>
@@ -845,6 +848,8 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               {!revealed && " Create or rotate a key above to embed a working API key."}
             </p>
             <Textarea
+              id="agent-setup"
+              aria-label="Setup text for a coding agent"
               readOnly
               value={onboardingSnippet}
               onFocus={(e) => e.target.select()}

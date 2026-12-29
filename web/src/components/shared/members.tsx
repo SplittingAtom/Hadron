@@ -40,6 +40,10 @@ function RoleSelect({ label, value, disabled, onChange }: {
   );
 }
 
+// Two people can have one name, so a control says whose it is with the email.
+const called = ({ name, email }: Pick<Member, "name" | "email">) =>
+  name && email ? `${name}, ${email}` : name || email || "Unnamed";
+
 // What waits for a yes: a removal, or a role the person takes from themselves.
 type Asked = { id: string; role?: ProjectRole };
 
@@ -113,11 +117,11 @@ export function Members({ slug }: { slug: string }) {
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <RoleSelect label={`Role of ${name}`} value={m.role} disabled={pending} onChange={(role) => change(m, role)} />
+                    <RoleSelect label={`Role of ${called(m)}`} value={m.role} disabled={pending} onChange={(role) => change(m, role)} />
                     <Button
                       variant="outline"
                       size="sm"
-                      aria-label={`Remove ${name}`}
+                      aria-label={`Remove ${called(m)}`}
                       disabled={pending}
                       onClick={() => {
                         setRole.reset();
@@ -136,12 +140,14 @@ export function Members({ slug }: { slug: string }) {
                         ? "You give up your own Project Admin role, and cannot take it back yourself."
                         : `${name} loses this role in the project.`}
                     </p>
-                    <Button variant="destructive" size="sm" disabled={pending} autoFocus onClick={() => confirm(asked)}>
-                      {asked.role ? "Give it up" : "Remove"}
-                    </Button>
-                    <Button variant="ghost" size="sm" disabled={pending} onClick={() => setAsked(null)}>
-                      Cancel
-                    </Button>
+                    <span className="flex gap-2">
+                      <Button variant="destructive" size="sm" disabled={pending} autoFocus onClick={() => confirm(asked)}>
+                        {asked.role ? "Give it up" : "Remove"}
+                      </Button>
+                      <Button variant="ghost" size="sm" disabled={pending} onClick={() => setAsked(null)}>
+                        Cancel
+                      </Button>
+                    </span>
                   </div>
                 )}
               </li>
@@ -222,7 +228,7 @@ function AddMember({ slug, members }: { slug: string; members: Member[] }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label={`Add ${c.name || c.email}`}
+                    aria-label={`Add ${called(c)}`}
                     disabled={add.isPending}
                     onClick={() => add.mutate({ kind: c.kind, principal_id: c.principal_id, role }, { onSuccess: () => setText("") })}
                   >

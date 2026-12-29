@@ -56,7 +56,7 @@ function open(site: SiteRole = "user", over: Record<string, Answer> = {}) {
 }
 
 const sent = (method: string) => server.calls.filter((c) => c.method === method);
-const role = (name: string) => screen.findByLabelText(`Role of ${name}`) as Promise<HTMLSelectElement>;
+const role = (name: string) => screen.findByLabelText(new RegExp(`^Role of ${name}(,|$)`)) as Promise<HTMLSelectElement>;
 const type = (q: string) => fireEvent.change(screen.getByLabelText("Add a person or a group"), { target: { value: q } });
 
 it("adds a person with a role, from a search that waits for the typing to pause", async () => {
@@ -69,9 +69,9 @@ it("adds a person with a role, from a search that waits for the typing to pause"
   const found = await screen.findByRole("list", { name: "Matches in Catalyst" });
   expect(sent("GET").filter((c) => c.path.endsWith("/search")).map((c) => c.query.get("q"))).toEqual(["bob"]);
   expect(within(found).getByText("Already a member")).toBeTruthy();
-  expect(within(found).queryByRole("button", { name: "Add Ada" })).toBeNull();
+  expect(within(found).queryByRole("button", { name: "Add Ada, ada@example.com" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Role to give"), { target: { value: "viewer" } });
-  fireEvent.click(within(found).getByRole("button", { name: "Add Bob" }));
+  fireEvent.click(within(found).getByRole("button", { name: "Add Bob, bob@example.com" }));
   expect((await role("Bob")).value).toBe("viewer");
   expect(sent("POST")[0].body).toEqual({ kind: "person", principal_id: "bob", role: "viewer" });
   expect(server.refusals).toEqual([]);
@@ -98,7 +98,7 @@ it("asks before you give up your own Admin role, by removing or by lowering it",
   expect(sent("PATCH")).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect((await role("Ada")).value).toBe("admin");
-  fireEvent.click(screen.getByRole("button", { name: "Remove Ada" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove Ada, ada@example.com" }));
   expect(screen.getByText(/You give up your own Project Admin role/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   // Somebody else's is lowered without a question.
