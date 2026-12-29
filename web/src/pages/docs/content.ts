@@ -13,6 +13,21 @@ From the home screen, click **New Project** and fill in:
 
 After creation you'll receive an **API key** (starts with \`hdn_proj_\`). Save this — it's only shown once. This key authenticates agents and CLI tools against your project.
 
+### Who Can Do What
+
+Where people sign in with their Catalyst account, each has a role in a project:
+
+| Role | What it allows |
+|------|----------------|
+| **Viewer** | Reads everything in the project |
+| **Contributor** | Also creates and edits tickets, specs, decisions and sub-projects |
+| **Project Admin** | Also deletes, approves specs and gates, reopens tickets, and manages settings, API keys and members |
+| **Hadron Admin** | Is a Project Admin everywhere, and creates, archives and deletes projects |
+
+A Project Admin adds people in **Project Settings**, under **Members**: search for a name, an email or a Catalyst group, choose the role and choose **Add**. Everybody in a group gets its role, and somebody with several roles has the highest. You see the projects you are a member of, and pages offer what your role allows. Giving up your own Project Admin role asks first, because you cannot take it back yourself.
+
+A Hadron Admin can **archive** a project at the end of its settings. It is then read-only, for agents too, and leaves the lists; restore it from its own page, or delete it there for good.
+
 ## 2. The Project Code
 
 Every project has a **code**, chosen when it is created. It is the prefix for ticket display IDs like \`APP-1\`, \`APP-2\`, etc. Display IDs make it easy for agents and humans to reference tickets.

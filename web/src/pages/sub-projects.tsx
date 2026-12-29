@@ -1,3 +1,4 @@
+import { useMay } from "@/hooks/use-role";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import {
@@ -25,6 +26,7 @@ import type { SubProject } from "@/lib/types";
 export function SubProjectsPage() {
   const { slug } = useParams<{ slug: string }>();
   const { data: subProjectList, isLoading, error, refetch } = useSubProjects(slug!);
+  const may = useMay(slug!);
   const createMutation = useCreateSubProject();
   const updateMutation = useUpdateSubProject();
   const deleteMutation = useDeleteSubProject();
@@ -109,6 +111,7 @@ export function SubProjectsPage() {
           <FolderTree className="h-5 w-5" />
           <h2 className="text-xl font-semibold">Sub-Projects</h2>
         </div>
+        {may.work && (
         <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); createMutation.reset(); if (!open) resetForm(); }}>
           <DialogTrigger asChild>
             <Button size="sm">
@@ -141,6 +144,7 @@ export function SubProjectsPage() {
             </Button>
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       {isLoading ? (
@@ -171,6 +175,7 @@ export function SubProjectsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
+                  {may.work && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -180,6 +185,8 @@ export function SubProjectsPage() {
                   >
                     <Pencil className="h-4 w-4" aria-hidden="true" />
                   </Button>
+                  )}
+                  {may.admin && (
                   <Button
                     size="sm"
                     variant="destructive"
@@ -189,6 +196,7 @@ export function SubProjectsPage() {
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </Button>
+                  )}
                 </div>
               </CardContent>
             </Card>

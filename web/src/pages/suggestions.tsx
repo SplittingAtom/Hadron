@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSuggestions, useUpdateSuggestionStatus } from "@/hooks/use-suggestions";
+import { useProjects } from "@/hooks/use-projects";
+import { useMe } from "@/hooks/use-session";
 import type { Suggestion } from "@/lib/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +31,11 @@ export function SuggestionsPage() {
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data, isLoading, error, refetch } = useSuggestions(params);
   const updateStatus = useUpdateSuggestionStatus();
+  // Somebody signed in answers the suggestions of the projects they work in.
+  const signedIn = Boolean(useMe().data?.user);
+  const { data: mine } = useProjects(signedIn);
+  const mayAnswer = (project: string) =>
+    !signedIn || mine?.some((p) => p.slug === project && (p.your_role === "contributor" || p.your_role === "admin"));
 
   const items = data?.items ?? [];
 
@@ -129,7 +136,7 @@ export function SuggestionsPage() {
                       {formatDate(s.created_at)}
                     </TableCell>
                     <TableCell>
-                      {s.status === "open" && (
+                      {s.status === "open" && mayAnswer(s.project_slug) && (
                         <div className="flex gap-1">
                           <Button
                             size="sm"

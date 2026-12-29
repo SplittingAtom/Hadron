@@ -38,6 +38,9 @@ changes in a release is its merged pull requests.
   changing a suggestion takes the role Contributor in its project. Metrics will need
   `HADRON_METRICS_TOKEN` on a server that requires sign-in. Requests without a session get what they
   got.
+- **Members in Project Settings, and a web UI that fits the role** (HDN-143). A Project Admin searches
+  Catalyst's people and groups, gives them a role, changes it and takes it away. No page offers
+  somebody signed in what their role does not allow. Without sign-in the UI is as it was.
 - **Archived projects** (HDN-146): `POST /projects/{slug}/archive` and `/restore`, and
   `GET /projects?archived=true`. An archived project is read-only over REST and MCP (409
   `PROJECT_ARCHIVED`) and out of the lists, the feed, the GitHub sync and the metrics. Where people

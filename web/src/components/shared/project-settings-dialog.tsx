@@ -22,6 +22,7 @@ import {
   useDeleteKey,
   useSetDefaultAgentCap,
 } from "@/hooks/use-projects";
+import { Members } from "@/components/shared/members";
 import { ArchiveProject } from "@/components/shared/project-archive";
 import { useMay } from "@/hooks/use-role";
 import { AgentCapEditor } from "@/components/shared/agent-cap-editor";
@@ -310,6 +311,13 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             </Button>
           </div>
 
+          {may.signedIn && (
+            <>
+              <Separator />
+              <Members slug={project.slug} />
+            </>
+          )}
+
           <Separator />
 
           {/* Closing on merge, and when lanes and runs count as late */}
@@ -334,8 +342,15 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 <p id="merged-means-done-help" className="text-xs text-muted-foreground">
                   When on, a reported pull request moves its ticket from in
                   progress to in review and a reported merge closes it as
-                  done; a ticket closed by mistake is reopened with an owner
-                  key (<span className="font-mono">hadron reopen</span>).
+                  done.{" "}
+                  {may.signedIn ? (
+                    "You can reopen a ticket closed by mistake."
+                  ) : (
+                    <>
+                      A ticket closed by mistake is reopened with an owner key (
+                      <span className="font-mono">hadron reopen</span>).
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -399,9 +414,14 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 How many agents a new lane may run at once. Lanes that exist
-                keep their caps. Only the project's owner changes it, with an
-                owner key: here, or with{" "}
-                <span className="font-mono">hadron settings set default-agent-cap N</span>.
+                keep their caps.
+                {!may.signedIn && (
+                  <>
+                    {" "}
+                    Only the project's owner changes it, with an owner key: here, or with{" "}
+                    <span className="font-mono">hadron settings set default-agent-cap N</span>.
+                  </>
+                )}
               </p>
               <AgentCapEditor
                 slug={project.slug}
@@ -423,13 +443,29 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 When on, and this Hadron runs its GitHub sync job, pull
                 requests in the project's repository that name a ticket
                 record its milestones without an agent reporting them, and
-                with the switch above a merge closes the ticket. Only the
-                project's owner changes it, with an owner key:{" "}
-                <span className="font-mono">
-                  hadron settings set github-sync {project.settings?.github_sync ? "off" : "on"}
-                </span>
-                .
+                with the switch above a merge closes the ticket.
+                {!may.signedIn && (
+                  <>
+                    {" "}
+                    Only the project's owner changes it, with an owner key:{" "}
+                    <span className="font-mono">
+                      hadron settings set github-sync {project.settings?.github_sync ? "off" : "on"}
+                    </span>
+                    .
+                  </>
+                )}
               </p>
+              {may.signedIn && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-1"
+                  disabled={workflowMutation.isPending}
+                  onClick={() => workflowMutation.mutate({ settings: { github_sync: !project.settings?.github_sync } })}
+                >
+                  Turn GitHub sync {project.settings?.github_sync ? "off" : "on"}
+                </Button>
+              )}
             </div>
 
             {!workflowToSend && (
@@ -607,7 +643,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                                 : "Revoke"}
                             </Button>
                           </>
-                        ) : k.role === "owner" ? (
+                        ) : k.role === "owner" && !may.signedIn ? (
                           // The web UI sends no key, and only an owner key
                           // may rotate or revoke an owner key.
                           <p className="max-w-40 text-right text-xs text-muted-foreground">
@@ -615,6 +651,8 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                           </p>
                         ) : (
                           <>
+                            {/* Nobody gets the secret of an owner key here. */}
+                            {k.role !== "owner" && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -626,6 +664,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                             >
                               <RotateCw className="h-4 w-4" />
                             </Button>
+                            )}
                             <Button
                               variant="outline"
                               size="sm"
@@ -747,6 +786,8 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
                 {createKeyMutation.error.message}
               </p>
             )}
+            {!may.signedIn && (
+            <>
             <p className="text-xs text-muted-foreground">
               Keys created here are agent keys. An owner key, which the
               owner-only actions ask for, cannot be created in the browser:
@@ -756,6 +797,8 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             <code className="block overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
               {ownerKeyCommand(project.slug)}
             </code>
+            </>
+            )}
           </div>
 
           <Separator />

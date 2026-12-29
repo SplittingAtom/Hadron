@@ -2,8 +2,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { projects } from "@/lib/api";
 import type { ApiKeyCreateRequest, ApiKeyUpdateRequest, ProjectCreateRequest, ProjectUpdateRequest } from "@/lib/types";
 
-export function useProjects() {
+export function useProjects(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["projects"],
     queryFn: projects.list,
   });

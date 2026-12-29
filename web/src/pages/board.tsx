@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMay } from "@/hooks/use-role";
 import { useParams, Link } from "react-router-dom";
 import {
   useAllTickets,
@@ -92,6 +93,7 @@ export function BoardPage() {
   const { data: summary } = useTicketSummary(slug!);
   const { data: specList } = useSpecs(slug!);
   const { data: subProjectList } = useSubProjects(slug!);
+  const may = useMay(slug!);
   const transitionMutation = useTransitionTicket();
   const createMutation = useCreateTicket();
 
@@ -170,6 +172,7 @@ export function BoardPage() {
           <Columns3 className="h-5 w-5" />
           <h2 className="text-xl font-semibold">Board</h2>
         </div>
+        {may.work && (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button size="sm">
@@ -271,6 +274,7 @@ export function BoardPage() {
             </div>
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       {withoutColumn.length > 0 && (
@@ -292,7 +296,7 @@ export function BoardPage() {
       {ticketList.length === 0 && withoutColumn.length === 0 && !olderDone ? (
         <Card>
           <CardContent className="py-12 text-center">
-            <p className="text-muted-foreground">No tickets yet. Click "New Ticket" to create one.</p>
+            <p className="text-muted-foreground">No tickets yet.{may.work && ' Click "New Ticket" to create one.'}</p>
           </CardContent>
         </Card>
       ) : (
@@ -338,7 +342,7 @@ export function BoardPage() {
                 </p>
                 <div className="space-y-2">
                   {colTickets.map((ticket) => (
-                    <TicketCard key={ticket.id} ticket={ticket} slug={slug!} subProjects={subProjectList} />
+                    <TicketCard key={ticket.id} ticket={ticket} slug={slug!} subProjects={subProjectList} movable={may.work} />
                   ))}
                 </div>
               </section>
@@ -350,7 +354,7 @@ export function BoardPage() {
   );
 }
 
-function TicketCard({ ticket, slug, subProjects }: { ticket: Ticket; slug: string; subProjects?: SubProject[] }) {
+function TicketCard({ ticket, slug, subProjects, movable }: { ticket: Ticket; slug: string; subProjects?: SubProject[]; movable: boolean }) {
   const subProjectName = ticket.sub_project_id && subProjects
     ? subProjects.find((sp) => sp.id === ticket.sub_project_id)?.name
     : undefined;
@@ -358,9 +362,9 @@ function TicketCard({ ticket, slug, subProjects }: { ticket: Ticket; slug: strin
   return (
     <Link to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}>
       <Card
-        draggable
+        draggable={movable}
         onDragStart={(e) => e.dataTransfer.setData("ticketId", ticket.display_id ?? ticket.id)}
-        className="cursor-grab active:cursor-grabbing"
+        className={movable ? "cursor-grab active:cursor-grabbing" : ""}
       >
         <CardContent className="space-y-2 p-3">
           {ticket.display_id && (

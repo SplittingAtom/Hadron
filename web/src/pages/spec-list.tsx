@@ -1,3 +1,5 @@
+import { useMay } from "@/hooks/use-role";
+import { useMe } from "@/hooks/use-session";
 import { useMemo, useState, type FormEvent } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useSpecs, useCreateSpec } from "@/hooks/use-specs";
@@ -44,6 +46,9 @@ export function SpecListPage() {
   const { data: specList, isLoading, error, refetch } = useSpecs(slug!, params);
   const { data: allTickets } = useAllTickets(slug!);
   const createMutation = useCreateSpec();
+  const may = useMay(slug!);
+  const { data: me } = useMe();
+  const myName = me?.user?.display_name || me?.user?.email;
 
   const ticketsBySpec = useMemo(() => {
     const grouped = new Map<string, Ticket[]>();
@@ -80,7 +85,7 @@ export function SpecListPage() {
           goals: [],
           architecture: "",
           acceptance_criteria: [],
-          author: author.trim() || "unknown",
+          author: author.trim() || myName || "unknown",
         },
       },
       {
@@ -112,6 +117,7 @@ export function SpecListPage() {
               ))}
             </SelectContent>
           </Select>
+          {may.work && (
           <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogTrigger asChild>
               <Button size="sm">
@@ -138,7 +144,7 @@ export function SpecListPage() {
                 />
                 <Input
                   aria-label="Author"
-                  placeholder="Author"
+                  placeholder={myName ? `Author: ${myName}` : "Author"}
                   value={author}
                   onChange={(e) => setAuthor(e.target.value)}
                 />
@@ -153,6 +159,7 @@ export function SpecListPage() {
               </form>
             </DialogContent>
           </Dialog>
+          )}
         </div>
       </div>
 

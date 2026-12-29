@@ -53,6 +53,10 @@ import type {
   GateDecideRequest,
   LaneCapRequest,
   Me,
+  Member,
+  MemberAddRequest,
+  MemberCandidate,
+  ProjectRole,
   TicketReopenRequest,
 } from "./types";
 import {
@@ -299,6 +303,17 @@ async function requestAll<T>(path: string, params?: object): Promise<T[]> {
 }
 
 // Projects
+export const members = {
+  list: (slug: string) => request<Member[]>(`/projects/${slug}/members`),
+  search: (slug: string, q: string) =>
+    request<{ items: MemberCandidate[]; more: boolean }>(`/projects/${slug}/members/search${queryString({ q })}`),
+  add: (slug: string, data: MemberAddRequest) =>
+    request<Member>(`/projects/${slug}/members`, { method: "POST", body: json<MemberAddRequest>(data) }),
+  setRole: (slug: string, id: string, role: ProjectRole) =>
+    request<Member>(`/projects/${slug}/members/${id}`, { method: "PATCH", body: json<{ role: ProjectRole }>({ role }) }),
+  remove: (slug: string, id: string) => request<void>(`/projects/${slug}/members/${id}`, { method: "DELETE" }),
+};
+
 export const projects = {
   list: () => requestAll<Project>("/projects"),
   listArchived: () => requestAll<Project>("/projects", { archived: "true" }),

@@ -127,6 +127,7 @@ describe("a session that ends while a form is open", () => {
       state.signedIn ? answer(body) : refuse(401, "SESSION_ENDED", "your session has ended; sign in again");
     const answers: Record<string, Answer> = {
       "GET /me": () => (state.signedIn ? ada : nobody),
+      "GET /projects/{slug}": guarded(() => ({ id: "p", slug: "p", name: "Demo", default_branch: "main", your_role: "contributor" })),
       "GET /projects/{slug}/tickets/{ticketID}": guarded(() => ticket({ title: state.title })),
       "PATCH /projects/{slug}/tickets/{ticketID}": guarded((body) => {
         state.title = (body as { title: string }).title;

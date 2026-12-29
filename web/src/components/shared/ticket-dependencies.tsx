@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
+import { useMay } from "@/hooks/use-role";
 import { useChangeDependency } from "@/hooks/use-tickets";
 import type { Ticket, TicketDependency } from "@/lib/types";
 
@@ -21,12 +22,14 @@ const directionLabels: Record<Direction, string> = {
 export function TicketDependencies({
   slug,
   ticket,
-  readOnly,
+  readOnly: deleted,
 }: {
   slug: string;
   ticket: Ticket;
   readOnly?: boolean;
 }) {
+  const may = useMay(slug);
+  const readOnly = deleted || !may.work;
   const mutation = useChangeDependency();
   const [direction, setDirection] = useState<Direction>("blocked_by");
   const [other, setOther] = useState("");
