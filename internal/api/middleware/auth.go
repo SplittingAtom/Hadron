@@ -149,7 +149,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 				return
 			}
 
-			if requireKey {
+			if requireKey && GetSession(r.Context()) == nil {
 				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "X-API-Key header is required")
 				return
 			}
@@ -299,7 +299,8 @@ func RequireKeyOrBrowser(allowedOrigins []string) func(http.Handler) http.Handle
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isSafeMethod(r.Method) ||
+			// A session's own rules, its origin among them, are in Session.
+			if isSafeMethod(r.Method) || GetSession(r.Context()) != nil ||
 				GetAuthMethod(r.Context()) == AuthMethodAPIKey ||
 				origins.fromBrowser(r) {
 				next.ServeHTTP(w, r)
@@ -318,7 +319,7 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, allowedOrigins [
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isSafeMethod(r.Method) {
+			if isSafeMethod(r.Method) || GetSession(r.Context()) != nil {
 				next.ServeHTTP(w, r)
 				return
 			}

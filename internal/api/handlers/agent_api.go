@@ -1040,6 +1040,7 @@ A project has up to 10 API keys, each with a name, a role (` + "`" + `agent` + "
 | An agent key (` + "`" + `X-API-Key` + "`" + `) | Yes | Yes, recorded under the key's agent label, or its name | No: 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + ` |
 | An owner key | Yes | Yes | Yes |
 | The web UI in a browser, with no key | Yes | Yes, recorded as ` + "`" + `web_ui` + "`" + ` | No: 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `, until the owner enters an owner key in the page |
+| Somebody signed in to the web UI | In the projects they have a role in; others are 404 | From the role Contributor up; 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` below it | No, as with no key |
 | Any other request with no key | Yes, unless the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + ` | No: 401 ` + "`" + `UNAUTHORIZED` + "`" + ` | No |
 
 **The owner-only actions**, all of them:
@@ -1209,6 +1210,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | UNAUTHORIZED | 401 | No valid key where one is needed, or a credential in a header other than X-API-Key |
 | KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
 | SESSION_ENDED | 401 | The web UI's session has ended. Never with an API key |
+| ROLE_REQUIRED | 403 | Somebody signed in to the web UI needs a higher role for this; the message names it. Never with an API key |
 | CROSS_SITE_REQUEST | 403 | A change made with a web UI session came from another site. Never with an API key |
 | SIGN_IN_UNAVAILABLE | 503 | Catalyst cannot be reached to check a web UI session. Never with an API key |
 | FORBIDDEN | 403 | The key belongs to another project |

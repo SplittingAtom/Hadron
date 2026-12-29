@@ -120,6 +120,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		EventHandler:      handlers.NewTicketEventHandler(ticketEventSvc, ticketSvc),
 		RunHandler:        handlers.NewRunHandler(runSvc),
 		SignIn:            signInSvc,
+		Roles:             repository.NewMemberRepo(pool),
 		MCP:               mcpHandler,
 		StaticFS:          staticFS,
 	})

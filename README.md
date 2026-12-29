@@ -812,9 +812,9 @@ Environment variables for the API server:
 ### Sign-in
 
 People signing in to the web UI with a Catalyst account. It is being built
-([requirement](Specs/Hadron-sign-in.md)): people can sign in and out, and no role holds anyone back
-yet. With `optional` the header offers to sign in, and whoever does not keeps the access they have
-with `off`. The server does not start when a setting is missing or malformed.
+([requirement](Specs/Hadron-sign-in.md)): people sign in and are held to their role, and nothing yet
+gives somebody a role in a project, so only Hadron Admins see any. With `optional` the header offers
+to sign in, and whoever does not keeps the access they have with `off`. The server does not start when a setting is missing or malformed.
 
 With sign-in on, `/auth/sign-in`, `/auth/callback` and `/auth/sign-out` must reach Hadron through
 any proxy, and Hadron must reach Catalyst's API. `GET /api/v1/me` says who is signed in. Hadron
@@ -824,6 +824,18 @@ deactivated there is out within that time. An API key works as it does without s
 A member of the group in `HADRON_ADMIN_GROUP_ID` is a Hadron Admin, one of the group in
 `HADRON_USER_GROUP_ID` a Hadron User, and one of both an Admin. Anyone else is refused. The groups
 are known by id, so renaming one in Catalyst changes nothing.
+
+Somebody signed in has a role in each project, or none:
+
+| Role | May |
+|------|-----|
+| Viewer | Read everything in the project |
+| Contributor | Also create and edit tickets, specs, decisions, notes and sub-projects, and run lanes |
+| Project Admin | Also delete tickets, specs and sub-projects, approve a spec, and change the project's settings and keys |
+| Hadron Admin | Is a Project Admin of every project, and creates and deletes projects |
+
+A project somebody has no role in answers 404, as one that does not exist. Anything beyond their
+role is 403 `ROLE_REQUIRED`, and the message names the role it takes.
 
 If nobody who can sign in is an Admin, run this on the server:
 
