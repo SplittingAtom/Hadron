@@ -32,7 +32,9 @@ type signInServer struct {
 	catalyst *signintest.Catalyst
 }
 
-func newSignInServer(t *testing.T) *signInServer {
+func newSignInServer(t *testing.T) *signInServer { return newSignInServerIn(t, signin.ModeOptional) }
+
+func newSignInServerIn(t *testing.T, mode signin.Mode) *signInServer {
 	t.Helper()
 	if testPool == nil {
 		t.Skip("HADRON_TEST_DATABASE_URL not set; skipping API integration test")
@@ -52,6 +54,7 @@ func newSignInServer(t *testing.T) *signInServer {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Mode = mode // required cannot be set yet; what it will change is tested
 	svc, err := signin.Open(cfg, testPool)
 	if err != nil {
 		t.Fatal(err)

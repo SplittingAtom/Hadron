@@ -157,7 +157,8 @@ export const account = {
 // The owner's actions.
 //
 // A handful of requests take an owner API key: deciding a gate, reopening a
-// closed ticket, changing an agent cap. ownerRequest is the only function
+// closed ticket, changing an agent cap. For somebody signed in their role
+// decides instead, and no key is asked for or sent. ownerRequest is the only function
 // that sends the key the browser holds (lib/owner-key.ts), and only the API
 // functions for those actions call it, so the key travels with an owner-only
 // request and with no other. Every path here is below BASE_URL, which is
@@ -180,6 +181,7 @@ class OwnerKeyRefusedError extends Error {
 }
 
 async function ownerRequest<T>(slug: string, path: string, options: RequestInit): Promise<T> {
+  if (session.isSomebodys()) return request<T>(`/projects/${slug}${path}`, options);
   const secret = ownerKeySecret(slug);
   if (!secret) throw new OwnerKeyNeededError();
   try {

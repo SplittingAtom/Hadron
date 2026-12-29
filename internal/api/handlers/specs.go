@@ -144,6 +144,9 @@ func (h *SpecHandler) Transition(w http.ResponseWriter, r *http.Request) {
 			middleware.WriteRefused(w, err)
 			return
 		}
+		if signedIn(r) != nil {
+			req.ApprovedBy = requestActor(r, "")
+		}
 	}
 
 	if err := h.svc.Transition(r.Context(), project.ID, specID, req); err != nil {

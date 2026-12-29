@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -24,6 +25,13 @@ const requiresGateField = "requires_gate_id"
 type GateHandler struct {
 	svc   *service.GateService
 	lanes *LaneHandler
+	audit *service.AuditService
+}
+
+// WithAudit records what signed-in people decide.
+func (h *GateHandler) WithAudit(audit *service.AuditService) *GateHandler {
+	h.audit = audit
+	return h
 }
 
 func NewGateHandler(svc *service.GateService, lanes *service.LaneService) *GateHandler {
@@ -234,8 +242,8 @@ func (h *GateHandler) Withdraw(w http.ResponseWriter, r *http.Request) {
 }
 
 // Decide records the owner's decision. The route is mounted behind
-// middleware.RequireOwnerKey: an agent key and the web UI get 403 before
-// this runs, so the request has a key, and that key is who decided.
+// middleware.RequireOwnerKey, so whoever decided is the owner key, or the
+// Project Admin who is signed in.
 func (h *GateHandler) Decide(w http.ResponseWriter, r *http.Request) {
 	project := middleware.GetProject(r.Context())
 	if project == nil {
@@ -252,7 +260,12 @@ func (h *GateHandler) Decide(w http.ResponseWriter, r *http.Request) {
 	if gate == nil {
 		return
 	}
-	detail, err := h.svc.Decide(r.Context(), gate, req, requestActor(r, ""))
+	var detail *models.GateDetail
+	what := map[string]any{"gate": gate.DisplayID, "decision": req.Decision}
+	err := h.audit.Do(r.Context(), signedIn(r), project, models.AuditGateDecided, what, func(ctx context.Context) (err error) {
+		detail, err = h.svc.Decide(ctx, gate, req, requestActor(r, ""))
+		return err
+	})
 	if err != nil {
 		writeGateError(w, r, err, "gate not found")
 		return

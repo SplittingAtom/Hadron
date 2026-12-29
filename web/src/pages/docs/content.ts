@@ -205,7 +205,7 @@ A **blocked** or **changes requested** ticket goes back to **in progress** or to
 
 **Done** and **Cancelled** are closed and final. Entering either records \`closed_at\` and \`closed_by\`, which later edits do not change. A cancelled ticket no longer blocks the tickets that depend on it.
 
-A closed ticket can be **reopened**, which returns it to **Ready**, and only with an owner API key. On the ticket's page, **Reopen...** asks for your owner key and a reason; through the API it is \`POST /tickets/{id}/reopen\` with a reason, or \`hadron reopen HDN-1 --reason="..."\`. An agent key is refused, and so is a request with no key. The reason is logged with the \`closed_at\` and \`closed_by\` the ticket had; both are then cleared, along with the assignment, so the ticket can be claimed again. The completion evidence and criteria results of the earlier attempt are kept.
+A closed ticket can be **reopened**, which returns it to **Ready**, and only by the project's owner: with an owner API key, or signed in as a Project Admin, who needs no key. On the ticket's page, **Reopen...** asks for your owner key and a reason; through the API it is \`POST /tickets/{id}/reopen\` with a reason, or \`hadron reopen HDN-1 --reason="..."\`. An agent key is refused, and so is a request with no key. The reason is logged with the \`closed_at\` and \`closed_by\` the ticket had; both are then cleared, along with the assignment, so the ticket can be claimed again. The completion evidence and criteria results of the earlier attempt are kept.
 
 A project can **close tickets when their pull request merges**: in Project Settings, under Workflow, switch on "Close tickets when their pull request merges" (the \`merged_means_done\` setting, off by default). A reported \`pr_opened\` event then moves its ticket from **In Progress** to **In Review**, and a reported \`merged\` event closes its ticket as **Done** with the merge commit and the pull request as completion evidence, whatever open status it was in. Each move is logged on the ticket with the event that made it, and \`closed_by\` is the key that reported the event. A ticket closed by mistake is reopened as above. The same section sets after how many minutes a lane counts as stale and an agent run as overdue.
 
@@ -796,7 +796,7 @@ A gate is decided by the project's owner, a person, and by nobody else: the serv
 
 ### The owner key
 
-An owner key is the key of the person who owns the project. It is the only thing that can:
+An owner key is the key of the person who owns the project. No other key can:
 
 - approve or reject a gate;
 - change a lane's agent cap, or the cap new lanes get;
@@ -809,6 +809,10 @@ Everything else in Hadron works with an agent key, or in the web UI with no key 
 The first owner key is created on the server (Project settings, under API keys, shows the command). Keep it like a password.
 
 **Never give an owner key to an agent**, and least of all to a coordinator: not in its settings, its instructions or a file it can read. The gate is where you check the coordinator's work and the cap is your limit on it. A coordinator holding your key could approve its own gate. Agents get agent keys, which Project Settings makes.
+
+### If you sign in to Hadron
+
+Where people sign in with their Catalyst account, a **Project Admin** does all of this without an owner key: Hadron never asks for one, and your name is on the decision. Anybody else sees that the gate waits for a Project Admin.
 
 ### The owner key in the browser
 

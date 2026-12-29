@@ -3,10 +3,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OwnerKeyDialog } from "@/components/shared/owner-key";
 import { useOwnerPrompt } from "@/hooks/use-owner-key";
+import { useMay } from "@/hooks/use-role";
 
 // AgentCapEditor lets the owner change an agent cap: a lane's, or the
 // project's default for new lanes. Change asks for the owner key first; the
 // number is then sent with it, and the server's refusal is shown as it is.
+// A signed-in Project Admin needs no key, and nobody below that is offered it.
 // The range (1 to 100) is the server's rule and is not repeated here.
 export function AgentCapEditor({
   slug,
@@ -22,6 +24,7 @@ export function AgentCapEditor({
   save: (cap: number) => Promise<unknown>;
 }) {
   const owner = useOwnerPrompt(slug);
+  const may = useMay(slug);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -53,6 +56,8 @@ export function AgentCapEditor({
       setSaving(false);
     }
   }
+
+  if (!may.admin) return null;
 
   return (
     <>

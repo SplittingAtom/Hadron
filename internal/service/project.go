@@ -21,7 +21,14 @@ type ProjectService struct {
 	repo    *repository.ProjectRepo
 	subRepo *repository.SubProjectRepo
 	keyRepo *repository.APIKeyRepo
+	// peopleDecide: see LeaveDecisionsToPeople.
+	peopleDecide bool
 }
+
+// LeaveDecisionsToPeople ends what an owner key may do beyond an agent key:
+// deciding gates, reopening tickets and setting agent caps are then for a
+// signed-in Project Admin. It is how a server runs that requires sign-in.
+func (s *ProjectService) LeaveDecisionsToPeople() { s.peopleDecide = true }
 
 func NewProjectService(repo *repository.ProjectRepo, subRepo *repository.SubProjectRepo, keyRepo *repository.APIKeyRepo) *ProjectService {
 	return &ProjectService{repo: repo, subRepo: subRepo, keyRepo: keyRepo}
@@ -202,23 +209,21 @@ func (s *ProjectService) List(ctx context.Context, params models.PaginationParam
 // change only while the project has no tickets; a project that predates codes
 // and has none yet may still be given its first.
 //
-// actor is the key the request authenticated with, nil when it carried none
-// (the web UI). Any writer of the project may change merged_means_done and
-// the thresholds; default_agent_cap takes an owner key.
-func (s *ProjectService) Update(ctx context.Context, slug string, req models.UpdateProjectRequest, actor *models.APIKey) (*models.Project, error) {
+// owner says the request came with an owner key of the project, or from a
+// signed-in Project Admin. Any writer of the project may change
+// merged_means_done and the thresholds; default_agent_cap takes an owner.
+func (s *ProjectService) Update(ctx context.Context, slug string, req models.UpdateProjectRequest, owner bool) (*models.Project, error) {
 	if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
 		return nil, invalidProject("name", "name cannot be empty")
 	}
 	if req.Settings != nil {
-		// Whether the key is an owner key of this project is asked only when
-		// the answer matters.
 		now := ownerSettings{agentCap: models.DefaultAgentCap}
 		if req.Settings.DefaultAgentCap != nil || req.Settings.GitHubSync != nil {
 			p, err := s.repo.GetBySlug(ctx, slug)
 			if err != nil {
 				return nil, err
 			}
-			now = ownerSettings{owner: IsOwnerKey(actor, p.ID), agentCap: p.Settings.NewLaneAgentCap(), githubSync: p.Settings.SyncsGitHub()}
+			now = ownerSettings{owner: owner, agentCap: p.Settings.NewLaneAgentCap(), githubSync: p.Settings.SyncsGitHub()}
 		}
 		// The request's settings are checked on a copy: the check drops a
 		// cap that changes nothing.
@@ -455,15 +460,17 @@ func (s *ProjectService) RotateKey(ctx context.Context, slug string, keyID uuid.
 }
 
 // DeleteKey revokes a key. A project must always retain at least one key, and
-// an owner key is revoked only by an owner key (actor, nil for a request that
-// carried no key).
-func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.UUID, actor *models.APIKey) error {
+// an owner key is revoked only by an owner: an owner key, or a signed-in
+// Project Admin, who may take a key away and never gets its secret.
+func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.UUID, owner bool) error {
 	p, err := s.repo.GetBySlug(ctx, slug)
 	if err != nil {
 		return err
 	}
-	if err := s.requireOwnerForOwnerKey(ctx, p.ID, keyID, actor); err != nil {
-		return err
+	if !owner {
+		if err := s.requireOwnerForOwnerKey(ctx, p.ID, keyID, nil); err != nil {
+			return err
+		}
 	}
 
 	count, err := s.keyRepo.Count(ctx, p.ID)
@@ -508,6 +515,9 @@ func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*m
 	p, err := s.repo.GetByID(ctx, k.ProjectID)
 	if err != nil {
 		return nil, nil, err
+	}
+	if s.peopleDecide {
+		k.PeopleDecide, k.Role = true, models.KeyRoleAgent
 	}
 	return p, k, nil
 }

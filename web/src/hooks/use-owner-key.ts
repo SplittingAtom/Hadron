@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useMe } from "@/hooks/use-session";
 import { forgetOwnerKey, heldOwnerKey, subscribeOwnerKey, type HeldOwnerKey } from "@/lib/owner-key";
 
 // What is held for the project: the key's name and listed prefix, never the
@@ -11,22 +12,24 @@ export function useOwnerKey(slug: string): HeldOwnerKey | undefined {
 // For a control that starts an owner-only action. withKey runs `then` at once
 // when a key is held; otherwise it opens the prompt for the key (the caller
 // renders <OwnerKeyDialog {...prompt} />) and runs `then` when the server has
-// accepted one. Closing the prompt without a key runs nothing.
+// accepted one. Closing the prompt without a key runs nothing. Somebody signed
+// in needs no key: their role decides, and the prompt never opens.
 export function useOwnerPrompt(slug: string) {
   const key = useOwnerKey(slug);
+  const signedIn = Boolean(useMe().data?.user);
   const [open, setOpen] = useState(false);
   const pending = useRef<(() => void) | null>(null);
 
   const withKey = useCallback(
     (then: () => void) => {
-      if (heldOwnerKey(slug)) {
+      if (signedIn || heldOwnerKey(slug)) {
         then();
         return;
       }
       pending.current = then;
       setOpen(true);
     },
-    [slug],
+    [slug, signedIn],
   );
 
   const onOpenChange = useCallback((next: boolean) => {
@@ -43,5 +46,6 @@ export function useOwnerPrompt(slug: string) {
 
   const forget = useCallback(() => forgetOwnerKey(slug), [slug]);
 
-  return { key, withKey, forget, prompt: { slug, open, onOpenChange, onHeld } };
+  // ready: the action can be sent now.
+  return { key, signedIn, ready: signedIn || key !== undefined, withKey, forget, prompt: { slug, open, onOpenChange, onHeld } };
 }

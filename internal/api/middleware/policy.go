@@ -28,6 +28,12 @@ type Roles interface {
 // ActionOf names the action of the route a request is headed for.
 type ActionOf func(*http.Request) (action policy.Action, matched, declared bool)
 
+// GetRole returns the role of whoever is signed in, in the request's project.
+func GetRole(ctx context.Context) models.ProjectRole {
+	role, _ := ctx.Value(roleContextKey).(models.ProjectRole)
+	return role
+}
+
 // Allowed says whether whoever sent the request may do this, for a rule that
 // depends on more than the route. A request without a session passes: it has
 // been held to the rules for keys.
@@ -36,8 +42,7 @@ func Allowed(ctx context.Context, action policy.Action) error {
 	if session == nil {
 		return nil
 	}
-	role, _ := ctx.Value(roleContextKey).(models.ProjectRole)
-	return policy.Check(session.SiteRole, role, action)
+	return policy.Check(session.SiteRole, GetRole(ctx), action)
 }
 
 // AuthorizeSite holds a signed-in person to their role on the routes that are

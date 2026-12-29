@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -63,11 +64,14 @@ func WithKey(ctx context.Context, project *models.Project, key *models.APIKey) c
 }
 
 // IsOwner reports whether the request authenticated with an owner key of the
-// project it addresses. Handlers whose rule depends on more than the route
+// project it addresses, or is a signed-in Project Admin's, who needs no key. Handlers whose rule depends on more than the route
 // (who may change which key, for one) ask this; a route that is owner-only
 // outright uses RequireOwnerKey.
 func IsOwner(ctx context.Context) bool {
 	project := GetProject(ctx)
+	if GetSession(ctx) != nil {
+		return project != nil && Allowed(ctx, policy.Decide) == nil
+	}
 	return project != nil && service.IsOwnerKey(GetAPIKey(ctx), project.ID)
 }
 
@@ -83,18 +87,34 @@ const ownerKeyRequiredMessage = "this action requires an owner API key for this 
 //	r.With(middleware.RequireOwnerKey).Post("/{ticketID}/reopen", h.Reopen)
 //
 // It passes only a request that authenticated with a valid, unexpired owner
-// key of the project in the URL. An agent key gets 403, and so does a keyless
-// request, the web UI in a browser included: no key means no role. A wrong,
+// key of the project in the URL, or is a signed-in Project Admin's. An agent
+// key gets 403, and so does a keyless request, the web UI in a browser with
+// nobody signed in included: no key means no role. A wrong,
 // expired or other project's key never reaches it, because APIKeyAuth has
 // already refused the request.
 func RequireOwnerKey(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !IsOwner(r.Context()) {
-			writeError(w, http.StatusForbidden, OwnerKeyRequiredCode, ownerKeyRequiredMessage)
+			WriteOwnerRefused(w, r.Context(), ownerKeyRequiredMessage)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// WriteOwnerRefused refuses what is the owner's. message is for a caller who
+// needs an owner key; somebody signed in is told the role it takes, and on a
+// server that leaves this to people a key is told so.
+func WriteOwnerRefused(w http.ResponseWriter, ctx context.Context, message string) {
+	if err := Allowed(ctx, policy.Decide); err != nil {
+		WriteRefused(w, err)
+		return
+	}
+	if key := GetAPIKey(ctx); key != nil && key.PeopleDecide {
+		writeError(w, http.StatusForbidden, SignInRequiredCode, "this takes a Project Admin who is signed in to the web UI; no API key can do it")
+		return
+	}
+	writeError(w, http.StatusForbidden, OwnerKeyRequiredCode, message)
 }
 
 // RequireAPIKeyEnabled reports whether the keyless slug fallback is disabled.

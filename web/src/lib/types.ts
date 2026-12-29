@@ -1,3 +1,6 @@
+/** What a person may do in a project: read; also create and edit; everything. */
+export type ProjectRole = "viewer" | "contributor" | "admin";
+
 export interface Project {
   id: string;
   name: string;
@@ -9,6 +12,10 @@ export interface Project {
   settings?: ProjectSettings;
   created_at: string;
   updated_at: string;
+  /** The role of whoever is signed in; absent with nobody signed in. */
+  your_role?: ProjectRole;
+  /** Told to a Hadron Admin: nobody was made an Admin of it. */
+  no_admin?: boolean;
 }
 
 // ProjectSettings. The server returns every setting below agent_defaults with
