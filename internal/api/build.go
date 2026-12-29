@@ -75,9 +75,13 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 	var directory signin.Directory
 	if signInSvc != nil {
 		directory = signInSvc.Directory()
+		if signInSvc.Config().Mode == signin.ModeRequired {
+			projectSvc.LeaveDecisionsToPeople()
+		}
 	}
 	memberRepo := repository.NewMemberRepo(pool)
 	memberSvc := service.NewMemberService(tx, memberRepo, repository.NewAuditRepo(pool), directory)
+	auditSvc := service.NewAuditService(tx, repository.NewAuditRepo(pool))
 
 	// The MCP server's tools call the same services as the handlers.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
@@ -104,10 +108,10 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		ProjectSvc:        projectSvc,
 		SpecSvc:           specSvc,
 		TicketSvc:         ticketSvc,
-		ProjectHandler:    handlers.NewProjectHandler(projectSvc).WithMembers(memberRepo),
+		ProjectHandler:    handlers.NewProjectHandler(projectSvc).WithMembers(memberRepo).WithAudit(auditSvc),
 		SubProjectHandler: handlers.NewSubProjectHandler(service.NewSubProjectService(subProjectRepo), subProjectRepo),
 		SpecHandler:       handlers.NewSpecHandler(specSvc, ticketSvc),
-		TicketHandler:     handlers.NewTicketHandler(ticketSvc).WithDecisions(decisionSvc),
+		TicketHandler:     handlers.NewTicketHandler(ticketSvc).WithDecisions(decisionSvc).WithAudit(auditSvc),
 		AnalyticsHandler:  handlers.NewAnalyticsHandler(analyticsSvc),
 		TelemetryHandler:  handlers.NewTelemetryHandler(telemetrySvc, laneSvc),
 		MetricsHandler:    handlers.NewMetricsHandler(service.NewMetricsService(repository.NewTelemetryRepo(pool))),
@@ -117,7 +121,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		LaneHandler:       handlers.NewLaneHandler(laneSvc),
 		WaveHandler:       handlers.NewWaveHandler(laneSvc),
 		DeployHandler:     handlers.NewDeployHandler(deploySvc, laneSvc),
-		GateHandler:       handlers.NewGateHandler(gateSvc, laneSvc),
+		GateHandler:       handlers.NewGateHandler(gateSvc, laneSvc).WithAudit(auditSvc),
 		OnboardingHandler: handlers.NewOnboardingHandler(),
 		AgentAPIHandler:   handlers.NewAgentAPIHandler(),
 		SuggestionHandler: handlers.NewSuggestionHandler(suggestionRepo, projectRepo),

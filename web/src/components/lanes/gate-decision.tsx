@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { OwnerKeyDialog } from "@/components/shared/owner-key";
 import { useDecideGate } from "@/hooks/use-lanes";
 import { useOwnerPrompt } from "@/hooks/use-owner-key";
+import { useMay } from "@/hooks/use-role";
 import { ago } from "@/lib/lanes";
 import type { Gate, GateItem, Lane } from "@/lib/types";
 
@@ -19,10 +20,12 @@ function count(items: GateItem[], state: GateItem["state"]) {
 // for one that is not.
 //
 // It is not what keeps an agent from approving. The server refuses a decision
-// without an owner key of the project; this only asks the owner for the key,
+// without an owner key of the project or a signed-in Project Admin; this only
+// asks the owner for the key, or shows the controls to whom they are for,
 // restates what is being decided, and shows the server's answer.
 export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; gate: Gate }) {
   const owner = useOwnerPrompt(slug);
+  const may = useMay(slug);
   const decide = useDecideGate(slug);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [notes, setNotes] = useState("");
@@ -39,6 +42,15 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
         {why}
       </p>
     ) : null;
+  }
+
+  if (!may.admin) {
+    return (
+      <p role="note" className="rounded-md border bg-background p-4 text-sm">
+        <span className="font-medium">This gate is waiting for a Project Admin</span>, who approves or
+        rejects it.
+      </p>
+    );
   }
 
   function start(next: Choice) {
@@ -73,10 +85,13 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
   return (
     <div className="space-y-2 rounded-md border bg-background p-4">
       <p className="text-sm">
-        <span className="font-medium">This gate is waiting for the owner.</span>{" "}
+        <span className="font-medium">
+          {owner.signedIn ? "This gate is waiting for a Project Admin." : "This gate is waiting for the owner."}
+        </span>{" "}
         <span className="text-muted-foreground">
-          Approving closes lane {lane.display_id}; rejecting returns it to the coordinator. Either takes
-          the project's owner key{owner.key ? "" : ", which you are asked for first"}.
+          Approving closes lane {lane.display_id}; rejecting returns it to the coordinator.
+          {!owner.signedIn &&
+            ` Either takes the project's owner key${owner.key ? "" : ", which you are asked for first"}.`}
         </span>
       </p>
       <div className="flex flex-wrap gap-2">
@@ -191,16 +206,18 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
           )}
 
           <p className="text-xs text-muted-foreground">
-            {owner.key
-              ? `The decision is sent with the owner key "${owner.key.name}".`
-              : "No owner key is held now. Enter it to decide."}
+            {owner.signedIn
+              ? "The decision is recorded in your name."
+              : owner.key
+                ? `The decision is sent with the owner key "${owner.key.name}".`
+                : "No owner key is held now. Enter it to decide."}
           </p>
 
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={close} disabled={decide.isPending}>
               Cancel
             </Button>
-            {owner.key ? (
+            {owner.ready ? (
               <Button
                 variant={approving ? "default" : "destructive"}
                 onClick={confirm}

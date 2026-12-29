@@ -51,17 +51,21 @@ func (s ToolSet) Has(of ToolSet) bool {
 // restrict which agent may use the key. A key with ExpiresAt in the past is
 // refused at authentication.
 type APIKey struct {
-	ID         uuid.UUID  `json:"id"`
-	ProjectID  uuid.UUID  `json:"project_id"`
-	Name       string     `json:"name"`
-	KeyPrefix  string     `json:"key_prefix"`
-	KeyHash    string     `json:"-"`
-	Role       string     `json:"role"`
-	AgentID    *string    `json:"agent_id,omitempty"`
-	ToolSet    ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
+	// PeopleDecide says that this server leaves the owner's actions to people
+	// who are signed in, so that no key does them. An owner key then counts as
+	// an agent key.
+	PeopleDecide bool       `json:"-"`
+	ID           uuid.UUID  `json:"id"`
+	ProjectID    uuid.UUID  `json:"project_id"`
+	Name         string     `json:"name"`
+	KeyPrefix    string     `json:"key_prefix"`
+	KeyHash      string     `json:"-"`
+	Role         string     `json:"role"`
+	AgentID      *string    `json:"agent_id,omitempty"`
+	ToolSet      ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
 }
 
 // APIKeyWithSecret is returned only when a key is created or rotated, exposing

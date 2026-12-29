@@ -29,6 +29,10 @@ changes in a release is its merged pull requests.
   needs `HADRON_CATALYST_DIRECTORY_KEY`, `signIn.directoryKey` in the chart. An export leaves members
   out and says how many. `GET /projects` tells a Hadron Admin, in `no_admin`, which projects have no
   Admin. Migration 025 is additive.
+- **Gates, reopening and agent caps by a signed-in Project Admin** (HDN-145), without an owner key and
+  under their own name. The web UI asks a signed-in person for no key. Owner keys work as before.
+  What somebody signed in writes carries their name whatever `agent_id` or `approved_by` says.
+  `GET /projects/{slug}` tells them their role in `your_role`.
 
 ## v0.3.0 (2026-12-28)
 

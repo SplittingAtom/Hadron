@@ -1,0 +1,7 @@
+{
+  "title": "Decide gates and reopen tickets as yourself",
+  "summary": "If you are signed in as a Project Admin, approve gates, reopen tickets and set agent caps without an owner key. The record shows your name.",
+  "area": "Lanes",
+  "link": "/docs/lanes",
+  "icon": "sparkles"
+}

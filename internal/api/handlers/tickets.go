@@ -17,6 +17,13 @@ import (
 type TicketHandler struct {
 	svc       *service.TicketService
 	decisions *service.DecisionService
+	audit     *service.AuditService
+}
+
+// WithAudit records which tickets signed-in people reopen.
+func (h *TicketHandler) WithAudit(audit *service.AuditService) *TicketHandler {
+	h.audit = audit
+	return h
 }
 
 func NewTicketHandler(svc *service.TicketService) *TicketHandler {
@@ -402,11 +409,27 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, ticket)
 }
 
+// maxActorBytes keeps a person's name within what the records hold.
+const maxActorBytes = 200
+
+// signedIn returns the person who made the request, or nil.
+func signedIn(r *http.Request) *models.User {
+	if s := middleware.GetSession(r.Context()); s != nil {
+		return &s.User
+	}
+	return nil
+}
+
 // requestActor names who is making a request, from what the request carries.
+// Somebody signed in is who they are, whatever the body says.
 // An agent names itself in the body, as it does when it claims a ticket.
 // Otherwise a keyed request is named by its key (the key's agent label, or
 // its name when it has none), and a keyless one is the web UI.
 func requestActor(r *http.Request, agentID string) string {
+	if who := signedIn(r); who != nil {
+		name := who.Name()
+		return strings.ToValidUTF8(name[:min(len(name), maxActorBytes)], "")
+	}
 	if id := strings.TrimSpace(agentID); id != "" {
 		return id
 	}

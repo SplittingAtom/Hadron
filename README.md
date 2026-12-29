@@ -831,7 +831,7 @@ Somebody signed in has a role in each project, or none:
 |------|-----|
 | Viewer | Read everything in the project |
 | Contributor | Also create and edit tickets, specs, decisions, notes and sub-projects, and run lanes |
-| Project Admin | Also delete tickets, specs and sub-projects, approve a spec, and change the project's settings and keys |
+| Project Admin | Also delete tickets, specs and sub-projects, approve a spec, decide a gate, reopen a ticket, set an agent cap, and change the project's settings and keys |
 | Hadron Admin | Is a Project Admin of every project, and creates and deletes projects |
 
 A role is given to a person or to a Catalyst group, under `/api/v1/projects/{slug}/members`, and
@@ -842,6 +842,10 @@ projects they are not a member of are in the audit log, once a session. Members 
 
 A project somebody has no role in answers 404, as one that does not exist. Anything beyond their
 role is 403 `ROLE_REQUIRED`, and the message names the role it takes.
+
+A signed-in Project Admin decides gates, reopens tickets and sets agent caps without an owner key, and
+is named in the record and the audit log. They can revoke an owner key and cannot get one. Owner keys
+keep working beside this while sign-in is optional.
 
 If nobody who can sign in is an Admin, run this on the server:
 

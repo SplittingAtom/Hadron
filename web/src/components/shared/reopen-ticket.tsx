@@ -5,13 +5,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { OwnerKeyDialog } from "@/components/shared/owner-key";
 import { useReopenTicket } from "@/hooks/use-tickets";
 import { useOwnerPrompt } from "@/hooks/use-owner-key";
+import { useMay } from "@/hooks/use-role";
 import type { Ticket } from "@/lib/types";
 
 // ReopenTicket is the notice on a done or cancelled ticket. Reopening is the
 // owner's: the button asks for the owner key, then for the reason the server
 // requires, and the ticket returns to ready. The command line does the same.
+// A signed-in Project Admin needs no key, and others are told who can.
 export function ReopenTicket({ slug, ticket }: { slug: string; ticket: Ticket }) {
   const owner = useOwnerPrompt(slug);
+  const may = useMay(slug);
   const reopen = useReopenTicket(slug);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -26,12 +29,24 @@ export function ReopenTicket({ slug, ticket }: { slug: string; ticket: Ticket })
     });
   }
 
+  if (!may.admin) {
+    return (
+      <p role="note" className="text-sm text-muted-foreground">
+        This ticket is closed. A Project Admin can reopen it.
+      </p>
+    );
+  }
+
   return (
     <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-      <p>
-        This ticket is closed. Reopening it needs an owner API key:{" "}
-        <code className="font-mono text-xs">hadron reopen {name} --reason="..."</code>
-      </p>
+      {owner.signedIn ? (
+        <p>This ticket is closed.</p>
+      ) : (
+        <p>
+          This ticket is closed. Reopening it needs an owner API key:{" "}
+          <code className="font-mono text-xs">hadron reopen {name} --reason="..."</code>
+        </p>
+      )}
       <Button variant="outline" size="sm" onClick={start}>
         Reopen...
       </Button>
@@ -68,7 +83,7 @@ export function ReopenTicket({ slug, ticket }: { slug: string; ticket: Ticket })
             <Button variant="ghost" onClick={() => setOpen(false)} disabled={reopen.isPending}>
               Keep closed
             </Button>
-            {owner.key ? (
+            {owner.ready ? (
               <Button
                 disabled={why === "" || reopen.isPending}
                 onClick={() => reopen.mutate({ ticketId: ticket.id, reason: why }, { onSuccess: () => setOpen(false) })}

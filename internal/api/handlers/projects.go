@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -18,6 +21,33 @@ import (
 type ProjectHandler struct {
 	svc     *service.ProjectService
 	members *repository.MemberRepo
+	audit   *service.AuditService
+}
+
+// WithAudit records what signed-in people do here.
+func (h *ProjectHandler) WithAudit(audit *service.AuditService) *ProjectHandler {
+	h.audit = audit
+	return h
+}
+
+// changedFields names what a project update changes, for the audit log: the
+// names of the fields and of the settings, and not their values.
+func changedFields(req models.UpdateProjectRequest) map[string]any {
+	fields := map[string]any{}
+	raw, _ := json.Marshal(req)
+	_ = json.Unmarshal(raw, &fields)
+	names := []string{}
+	for name, value := range fields {
+		if settings, ok := value.(map[string]any); ok && name == "settings" {
+			for setting := range settings {
+				names = append(names, "settings."+setting)
+			}
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return map[string]any{"fields": names}
 }
 
 // WithMembers lets a Hadron Admin see which projects have no Admin.
@@ -97,6 +127,7 @@ func (h *ProjectHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project.Settings = project.Settings.WithDefaults()
+	project.YourRole = middleware.GetRole(r.Context())
 	writeJSON(w, r, http.StatusOK, project)
 }
 
@@ -107,12 +138,17 @@ func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project, err := h.svc.Update(r.Context(), slug, req, middleware.GetAPIKey(r.Context()))
+	var project *models.Project
+	err := h.audit.Do(r.Context(), signedIn(r), middleware.GetProject(r.Context()), models.AuditSettings, changedFields(req), func(ctx context.Context) (err error) {
+		project, err = h.svc.Update(ctx, slug, req, middleware.IsOwner(ctx))
+		return err
+	})
 	if err != nil {
 		writeProjectError(w, r, err, "failed to update project")
 		return
 	}
 	project.Settings = project.Settings.WithDefaults()
+	project.YourRole = middleware.GetRole(r.Context())
 	writeJSON(w, r, http.StatusOK, project)
 }
 
@@ -129,9 +165,9 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallba
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.Is(err, service.ErrOwnerKeyForAgentCap):
-		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
+		middleware.WriteOwnerRefused(w, r.Context(), err.Error())
 	case errors.Is(err, service.ErrOwnerKeyForGitHubSync):
-		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
+		middleware.WriteOwnerRefused(w, r.Context(), err.Error())
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
 	case errors.As(err, &duplicate):
@@ -249,7 +285,7 @@ func (h *ProjectHandler) DeleteKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.DeleteKey(r.Context(), slug, keyID, middleware.GetAPIKey(r.Context())); err != nil {
+	if err := h.svc.DeleteKey(r.Context(), slug, keyID, middleware.IsOwner(r.Context())); err != nil {
 		switch {
 		case errors.Is(err, service.ErrOwnerKeyRequired):
 			writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())

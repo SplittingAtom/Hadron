@@ -19,6 +19,9 @@ type Project struct {
 	Settings      *ProjectSettings `json:"settings,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+	// YourRole is what somebody signed in to the web UI is in the project. An
+	// API key is told nothing here.
+	YourRole ProjectRole `json:"your_role,omitempty"`
 	// NoAdmin tells a Hadron Admin that nobody was made an Admin of it.
 	NoAdmin bool `json:"no_admin,omitempty"`
 }

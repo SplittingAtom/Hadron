@@ -26,8 +26,8 @@ func NewLaneHandler(svc *service.LaneService) *LaneHandler {
 }
 
 // laneCaller says who the request is from: its actor for the lane log, and
-// whether it carries an owner key of the project. The web UI sends no key, so
-// it is never an owner.
+// whether they may do what is the owner's: with an owner key of the project,
+// or as a signed-in Project Admin.
 func laneCaller(r *http.Request) service.LaneCaller {
 	return service.LaneCaller{Actor: requestActor(r, ""), Owner: middleware.IsOwner(r.Context())}
 }
@@ -43,7 +43,7 @@ func writeLaneError(w http.ResponseWriter, r *http.Request, err error, missing s
 	}
 	var ownerOnly *service.OwnerKeyRequiredError
 	if errors.As(err, &ownerOnly) {
-		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
+		middleware.WriteOwnerRefused(w, r.Context(), err.Error())
 		return
 	}
 	if errors.Is(err, pgx.ErrNoRows) {

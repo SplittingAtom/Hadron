@@ -47,6 +47,8 @@ function set(next: boolean) {
 
 export const session = {
   hasEnded: () => ended,
+  /** Somebody signed in on this page, and it is still theirs. */
+  isSomebodys: () => last !== undefined,
   markEnded: () => set(true),
   subscribe: (listener: () => void) => {
     listeners.add(listener);
