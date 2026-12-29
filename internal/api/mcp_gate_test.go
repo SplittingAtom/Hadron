@@ -97,14 +97,14 @@ func TestMCPNoOwnerActions(t *testing.T) {
 	c.request(t, "tools/list", nil, nil).result(t, &tools)
 	for _, tool := range tools.Tools {
 		properties, _ := tool.InputSchema["properties"].(map[string]any)
-		for _, name := range []string{"decide", "decision", "approve", "reject", "reopen", "agent_cap", "cap"} {
+		for _, name := range []string{"decide", "decision", "approve", "reject", "reopen", "agent_cap", "cap", "mark", "pass", "result"} {
 			if _, offered := properties[name]; offered {
 				t.Errorf("%s takes %s", tool.Name, name)
 			}
 		}
 	}
 
-	for _, args := range []map[string]any{{"decision": "approve"}, {"approve": true}, {"decide": "approve"}} {
+	for _, args := range []map[string]any{{"decision": "approve"}, {"approve": true}, {"decide": "approve"}, {"mark": []int{1}}} {
 		args["lane"] = lane
 		c.refuse(t, "hadron_gate", args, "unknown field")
 	}
@@ -169,4 +169,63 @@ func TestMCPEntriesKeepTheirOrder(t *testing.T) {
 		}
 		at = i
 	}
+}
+
+// HDN-162: an agent writes what people try, cannot mark it, and reads what
+// they found after a rejection.
+func TestMCPGateTryList(t *testing.T) {
+	f := newLaneFixture(t)
+	c := f.coordinator(t)
+	tasks := f.readyTasks(t, 1)
+	lane := planLane(t, c, "Changes a page", tasks)
+	gate := lane + "-G1"
+	try := func(steps ...string) (items []map[string]any) {
+		for _, step := range steps {
+			items = append(items, map[string]any{"step": step, "expect": "It works"})
+		}
+		return items
+	}
+
+	text := c.call(t, "hadron_gate", map[string]any{"lane": lane, "title": "Page works", "try": []map[string]any{
+		{"step": "Open the page", "expect": "The list is there", "url": "https://app.example.com/list", "task": tasks[0]},
+		{"step": "Sort it", "expect": "Largest first"}, {"step": "Print it", "expect": "One sheet"}}})
+	mustContain(t, text, "0 of 3 to try passed or skipped", "try 1 [not tried, "+tasks[0]+"] Open the page. Expect: The list is there", "try 3 [not tried] Print it")
+	// The numbers to take off are those of the list as it was read.
+	text = c.call(t, "hadron_gate", map[string]any{"lane": lane, "untry": []int{1, 3, 3}, "try": try("Filter it")})
+	mustContain(t, text, "try 1 [not tried] Sort it", "try 2 [not tried] Filter it", "0 of 2 to try")
+	mustNotContain(t, text, "Print it", "Open the page")
+
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"untry": []int{3}}, "has 2 items to try, and no number 3"},
+		{map[string]any{"try": []map[string]any{{"step": "Look"}}}, "what to expect"},
+		{map[string]any{"try": []map[string]any{{"step": "Look", "expect": "x", "url": "ftp://example.com"}}}, "http or https"},
+		{map[string]any{"try": []map[string]any{{"step": "Look", "expect": "x", "result": "passed"}}}, "unknown field"},
+	} {
+		tc.args["lane"] = lane
+		c.refuse(t, "hadron_gate", tc.args, tc.want)
+	}
+
+	c.call(t, "hadron_wave", map[string]any{"wave": lane + "-W1", "status": "active"})
+	f.merge(t, tasks...)
+	c.call(t, "hadron_wave", map[string]any{"wave": lane + "-W1", "status": "merged"})
+	c.call(t, "hadron_wave", map[string]any{"wave": lane + "-W1", "status": "closed"})
+	mustContain(t, c.call(t, "hadron_gate", map[string]any{"lane": lane, "submit": "Look"}), "People mark what to try there first")
+	for _, args := range []map[string]any{{"try": try("Late")}, {"untry": []int{1}}} {
+		args["lane"] = lane
+		c.refuse(t, "hadron_gate", args, "its user acceptance list does not change", "hadron_gate")
+	}
+
+	items := f.accepted(t, gate).Acceptance.Items
+	f.asOwner(http.MethodPut, "/gate-acceptance/"+items[0].ID+"/mark", mark(1, "passed", "")).expectStatus(t, http.StatusOK)
+	f.asOwner(http.MethodPut, "/gate-acceptance/"+items[1].ID+"/mark", mark(1, "failed", "The page is blank")).expectStatus(t, http.StatusOK)
+	f.asOwner(http.MethodPost, "/gates/"+gate+"/decide", map[string]any{"decision": "reject", "notes": "Fix the filter"}).expectStatus(t, http.StatusOK)
+	mustContain(t, c.call(t, "hadron_read", map[string]any{"ref": gate}),
+		"rejected", "1 of 2 to try passed or skipped", "try 1 [passed] Sort it", "try 2 [failed] Filter it. Expect: It works. Note: The page is blank", "Fix the filter")
+
+	// Submitted again, nothing is tried yet, and what was found is still told.
+	mustContain(t, c.call(t, "hadron_gate", map[string]any{"lane": lane, "submit": "Fixed"}),
+		"0 of 2 to try", "try 2 [not tried] Filter it. Expect: It works. Last time failed. Note: The page is blank")
 }

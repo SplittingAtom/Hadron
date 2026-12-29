@@ -22,7 +22,8 @@ You also shape work. hadron_file searches for a match itself; give a task criter
 const leading = `
 
 You also run lanes: work in waves, done by sub-agents. hadron_brief with a lane resumes it. hadron_lane plans one with all its waves in one call and, with status active, starts it. For each wave: hadron_wave to active, hadron_run for every sub-agent you start and when it ends, hadron_wave to merged once its tasks are, then its deploy, then closed.
-Say with hadron_lane what is next before you stop. The lane ends at its gate: hadron_gate opens it, works its checklist and submits it. The owner decides it.`
+Say with hadron_lane what is next before you stop. The lane ends at its gate: hadron_gate opens it, works its checklist and submits it. The owner decides it.
+When the lane changes something people can see, give the gate a try list before you submit it. Each item is one action and the one result they should see, in words somebody who did not build it can follow, with a url where there is one. Never put a password or key in it. People mark the items; after a rejection hadron_read of the gate shows what failed and why.`
 
 // instructionsFor are the instructions of the keys that carry set.
 func instructionsFor(set models.ToolSet) string {

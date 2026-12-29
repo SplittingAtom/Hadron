@@ -316,14 +316,16 @@ type GateStep struct {
 	Add      []models.AddGateItemRequest
 	Done     []int // item numbers in the gate, from 1, the added ones included
 	Waive    []Waived
+	Untry    []int // numbers in the user acceptance list as it was, before Try
+	Try      []models.AddAcceptanceItemRequest
 	Evidence string // submits it
 }
 
 // WorkGate carries out a step on a lane's gate and returns the gate as it
 // then is. It never decides one.
 func (s *LaneWorkService) WorkGate(ctx context.Context, lane *models.Lane, step GateStep, actor string) (*models.GateDetail, error) {
-	if step.Withdraw == "" && step.Title == "" && step.Evidence == "" && len(step.Add)+len(step.Done)+len(step.Waive) == 0 {
-		return nil, errors.New("nothing to change: send title, add, done, waive, submit or withdraw")
+	if step.Withdraw == "" && step.Title == "" && step.Evidence == "" && len(step.Add)+len(step.Done)+len(step.Waive)+len(step.Try)+len(step.Untry) == 0 {
+		return nil, errors.New("nothing to change: send title, add, done, waive, try, untry, submit or withdraw")
 	}
 	var out *models.GateDetail
 	err := s.tx.InTx(ctx, func(ctx context.Context) error {
@@ -356,6 +358,9 @@ func (s *LaneWorkService) WorkGate(ctx context.Context, lane *models.Lane, step 
 		if err := s.resolveItems(ctx, gate, step, actor); err != nil {
 			return err
 		}
+		if err := s.editAcceptance(ctx, gate, step, actor); err != nil {
+			return err
+		}
 		if step.Evidence != "" {
 			out, err = s.gates.Submit(ctx, gate, models.SubmitGateRequest{Evidence: step.Evidence}, actor)
 			return err
@@ -367,6 +372,37 @@ func (s *LaneWorkService) WorkGate(ctx context.Context, lane *models.Lane, step 
 		return nil, err
 	}
 	return out, nil
+}
+
+// editAcceptance takes items off the gate's user acceptance list and adds
+// others. It marks none: only people do.
+func (s *LaneWorkService) editAcceptance(ctx context.Context, gate *models.Gate, step GateStep, actor string) error {
+	if len(step.Untry) > 0 {
+		detail, err := s.gates.Detail(ctx, gate)
+		if err != nil {
+			return err
+		}
+		listed := detail.Acceptance.Items
+		gone := map[int]bool{}
+		for _, number := range step.Untry {
+			if number < 1 || number > len(listed) {
+				return &InvalidFieldError{Field: "untry", Message: fmt.Sprintf("gate %s has %d items to try, and no number %d", gate.DisplayID, len(listed), number)}
+			}
+			if gone[number] {
+				continue
+			}
+			gone[number] = true
+			if err := s.gates.DeleteAcceptance(ctx, gate.ProjectID, listed[number-1].ID, actor); err != nil {
+				return fmt.Errorf("untry, item %d: %w", number, err)
+			}
+		}
+	}
+	for i, item := range step.Try {
+		if _, err := s.gates.AddAcceptance(ctx, gate, item, actor); err != nil {
+			return fmt.Errorf("try[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // currentGate is the gate a lane is working on: the one that is not approved,

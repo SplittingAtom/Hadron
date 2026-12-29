@@ -297,14 +297,14 @@ func waveText(w *models.WaveDetail, blockers map[uuid.UUID][]string, deploys []m
 	return list(head, rows[min(cursor, len(rows)):], cursor, len(rows))
 }
 
-// gateText is a gate with its checklist. Items are named by their number in
+// gateText is a gate with its checklist and its user acceptance list. Items are named by their number in
 // the gate.
 func gateText(g *models.GateDetail, cursor int, now time.Time) string {
 	when := ""
 	if g.SubmittedAt != nil && g.Status == models.GateStatusSubmitted {
 		when = "submitted by " + g.SubmittedBy + " " + age(now, *g.SubmittedAt)
 	}
-	head := fmt.Sprintf("%s [%s] %s", g.DisplayID, joined(", ", string(g.Status), when, fmt.Sprintf("%d of %d items open", g.OpenItems, len(g.Items))), line(g.Title, 200))
+	head := fmt.Sprintf("%s [%s] %s", g.DisplayID, joined(", ", string(g.Status), when, fmt.Sprintf("%d of %d items open", g.OpenItems, len(g.Items)), tried(&g.Acceptance)), line(g.Title, 200))
 	if g.DecidedBy != "" {
 		head += "\nlast decision by " + g.DecidedBy + ": " + line(g.DecisionNotes, 500)
 	}
@@ -315,6 +315,9 @@ func gateText(g *models.GateDetail, cursor int, now time.Time) string {
 	for i := range g.Items {
 		rows = append(rows, gateItemRow(&g.Items[i], i+1))
 	}
+	for i := range g.Acceptance.Items {
+		rows = append(rows, tryRow(&g.Acceptance.Items[i], i+1))
+	}
 	return list(head, rows[min(cursor, len(rows)):], cursor, len(rows))
 }
 
@@ -322,6 +325,32 @@ func gateItemRow(item *models.GateItem, number int) string {
 	row := fmt.Sprintf("%d [%s] %s", number, joined(", ", string(item.State), string(item.Kind), item.SourceTicketDisplayID), line(item.Text, 300))
 	if item.WaiveNote != "" {
 		row += ". Waived: " + line(item.WaiveNote, 200)
+	}
+	return row
+}
+
+// tried is where the user acceptance list stands, for a gate that has one.
+func tried(a *models.GateAcceptance) string {
+	if a.Total == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d to try passed or skipped", a.Passed+a.Skipped, a.Total)
+}
+
+// tryRow is an item people try, with what they found. Its number is what
+// untry takes.
+func tryRow(item *models.AcceptanceItem, number int) string {
+	state, found := "not tried", item.Mark
+	if found != nil {
+		state = string(found.Result)
+	}
+	row := fmt.Sprintf("try %d [%s] %s. Expect: %s", number, joined(", ", state, item.SourceTicketDisplayID), line(item.Step, 300), line(item.Expect, 300))
+	if found == nil && item.Previous != nil {
+		found = item.Previous
+		row += ". Last time " + string(found.Result)
+	}
+	if found != nil && found.Note != "" {
+		row += ". Note: " + line(found.Note, 500)
 	}
 	return row
 }
