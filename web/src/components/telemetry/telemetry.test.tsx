@@ -193,8 +193,9 @@ describe("the Telemetry tab of a lane", () => {
   });
 
   it("reads a chart point by point with the pointer and the keyboard", async () => {
-    await showLane(fullTelemetry());
+    // Built once: its times are relative to now, which may pass a minute.
     const data = fullTelemetry();
+    await showLane(data);
     const progress = await panel("Progress");
     const chart = progress.getByRole("group", { name: /Burn-up/ });
     expect(progress.queryByRole("status")).toBeNull();
