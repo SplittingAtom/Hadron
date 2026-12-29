@@ -151,6 +151,10 @@ const everyPage = "per_page=200&page=1";
 // The day the board's Done column starts at.
 const doneSince = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
+// What a page offers goes by who is signed in and their role in the project.
+// The layout around the page asks for both too, and they are asked for once.
+const role = ["GET /me", "GET /projects/p"];
+
 describe("what each page asks the server for", () => {
   const pages: Array<[name: string, path: string, pattern: string, page: ReactElement, asks: string[]]> = [
     ["project list", "/projects", "/projects", <ProjectListPage />, ["GET /me", `GET /projects?${everyPage}`]],
@@ -169,6 +173,7 @@ describe("what each page asks the server for", () => {
       "/projects/:slug",
       <DashboardPage />,
       [
+        ...role,
         "GET /projects/p/analytics",
         `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
@@ -182,6 +187,7 @@ describe("what each page asks the server for", () => {
       "/projects/:slug/board",
       <BoardPage />,
       [
+        ...role,
         `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
         // Every open ticket that has a column.
@@ -204,7 +210,7 @@ describe("what each page asks the server for", () => {
       "/projects/p/specs",
       "/projects/:slug/specs",
       <SpecListPage />,
-      [`GET /projects/p/specs?${everyPage}`, `GET /projects/p/tickets?${everyPage}`],
+      [...role, `GET /projects/p/specs?${everyPage}`, `GET /projects/p/tickets?${everyPage}`],
     ],
     [
       "spec detail",
@@ -212,6 +218,7 @@ describe("what each page asks the server for", () => {
       "/projects/:slug/specs/:specId",
       <SpecDetailPage />,
       [
+        ...role,
         `GET /projects/p/decisions?spec_id=s1&${everyPage}`,
         "GET /projects/p/specs/s1",
         "GET /projects/p/specs/s1/tickets",
@@ -235,6 +242,7 @@ describe("what each page asks the server for", () => {
       "/projects/:slug/tickets/:ticketId",
       <TicketDetailPage />,
       [
+        ...role,
         `GET /projects/p/decisions?ticket_id=HDN-1&${everyPage}`,
         `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
@@ -247,7 +255,7 @@ describe("what each page asks the server for", () => {
       "/projects/p/sub-projects",
       "/projects/:slug/sub-projects",
       <SubProjectsPage />,
-      [`GET /projects/p/sub-projects?${everyPage}`],
+      [...role, `GET /projects/p/sub-projects?${everyPage}`],
     ],
     [
       "analytics",
@@ -263,7 +271,7 @@ describe("what each page asks the server for", () => {
       <AgentActivityPage />,
       ["GET /activity?limit=50", "GET /me", `GET /projects?${everyPage}`],
     ],
-    ["suggestions", "/suggestions", "/suggestions", <SuggestionsPage />, ["GET /suggestions?status=open"]],
+    ["suggestions", "/suggestions", "/suggestions", <SuggestionsPage />, ["GET /me", "GET /suggestions?status=open"]],
     ["onboarding", "/onboarding", "/onboarding", <OnboardingPage />, ["GET /onboarding?format=json"]],
   ];
 

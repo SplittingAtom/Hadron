@@ -2,6 +2,7 @@ import { Outlet, NavLink, useParams, Link } from "react-router-dom";
 import { useProject } from "@/hooks/use-projects";
 import { useDecisions } from "@/hooks/use-decisions";
 import { useLanes } from "@/hooks/use-lanes";
+import { useMay } from "@/hooks/use-role";
 import { Badge } from "@/components/ui/badge";
 import { pill } from "@/lib/tones";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
@@ -39,6 +40,7 @@ const navItems = [
 export function ProjectLayout() {
   const { slug } = useParams<{ slug: string }>();
   const { data: project } = useProject(slug!);
+  const may = useMay(slug!);
   // The questions waiting for the owner, counted on the Decisions tab.
   const { data: openQuestions } = useDecisions(slug!, { status: "open" });
   const waiting = openQuestions?.length ?? 0;
@@ -85,7 +87,7 @@ export function ProjectLayout() {
             <WhatsNewButton />
             <ThemeToggle />
             <AccountMenu />
-            {project && <ProjectSettingsDialog project={project} />}
+            {project && may.admin && <ProjectSettingsDialog project={project} />}
           </div>
         </div>
 

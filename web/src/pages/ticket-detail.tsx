@@ -57,6 +57,7 @@ import {
   Plus,
   X,
 } from "lucide-react";
+import { useMay } from "@/hooks/use-role";
 import { formatDistanceToNow } from "date-fns";
 import type {
   TicketStatus,
@@ -82,6 +83,7 @@ export function TicketDetailPage() {
   const navigate = useNavigate();
   const { data: ticket, isLoading } = useTicket(slug!, ticketId!);
   const { data: logEntries } = useTicketLog(slug!, ticketId!);
+  const may = useMay(slug!);
   const updateMutation = useUpdateTicket();
   const transitionMutation = useTransitionTicket();
   const deleteMutation = useDeleteTicket();
@@ -193,7 +195,8 @@ export function TicketDetailPage() {
   // (ticketTransitions is the server's table). The server still decides: what
   // it refuses, for a ticket that changed meanwhile or a blocker this page has
   // not seen, is shown below the header.
-  const nextStatuses = deleted ? [] : (ticketTransitions[ticket.status] ?? []);
+  // Somebody whose role only reads is offered none.
+  const nextStatuses = deleted || !may.work ? [] : (ticketTransitions[ticket.status] ?? []);
   // A ticket with unfinished blockers cannot be started; the server refuses it too.
   const openBlockers = (ticket.dependencies ?? []).filter(
     (d) => d.direction === "blocked_by" && d.blocking,
@@ -273,7 +276,7 @@ export function TicketDetailPage() {
             error={cancelOpen ? transitionMutation.error?.message : undefined}
             onConfirm={handleCancel}
           />
-          {deleted ? null : editing ? (
+          {deleted || !may.work ? null : editing ? (
             <>
               <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
                 <Save className="mr-1 h-4 w-4" />
@@ -289,6 +292,7 @@ export function TicketDetailPage() {
                 <Pencil className="mr-1 h-4 w-4" />
                 Edit
               </Button>
+              {may.admin && (
               <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
                 <DialogTrigger asChild>
                   <Button size="sm" variant="destructive">
@@ -319,6 +323,7 @@ export function TicketDetailPage() {
                   </div>
                 </DialogContent>
               </Dialog>
+              )}
             </>
           )}
         </div>

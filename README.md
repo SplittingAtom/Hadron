@@ -813,9 +813,10 @@ Environment variables for the API server:
 ### Sign-in
 
 People signing in to the web UI with a Catalyst account. It is being built
-([requirement](Specs/Hadron-sign-in.md)): people sign in and are held to their role, which for now is
-given over REST. With `optional` the header offers
-to sign in, and whoever does not keeps the access they have with `off`. The server does not start when a setting is missing or malformed.
+([requirement](Specs/Hadron-sign-in.md)): people sign in and are held to their role, given in
+Project Settings, under Members, or over REST. With `optional` the header offers to sign in, and
+whoever does not keeps the access they have with `off`. The server does not start when a setting is
+missing or malformed.
 
 With sign-in on, `/auth/sign-in`, `/auth/callback` and `/auth/sign-out` must reach Hadron through
 any proxy, and Hadron must reach Catalyst's API. `GET /api/v1/me` says who is signed in. Hadron
@@ -835,8 +836,9 @@ Somebody signed in has a role in each project, or none:
 | Project Admin | Also delete tickets, specs and sub-projects, approve a spec, decide a gate, reopen a ticket, set an agent cap, and change the project's settings and keys |
 | Hadron Admin | Is a Project Admin of every project, and creates and deletes projects |
 
-A role is given to a person or to a Catalyst group, under `/api/v1/projects/{slug}/members`, and
-somebody has the highest of theirs. Only a signed-in Project Admin can give one: no API key can, and
+A role is given to a person or to a Catalyst group in Project Settings, under **Members**, or under
+`/api/v1/projects/{slug}/members`, and somebody has the highest of theirs. The web UI offers people
+what their role allows. Only a signed-in Project Admin can give one: no API key can, and
 nor can the web UI with nobody signed in. The first is given by a Hadron Admin, whose visits to
 projects they are not a member of are in the audit log, once a session. Members do not move with
 `hadron project export`, because their ids belong to one Catalyst.

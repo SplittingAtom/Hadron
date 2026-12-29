@@ -1,3 +1,4 @@
+import { useMay } from "@/hooks/use-role";
 import { useState, useMemo } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAnalytics } from "@/hooks/use-analytics";
@@ -97,6 +98,7 @@ export function DashboardPage() {
   const [newSpecId, setNewSpecId] = useState<string>("none");
   const [newSubProjectId, setNewSubProjectId] = useState<string>("none");
   const createMutation = useCreateTicket();
+  const may = useMay(slug!);
 
   const params = useMemo(() => {
     const p: TicketListParams = {
@@ -265,6 +267,7 @@ export function DashboardPage() {
             <CardTitle className="text-base">
               Tickets {pagination ? `(${pagination.total})` : ""}
             </CardTitle>
+            {may.work && (
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
                 <Button size="sm">
@@ -364,6 +367,7 @@ export function DashboardPage() {
                 </div>
               </DialogContent>
             </Dialog>
+            )}
           </div>
 
           {/* Search and filters */}

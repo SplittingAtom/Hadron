@@ -1,3 +1,5 @@
+import { useMay } from "@/hooks/use-role";
+import { useMe } from "@/hooks/use-session";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -84,7 +86,7 @@ const OTHER = "\u0000other";
 
 // The answer to a decision: one of its options or any other text, a note, and
 // who decided. The server never guesses who decided, so the form asks; the
-// last name given in this browser is offered.
+// last name given in this browser is offered, or the name of whoever is signed in.
 function AnswerForm({
   decision,
   pending,
@@ -101,7 +103,8 @@ function AnswerForm({
   const [picked, setPicked] = useState(options.length > 0 ? "" : OTHER);
   const [other, setOther] = useState("");
   const [note, setNote] = useState("");
-  const [decidedBy, setDecidedBy] = useState(readDecidedBy);
+  const { data: me } = useMe();
+  const [decidedBy, setDecidedBy] = useState(() => me?.user?.display_name || me?.user?.email || readDecidedBy());
 
   const chosen = (picked === OTHER ? other : picked).trim();
   const by = decidedBy.trim();
@@ -183,6 +186,7 @@ export function DecisionCard({
   about?: ReactNode;
   historyOpen?: boolean;
 }) {
+  const may = useMay(slug);
   const mutation = useAnswerDecision();
   const [showHistory, setShowHistory] = useState(historyOpen);
   const [changing, setChanging] = useState(false);
@@ -220,8 +224,8 @@ export function DecisionCard({
       )}
       <DecisionAnswer decision={decision} />
 
-      {open && <AnswerForm decision={decision} pending={mutation.isPending} onAnswer={answer} />}
-      {decision.status === "decided" &&
+      {open && may.work && <AnswerForm decision={decision} pending={mutation.isPending} onAnswer={answer} />}
+      {decision.status === "decided" && may.work &&
         (changing ? (
           <AnswerForm
             decision={decision}
@@ -331,7 +335,7 @@ export function TargetDecisions({
   slug,
   ticketId,
   specId,
-  readOnly,
+  readOnly: deleted,
 }: {
   slug: string;
   // The ticket, by display id or UUID, on a ticket page.
@@ -341,6 +345,8 @@ export function TargetDecisions({
   readOnly?: boolean;
 }) {
   const [asking, setAsking] = useState(false);
+  const may = useMay(slug);
+  const readOnly = deleted || !may.work;
   const own = useDecisions(slug, ticketId ? { ticket_id: ticketId } : { spec_id: specId });
   const fromSpec = useDecisions(slug, { spec_id: specId }, Boolean(ticketId && specId));
 

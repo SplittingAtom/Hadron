@@ -1,6 +1,24 @@
 /** What a person may do in a project: read; also create and edit; everything. */
 export type ProjectRole = "viewer" | "contributor" | "admin";
 
+/** A person or a Catalyst group with a role in a project. */
+export interface Member {
+  id: string;
+  kind: "person" | "group";
+  principal_id: string;
+  role: ProjectRole;
+  name: string;
+  email?: string;
+  /** A group that Catalyst no longer has. */
+  missing?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Somebody, or a group, that a search of Catalyst found. */
+export type MemberCandidate = Pick<Member, "kind" | "principal_id" | "name" | "email">;
+export type MemberAddRequest = Pick<Member, "kind" | "principal_id" | "role">;
+
 export interface Project {
   id: string;
   name: string;

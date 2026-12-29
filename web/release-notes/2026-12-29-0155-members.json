@@ -1,0 +1,7 @@
+{
+  "title": "Add people to a project, and see what your role allows",
+  "summary": "If you sign in as a Project Admin, open Project Settings and add people or Catalyst groups under Members, as Viewer, Contributor or Project Admin. Pages now show the controls your role can use.",
+  "area": "Projects",
+  "link": "/docs/onboarding",
+  "icon": "sparkles"
+}

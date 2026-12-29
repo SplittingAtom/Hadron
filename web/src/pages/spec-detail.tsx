@@ -12,6 +12,7 @@ import { CostDisplay } from "@/components/shared/cost-display";
 import { Markdown } from "@/components/shared/markdown";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { TargetDecisions } from "@/components/shared/decisions";
+import { useMay } from "@/hooks/use-role";
 import { Save, ArrowRight } from "lucide-react";
 import type { SpecStatus } from "@/lib/types";
 
@@ -27,6 +28,7 @@ export function SpecDetailPage() {
   const { slug, specId } = useParams<{ slug: string; specId: string }>();
   const { data: spec, isLoading } = useSpec(slug!, specId!);
   const { data: linkedTickets } = useSpecTickets(slug!, specId!);
+  const may = useMay(slug!);
   const updateMutation = useUpdateSpec();
   const transitionMutation = useTransitionSpec();
 
@@ -34,7 +36,8 @@ export function SpecDetailPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [architecture, setArchitecture] = useState("");
-  // The UI has no login, so the approver gives a name; the server records it.
+  // With nobody signed in the approver gives a name, which the server records.
+  // Somebody signed in is the approver.
   const [approving, setApproving] = useState(false);
   const [approver, setApprover] = useState("");
 
@@ -54,7 +57,7 @@ export function SpecDetailPage() {
   }
 
   function handleTransition(status: SpecStatus) {
-    if (status === "approved") {
+    if (status === "approved" && !may.signedIn) {
       setApproving(true);
       return;
     }
@@ -77,7 +80,8 @@ export function SpecDetailPage() {
 
   // A deleted spec is shown as it was and offers nothing that would change it.
   const deleted = Boolean(spec.deleted_at);
-  const nextStatuses = deleted ? [] : (transitions[spec.status] ?? []);
+  const nextStatuses =
+    deleted || !may.work ? [] : (transitions[spec.status] ?? []).filter((s) => s !== "approved" || may.admin);
 
   return (
     <div className="space-y-6">
@@ -113,7 +117,7 @@ export function SpecDetailPage() {
               {s.replace(/_/g, " ")}
             </Button>
           ))}
-          {deleted ? null : editing ? (
+          {deleted || !may.work ? null : editing ? (
             <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
               <Save className="mr-1 h-4 w-4" />
               Save

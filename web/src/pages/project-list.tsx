@@ -182,6 +182,7 @@ export function ProjectListPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>{p.name}</CardTitle>
+                  {p.no_admin && <p className="text-xs text-status-warning">No Project Admin yet: add one in its settings</p>}
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-muted-foreground">
