@@ -17,6 +17,8 @@ changes in a release is its merged pull requests.
 - **The user acceptance list on the gate page** (HDN-161): Pass, Fail and Skip on each item, what was
   found last time beside it, and Approve held back until the list is complete. A rejection's comment
   starts with what failed.
+- **`hadron_gate` writes the user acceptance list** (HDN-162): `try` adds items and `untry` takes them off
+  before the submission. It marks none. Reading a gate shows what people found.
 
 ## v0.4.0 (2026-12-29)
 
