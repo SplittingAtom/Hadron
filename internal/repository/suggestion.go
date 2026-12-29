@@ -25,36 +25,25 @@ func (r *SuggestionRepo) Create(ctx context.Context, s *models.Suggestion) error
 	).Scan(&s.ID, &s.Status, &s.CreatedAt, &s.UpdatedAt)
 }
 
-func (r *SuggestionRepo) List(ctx context.Context, params models.PaginationParams, status string) ([]models.Suggestion, int, error) {
+// Project returns the slug of the project a suggestion is about.
+func (r *SuggestionRepo) Project(ctx context.Context, id uuid.UUID) (string, error) {
+	var slug string
+	err := r.pool.QueryRow(ctx, `SELECT p.slug FROM suggestions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1`, id).Scan(&slug)
+	return slug, err
+}
+
+// List returns a page of the suggestions with a status, or with any when it is
+// empty, newest first, and how many there are.
+func (r *SuggestionRepo) List(ctx context.Context, params models.PaginationParams, status string, only ProjectFilter) ([]models.Suggestion, int, error) {
+	const from = ` FROM suggestions s JOIN projects p ON p.id = s.project_id
+		 WHERE ($1 = '' OR s.status = $1) AND (NOT $2 OR p.slug = ANY($3))`
 	var total int
-	if status != "" {
-		if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM suggestions WHERE status = $1`, status).Scan(&total); err != nil {
-			return nil, 0, err
-		}
-	} else {
-		if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM suggestions`).Scan(&total); err != nil {
-			return nil, 0, err
-		}
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*)`+from, status, only.On, only.slugs()).Scan(&total); err != nil {
+		return nil, 0, err
 	}
 
-	var query string
-	var args []any
-	if status != "" {
-		query = `SELECT s.id, s.project_id, s.body, s.author, s.status, s.created_at, s.updated_at
-		 FROM suggestions s
-		 WHERE s.status = $1
-		 ORDER BY s.created_at DESC
-		 LIMIT $2 OFFSET $3`
-		args = []any{status, params.PerPage, params.Offset()}
-	} else {
-		query = `SELECT s.id, s.project_id, s.body, s.author, s.status, s.created_at, s.updated_at
-		 FROM suggestions s
-		 ORDER BY s.created_at DESC
-		 LIMIT $1 OFFSET $2`
-		args = []any{params.PerPage, params.Offset()}
-	}
-
-	rows, err := r.pool.Query(ctx, query, args...)
+	rows, err := r.pool.Query(ctx, `SELECT s.id, s.project_id, s.body, s.author, s.status, s.created_at, s.updated_at`+from+`
+		 ORDER BY s.created_at DESC LIMIT $4 OFFSET $5`, status, only.On, only.slugs(), params.PerPage, params.Offset())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -69,7 +58,7 @@ func (r *SuggestionRepo) List(ctx context.Context, params models.PaginationParam
 		suggestions = append(suggestions, s)
 	}
 
-	return suggestions, total, nil
+	return suggestions, total, rows.Err()
 }
 
 func (r *SuggestionRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {

@@ -146,8 +146,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Get("/suggestions", cfg.SuggestionHandler.List)
 
 		// Prometheus metrics, in the text exposition format rather than the
-		// JSON envelope. Open unless HADRON_METRICS_TOKEN is set.
-		r.With(middleware.MetricsToken(metricsToken)).Get("/metrics", cfg.MetricsHandler.Get)
+		// JSON envelope. Open unless HADRON_METRICS_TOKEN is set or sign-in is
+		// required.
+		signInRequired := cfg.SignIn != nil && cfg.SignIn.Config().Mode == signin.ModeRequired
+		r.With(middleware.MetricsToken(metricsToken, signInRequired)).Get("/metrics", cfg.MetricsHandler.Get)
 
 		// Global writes: a valid key for any project, or the web UI.
 		r.Group(func(r chi.Router) {

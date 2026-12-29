@@ -17,7 +17,7 @@ import (
 // across projects, newest first, cut to a limit. projects narrows a read to
 // the slugs given, as RecentEvents is narrowed.
 
-// ProjectFilter narrows a read of the feed to some projects. The zero value
+// ProjectFilter narrows a read across projects to some of them. The zero value
 // reads every project; On with no slugs reads none.
 type ProjectFilter struct {
 	On    bool

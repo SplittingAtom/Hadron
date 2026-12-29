@@ -43,6 +43,28 @@ func (r *MemberRepo) Role(ctx context.Context, projectID, userID uuid.UUID, grou
 	return highest, rows.Err()
 }
 
+// Roles returns the projects a person has a role in, themselves or through
+// their groups, by slug.
+func (r *MemberRepo) Roles(ctx context.Context, userID uuid.UUID, groupIDs []string) (map[string]models.ProjectRole, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT p.slug, m.role FROM project_members m JOIN projects p ON p.id = m.project_id
+		  WHERE (m.kind = 'person' AND m.principal_id = $1) OR (m.kind = 'group' AND m.principal_id::text = ANY($2))`,
+		userID, groupIDs)
+	if err != nil {
+		return nil, err
+	}
+	roles := map[string]models.ProjectRole{}
+	var slug string
+	var role models.ProjectRole
+	_, err = pgx.ForEachRow(rows, []any{&slug, &role}, func() error {
+		if role.Rank() > roles[slug].Rank() {
+			roles[slug] = role
+		}
+		return nil
+	})
+	return roles, err
+}
+
 // ErrDuplicateMember means the person or group is a member already.
 var ErrDuplicateMember = errors.New("they are a member of the project already; change their role instead")
 

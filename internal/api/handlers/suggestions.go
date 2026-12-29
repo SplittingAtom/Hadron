@@ -1,20 +1,25 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/repository"
 )
 
 type SuggestionHandler struct {
 	repo        *repository.SuggestionRepo
 	projectRepo *repository.ProjectRepo
+	roles       RolesOf
 }
 
-func NewSuggestionHandler(repo *repository.SuggestionRepo, projectRepo *repository.ProjectRepo) *SuggestionHandler {
-	return &SuggestionHandler{repo: repo, projectRepo: projectRepo}
+func NewSuggestionHandler(repo *repository.SuggestionRepo, projectRepo *repository.ProjectRepo, roles RolesOf) *SuggestionHandler {
+	return &SuggestionHandler{repo: repo, projectRepo: projectRepo, roles: roles}
 }
 
 func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -32,10 +37,24 @@ func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project, err := h.projectRepo.GetBySlug(r.Context(), req.ProjectSlug)
+	own, err := ownProjectsOf(r, h.roles)
 	if err != nil {
+		writeInternal(w, r, err, "failed to create suggestion")
+		return
+	}
+	refused := own.allowed(req.ProjectSlug, policy.Work)
+	project, err := h.projectRepo.GetBySlug(r.Context(), req.ProjectSlug)
+	if err != nil || errors.Is(refused, policy.ErrHidden) {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "project not found")
 		return
+	}
+
+	if refused != nil {
+		middleware.WriteRefused(w, refused)
+		return
+	}
+	if signedIn(r) != nil {
+		req.Author = requestActor(r, "")
 	}
 
 	s := &models.Suggestion{
@@ -55,7 +74,12 @@ func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 func (h *SuggestionHandler) List(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	status := r.URL.Query().Get("status")
-	suggestions, total, err := h.repo.List(r.Context(), params, status)
+	own, err := ownProjectsOf(r, h.roles)
+	if err != nil {
+		writeInternal(w, r, err, "failed to list suggestions")
+		return
+	}
+	suggestions, total, err := h.repo.List(r.Context(), params, status, own.filter(repository.ProjectFilter{}))
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list suggestions")
 		return
@@ -94,6 +118,28 @@ func (h *SuggestionHandler) UpdateStatus(w http.ResponseWriter, r *http.Request)
 	if !models.ValidEnum(req.Status, string(req.Status)) {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "status: "+models.EnumMessage(req.Status, string(req.Status)))
 		return
+	}
+
+	// Somebody signed in is held to their role in the suggestion's project.
+	if signedIn(r) != nil {
+		own, err := ownProjectsOf(r, h.roles)
+		var slug string
+		if err == nil {
+			slug, err = h.repo.Project(r.Context(), id)
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			writeInternal(w, r, err, "failed to update suggestion")
+			return
+		}
+		refused := own.allowed(slug, policy.Work)
+		if err != nil || errors.Is(refused, policy.ErrHidden) {
+			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "suggestion not found")
+			return
+		}
+		if refused != nil {
+			middleware.WriteRefused(w, refused)
+			return
+		}
 	}
 
 	if err := h.repo.UpdateStatus(r.Context(), id, string(req.Status)); err != nil {

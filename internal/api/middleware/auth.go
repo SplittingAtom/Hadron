@@ -247,14 +247,21 @@ const MetricsTokenEnv = "HADRON_METRICS_TOKEN"
 
 // MetricsToken guards the metrics endpoint. With an empty token it lets every
 // request through: the endpoint is open, as the other instance-wide reads
-// are. With a token, a request must carry it as "Authorization: Bearer
+// are, unless people must sign in (required): the figures carry the names of
+// projects, so nothing is served until there is a token. With a token, a request must carry it as "Authorization: Bearer
 // <token>", which is how a Prometheus scrape sends a credential; anything
 // else is 401. A project API key is not a metrics token and does not pass.
-func MetricsToken(token string) func(http.Handler) http.Handler {
+func MetricsToken(token string, required bool) func(http.Handler) http.Handler {
 	want := sha256.Sum256([]byte(token))
 	return func(next http.Handler) http.Handler {
-		if token == "" {
+		if token == "" && !required {
 			return next
+		}
+		if token == "" {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
+					"this server requires sign-in, so the metrics take a token: an operator sets "+MetricsTokenEnv)
+			})
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			scheme, sent, _ := strings.Cut(r.Header.Get("Authorization"), " ")

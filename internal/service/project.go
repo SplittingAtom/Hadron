@@ -198,8 +198,8 @@ func (s *ProjectService) GetBySlug(ctx context.Context, slug string) (*models.Pr
 	return s.repo.GetBySlug(ctx, slug)
 }
 
-func (s *ProjectService) List(ctx context.Context, params models.PaginationParams) ([]models.Project, int, error) {
-	return s.repo.List(ctx, params)
+func (s *ProjectService) List(ctx context.Context, params models.PaginationParams, only repository.ProjectFilter) ([]models.Project, int, error) {
+	return s.repo.List(ctx, params, only)
 }
 
 // Update changes the fields the request names.
