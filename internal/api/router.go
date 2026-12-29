@@ -13,6 +13,7 @@ import (
 	"github.com/splittingatom/hadron/internal/api/handlers"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/service"
+	"github.com/splittingatom/hadron/internal/signin"
 	"github.com/splittingatom/hadron/internal/spa"
 	"github.com/splittingatom/hadron/internal/version"
 )
@@ -45,6 +46,8 @@ type RouterConfig struct {
 	ReadyHandler      *handlers.ReadyHandler
 	EventHandler      *handlers.TicketEventHandler
 	RunHandler        *handlers.RunHandler
+	// SignIn is nil when people do not sign in.
+	SignIn *signin.Service
 	// MCP serves the MCP endpoint, behind middleware.MCPAuth.
 	MCP      http.Handler
 	StaticFS fs.FS // Embedded React SPA (nil in dev mode)
@@ -94,6 +97,14 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	// request needs a project key.
 	r.With(middleware.MCPAuth(cfg.ProjectSvc, allowedOrigins)).Handle("/mcp", cfg.MCP)
 
+	// Signing in and out, for browsers. Without sign-in the paths do not exist.
+	signIn := handlers.NewSignInHandler(cfg.SignIn)
+	if cfg.SignIn != nil {
+		r.Get("/auth/sign-in", signIn.Start)
+		r.Get(signin.CallbackPath, signIn.Callback)
+		r.Post("/auth/sign-out", signIn.SignOut)
+	}
+
 	// The OpenAPI document describes this router, so it is built from it, on
 	// the first request for it.
 	openAPI := handlers.NewOpenAPIHandler(func() ([]byte, error) { return documentJSON(r) })
@@ -115,7 +126,11 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		// see handlers.QueryParams.
 		r.Use(handlers.StrictQuery(root))
 
+		// Who is signed in, when people sign in.
+		r.Use(middleware.Session(cfg.SignIn, "/api/v1/me"))
+
 		// Global reads (no key required)
+		r.Get("/me", signIn.Me)
 		r.Get("/version", cfg.VersionHandler.Get)
 		r.Get("/projects", cfg.ProjectHandler.List)
 		r.Get("/onboarding", cfg.OnboardingHandler.Get)

@@ -194,3 +194,8 @@ func duration(name, value string, fallback time.Duration) (time.Duration, error)
 	}
 	return d, nil
 }
+
+// EnumValues lists the modes for the OpenAPI document.
+func (Mode) EnumValues() []string {
+	return []string{string(ModeOff), string(ModeOptional), string(ModeRequired)}
+}

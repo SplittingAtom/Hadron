@@ -107,7 +107,12 @@ func runServer() {
 
 	// Wire repositories, services and handlers. Shared with the API
 	// integration tests so the tested wiring is the shipped wiring.
-	router := api.BuildRouter(pool, web.DistFS())
+	signInSvc, err := signin.Open(signIn, pool)
+	if err != nil {
+		slog.Error("failed to set up sign-in", "error", err)
+		os.Exit(1)
+	}
+	router := api.BuildRouter(pool, web.DistFS(), signInSvc)
 
 	// Serve until SIGTERM or an interrupt, then drain and shut down; the
 	// sequence is in internal/server. Once the first signal has arrived the
