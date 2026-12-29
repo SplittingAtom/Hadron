@@ -20,6 +20,10 @@ changes in a release is its merged pull requests.
 - **Sign-in in the web UI** (HDN-140), with the mode on: a sign-in page, which also says why a
   person was refused and who to ask, the person's name and role in the header with a way to sign
   out, and signing in again in a new tab when a session ends, without losing an open form.
+- **Roles in a project** (HDN-141), for people who are signed in: Viewer, Contributor and Project
+  Admin. A project somebody has no role in answers 404, and an action beyond their role 403 with
+  the new code `ROLE_REQUIRED`. API keys, and requests with neither a key nor a session, are not
+  affected. Migration 024 is additive.
 
 ## v0.3.0 (2026-12-28)
 

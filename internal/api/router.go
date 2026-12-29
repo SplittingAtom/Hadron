@@ -48,6 +48,8 @@ type RouterConfig struct {
 	RunHandler        *handlers.RunHandler
 	// SignIn is nil when people do not sign in.
 	SignIn *signin.Service
+	// Roles finds what a signed-in person may do in a project.
+	Roles middleware.Roles
 	// MCP serves the MCP endpoint, behind middleware.MCPAuth.
 	MCP      http.Handler
 	StaticFS fs.FS // Embedded React SPA (nil in dev mode)
@@ -129,6 +131,9 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		// Who is signed in, when people sign in.
 		r.Use(middleware.Session(cfg.SignIn, "/api/v1/me"))
 
+		// What a signed-in person may do: see routeActions.
+		r.Use(middleware.AuthorizeSite(actionOf(root)))
+
 		// Global reads (no key required)
 		r.Get("/me", signIn.Me)
 		r.Get("/version", cfg.VersionHandler.Get)
@@ -156,6 +161,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		r.Route("/projects/{slug}", func(r chi.Router) {
 			r.Use(middleware.APIKeyAuth(cfg.ProjectSvc))
 			r.Use(middleware.RequireKeyOrBrowser(allowedOrigins))
+			r.Use(middleware.AuthorizeProject(actionOf(root), cfg.Roles))
 			r.Use(handlers.ShortReferences(cfg.ShortReferences))
 
 			// Project management

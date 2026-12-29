@@ -429,10 +429,8 @@ func TestSessionsEnd(t *testing.T) {
 
 func TestChangesWithASessionComeFromHadronsPages(t *testing.T) {
 	s := newSignInServer(t)
-	s.newPerson(userGroup)
-	b := s.newBrowser()
-	b.open("/auth/sign-in")
 	p := s.newProject()
+	b, _ := s.member(p, "contributor")
 	path, note := "/api/v1/projects/"+p.Slug+"/memories", map[string]any{"body": "a note"}
 
 	b.send(http.MethodPost, path, note, nil).expectStatus(t, http.StatusCreated)

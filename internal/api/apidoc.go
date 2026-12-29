@@ -981,6 +981,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "BAD_REQUEST", Status: http.StatusBadRequest, Meaning: "The body, a field or a parameter cannot be used. The message names it and says what is expected."},
 	{Code: "UNAUTHORIZED", Status: http.StatusUnauthorized, Meaning: "No valid key where one is needed, or a credential in a header other than X-API-Key."},
 	{Code: "KEY_EXPIRED", Status: http.StatusUnauthorized, Meaning: "The key's expires_at has passed."},
+	{Code: "ROLE_REQUIRED", Status: http.StatusForbidden, Meaning: "Somebody signed in to the web UI needs a higher role in the project, or in Hadron, for this; the message names it. An API key never gets it."},
 	{Code: "SESSION_ENDED", Status: http.StatusUnauthorized, Meaning: "The web UI's session has ended; the person signs in again. An API key never gets it."},
 	{Code: "CROSS_SITE_REQUEST", Status: http.StatusForbidden, Meaning: "A change made with a session did not come from Hadron's own pages. An API key never gets it."},
 	{Code: "SIGN_IN_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "Catalyst cannot be reached to check who is signed in. An API key never gets it."},

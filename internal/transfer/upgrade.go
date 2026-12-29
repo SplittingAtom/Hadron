@@ -37,6 +37,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"020_key_tool_set":               nil, // new column; an older key takes the default, core
 	"022_sign_in":                    nil, // new tables, none of them a project's
 	"023_admin_recoveries":           nil, // the same
+	"024_project_members":            nil, // new table, whose rows do not move with a project
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the

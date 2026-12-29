@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -136,6 +137,13 @@ func (h *SpecHandler) Transition(w http.ResponseWriter, r *http.Request) {
 	var req models.TransitionSpecRequest
 	if !decodeBody(w, r, &req) {
 		return
+	}
+
+	if req.Status == models.SpecStatusApproved {
+		if err := middleware.Allowed(r.Context(), policy.ApproveSpec); err != nil {
+			middleware.WriteRefused(w, err)
+			return
+		}
 	}
 
 	if err := h.svc.Transition(r.Context(), project.ID, specID, req); err != nil {
