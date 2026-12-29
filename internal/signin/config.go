@@ -41,6 +41,7 @@ const (
 	EnvSessionIdle  = "HADRON_SESSION_IDLE"
 	EnvSessionMax   = "HADRON_SESSION_MAX"
 	EnvOfflineGrace = "HADRON_CATALYST_GRACE"
+	EnvDirectoryKey = "HADRON_CATALYST_DIRECTORY_KEY"
 )
 
 // Defaults of the durations.
@@ -78,6 +79,10 @@ type Config struct {
 	// OfflineGrace is how long the last good answer about a person counts
 	// while Catalyst cannot be reached.
 	OfflineGrace time.Duration
+	// DirectoryKey is the key of the service account that may read Catalyst's
+	// directory. Without it nobody can be looked up, and so nobody added to a
+	// project.
+	DirectoryKey string
 }
 
 // On reports whether people can sign in.
@@ -103,7 +108,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("%s must be off, optional or required", EnvMode)
 	}
 
-	c := Config{Mode: mode, ClientID: get(EnvClientID)}
+	c := Config{Mode: mode, ClientID: get(EnvClientID), DirectoryKey: get(EnvDirectoryKey)}
 	if c.ClientID == "" {
 		return Config{}, missing(EnvClientID)
 	}

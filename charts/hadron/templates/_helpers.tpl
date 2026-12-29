@@ -183,6 +183,13 @@ this has passed, so it must be longer than the server takes to stop by itself.
     secretKeyRef:
       name: {{ required "signIn.sessionKey.existingSecret is required when signIn.mode is not off" $s.sessionKey.existingSecret }}
       key: {{ $s.sessionKey.key }}
+{{- if $s.directoryKey.existingSecret }}
+- name: HADRON_CATALYST_DIRECTORY_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ $s.directoryKey.existingSecret }}
+      key: {{ $s.directoryKey.key }}
+{{- end }}
 - name: HADRON_SESSION_IDLE
   value: {{ $s.sessionIdle | quote }}
 - name: HADRON_SESSION_MAX

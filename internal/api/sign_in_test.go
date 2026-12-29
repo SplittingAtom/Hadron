@@ -45,7 +45,8 @@ func newSignInServer(t *testing.T) *signInServer {
 	env := map[string]string{
 		signin.EnvMode: "optional", signin.EnvPublicURL: srv.URL, signin.EnvCatalystURL: catalyst.URL, signin.EnvClientID: signintest.ClientID,
 		signin.EnvAdminGroup: adminGroup, signin.EnvUserGroup: userGroup,
-		signin.EnvSessionKey: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)),
+		signin.EnvDirectoryKey: signintest.DirectoryKey,
+		signin.EnvSessionKey:   base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)),
 	}
 	cfg, err := signin.ConfigFromEnv(func(name string) string { return env[name] })
 	if err != nil {
@@ -107,7 +108,13 @@ func (b *browser) open(address string) (page string, callback *url.URL) {
 func (b *browser) send(method, path string, body any, headers map[string]string) *apiResponse {
 	b.s.t.Helper()
 	raw, _ := json.Marshal(body)
-	req, err := http.NewRequest(method, b.s.URL+path, bytes.NewReader(raw))
+	return b.sendRaw(method, path, string(raw), headers)
+}
+
+// sendRaw is send with the body as it is.
+func (b *browser) sendRaw(method, path, raw string, headers map[string]string) *apiResponse {
+	b.s.t.Helper()
+	req, err := http.NewRequest(method, b.s.URL+path, strings.NewReader(raw))
 	if err != nil {
 		b.s.t.Fatal(err)
 	}

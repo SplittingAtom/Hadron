@@ -19,6 +19,8 @@ type Project struct {
 	Settings      *ProjectSettings `json:"settings,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+	// NoAdmin tells a Hadron Admin that nobody was made an Admin of it.
+	NoAdmin bool `json:"no_admin,omitempty"`
 }
 
 type SubProject struct {

@@ -13,6 +13,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -53,7 +56,14 @@ type Catalyst struct {
 	version  string
 	faulty   bool
 	counts   map[string]int
+	groups   []Group
 }
+
+// DirectoryKey is the key of the service account that may read the directory.
+const DirectoryKey = "sk_live_directory"
+
+// Group is a group of people.
+type Group struct{ ID, Name string }
 
 // New starts a stand-in for the Hadron at resource.
 func New(t *testing.T, resource string) *Catalyst {
@@ -64,6 +74,9 @@ func New(t *testing.T, resource string) *Catalyst {
 	mux.HandleFunc("POST /oauth/token", c.token)
 	mux.HandleFunc("POST /oauth/revoke", c.revoke)
 	mux.HandleFunc("POST /auth/introspect", c.introspect)
+	mux.HandleFunc("GET /auth/directory/people/{id}", c.directory(c.lookup))
+	mux.HandleFunc("GET /auth/directory/people", c.directory(c.searchPeople))
+	mux.HandleFunc("GET /auth/directory/groups", c.directory(c.searchGroups))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -90,6 +103,9 @@ func (c *Catalyst) Add(p Person) Person {
 	c.signedIn = p.ID
 	return p
 }
+
+// SetGroups replaces the groups the directory knows.
+func (c *Catalyst) SetGroups(groups ...Group) { c.mu.Lock(); c.groups = groups; c.mu.Unlock() }
 
 // Change changes an account.
 func (c *Catalyst) Change(id string, change func(*Person)) {
@@ -236,4 +252,72 @@ func answer(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// directory lets in the service account alone.
+func (c *Catalyst) directory(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Get("X-API-Key") != DirectoryKey:
+			answer(w, http.StatusForbidden, map[string]any{"detail": "missing permission"})
+		case c.faulty:
+			answer(w, http.StatusServiceUnavailable, map[string]any{"detail": "temporarily unavailable"})
+		default:
+			next(w, r)
+		}
+	}
+}
+
+func (c *Catalyst) entry(p *Person) map[string]any {
+	groups := []map[string]string{}
+	for _, id := range p.Groups {
+		if !p.Deactivated {
+			groups = append(groups, map[string]string{"id": id, "name": "a group"})
+		}
+	}
+	return map[string]any{"id": p.ID, "display_name": p.Name, "email": p.Email, "active": !p.Deactivated, "groups": groups}
+}
+
+func (c *Catalyst) lookup(w http.ResponseWriter, r *http.Request) {
+	p, known := c.people[r.PathValue("id")]
+	if !known {
+		answer(w, http.StatusNotFound, map[string]any{"detail": "person not found"})
+		return
+	}
+	answer(w, http.StatusOK, map[string]any{"ver": c.version, "person": c.entry(p)})
+}
+
+func contains(text, part string) bool {
+	return strings.Contains(strings.ToLower(text), strings.ToLower(part))
+}
+
+// page cuts a list to the limit asked for, and says whether that left any out.
+func page(r *http.Request, items []map[string]any) ([]map[string]any, any) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit > 0 && len(items) > limit {
+		return items[:limit], "more"
+	}
+	return items, nil
+}
+
+func (c *Catalyst) searchPeople(w http.ResponseWriter, r *http.Request) {
+	found := []map[string]any{}
+	for _, p := range c.people {
+		if q := r.URL.Query().Get("q"); !p.Deactivated && (contains(p.Name, q) || contains(p.Email, q)) {
+			found = append(found, c.entry(p))
+		}
+	}
+	found, next := page(r, found)
+	answer(w, http.StatusOK, map[string]any{"ver": c.version, "people": found, "next_cursor": next})
+}
+
+func (c *Catalyst) searchGroups(w http.ResponseWriter, r *http.Request) {
+	found, ids := []map[string]any{}, r.URL.Query()["id"]
+	for _, g := range c.groups {
+		if len(ids) > 0 && slices.Contains(ids, g.ID) || len(ids) == 0 && contains(g.Name, r.URL.Query().Get("q")) {
+			found = append(found, map[string]any{"id": g.ID, "name": g.Name})
+		}
+	}
+	found, next := page(r, found)
+	answer(w, http.StatusOK, map[string]any{"ver": c.version, "groups": found, "next_cursor": next})
 }

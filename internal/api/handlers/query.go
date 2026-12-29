@@ -119,6 +119,7 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/tickets/{ticketID}/log":             join(params("kind"), pageParams),
 	"GET " + projectRoute + "/tickets/{ticketID}/events":          join([]QueryParam{enumParam("type", models.EventType(""))}, pageParams),
 
+	"GET " + projectRoute + "/members/search": {param("q")},
 	"GET " + projectRoute + "/runs": join(
 		[]QueryParam{enumParam("status", models.RunStatus("")), param("lane"), param("wave"), param("ticket")}, pageParams),
 }

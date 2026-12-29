@@ -49,7 +49,8 @@ type RouterConfig struct {
 	// SignIn is nil when people do not sign in.
 	SignIn *signin.Service
 	// Roles finds what a signed-in person may do in a project.
-	Roles middleware.Roles
+	Roles         middleware.Roles
+	MemberHandler *handlers.MemberHandler
 	// MCP serves the MCP endpoint, behind middleware.MCPAuth.
 	MCP      http.Handler
 	StaticFS fs.FS // Embedded React SPA (nil in dev mode)
@@ -177,6 +178,17 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Patch("/{keyID}", cfg.ProjectHandler.UpdateKey)
 				r.Post("/{keyID}/rotate", cfg.ProjectHandler.RotateKey)
 				r.Delete("/{keyID}", cfg.ProjectHandler.DeleteKey)
+			})
+
+			// Who has which role in the project. For people alone: whoever could
+			// add a member without signing in could make themselves an Admin.
+			r.Route("/members", func(r chi.Router) {
+				r.Use(middleware.RequirePerson)
+				r.Get("/", cfg.MemberHandler.List)
+				r.Post("/", cfg.MemberHandler.Add)
+				r.Get("/search", cfg.MemberHandler.Search)
+				r.Patch("/{memberID}", cfg.MemberHandler.Update)
+				r.Delete("/{memberID}", cfg.MemberHandler.Remove)
 			})
 
 			// Sub-projects

@@ -612,6 +612,11 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
 | PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409). Within settings only the settings sent change; see Project settings |
 | DELETE /api/v1/projects/{slug} | — | Deletes the project and everything in it |
+| GET /members | — | Who has which role in the project: people and Catalyst groups. This and the four below are for a Project Admin signed in to the web UI; with an API key, an owner's too, each is 403 SIGN_IN_REQUIRED |
+| GET /members/search | ?q= | People and groups in Catalyst by a part of a name or an email, 2 to 100 characters |
+| POST /members | {kind*, principal_id*, role*} | kind: person or group; role: viewer, contributor or admin. 409 DUPLICATE_MEMBER for one there is |
+| PATCH /members/{uuid} | {role*} | |
+| DELETE /members/{uuid} | — | |
 | GET /keys | — | Keys by prefix, each with its name, role, agent_id, tool_set and expires_at; secrets are never returned |
 | POST /keys | {name*, role, agent_id, tool_set, expires_at} | role: agent (default) or owner, which takes an owner key (403 OWNER_KEY_REQUIRED otherwise). agent_id labels what the key writes; tool_set is the MCP tools the key sees: core (default), planner or coordinator; expires_at is an RFC 3339 time in the future. The secret is in api_key, once. A project holds 10 keys at most: 409 KEY_LIMIT_REACHED, and 409 DUPLICATE_KEY_NAME for a name it has |
 | PATCH /keys/{uuid} | {tool_set*} | Change the MCP tools the key sees, at once and with the same secret. Changing an owner key takes an owner key |
@@ -1210,6 +1215,9 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | UNAUTHORIZED | 401 | No valid key where one is needed, or a credential in a header other than X-API-Key |
 | KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
 | SESSION_ENDED | 401 | The web UI's session has ended. Never with an API key |
+| SIGN_IN_REQUIRED | 403 | Only somebody signed in to the web UI can do this. No API key can |
+| DUPLICATE_MEMBER | 409 | The person or group has a role in the project already |
+| DIRECTORY_UNAVAILABLE | 503 | Catalyst could not be asked about people and groups. Never with an API key |
 | ROLE_REQUIRED | 403 | Somebody signed in to the web UI needs a higher role for this; the message names it. Never with an API key |
 | CROSS_SITE_REQUEST | 403 | A change made with a web UI session came from another site. Never with an API key |
 | SIGN_IN_UNAVAILABLE | 503 | Catalyst cannot be reached to check a web UI session. Never with an API key |

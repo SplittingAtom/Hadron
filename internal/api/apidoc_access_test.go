@@ -72,11 +72,17 @@ func TestOpenAPIAccessIsWhatTheServerDoes(t *testing.T) {
 			if resp := ts.do(rt.Method, path, ownerKey, body); refused(resp.Status) {
 				t.Errorf("%s: an owner key got %d: %s", rt.Key(), resp.Status, resp.Body)
 			}
+		case openapi.AccessPerson:
+			for _, resp := range []*apiResponse{ts.doWithHeaders(rt.Method, path, "", body, ts.browserHeaders()), ts.do(rt.Method, path, project.APIKey, body)} {
+				if resp.Status != http.StatusForbidden || resp.errorCode(t) != "SIGN_IN_REQUIRED" {
+					t.Errorf("%s is for people in the document and a request with none got %d", rt.Key(), resp.Status)
+				}
+			}
 		default:
 			t.Errorf("%s has the unknown access %q", rt.Key(), access)
 		}
 	}
-	if counts[openapi.AccessPublic] < 5 || counts[openapi.AccessRead] < 15 || counts[openapi.AccessWrite] < 25 || counts[openapi.AccessOwner] < 1 {
+	if counts[openapi.AccessPublic] < 5 || counts[openapi.AccessRead] < 15 || counts[openapi.AccessWrite] < 25 || counts[openapi.AccessOwner] < 1 || counts[openapi.AccessPerson] < 5 {
 		t.Fatalf("access classes = %v; the routes were not read as expected", counts)
 	}
 

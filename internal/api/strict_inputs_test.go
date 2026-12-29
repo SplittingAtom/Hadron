@@ -112,6 +112,16 @@ func TestStrictInputs(t *testing.T) {
 	t.Run("an unknown body field and a malformed body are refused on every route that takes a body", func(t *testing.T) {
 		// An owner key, so that the owner-only routes get as far as their body.
 		key := ts.newOwnerKey(project, "strict-inputs-owner")
+		// And a person, for the routes that no key gets into.
+		people := newSignInServer(t)
+		theirs := people.newProject()
+		person, _ := people.member(theirs, "admin")
+		send := func(method, path, raw string) *apiResponse {
+			if strings.Contains(path, "/members") {
+				return person.sendRaw(method, strings.Replace(path, project.Slug, theirs.Slug, 1), raw, nil)
+			}
+			return ts.doRaw(method, path, key, raw)
+		}
 		checked := 0
 		for _, rt := range routes {
 			what := rt.method + " " + rt.pattern
@@ -124,17 +134,17 @@ func TestStrictInputs(t *testing.T) {
 			checked++
 			path := rt.path + routeQuery[what]
 
-			msg := refusal(t, what+" with an unknown field", ts.do(rt.method, path, key, map[string]any{"zz_unknown": 1}))
+			msg := refusal(t, what+" with an unknown field", send(rt.method, path, `{"zz_unknown": 1}`))
 			if !strings.HasPrefix(msg, "zz_unknown: unknown field; accepted fields are ") {
 				t.Errorf("%s with an unknown field: message = %q", what, msg)
 			}
 
-			msg = refusal(t, what+" with malformed JSON", ts.doRaw(rt.method, path, key, `{"zz_unknown": `))
+			msg = refusal(t, what+" with malformed JSON", send(rt.method, path, `{"zz_unknown": `))
 			if !strings.Contains(msg, "not valid JSON") {
 				t.Errorf("%s with malformed JSON: message = %q", what, msg)
 			}
 
-			msg = refusal(t, what+" with an empty body", ts.doRaw(rt.method, path, key, ""))
+			msg = refusal(t, what+" with an empty body", send(rt.method, path, ""))
 			if !strings.Contains(msg, "the request body is empty: expected a JSON object {") {
 				t.Errorf("%s with an empty body: message = %q", what, msg)
 			}

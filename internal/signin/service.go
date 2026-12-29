@@ -54,11 +54,12 @@ var ErrNoSession = errors.New("the session has ended")
 
 // Service signs people in and says who a session belongs to.
 type Service struct {
-	cfg      Config
-	provider Provider
-	repo     *repository.SignInRepo
-	audit    *repository.AuditRepo
-	sealer   *sealer
+	cfg       Config
+	provider  Provider
+	repo      *repository.SignInRepo
+	audit     *repository.AuditRepo
+	sealer    *sealer
+	directory Directory
 }
 
 // Open returns the service for cfg, or nil when sign-in is off.
@@ -70,9 +71,13 @@ func Open(cfg Config, pool *pgxpool.Pool) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg, provider: NewCatalyst(cfg), repo: repository.NewSignInRepo(pool),
+	catalyst := NewCatalyst(cfg)
+	return &Service{cfg: cfg, provider: catalyst, directory: catalyst, repo: repository.NewSignInRepo(pool),
 		audit: repository.NewAuditRepo(pool), sealer: sealer}, nil
 }
+
+// Directory answers about people and groups who are not signed in.
+func (s *Service) Directory() Directory { return s.directory }
 
 // Config returns the settings the service runs with.
 func (s *Service) Config() Config { return s.cfg }

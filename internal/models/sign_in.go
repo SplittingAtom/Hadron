@@ -71,6 +71,10 @@ const (
 	AuditSignOut        AuditAction = "sign_out"
 	AuditSessionEnded   AuditAction = "session_ended"
 	AuditAdminRecovered AuditAction = "admin_recovered"
+	AuditAdminVisit     AuditAction = "admin_visit"
+	AuditMemberAdded    AuditAction = "member_added"
+	AuditMemberChanged  AuditAction = "member_changed"
+	AuditMemberRemoved  AuditAction = "member_removed"
 )
 
 // AuditEntry is one thing that was done, by whom. Detail holds ids, names and

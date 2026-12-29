@@ -396,6 +396,9 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | GET | /projects/{slug} | Get project details |
 | PATCH | /projects/{slug} | Update project |
 | DELETE | /projects/{slug} | Delete project |
+| GET, POST | /projects/{slug}/members | Who has which role in the project (for a signed-in Project Admin, no key) |
+| GET | /projects/{slug}/members/search?q= | People and groups to add |
+| PATCH, DELETE | /projects/{slug}/members/{id} | Change or remove a member |
 | GET | /projects/{slug}/keys | List API keys |
 | POST | /projects/{slug}/keys | Create a named API key (max 10); role owner needs an owner key |
 | PATCH | /projects/{slug}/keys/{id} | Change the MCP tools a key sees (an owner key: owner key only) |
