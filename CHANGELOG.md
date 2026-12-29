@@ -33,6 +33,11 @@ changes in a release is its merged pull requests.
   under their own name. The web UI asks a signed-in person for no key. Owner keys work as before.
   What somebody signed in writes carries their name whatever `agent_id` or `approved_by` says.
   `GET /projects/{slug}` tells them their role in `your_role`.
+- **Lists that span projects show a signed-in person their own** (HDN-144): `GET /projects`, with
+  `your_role` on each, `GET /activity` and `GET /suggestions`, counts and paging included. Making or
+  changing a suggestion takes the role Contributor in its project. Metrics will need
+  `HADRON_METRICS_TOKEN` on a server that requires sign-in. Requests without a session get what they
+  got.
 
 ## v0.3.0 (2026-12-28)
 

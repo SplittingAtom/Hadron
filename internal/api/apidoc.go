@@ -224,7 +224,7 @@ var routeDocs = map[string]routeDoc{
 		Description: "events, active_tickets and agents are the recent log entries, the tickets being worked on and who is working. " +
 			"timeline is the feed, newest first: log entries (without the ones that mirror a milestone event), milestone events, agent runs starting and ending with role and model, and the lane-log entries worth attention (a gate submitted, approved, rejected or withdrawn; a deploy succeeded, failed or rolled back; the coordinator changed; the agent cap exceeded). Each row names the ticket or the lane it links to. " +
 			"Entries about one ticket, or one run with no ticket, that follow each other by no more than two minutes are one row, the newest, with the others in its earlier; lane rows are never folded. " +
-			"attention lists what is wrong now: the stale lanes and the overdue runs, by each project's own thresholds.",
+			"attention lists what is wrong now: the stale lanes and the overdue runs, by each project's own thresholds. Somebody signed in to the web UI gets the projects they have a role in.",
 		Query: []openapi.Param{
 			{Name: "limit", Description: "How many events, tickets and timeline rows to return. 50 when left out."},
 			{Name: "projects", List: true, Description: "Only these project slugs. Left out, every project."},
@@ -237,7 +237,7 @@ var routeDocs = map[string]routeDoc{
 			"The metrics are hadron_lanes, hadron_lane_stale, hadron_agent_runs_running, hadron_agent_runs_overdue, hadron_lane_agent_cap, hadron_gates_awaiting_owner, hadron_decisions_open, " +
 			"hadron_agent_run_tokens_total, hadron_agent_run_dollars_total, hadron_ticket_events_total and hadron_stage_seconds (a summary over the last 7 days); each has a HELP line that defines it. " +
 			"Labels are project (the slug), lane (the display id), status, role, model, type, result, stage and quantile: no ticket id, title or agent name. " +
-			"It is open unless the server runs with HADRON_METRICS_TOKEN set; then it takes that token as Authorization: Bearer <token>, and anything else is 401. A project API key is not a metrics token. " +
+			"It is open unless the server runs with HADRON_METRICS_TOKEN set; then it takes that token as Authorization: Bearer <token>, and anything else is 401. On a server that requires sign-in it is refused until a token is set. A project API key is not a metrics token. " +
 			"One read of the database answers every scrape for 10 seconds, so scrape no more often than that. 503 METRICS_UNAVAILABLE when the figures cannot be read within 5 seconds.",
 		Headers: []openapi.Param{{Name: "Authorization", Description: "Bearer <token>, only when the server runs with HADRON_METRICS_TOKEN. Without a token configured the header is refused, as it is everywhere else."}},
 		Media:   []openapi.Media{{ContentType: "text/plain", Schema: &openapi.Schema{Type: "string"}}},
@@ -246,9 +246,10 @@ var routeDocs = map[string]routeDoc{
 
 	// Projects.
 	"GET " + apiPrefix + "/projects": {
-		Summary: "List projects",
-		Query:   withPagination(),
-		Data:    typeOf[models.Project](), Page: true,
+		Summary:     "List projects",
+		Description: "Somebody signed in to the web UI gets the projects they have a role in, with that role in your_role, and a Hadron Admin gets every one.",
+		Query:       withPagination(),
+		Data:        typeOf[models.Project](), Page: true,
 	},
 	"POST " + apiPrefix + "/projects": {
 		Summary: "Create a project",
@@ -703,7 +704,8 @@ var routeDocs = map[string]routeDoc{
 
 	// Suggestions.
 	"GET " + apiPrefix + "/suggestions": {
-		Summary: "List suggestions across projects",
+		Summary:     "List suggestions across projects",
+		Description: "Somebody signed in to the web UI gets those of the projects they have a role in.",
 		Query: withPagination(
 			openapi.Param{Name: "status", Description: "Only suggestions in this status."},
 		),
@@ -720,6 +722,7 @@ var routeDocs = map[string]routeDoc{
 		Query:   []openapi.Param{{Name: "id", Type: typeOf[uuid.UUID](), Required: true, Description: "The suggestion."}},
 		Body:    typeOf[models.UpdateSuggestionStatusRequest](),
 		Data:    typeOf[models.StatusResponse](),
+		Errors:  []int{http.StatusNotFound},
 	},
 
 	// Tickets.

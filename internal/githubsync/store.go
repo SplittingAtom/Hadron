@@ -49,7 +49,7 @@ func (s *dbStore) Projects(ctx context.Context) ([]models.Project, error) {
 	var syncing []models.Project
 	for page := 1; ; page++ {
 		params := models.PaginationParams{Page: page, PerPage: 100}
-		batch, total, err := s.projects.List(ctx, params)
+		batch, total, err := s.projects.List(ctx, params, repository.ProjectFilter{})
 		if err != nil {
 			return nil, err
 		}

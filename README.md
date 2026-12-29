@@ -222,7 +222,8 @@ Hadron assumes a trusted network. These rules govern the REST API; the
   sends no key, so its project pages stop working in that mode.
 - **The metrics endpoint has a token of its own.** `GET /api/v1/metrics` is open like the
   other reads unless `HADRON_METRICS_TOKEN` is set; then it takes that token as
-  `Authorization: Bearer <token>` and nothing else. See [Metrics](#metrics).
+  `Authorization: Bearer <token>` and nothing else. The metrics name every project, so a server that
+  requires sign-in refuses them until there is a token. See [Metrics](#metrics).
 - **Every write needs a key or the web UI.** `POST`, `PATCH`, `PUT` and `DELETE` are
   accepted with a valid key for the project, or from the web UI in a browser,
   identified by an `Origin` that is the server's own host or one of
@@ -840,7 +841,8 @@ nor can the web UI with nobody signed in. The first is given by a Hadron Admin, 
 projects they are not a member of are in the audit log, once a session. Members do not move with
 `hadron project export`, because their ids belong to one Catalyst.
 
-A project somebody has no role in answers 404, as one that does not exist. Anything beyond their
+A project somebody has no role in answers 404, as one that does not exist, and is left out of the
+project list, the activity feed and the suggestions, their counts included. Anything beyond their
 role is 403 `ROLE_REQUIRED`, and the message names the role it takes.
 
 A signed-in Project Admin decides gates, reopens tickets and sets agent caps without an owner key, and

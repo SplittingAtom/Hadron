@@ -13,10 +13,12 @@ import (
 type ActivityHandler struct {
 	repo *repository.ActivityRepo
 	svc  *service.ActivityService
+	// roles finds the projects of whoever is signed in.
+	roles RolesOf
 }
 
-func NewActivityHandler(repo *repository.ActivityRepo, svc *service.ActivityService) *ActivityHandler {
-	return &ActivityHandler{repo: repo, svc: svc}
+func NewActivityHandler(repo *repository.ActivityRepo, svc *service.ActivityService, roles RolesOf) *ActivityHandler {
+	return &ActivityHandler{repo: repo, svc: svc, roles: roles}
 }
 
 // Get returns the cross-project agent activity feed: recent execution log
@@ -38,35 +40,41 @@ func (h *ActivityHandler) Get(w http.ResponseWriter, r *http.Request) {
 	// (even empty) = restrict to the listed slugs, so filtering to a subset
 	// draws each panel's window from those projects alone.
 	q := r.URL.Query()
-	filtered := q.Has("projects")
-	var slugs []string
-	if filtered {
+	only := repository.ProjectFilter{On: q.Has("projects")}
+	if only.On {
 		for _, s := range strings.Split(q.Get("projects"), ",") {
 			if s = strings.TrimSpace(s); s != "" {
-				slugs = append(slugs, s)
+				only.Slugs = append(only.Slugs, s)
 			}
 		}
 	}
 
-	events, err := h.repo.RecentEvents(r.Context(), limit, filtered, slugs)
+	own, err := ownProjectsOf(r, h.roles)
+	if err != nil {
+		writeInternal(w, r, err, "failed to load activity")
+		return
+	}
+	only = own.filter(only)
+
+	events, err := h.repo.RecentEvents(r.Context(), limit, only.On, only.Slugs)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load activity events")
 		return
 	}
 
-	tickets, err := h.repo.RecentTickets(r.Context(), limit, filtered, slugs)
+	tickets, err := h.repo.RecentTickets(r.Context(), limit, only.On, only.Slugs)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load recent tickets")
 		return
 	}
 
-	agents, err := h.repo.ActiveAgents(r.Context(), filtered, slugs)
+	agents, err := h.repo.ActiveAgents(r.Context(), only.On, only.Slugs)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load active agents")
 		return
 	}
 
-	timeline, attention, err := h.svc.Timeline(r.Context(), limit, repository.ProjectFilter{On: filtered, Slugs: slugs})
+	timeline, attention, err := h.svc.Timeline(r.Context(), limit, only)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load the activity timeline")
 		return

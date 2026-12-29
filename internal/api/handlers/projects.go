@@ -95,9 +95,14 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *ProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
-	projects, total, err := h.svc.List(r.Context(), params)
+	own, err := ownProjectsOf(r, h.members)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list projects")
+		writeInternal(w, r, err, "failed to list projects")
+		return
+	}
+	projects, total, err := h.svc.List(r.Context(), params, own.filter(repository.ProjectFilter{}))
+	if err != nil {
+		writeInternal(w, r, err, "failed to list projects")
 		return
 	}
 	if projects == nil {
@@ -107,6 +112,7 @@ func (h *ProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 	// carries its default.
 	for i := range projects {
 		projects[i].Settings = projects[i].Settings.WithDefaults()
+		projects[i].YourRole = own.role(projects[i].Slug)
 	}
 	if err := h.markWithoutAdmin(r, projects); err != nil {
 		writeInternal(w, r, err, "failed to list projects")

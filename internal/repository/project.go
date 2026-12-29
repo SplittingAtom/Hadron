@@ -112,17 +112,17 @@ func (r *ProjectRepo) GetByID(ctx context.Context, id uuid.UUID) (*models.Projec
 	return scanProject(row)
 }
 
-func (r *ProjectRepo) List(ctx context.Context, params models.PaginationParams) ([]models.Project, int, error) {
+func (r *ProjectRepo) List(ctx context.Context, params models.PaginationParams, only ProjectFilter) ([]models.Project, int, error) {
 	var total int
-	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM projects`).Scan(&total)
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM projects WHERE NOT $1 OR slug = ANY($2)`, only.On, only.slugs()).Scan(&total)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, name, slug, code, description, repository, default_branch, settings, created_at, updated_at
-		 FROM projects ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
-		params.PerPage, params.Offset(),
+		 FROM projects WHERE NOT $3 OR slug = ANY($4) ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+		params.PerPage, params.Offset(), only.On, only.slugs(),
 	)
 	if err != nil {
 		return nil, 0, err
