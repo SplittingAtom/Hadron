@@ -1,6 +1,7 @@
 {
   "DELETE /projects/{slug}": {},
   "DELETE /projects/{slug}/keys/{keyID}": {},
+  "DELETE /projects/{slug}/members/{memberID}": {},
   "DELETE /projects/{slug}/memories/{memoryID}": {},
   "DELETE /projects/{slug}/specs/{specID}": {
     "query": {
@@ -155,6 +156,12 @@
     }
   },
   "GET /projects/{slug}/lanes/{laneID}/telemetry": {},
+  "GET /projects/{slug}/members": {},
+  "GET /projects/{slug}/members/search": {
+    "query": {
+      "q": true
+    }
+  },
   "GET /projects/{slug}/memories": {
     "query": {
       "limit": [
@@ -614,6 +621,11 @@
       "spec_id": true
     }
   },
+  "PATCH /projects/{slug}/members/{memberID}": {
+    "body": {
+      "role": true
+    }
+  },
   "PATCH /projects/{slug}/runs/{runID}": {
     "body": {
       "branch": true,
@@ -833,6 +845,13 @@
   "POST /projects/{slug}/lanes/{laneID}/waves": {
     "body": {
       "name": true
+    }
+  },
+  "POST /projects/{slug}/members": {
+    "body": {
+      "kind": true,
+      "principal_id": true,
+      "role": true
     }
   },
   "POST /projects/{slug}/memories": {

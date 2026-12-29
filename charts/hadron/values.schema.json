@@ -150,6 +150,19 @@
             }
           }
         },
+        "directoryKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
         "sessionIdle": {
           "type": "string",
           "pattern": "^([0-9]+(h|m|s))+$"

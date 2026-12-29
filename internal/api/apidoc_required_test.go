@@ -1,12 +1,14 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/splittingatom/hadron/internal/openapi"
+	"github.com/splittingatom/hadron/internal/signin/signintest"
 )
 
 // bodySample is a request the server accepts for one operation: where to
@@ -253,6 +255,13 @@ func bodySamples() map[string]bodySample {
 			return ticket(ts, p, "backlog") + "/events", map[string]any{
 				"type": "fix_round", "data": map[string]any{"round": 1}, "source": "coordinator", "occurred_at": "2026-01-31T09:00:00Z"}
 		},
+		"POST /api/v1/projects/{slug}/members": func(ts *testServer, p testProject) (string, map[string]any) {
+			sampleMember(ts, p, false)
+			return base(p) + "/members", map[string]any{"kind": "group", "principal_id": sampleGroup, "role": "viewer"}
+		},
+		"PATCH /api/v1/projects/{slug}/members/{memberID}": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/members/" + sampleMember(ts, p, true), map[string]any{"role": "admin"}
+		},
 		"POST /api/v1/projects/{slug}/runs": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/runs", map[string]any{"role": "reviewer", "model": "m", "label": "a run", "estimated": false}
 		},
@@ -264,6 +273,26 @@ func bodySamples() map[string]bodySample {
 				map[string]any{"status": "succeeded", "outcome": "merged", "tokens_in": 10, "tokens_out": 1, "dollars": 0.01}
 		},
 	}
+}
+
+// sampleGroup is a Catalyst group, and sampleMember makes it a member of the
+// project, or no member of it.
+const sampleGroup = "eeeeeeee-5555-4555-8555-555555555555"
+
+func sampleMember(ts *testServer, p testProject, there bool) string {
+	ts.t.Helper()
+	ctx := context.Background()
+	if _, err := testPool.Exec(ctx, `DELETE FROM project_members WHERE project_id = $1 AND principal_id = $2`, p.ID, sampleGroup); err != nil {
+		ts.t.Fatal(err)
+	}
+	var id string
+	if there {
+		if err := testPool.QueryRow(ctx, `INSERT INTO project_members (project_id, kind, principal_id, role) VALUES ($1, 'group', $2, 'viewer') RETURNING id::text`,
+			p.ID, sampleGroup).Scan(&id); err != nil {
+			ts.t.Fatal(err)
+		}
+	}
+	return id
 }
 
 // oneOfThese are the operations that need at least one of several fields and
@@ -294,6 +323,11 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 	// An owner-only operation is sent with an owner key, made when the first
 	// one is met; every other with the project's agent key.
 	ownerKey := ""
+	// One for people alone is sent by somebody signed in.
+	people := newSignInServer(t)
+	people.catalyst.SetGroups(signintest.Group{ID: sampleGroup, Name: "Sampled"})
+	theirs := people.newProject()
+	person, _ := people.member(theirs, "admin")
 	keyFor := func(op *openapi.OperationObject) string {
 		if op.Access != openapi.AccessOwner {
 			return project.APIKey
@@ -321,6 +355,10 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 			}
 
 			t.Run(key, func(t *testing.T) {
+				ts, project := ts, project
+				if op.Access == openapi.AccessPerson {
+					ts, project = people.testServer, theirs
+				}
 				send := func(keep func(field string) bool) *apiResponse {
 					target, full := sample(ts, project)
 					body := map[string]any{}
@@ -331,6 +369,9 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 						if keep(field) {
 							body[field] = value
 						}
+					}
+					if op.Access == openapi.AccessPerson {
+						return person.send(strings.ToUpper(method), target, body, nil)
 					}
 					return ts.do(strings.ToUpper(method), target, keyFor(op), body)
 				}

@@ -163,7 +163,7 @@ func TestAuthMatrix(t *testing.T) {
 
 	t.Run("a read with no key is served", func(t *testing.T) {
 		for _, rt := range routes {
-			if isWrite(rt.method) {
+			if isWrite(rt.method) || rt.group == "members" { // for people alone: TestMembersAreForPeopleAlone
 				continue
 			}
 			resp := ts.do(rt.method, rt.path, "", nil)
@@ -308,7 +308,7 @@ func TestAuthMatrix(t *testing.T) {
 
 	// Every group that has a write must have a representative above.
 	for _, rt := range routes {
-		if isWrite(rt.method) && !covered[rt.group] {
+		if isWrite(rt.method) && !covered[rt.group] && rt.group != "members" {
 			t.Errorf("route group %q has writes but no representative in the allowed-write table", rt.group)
 		}
 	}

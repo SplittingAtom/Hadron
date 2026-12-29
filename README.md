@@ -812,8 +812,8 @@ Environment variables for the API server:
 ### Sign-in
 
 People signing in to the web UI with a Catalyst account. It is being built
-([requirement](Specs/Hadron-sign-in.md)): people sign in and are held to their role, and nothing yet
-gives somebody a role in a project, so only Hadron Admins see any. With `optional` the header offers
+([requirement](Specs/Hadron-sign-in.md)): people sign in and are held to their role, which for now is
+given over REST. With `optional` the header offers
 to sign in, and whoever does not keeps the access they have with `off`. The server does not start when a setting is missing or malformed.
 
 With sign-in on, `/auth/sign-in`, `/auth/callback` and `/auth/sign-out` must reach Hadron through
@@ -833,6 +833,12 @@ Somebody signed in has a role in each project, or none:
 | Contributor | Also create and edit tickets, specs, decisions, notes and sub-projects, and run lanes |
 | Project Admin | Also delete tickets, specs and sub-projects, approve a spec, and change the project's settings and keys |
 | Hadron Admin | Is a Project Admin of every project, and creates and deletes projects |
+
+A role is given to a person or to a Catalyst group, under `/api/v1/projects/{slug}/members`, and
+somebody has the highest of theirs. Only a signed-in Project Admin can give one: no API key can, and
+nor can the web UI with nobody signed in. The first is given by a Hadron Admin, whose visits to
+projects they are not a member of are in the audit log, once a session. Members do not move with
+`hadron project export`, because their ids belong to one Catalyst.
 
 A project somebody has no role in answers 404, as one that does not exist. Anything beyond their
 role is 403 `ROLE_REQUIRED`, and the message names the role it takes.
@@ -854,6 +860,7 @@ audit log. They sign in as always, so it does not help while Catalyst is down.
 | `HADRON_CATALYST_CLIENT_ID` | — | The client Hadron is registered as in Catalyst. Required |
 | `HADRON_ADMIN_GROUP_ID`, `HADRON_USER_GROUP_ID` | — | The ids of the Catalyst groups whose members are Hadron Admins and Hadron Users. Required, and different |
 | `HADRON_SESSION_KEY` | — | Encrypts Catalyst's tokens in the database: the output of `openssl rand -base64 32`. Required. The chart reads it from the Secret in `signIn.sessionKey.existingSecret` |
+| `HADRON_CATALYST_DIRECTORY_KEY` | — | The key of a Catalyst service account that may read Catalyst's directory and nothing else. Without it nobody can be looked up, and so nobody given a role. The chart reads it from the Secret in `signIn.directoryKey.existingSecret` |
 | `HADRON_SESSION_IDLE` | `8h` | A session ends after this long without use |
 | `HADRON_SESSION_MAX` | `12h` | A session ends after this long in any case |
 | `HADRON_CATALYST_GRACE` | `1h` | How long the last good answer about a person counts while Catalyst cannot be reached |

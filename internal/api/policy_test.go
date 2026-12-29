@@ -45,7 +45,7 @@ func codeAndMessage(r *apiResponse) string {
 // The table of section 5.2 of the requirement, by what a route looks like. It
 // is written apart from the server's own list, so that each checks the other.
 var (
-	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/keys(/|$)|/decide$|/reopen$|` +
+	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/(keys|members)(/|$)|/decide$|/reopen$|` +
 		`^DELETE .*/(tickets/\{ticketID\}|specs/\{specID\}|sub-projects/\{subSlug\})$`)
 	siteRoutes = regexp.MustCompile(`^(POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?)$`)
 )
@@ -118,6 +118,9 @@ func TestEveryRouteHoldsPeopleToTheirRole(t *testing.T) {
 			}
 		}
 		// Nobody signed in: as without sign-in, while it is not required.
+		if strings.Contains(rt.pattern, "/members") {
+			continue // TestMembersAreForPeopleAlone
+		}
 		if got := s.do(rt.method, rt.path, "", map[string]any{}); isWrite(rt.method) != (got.Status == http.StatusUnauthorized) {
 			t.Errorf("%s %s with nobody signed in: %d", rt.method, rt.pattern, got.Status)
 		}

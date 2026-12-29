@@ -32,6 +32,11 @@ var routeActions = map[string]policy.Action{
 	"PATCH " + projectPath:  policy.Manage,
 	"DELETE " + projectPath: policy.Site,
 
+	"GET " + projectPath + "/members":                   policy.Manage,
+	"POST " + projectPath + "/members":                  policy.Manage,
+	"GET " + projectPath + "/members/search":            policy.Manage,
+	"PATCH " + projectPath + "/members/{memberID}":      policy.Manage,
+	"DELETE " + projectPath + "/members/{memberID}":     policy.Manage,
 	"GET " + projectPath + "/keys":                      policy.Manage,
 	"POST " + projectPath + "/keys":                     policy.Manage,
 	"PATCH " + projectPath + "/keys/{keyID}":            policy.Manage,

@@ -117,6 +117,9 @@ func RunCLIStreams(ctx context.Context, args []string, std Streams, connect func
 		}
 		fmt.Fprintf(out, "imported project %s (schema %s -> %s)\n", result.Project.Slug, result.FromSchema, result.ToSchema)
 		printCounts(out, result.Counts)
+		for _, w := range doc.Warnings {
+			fmt.Fprintf(out, "note from the export: %s\n", w)
+		}
 		for _, column := range result.Dropped {
 			fmt.Fprintf(out, "note: %s is not in this schema and was not imported\n", column)
 		}

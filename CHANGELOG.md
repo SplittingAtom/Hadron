@@ -24,6 +24,11 @@ changes in a release is its merged pull requests.
   Admin. A project somebody has no role in answers 404, and an action beyond their role 403 with
   the new code `ROLE_REQUIRED`. API keys, and requests with neither a key nor a session, are not
   affected. Migration 024 is additive.
+- **Members of a project** (HDN-142): `/projects/{slug}/members` gives a person or a Catalyst group a
+  role. It takes a signed-in Project Admin and no key (403 `SIGN_IN_REQUIRED`). Looking somebody up
+  needs `HADRON_CATALYST_DIRECTORY_KEY`, `signIn.directoryKey` in the chart. An export leaves members
+  out and says how many. `GET /projects` tells a Hadron Admin, in `no_admin`, which projects have no
+  Admin. Migration 025 is additive.
 
 ## v0.3.0 (2026-12-28)
 

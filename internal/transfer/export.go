@@ -87,5 +87,23 @@ func Export(ctx context.Context, pool *pgxpool.Pool, slug string) (*Document, er
 			}
 		}
 	}
-	return doc, nil
+	return doc, warnAboutMembers(ctx, tx, doc)
+}
+
+// warnAboutMembers says how many members stay behind. Their ids belong to the
+// Catalyst this instance signs in with, so they would match nobody, or somebody
+// else, where another is used.
+func warnAboutMembers(ctx context.Context, tx pgx.Tx, doc *Document) error {
+	var there bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('project_members') IS NOT NULL`).Scan(&there); err != nil || !there {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM project_members WHERE project_id = $1`, doc.Project.ID).Scan(&n); err != nil {
+		return fmt.Errorf("count the members: %w", err)
+	}
+	if n > 0 {
+		doc.Warnings = append(doc.Warnings, fmt.Sprintf("%d member(s) are not exported: give people their roles again after the import", n))
+	}
+	return nil
 }

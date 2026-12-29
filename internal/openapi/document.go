@@ -15,6 +15,9 @@ const Version = "3.0.3"
 // KeyScheme is the name of the API key scheme in the document.
 const KeyScheme = "ApiKey"
 
+// SessionScheme is the name of the web UI's session in the document.
+const SessionScheme = "Session"
+
 // AccessExtension is the operation field that says who may call it. The
 // security requirement beside it can only say "a key" or "no key"; this says
 // which of the four rules applies.
@@ -35,6 +38,8 @@ const (
 	// AccessOwner needs an owner key of the project. An agent key and the
 	// web UI are refused with 403 OWNER_KEY_REQUIRED.
 	AccessOwner Access = "owner"
+	// AccessPerson needs somebody signed in to the web UI. No key does.
+	AccessPerson Access = "person"
 )
 
 // Document is an OpenAPI 3.0 document.
@@ -234,6 +239,10 @@ func Build(cfg Config, operations []Operation) (*Document, *Reflector) {
 				Type: "apiKey", In: "header", Name: "X-API-Key",
 				Description: "A project API key. It is the only credential the server reads: one sent in any other header, such as Authorization, is refused with 401.",
 			},
+			SessionScheme: {
+				Type: "apiKey", In: "cookie", Name: "hadron_session",
+				Description: "Somebody signed in to the web UI. Over https the cookie's name starts with __Host-. A change also needs the header X-Hadron-Session and must come from Hadron's own pages.",
+			},
 		},
 	}
 
@@ -338,6 +347,8 @@ func security(access Access) []map[string][]string {
 		return []map[string][]string{}
 	case AccessRead:
 		return []map[string][]string{{}, key}
+	case AccessPerson:
+		return []map[string][]string{{SessionScheme: {}}}
 	}
 	return []map[string][]string{key}
 }

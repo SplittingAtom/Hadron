@@ -279,6 +279,33 @@ var routeDocs = map[string]routeDoc{
 	},
 
 	// API keys.
+	"GET " + projectPath + "/members": {
+		Summary:     "List who has which role in the project",
+		Description: "People and Catalyst groups. A group that Catalyst no longer has is marked missing. For Project Admins.",
+		Data:        typeOf[[]models.Member](),
+	},
+	"POST " + projectPath + "/members": {
+		Summary:     "Give a person or a Catalyst group a role",
+		Description: "principal_id is Catalyst's id, as the search returns it. A person's role is the highest of their own and their groups'.",
+		Body:        typeOf[models.AddMemberRequest](),
+		Data:        typeOf[models.Member](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + projectPath + "/members/search": {
+		Summary:     "Search Catalyst's people and groups by a part of a name or an email",
+		Description: "At most 10 of each; more says there are others.",
+		Query:       []openapi.Param{{Name: "q", Required: true, Description: "2 to 100 characters."}},
+		Data:        typeOf[models.Candidates](),
+	},
+	"PATCH " + projectPath + "/members/{memberID}": {
+		Summary: "Change a member's role",
+		Body:    typeOf[models.UpdateMemberRequest](),
+		Data:    typeOf[models.Member](),
+	},
+	"DELETE " + projectPath + "/members/{memberID}": {
+		Summary:     "Take a member out of the project",
+		Description: "The last Admin can be taken out too: Hadron Admins keep the project.",
+	},
 	"GET " + projectPath + "/keys": {
 		Summary: "List the project's API keys, by prefix; secrets are never returned",
 		Data:    typeOf[[]models.APIKey](),
@@ -965,6 +992,7 @@ var pathParams = map[string]string{
 	"specID":      "A spec of the project: its display id, such as HDN-S3, or its UUID.",
 	"subSlug":     "The sub-project's slug.",
 	"keyID":       "The key's UUID.",
+	"memberID":    "The member's UUID, from the list of members.",
 	"memoryID":    "The memory's UUID.",
 	"runID":       "An agent run of the project: its display id, such as HDN-R12, or its UUID.",
 	"decisionID":  "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
@@ -981,6 +1009,9 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "BAD_REQUEST", Status: http.StatusBadRequest, Meaning: "The body, a field or a parameter cannot be used. The message names it and says what is expected."},
 	{Code: "UNAUTHORIZED", Status: http.StatusUnauthorized, Meaning: "No valid key where one is needed, or a credential in a header other than X-API-Key."},
 	{Code: "KEY_EXPIRED", Status: http.StatusUnauthorized, Meaning: "The key's expires_at has passed."},
+	{Code: "SIGN_IN_REQUIRED", Status: http.StatusForbidden, Meaning: "Only somebody signed in to the web UI can do this. An API key cannot."},
+	{Code: "DUPLICATE_MEMBER", Status: http.StatusConflict, Meaning: "The person or group has a role in the project already."},
+	{Code: "DIRECTORY_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "Catalyst could not be asked about people and groups, or Hadron has no key for it."},
 	{Code: "ROLE_REQUIRED", Status: http.StatusForbidden, Meaning: "Somebody signed in to the web UI needs a higher role in the project, or in Hadron, for this; the message names it. An API key never gets it."},
 	{Code: "SESSION_ENDED", Status: http.StatusUnauthorized, Meaning: "The web UI's session has ended; the person signs in again. An API key never gets it."},
 	{Code: "CROSS_SITE_REQUEST", Status: http.StatusForbidden, Meaning: "A change made with a session did not come from Hadron's own pages. An API key never gets it."},
@@ -1071,19 +1102,23 @@ func handlerName(handler http.Handler) string {
 // accessOf says who may call a route. The rules are the router's own:
 //
 //   - a route behind middleware.RequireOwnerKey takes an owner key;
+//   - a route behind middleware.RequirePerson takes somebody signed in;
 //   - every other write takes a key or the web UI (RequireKeyOrBrowser and
 //     RequireAnyKeyOrBrowser let reads pass and guard the rest);
 //   - a read under a project is keyless unless REQUIRE_API_KEY is set
 //     (APIKeyAuth);
 //   - any other read is open.
 //
-// Only the owner guard can be recognised as a value: it is a plain function,
+// Only those two guards can be recognised as values: they are plain functions,
 // and the others are closures, which cannot be compared. So the last three
 // rules are restated here from the method and the path, and the auth matrix
 // test holds them to the server by sending requests to every route.
 func accessOf(method, pattern string, mws []func(http.Handler) http.Handler) openapi.Access {
-	ownerGuard := reflect.ValueOf(middleware.RequireOwnerKey).Pointer()
+	ownerGuard, personGuard := reflect.ValueOf(middleware.RequireOwnerKey).Pointer(), reflect.ValueOf(middleware.RequirePerson).Pointer()
 	for _, mw := range mws {
+		if reflect.ValueOf(mw).Pointer() == personGuard {
+			return openapi.AccessPerson
+		}
 		if reflect.ValueOf(mw).Pointer() == ownerGuard {
 			return openapi.AccessOwner
 		}
@@ -1217,7 +1252,7 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 			"Every error is `{\"error\": {\"code\", \"message\"}, \"meta\": {...}}`.\n\n" +
 			"Each operation says who may call it in `" + openapi.AccessExtension + "`: " +
 			"`public` (anyone), `read` (no key needed unless the server runs with REQUIRE_API_KEY=true), " +
-			"`write` (a key in X-API-Key, or the web UI in a browser: a request whose Origin is the server's own host or one listed in CORS_ORIGINS) or `owner` (an owner key of the project).\n\n" +
+			"`write` (a key in X-API-Key, or the web UI in a browser: a request whose Origin is the server's own host or one listed in CORS_ORIGINS) `owner` (an owner key of the project) or `person` (somebody signed in to the web UI, and no key).\n\n" +
 			"GET /api/v1/agent-api is the same API as a Markdown reference with curl examples.",
 		Version:    build.Version,
 		Commit:     build.Commit,

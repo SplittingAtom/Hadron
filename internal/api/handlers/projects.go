@@ -16,7 +16,31 @@ import (
 )
 
 type ProjectHandler struct {
-	svc *service.ProjectService
+	svc     *service.ProjectService
+	members *repository.MemberRepo
+}
+
+// WithMembers lets a Hadron Admin see which projects have no Admin.
+func (h *ProjectHandler) WithMembers(members *repository.MemberRepo) *ProjectHandler {
+	h.members = members
+	return h
+}
+
+// markWithoutAdmin tells a Hadron Admin which of the projects have no Admin.
+func (h *ProjectHandler) markWithoutAdmin(r *http.Request, projects []models.Project) error {
+	session := middleware.GetSession(r.Context())
+	if session == nil || session.SiteRole != models.SiteAdmin {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(projects))
+	for i, p := range projects {
+		ids[i] = p.ID
+	}
+	without, err := h.members.WithoutAdmin(r.Context(), ids)
+	for i, p := range projects {
+		projects[i].NoAdmin = without[p.ID]
+	}
+	return err
 }
 
 func NewProjectHandler(svc *service.ProjectService) *ProjectHandler {
@@ -53,6 +77,10 @@ func (h *ProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 	// carries its default.
 	for i := range projects {
 		projects[i].Settings = projects[i].Settings.WithDefaults()
+	}
+	if err := h.markWithoutAdmin(r, projects); err != nil {
+		writeInternal(w, r, err, "failed to list projects")
+		return
 	}
 	writePaginated(w, r, projects, total, params)
 }

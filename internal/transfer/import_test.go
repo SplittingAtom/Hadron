@@ -506,3 +506,29 @@ func TestImportV010WithClosedAndOpenTickets(t *testing.T) {
 		t.Errorf("closed_at set on %d tickets and null on %d, want 1 and %d", closed, open, len(rows)-1)
 	}
 }
+
+// A member's id belongs to one Catalyst, so members stay behind, and the export
+// says so.
+func TestExportLeavesMembersOutAndSaysSo(t *testing.T) {
+	ctx := context.Background()
+	source, target := newDatabase(t, true), newDatabase(t, true)
+	seed(t, newInstance(t, source), "left", "LFT")
+	if _, err := source.Exec(ctx, `INSERT INTO project_members (project_id, kind, principal_id, role)
+		SELECT id, 'person', gen_random_uuid(), 'admin' FROM projects WHERE slug = 'left'`); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Export(ctx, source, "left")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Warnings) != 1 || !strings.Contains(doc.Warnings[0], "1 member(s) are not exported") {
+		t.Fatalf("warnings = %v, want one about members", doc.Warnings)
+	}
+	if _, err := Import(ctx, target, doc, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := target.QueryRow(ctx, `SELECT count(*) FROM project_members`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d members arrived, %v", n, err)
+	}
+}

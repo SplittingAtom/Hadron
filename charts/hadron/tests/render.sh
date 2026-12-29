@@ -457,6 +457,10 @@ grep -A1 'name: HADRON_AUTH_MODE' "$OUT/signin.yaml" | grep -q 'value: "optional
 grep -A1 'name: HADRON_PUBLIC_URL' "$OUT/signin.yaml" | grep -q 'value: "https://' || fail "signin: the public address is not the ingress host over https"
 grep -A4 'name: HADRON_SESSION_KEY' "$OUT/signin.yaml" | grep -q 'name: hadron-sign-in$' || fail "signin: the session key is not read from the Secret"
 if grep -A1 'name: HADRON_SESSION_KEY' "$OUT/signin.yaml" | grep -q 'value:'; then fail "signin: the session key is a literal value"; fi
+lacks signin 'HADRON_CATALYST_DIRECTORY_KEY'
+render signin-directory $DIGEST $BASE $SIGNIN --set signIn.directoryKey.existingSecret=hadron-directory
+grep -A4 'name: HADRON_CATALYST_DIRECTORY_KEY' "$OUT/signin-directory.yaml" | grep -q 'name: hadron-directory$' || fail "signin: the directory key is not read from the Secret"
+refuses signin-directory-value 'directoryKey' $DIGEST $BASE $SIGNIN --set signIn.directoryKey.value=abc
 refuses signin-no-secret 'signIn.sessionKey.existingSecret is required' $DIGEST $BASE $SIGNIN --set signIn.sessionKey.existingSecret=
 refuses signin-no-url 'signIn.catalystUrl is required' $DIGEST $BASE $SIGNIN --set signIn.catalystUrl=
 refuses signin-no-group 'signIn.userGroupId is required' $DIGEST $BASE $SIGNIN --set signIn.userGroupId=

@@ -72,6 +72,13 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 	shortRefs := service.NewShortReferenceService(repository.NewShortReferenceRepo(pool))
 	tx := repository.NewTransactor(pool)
 
+	var directory signin.Directory
+	if signInSvc != nil {
+		directory = signInSvc.Directory()
+	}
+	memberRepo := repository.NewMemberRepo(pool)
+	memberSvc := service.NewMemberService(tx, memberRepo, repository.NewAuditRepo(pool), directory)
+
 	// The MCP server's tools call the same services as the handlers.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
 		Briefing:  igniteSvc,
@@ -97,7 +104,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		ProjectSvc:        projectSvc,
 		SpecSvc:           specSvc,
 		TicketSvc:         ticketSvc,
-		ProjectHandler:    handlers.NewProjectHandler(projectSvc),
+		ProjectHandler:    handlers.NewProjectHandler(projectSvc).WithMembers(memberRepo),
 		SubProjectHandler: handlers.NewSubProjectHandler(service.NewSubProjectService(subProjectRepo), subProjectRepo),
 		SpecHandler:       handlers.NewSpecHandler(specSvc, ticketSvc),
 		TicketHandler:     handlers.NewTicketHandler(ticketSvc).WithDecisions(decisionSvc),
@@ -120,7 +127,8 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		EventHandler:      handlers.NewTicketEventHandler(ticketEventSvc, ticketSvc),
 		RunHandler:        handlers.NewRunHandler(runSvc),
 		SignIn:            signInSvc,
-		Roles:             repository.NewMemberRepo(pool),
+		Roles:             memberSvc,
+		MemberHandler:     handlers.NewMemberHandler(memberSvc),
 		MCP:               mcpHandler,
 		StaticFS:          staticFS,
 	})

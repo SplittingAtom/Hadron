@@ -75,6 +75,12 @@ signIn:
   sessionKey:
     existingSecret: ""
     key: session-key
+  # A Secret in the release namespace that holds, under `key`, the key of a Catalyst service
+  # account that may read Catalyst's directory and nothing else. Without it people can sign in,
+  # and nobody can be looked up to be given a role in a project. It is never a value.
+  directoryKey:
+    existingSecret: ""
+    key: directory-key
   # A session ends after this long without use, and after this long in any case.
   sessionIdle: 8h
   sessionMax: 12h

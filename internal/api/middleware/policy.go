@@ -21,6 +21,8 @@ const RoleRequiredCode = "ROLE_REQUIRED"
 // their groups, or an empty one.
 type Roles interface {
 	Role(ctx context.Context, projectID, userID uuid.UUID, groupIDs []string) (models.ProjectRole, error)
+	// Visited notes that a Hadron Admin opened a project they have no role in.
+	Visited(ctx context.Context, project *models.Project, session *models.Session) error
 }
 
 // ActionOf names the action of the route a request is headed for.
@@ -52,6 +54,9 @@ func AuthorizeProject(actionOf ActionOf, roles Roles) func(http.Handler) http.Ha
 	return authorize(actionOf, func(r *http.Request, _ policy.Action) (models.ProjectRole, bool, error) {
 		session, project := GetSession(r.Context()), GetProject(r.Context())
 		given, err := roles.Role(r.Context(), project.ID, session.User.ID, session.GroupIDs)
+		if err == nil && given == "" && session.SiteRole == models.SiteAdmin {
+			err = roles.Visited(r.Context(), project, session)
+		}
 		return policy.Role(session.SiteRole, given), true, err
 	})
 }
@@ -90,6 +95,22 @@ func authorize(actionOf ActionOf, roleFor func(*http.Request, policy.Action) (ro
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// SignInRequiredCode is the error code of a 403 that somebody signed in to the
+// web UI might not have got.
+const SignInRequiredCode = "SIGN_IN_REQUIRED"
+
+// RequirePerson guards a route for people alone: an API key does not do, nor
+// does the web UI with nobody signed in.
+func RequirePerson(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if GetSession(r.Context()) == nil {
+			writeError(w, http.StatusForbidden, SignInRequiredCode, "only somebody signed in to the web UI can do this; an API key cannot")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // WriteRefused answers for an error of Allowed: 404 for a project the person
