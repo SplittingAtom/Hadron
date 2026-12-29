@@ -19,8 +19,12 @@ const gateUsage = `usage: hadron gate <command>
   item done <gate> <item>
   item waive <gate> <item> --note="why the gate may pass without it"
   item reopen <gate> <item>
+  accept add <gate> --expect="what they should see" [--url=<address>] [--ticket=<ticket>] "what a person does"
+  accept remove <gate> <item>
   submit <gate> (--evidence="markdown" | --evidence-file=<path>)
   withdraw <gate> [--reason="..."]
+"accept" is the user acceptance list: what a person tries before the gate is
+approved. Only a person marks it, in the web UI.
 A gate is CODE-Ln-Gm; an item is its number in 'gate show', or its UUID.
 Deciding a submitted gate (approve or reject) needs an owner key and is done by
 the owner, not by an agent: there is no command for it.`
@@ -50,6 +54,7 @@ type gateView struct {
 	DecisionNotes string         `json:"decision_notes"`
 	OpenItems     int            `json:"open_items"`
 	Items         []gateItemView `json:"items"`
+	Acceptance    acceptanceView `json:"acceptance"`
 	Unblocks      []struct {
 		DisplayID string `json:"display_id"`
 		Status    string `json:"status"`
@@ -68,6 +73,8 @@ func cmdGate(c *Client, base string, args []string, out io.Writer) error {
 		return gateShow(c, base, rest, out)
 	case "item":
 		return gateItem(c, base, rest, out)
+	case "accept":
+		return gateAccept(c, base, rest, out)
 	case "submit":
 		return gateSubmit(c, base, rest, out)
 	case "withdraw":
@@ -160,6 +167,7 @@ func printGate(out io.Writer, gate *gateView) {
 		}
 		fmt.Fprintln(out, line)
 	}
+	printAcceptance(out, gate)
 	if gate.Evidence != "" {
 		fmt.Fprintf(out, "evidence:\n%s\n", strings.TrimRight(gate.Evidence, "\n"))
 	}

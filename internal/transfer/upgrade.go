@@ -32,14 +32,15 @@ var dataUpgrades = map[string]dataUpgrade{
 	"016_decisions":                  nil, // new table; an older export has no decisions
 	"017_deploys_gates":              clearRequiredGates,
 	"018_spec_run_references":        numberSpecsAndRuns,
-	"019_ticket_evidence":            nil, // new column; an older ticket takes the default, no items
-	"021_entry_order":                nil, // new columns; the import numbers the entries of an older export as it writes them
-	"020_key_tool_set":               nil, // new column; an older key takes the default, core
-	"022_sign_in":                    nil, // new tables, none of them a project's
-	"023_admin_recoveries":           nil, // the same
-	"024_project_members":            nil, // new table, whose rows do not move with a project
-	"025_admin_visits":               nil, // the same
-	"026_archived_projects":          nil, // new column; an older project is not archived
+	"019_ticket_evidence":            nil,               // new column; an older ticket takes the default, no items
+	"021_entry_order":                nil,               // new columns; the import numbers the entries of an older export as it writes them
+	"020_key_tool_set":               nil,               // new column; an older key takes the default, core
+	"022_sign_in":                    nil,               // new tables, none of them a project's
+	"023_admin_recoveries":           nil,               // the same
+	"024_project_members":            nil,               // new table, whose rows do not move with a project
+	"025_admin_visits":               nil,               // the same
+	"026_archived_projects":          nil,               // new column; an older project is not archived
+	"027_gate_acceptance":            numberSubmissions, // and two new tables
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the

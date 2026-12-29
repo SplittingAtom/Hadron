@@ -456,6 +456,9 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | GET | /projects/{slug}/gates/{id} | A gate with its checklist |
 | POST | /projects/{slug}/gates/{id}/items | Add a checklist item |
 | PATCH | /projects/{slug}/gate-items/{id} | Mark an item done, waive it with a note, or reopen it |
+| POST | /projects/{slug}/gates/{id}/acceptance | Add an item to the user acceptance list: what a person tries before the gate is approved |
+| PATCH, DELETE | /projects/{slug}/gate-acceptance/{id} | Correct an item of that list, or take it off |
+| PUT, DELETE | /projects/{slug}/gate-acceptance/{id}/mark | A person only: mark an item passed, failed or skipped, or take the mark back |
 | POST | /projects/{slug}/gates/{id}/submit | Submit the gate with evidence; the lane waits at its gate |
 | POST | /projects/{slug}/gates/{id}/withdraw | Take a submission back before the owner decides |
 | POST | /projects/{slug}/gates/{id}/decide | Owner key only: approve (the lane closes) or reject with notes |

@@ -36,13 +36,14 @@ import (
 // checked against what the entry promises.
 
 const (
-	apiPrefix    = "/api/v1"
-	projectPath  = apiPrefix + "/projects/{slug}"
-	ticketPath   = projectPath + "/tickets/{ticketID}"
-	decisionPath = projectPath + "/decisions/{decisionID}"
-	lanePath     = projectPath + "/lanes/{laneID}"
-	wavePath     = projectPath + "/waves/{waveID}"
-	gatePath     = projectPath + "/gates/{gateID}"
+	apiPrefix      = "/api/v1"
+	projectPath    = apiPrefix + "/projects/{slug}"
+	ticketPath     = projectPath + "/tickets/{ticketID}"
+	decisionPath   = projectPath + "/decisions/{decisionID}"
+	lanePath       = projectPath + "/lanes/{laneID}"
+	wavePath       = projectPath + "/waves/{waveID}"
+	gatePath       = projectPath + "/gates/{gateID}"
+	acceptancePath = projectPath + "/gate-acceptance/{acceptanceID}"
 )
 
 // routeDoc is what the document says about one route beyond what the router
@@ -576,7 +577,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"GET " + gatePath: {
 		Summary:     "A gate with its checklist and the lanes that wait on it",
-		Description: "items are in the order they were added. open_items counts the ones that are neither done nor waived. unblocks lists the lanes whose requires_gate_id is this gate. On a gate submitted again after a rejection, decided_by, decided_at and decision_notes are still the rejection's.",
+		Description: "items are in the order they were added. open_items counts the ones that are neither done nor waived. unblocks lists the lanes whose requires_gate_id is this gate. On a gate submitted again after a rejection, decided_by, decided_at and decision_notes are still the rejection's. acceptance is the user acceptance list, with counts and marks of the latest submission; submission counts every submission, withdrawn ones included.",
 		Data:        typeOf[models.GateDetail](),
 	},
 	"POST " + gatePath + "/items": {
@@ -594,6 +595,42 @@ var routeDocs = map[string]routeDoc{
 		Body:   typeOf[models.UpdateGateItemRequest](),
 		Data:   typeOf[models.GateItem](),
 		Errors: []int{http.StatusConflict},
+	},
+	"POST " + gatePath + "/acceptance": {
+		Summary: "Add an item to a gate's user acceptance list",
+		Description: "Any key may add one, to an open or a rejected gate: what a person does in the running application and what they should then see. People mark the items while the gate is submitted, and it is approved only when each has passed or was skipped. " +
+			"A submitted or approved gate is 409 GATE_NOT_EDITABLE.",
+		Body: typeOf[models.AddAcceptanceItemRequest](),
+		Data: typeOf[models.AcceptanceItem](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"PATCH " + acceptancePath: {
+		Summary:     "Correct a user acceptance item",
+		Description: "The request needs at least one of step, expect and url. An item of a submitted or approved gate is 409 GATE_NOT_EDITABLE.",
+		Body:        typeOf[models.UpdateAcceptanceItemRequest](),
+		Data:        typeOf[models.AcceptanceItem](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"DELETE " + acceptancePath: {
+		Summary:     "Take an item off a gate's user acceptance list",
+		Description: "The lane log keeps what it said and its last mark. An item of a submitted or approved gate is 409 GATE_NOT_EDITABLE.",
+		Status:      http.StatusNoContent,
+		Errors:      []int{http.StatusConflict},
+	},
+	"PUT " + acceptancePath + "/mark": {
+		Summary: "Mark a user acceptance item passed, failed or skipped (a person only)",
+		Description: "Takes somebody signed in to the web UI with the role Contributor, or an owner key of the project; skipped takes a Project Admin or an owner key. An agent key and a request with neither are refused with 403 OWNER_KEY_REQUIRED. marked_by is who the request comes from. failed and skipped need a note. " +
+			"It replaces an earlier mark of the same submission. A gate that is not submitted is 409 GATE_NOT_SUBMITTED, and a submission that is not the gate's latest 409 SUBMISSION_CHANGED.",
+		Body:   typeOf[models.MarkAcceptanceRequest](),
+		Data:   typeOf[models.AcceptanceItem](),
+		Errors: []int{http.StatusForbidden, http.StatusConflict},
+	},
+	"DELETE " + acceptancePath + "/mark": {
+		Summary:     "Take back the mark of a user acceptance item (a person only)",
+		Description: "Who may, and the refusals, are those of marking.",
+		Query:       []openapi.Param{{Name: "submission", Description: "The gate's submission the mark is for. Required."}},
+		Data:        typeOf[models.AcceptanceItem](),
+		Errors:      []int{http.StatusForbidden, http.StatusConflict},
 	},
 	"POST " + gatePath + "/submit": {
 		Summary: "Submit a gate: ask the owner to decide",
@@ -615,7 +652,7 @@ var routeDocs = map[string]routeDoc{
 	"POST " + gatePath + "/decide": {
 		Summary: "Approve or reject a submitted gate (owner key only)",
 		Description: "Takes an owner key of the project. An agent key and the web UI are refused with 403 OWNER_KEY_REQUIRED. decided_by is the key, and decided_at the time. " +
-			"approve closes the lane and is final; it is refused with 400, naming each, while the lane has a wave that is neither closed nor cancelled, an agent run that has not ended, a deploy that is still running, or an open decision about the lane or one of its tickets. " +
+			"approve closes the lane and is final; it is refused with 400, naming each, while the lane has a wave that is neither closed nor cancelled, an agent run that has not ended, a deploy that is still running, or an open decision about the lane or one of its tickets. It is refused with 409 ACCEPTANCE_INCOMPLETE, naming them, while an item of the user acceptance list is not marked or failed. " +
 			"reject needs notes and returns the lane to active; the gate can then be changed and submitted again. " +
 			"A gate that is not submitted is 409 GATE_NOT_SUBMITTED. Writes an entry of kind status to the lane log, with the notes as its reason.",
 		Body:   typeOf[models.DecideGateRequest](),
@@ -1003,22 +1040,23 @@ var customSchemas = map[reflect.Type]func(fields *openapi.Schema) *openapi.Schem
 
 // pathParams describes the path parameters by the name the router gives them.
 var pathParams = map[string]string{
-	"slug":        "The project's slug.",
-	"ticketID":    "A ticket of the project: its display id, such as HDN-12, or its UUID.",
-	"targetID":    "The ticket at the other end of the link: its display id or its UUID.",
-	"linkType":    "duplicates, supersedes or related.",
-	"criterionID": "The id of one of the ticket's acceptance criteria, such as ac-1.",
-	"specID":      "A spec of the project: its display id, such as HDN-S3, or its UUID.",
-	"subSlug":     "The sub-project's slug.",
-	"keyID":       "The key's UUID.",
-	"memberID":    "The member's UUID, from the list of members.",
-	"memoryID":    "The memory's UUID.",
-	"runID":       "An agent run of the project: its display id, such as HDN-R12, or its UUID.",
-	"decisionID":  "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
-	"laneID":      "A lane of the project: its display id, such as HDN-L3, or its UUID.",
-	"waveID":      "A wave of the project: its display id, such as HDN-L3-W2, or its UUID.",
-	"gateID":      "A gate of the project: its display id, such as HDN-L3-G1, or its UUID.",
-	"itemID":      "The UUID of a gate's checklist item, as GET /gates/{id} lists it.",
+	"slug":         "The project's slug.",
+	"ticketID":     "A ticket of the project: its display id, such as HDN-12, or its UUID.",
+	"targetID":     "The ticket at the other end of the link: its display id or its UUID.",
+	"linkType":     "duplicates, supersedes or related.",
+	"criterionID":  "The id of one of the ticket's acceptance criteria, such as ac-1.",
+	"specID":       "A spec of the project: its display id, such as HDN-S3, or its UUID.",
+	"subSlug":      "The sub-project's slug.",
+	"keyID":        "The key's UUID.",
+	"memberID":     "The member's UUID, from the list of members.",
+	"memoryID":     "The memory's UUID.",
+	"runID":        "An agent run of the project: its display id, such as HDN-R12, or its UUID.",
+	"decisionID":   "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
+	"laneID":       "A lane of the project: its display id, such as HDN-L3, or its UUID.",
+	"waveID":       "A wave of the project: its display id, such as HDN-L3-W2, or its UUID.",
+	"gateID":       "A gate of the project: its display id, such as HDN-L3-G1, or its UUID.",
+	"acceptanceID": "The UUID of a user acceptance item, as GET /gates/{id} lists it.",
+	"itemID":       "The UUID of a gate's checklist item, as GET /gates/{id} lists it.",
 }
 
 // errorCodes are the values of error.code. A test reads the handlers and the
@@ -1058,7 +1096,9 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "LANE_HAS_GATE", Status: http.StatusConflict, Meaning: "The lane already has a gate that is not approved. A lane has one gate at a time; the message names it."},
 	{Code: "GATE_NOT_EDITABLE", Status: http.StatusConflict, Meaning: "The gate is submitted or approved: it takes no new item, no item change and no submission. A submitted gate can be withdrawn."},
 	{Code: "GATE_SUBMITTED", Status: http.StatusConflict, Meaning: "The run's lane has a submitted gate: the owner is deciding on the lane as it stands, and it takes no new run. The message names the gate; withdraw it first."},
-	{Code: "GATE_NOT_SUBMITTED", Status: http.StatusConflict, Meaning: "The gate is not submitted, so it cannot be decided or withdrawn. Of two decisions sent at once, the second gets this."},
+	{Code: "SUBMISSION_CHANGED", Status: http.StatusConflict, Meaning: "A user acceptance mark names a submission that is not the gate's latest. Read the gate and try the item again."},
+	{Code: "ACCEPTANCE_INCOMPLETE", Status: http.StatusConflict, Meaning: "The gate cannot be approved: an item of its user acceptance list is not marked, or failed. The message names each."},
+	{Code: "GATE_NOT_SUBMITTED", Status: http.StatusConflict, Meaning: "The gate is not submitted, so it cannot be decided, withdrawn or marked. Of two decisions sent at once, the second gets this."},
 	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
 	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
 	{Code: "DECISION_SUPERSEDED", Status: http.StatusConflict, Meaning: "The decision record has been replaced by a newer one and cannot be changed."},
@@ -1122,7 +1162,8 @@ func handlerName(handler http.Handler) string {
 
 // accessOf says who may call a route. The rules are the router's own:
 //
-//   - a route behind middleware.RequireOwnerKey takes an owner key;
+//   - a route behind middleware.RequireOwnerKey or RequireTester takes an
+//     owner key;
 //   - a route behind middleware.RequirePerson takes somebody signed in;
 //   - every other write takes a key or the web UI (RequireKeyOrBrowser and
 //     RequireAnyKeyOrBrowser let reads pass and guard the rest);
@@ -1130,17 +1171,18 @@ func handlerName(handler http.Handler) string {
 //     (APIKeyAuth);
 //   - any other read is open.
 //
-// Only those two guards can be recognised as values: they are plain functions,
+// Only those guards can be recognised as values: they are plain functions,
 // and the others are closures, which cannot be compared. So the last three
 // rules are restated here from the method and the path, and the auth matrix
 // test holds them to the server by sending requests to every route.
 func accessOf(method, pattern string, mws []func(http.Handler) http.Handler) openapi.Access {
 	ownerGuard, personGuard := reflect.ValueOf(middleware.RequireOwnerKey).Pointer(), reflect.ValueOf(middleware.RequirePerson).Pointer()
+	testerGuard := reflect.ValueOf(middleware.RequireTester).Pointer()
 	for _, mw := range mws {
 		if reflect.ValueOf(mw).Pointer() == personGuard {
 			return openapi.AccessPerson
 		}
-		if reflect.ValueOf(mw).Pointer() == ownerGuard {
+		if at := reflect.ValueOf(mw).Pointer(); at == ownerGuard || at == testerGuard {
 			return openapi.AccessOwner
 		}
 	}

@@ -124,7 +124,10 @@ type Gate struct {
 	Evidence string `json:"evidence,omitempty"`
 	// Round counts the submissions: 0 before the first, 2 for a gate that was
 	// rejected once and submitted again.
-	Round       int        `json:"round"`
+	Round int `json:"round"`
+	// Submission counts the submissions too, those that were withdrawn
+	// included, so it never goes down. A user acceptance mark is for one.
+	Submission  int        `json:"submission"`
 	CreatedBy   string     `json:"created_by,omitempty"`
 	SubmittedBy string     `json:"submitted_by,omitempty"`
 	SubmittedAt *time.Time `json:"submitted_at,omitempty"`

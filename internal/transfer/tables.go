@@ -68,6 +68,13 @@ var tables = []table{
 	// lanes.requires_gate_id until the gates are in (see Import).
 	{Name: "gates", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	{Name: "gate_items", Where: `t.gate_id IN (SELECT id FROM gates WHERE project_id = $1)`, OrderBy: `t.id`},
+	// The user acceptance lists of the gates, and their marks (migration 027).
+	{Name: "gate_acceptance_items", Where: `t.gate_id IN (SELECT id FROM gates WHERE project_id = $1)`, OrderBy: `t.id`},
+	{
+		Name:    "gate_acceptance_marks",
+		Where:   `t.item_id IN (SELECT i.id FROM gate_acceptance_items i JOIN gates g ON g.id = i.gate_id WHERE g.project_id = $1)`,
+		OrderBy: `t.item_id, t.submission`,
+	},
 	{Name: "deploys", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	// A decision is about a ticket, a spec or a lane, so it comes after lanes,
 	// and a lane log entry names a decision, so lane_log comes after it.

@@ -102,6 +102,25 @@ func RequireOwnerKey(next http.Handler) http.Handler {
 	})
 }
 
+// RequireTester guards what only a person does: marking a gate's user
+// acceptance list. It passes somebody signed in, whose role the route's action
+// has already been checked against, and an owner key of the project. An agent
+// key is refused, and so is a request with neither.
+func RequireTester(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch key := GetAPIKey(r.Context()); {
+		case GetSession(r.Context()) != nil || IsOwner(r.Context()):
+		case key != nil && key.PeopleDecide:
+			writeError(w, http.StatusForbidden, SignInRequiredCode, "a person marks what they tried: this takes somebody signed in to the web UI, and no API key can do it")
+			return
+		default:
+			writeError(w, http.StatusForbidden, OwnerKeyRequiredCode, "a person marks what they tried: this takes somebody signed in to the web UI, or an owner API key for this project in the X-API-Key header; an agent key cannot do it")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // WriteOwnerRefused refuses what is the owner's. message is for a caller who
 // needs an owner key; somebody signed in is told the role it takes, and on a
 // server that leaves this to people a key is told so.

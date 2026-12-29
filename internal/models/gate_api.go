@@ -109,6 +109,8 @@ type LaneSummary struct {
 type GateDetail struct {
 	Gate
 	Items []GateItem `json:"items"`
+	// Acceptance is what people try before the gate is approved.
+	Acceptance GateAcceptance `json:"acceptance"`
 	// Unblocks lists the lanes that require this gate: the lanes approving
 	// it lets start.
 	Unblocks []LaneSummary `json:"unblocks"`

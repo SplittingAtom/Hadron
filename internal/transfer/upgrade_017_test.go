@@ -19,6 +19,8 @@ import (
 
 const migration017 = "017_deploys_gates"
 
+var tablesOf017 = []string{"gates", "gate_items", "deploys"}
+
 // TestMigration017 reverses the migration on a database that holds deploys,
 // a gate with items and a lane that requires the gate, and applies it again.
 // After the reversal the schema is, object by object, that of a database only
@@ -66,7 +68,7 @@ func TestMigration017(t *testing.T) {
 	pool := newDatabase(t, true)
 	project := seed(t, newInstance(t, pool), "m017", "MSV")
 	counts := rowCounts(t, pool)
-	for _, name := range []string{"gates", "gate_items", "deploys"} {
+	for _, name := range tablesOf017 {
 		if counts[name] == 0 {
 			t.Fatalf("the seeded project has no rows in %s", name)
 		}
@@ -145,7 +147,7 @@ func olderExport(t *testing.T) *Document {
 	kept := doc.Tables[:0]
 	for _, table := range doc.Tables {
 		switch table.Name {
-		case "gates", "gate_items", "deploys":
+		case "gates", "gate_items", "deploys", "gate_acceptance_items", "gate_acceptance_marks": // the last two hang off the gates
 			delete(doc.Counts, table.Name)
 		default:
 			kept = append(kept, table)
@@ -188,7 +190,7 @@ func TestImportFromBeforeGates(t *testing.T) {
 	if lanes != doc.Counts["lanes"] || requiring != 0 {
 		t.Errorf("%d lanes arrived (%d exported), %d of them requiring a gate", lanes, doc.Counts["lanes"], requiring)
 	}
-	for _, name := range []string{"gates", "gate_items", "deploys"} {
+	for _, name := range tablesOf017 {
 		if result.Counts[name] != 0 {
 			t.Errorf("imported %d rows into %s from an export that has no such table", result.Counts[name], name)
 		}
@@ -267,6 +269,14 @@ func TestImportKeepsTheLaneGateCycle(t *testing.T) {
 	}
 	if _, err := gates.Submit(ctx, projectID, gateID, "again", "coordinator-1"); err != nil {
 		t.Fatalf("submit the moved gate: %v", err)
+	}
+	// The user acceptance list came with it, with what was found before.
+	lists, err := gates.ListAcceptanceByGates(ctx, []uuid.UUID{gateID})
+	if err != nil || len(lists[gateID]) != 1 || lists[gateID][0].Previous == nil || lists[gateID][0].Previous.Note != "Blank page" {
+		t.Fatalf("the moved user acceptance list = %+v, %v", lists[gateID], err)
+	}
+	if _, err := gates.MarkAcceptance(ctx, projectID, &lists[gateID][0], 2, &models.AcceptanceMark{Result: models.AcceptancePassed, MarkedBy: "Ada"}); err != nil {
+		t.Fatalf("mark the moved list: %v", err)
 	}
 	approved, err := gates.Decide(ctx, projectID, gateID, true, "owner", "")
 	if err != nil || approved.Status != models.GateStatusApproved || approved.Round != 2 {

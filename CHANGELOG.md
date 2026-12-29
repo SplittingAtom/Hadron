@@ -3,6 +3,18 @@
 API changes and other things an operator or a client author has to act on. The full list of
 changes in a release is its merged pull requests.
 
+## Unreleased
+
+### Added
+
+- **User acceptance on lane gates** (HDN-160): a list of things for a person to try, written by agents
+  before the submission (`POST /gates/{id}/acceptance`, `/gate-acceptance/{id}`, `hadron gate accept`)
+  and marked by people while the gate is submitted (`PUT /gate-acceptance/{id}/mark`: somebody signed
+  in as a Contributor, or an owner key; skipping takes a Project Admin or an owner key). A gate with a
+  list is approved only when every item passed or was skipped: 409 `ACCEPTANCE_INCOMPLETE` otherwise.
+  Gates gain `submission` and `acceptance`; a gate without a list works as before. Migration 027 is
+  additive.
+
 ## v0.4.0 (2026-12-29)
 
 People can sign in to the web UI with their Catalyst account, and have a role in each project.

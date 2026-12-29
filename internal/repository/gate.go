@@ -61,7 +61,7 @@ func NewGateRepo(pool *pgxpool.Pool) *GateRepo {
 // gateSelect reads a gate with its lane's number and its project's code,
 // which its display id is built from, and the count of its open items.
 const gateSelect = `SELECT g.id, g.project_id, g.lane_id, g.seq, l.number, COALESCE(p.code, ''), g.title, g.status,
-		g.evidence, g.round, g.created_by, COALESCE(g.submitted_by, ''), g.submitted_at,
+		g.evidence, g.round, g.submission, g.created_by, COALESCE(g.submitted_by, ''), g.submitted_at,
 		COALESCE(g.decided_by, ''), g.decided_at, g.decision_notes,
 		(SELECT COUNT(*) FROM gate_items i WHERE i.gate_id = g.id AND i.state = 'open'),
 		g.created_at, g.updated_at
@@ -72,7 +72,7 @@ func scanGate(row pgx.Row) (*models.Gate, error) {
 	var laneNumber int
 	var code string
 	if err := row.Scan(&g.ID, &g.ProjectID, &g.LaneID, &g.Seq, &laneNumber, &code, &g.Title, &g.Status,
-		&g.Evidence, &g.Round, &g.CreatedBy, &g.SubmittedBy, &g.SubmittedAt,
+		&g.Evidence, &g.Round, &g.Submission, &g.CreatedBy, &g.SubmittedBy, &g.SubmittedAt,
 		&g.DecidedBy, &g.DecidedAt, &g.DecisionNotes, &g.OpenItems,
 		&g.CreatedAt, &g.UpdatedAt); err != nil {
 		return nil, err
@@ -202,6 +202,7 @@ type lockedGate struct {
 	laneID     uuid.UUID
 	status     models.GateStatus
 	round      int
+	submission int
 	displayID  string
 	laneStatus models.LaneStatus
 	laneName   string // the lane's display id
@@ -231,8 +232,8 @@ func lockGateTx(ctx context.Context, tx pgx.Tx, projectID, gateID uuid.UUID) (*l
 	}
 	var seq int
 	if err := tx.QueryRow(ctx,
-		`SELECT status, round, seq FROM gates WHERE id = $1 FOR UPDATE`, gateID,
-	).Scan(&g.status, &g.round, &seq); err != nil {
+		`SELECT status, round, submission, seq FROM gates WHERE id = $1 FOR UPDATE`, gateID,
+	).Scan(&g.status, &g.round, &g.submission, &seq); err != nil {
 		return nil, err
 	}
 	g.displayID = models.GateDisplayID(code, laneNumber, seq)
@@ -304,7 +305,7 @@ func (r *GateRepo) Submit(ctx context.Context, projectID, id uuid.UUID, evidence
 			return ErrGateItemsOpen
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE gates SET status = 'submitted', evidence = $2, submitted_by = $3, submitted_at = NOW(), round = round + 1
+			`UPDATE gates SET status = 'submitted', evidence = $2, submitted_by = $3, submitted_at = NOW(), round = round + 1, submission = submission + 1
 			  WHERE id = $1 AND status IN ('open', 'rejected')`,
 			id, evidence, submittedBy); err != nil {
 			return err
@@ -352,6 +353,13 @@ func (r *GateRepo) Decide(ctx context.Context, projectID, id uuid.UUID, approve 
 				return err
 			}
 		}
+		acceptance, err := acceptanceTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if approve && !acceptance.Complete {
+			return &AcceptanceIncompleteError{Acceptance: acceptance}
+		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE gates SET status = $2, decided_by = $3, decided_at = NOW(), decision_notes = $4
 			  WHERE id = $1 AND status = 'submitted'`,
@@ -366,7 +374,7 @@ func (r *GateRepo) Decide(ctx context.Context, projectID, id uuid.UUID, approve 
 			g.laneID, string(laneStatus)); err != nil {
 			return err
 		}
-		return appendLaneLogTx(ctx, tx, gateLogEntry(g, id, event, decidedBy, notes, g.round, laneStatus))
+		return appendLaneLogTx(ctx, tx, logAcceptance(gateLogEntry(g, id, event, decidedBy, notes, g.round, laneStatus), acceptance))
 	})
 	if err != nil {
 		return nil, err

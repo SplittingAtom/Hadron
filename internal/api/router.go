@@ -285,8 +285,17 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/{gateID}/submit", cfg.GateHandler.Submit)
 				r.Post("/{gateID}/withdraw", cfg.GateHandler.Withdraw)
 				r.With(middleware.RequireOwnerKey).Post("/{gateID}/decide", cfg.GateHandler.Decide)
+				r.Post("/{gateID}/acceptance", cfg.GateHandler.AddAcceptance)
 			})
 			r.Patch("/gate-items/{itemID}", cfg.GateHandler.UpdateItem)
+			// The user acceptance list. Agents write it; only a person marks
+			// it.
+			r.Route("/gate-acceptance/{acceptanceID}", func(r chi.Router) {
+				r.Patch("/", cfg.GateHandler.UpdateAcceptance)
+				r.Delete("/", cfg.GateHandler.DeleteAcceptance)
+				r.With(middleware.RequireTester).Put("/mark", cfg.GateHandler.MarkAcceptance)
+				r.With(middleware.RequireTester).Delete("/mark", cfg.GateHandler.ClearAcceptance)
+			})
 
 			// Telemetry of the whole project; a lane's is under /lanes.
 			r.Get("/telemetry", cfg.TelemetryHandler.Project)

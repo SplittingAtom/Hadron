@@ -147,6 +147,10 @@ func (s *LaneService) gateDetails(ctx context.Context, gates []models.Gate) ([]m
 	if err != nil {
 		return nil, err
 	}
+	acceptance, err := s.gates.ListAcceptanceByGates(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	details := make([]models.GateDetail, len(gates))
 	for i, g := range gates {
 		waiting, err := s.lanes.ListRequiring(ctx, g.ID)
@@ -157,7 +161,7 @@ func (s *LaneService) gateDetails(ctx context.Context, gates []models.Gate) ([]m
 		for j, l := range waiting {
 			unblocks[j] = models.LaneSummary{ID: l.ID, DisplayID: l.DisplayID, Name: l.Name, Status: l.Status}
 		}
-		details[i] = models.GateDetail{Gate: g, Items: items[g.ID], Unblocks: unblocks}
+		details[i] = models.GateDetail{Gate: g, Items: items[g.ID], Acceptance: models.NewGateAcceptance(acceptance[g.ID]), Unblocks: unblocks}
 	}
 	return details, nil
 }
