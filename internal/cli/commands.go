@@ -105,6 +105,7 @@ Server commands:
   serve                     Start the API server
   migrate <up|down|status>  Run database migrations; down reverses one (see: hadron migrate)
   keys create               Create an API key on the server, such as a project's first owner key
+  admin recover <email>     Make one person a Hadron Admin for an hour; on the server (see: hadron admin)
   github-sync               One pass of the GitHub sync: record pull requests as events (see: hadron github-sync --help)
   project export|import     Move a project between instances, on the database (see: hadron project)
   version                   Print the build's version and commit

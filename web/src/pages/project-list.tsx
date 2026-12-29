@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { isValidProjectCode, PROJECT_CODE_RULE } from "@/lib/project-code";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Atom, Plus, FolderOpen, BookOpen, Lightbulb, Radio } from "lucide-react";
 
@@ -50,6 +51,7 @@ export function ProjectListPage() {
         <div className="flex gap-2">
           <WhatsNewButton />
           <ThemeToggle />
+          <AccountMenu />
           <Link to="/activity">
             <Button variant="ghost" size="sm" title="Agent activity across all projects">
               <Radio className="mr-2 h-4 w-4" />

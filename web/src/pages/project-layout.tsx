@@ -5,6 +5,7 @@ import { useLanes } from "@/hooks/use-lanes";
 import { Badge } from "@/components/ui/badge";
 import { pill } from "@/lib/tones";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { OwnerKeyIndicator } from "@/components/shared/owner-key";
 import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
@@ -82,6 +83,7 @@ export function ProjectLayout() {
             </Link>
             <WhatsNewButton />
             <ThemeToggle />
+            <AccountMenu />
             {project && <ProjectSettingsDialog project={project} />}
           </div>
         </div>

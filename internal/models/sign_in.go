@@ -37,7 +37,23 @@ type Session struct {
 	LastUsedAt time.Time
 	// CheckedAt is when Catalyst last vouched for the person.
 	CheckedAt time.Time
+	// Recovered says the server's operator made the person a Hadron Admin
+	// for the time being.
+	Recovered bool
+	// SiteRole is worked out from the two above on every request.
+	SiteRole SiteRole
 }
+
+// SiteRole is what a person is in Hadron as a whole.
+type SiteRole string
+
+const (
+	SiteAdmin SiteRole = "admin"
+	SiteUser  SiteRole = "user"
+)
+
+// EnumValues lists the roles for the OpenAPI document.
+func (SiteRole) EnumValues() []string { return []string{string(SiteAdmin), string(SiteUser)} }
 
 // SignInRequest is a sign-in that has been started.
 type SignInRequest struct {
@@ -50,10 +66,11 @@ type SignInRequest struct {
 type AuditAction string
 
 const (
-	AuditSignIn        AuditAction = "sign_in"
-	AuditSignInRefused AuditAction = "sign_in_refused"
-	AuditSignOut       AuditAction = "sign_out"
-	AuditSessionEnded  AuditAction = "session_ended"
+	AuditSignIn         AuditAction = "sign_in"
+	AuditSignInRefused  AuditAction = "sign_in_refused"
+	AuditSignOut        AuditAction = "sign_out"
+	AuditSessionEnded   AuditAction = "session_ended"
+	AuditAdminRecovered AuditAction = "admin_recovered"
 )
 
 // AuditEntry is one thing that was done, by whom. Detail holds ids, names and

@@ -812,14 +812,27 @@ Environment variables for the API server:
 ### Sign-in
 
 People signing in to the web UI with a Catalyst account. It is being built
-([requirement](Specs/Hadron-sign-in.md)): the server can sign a person in and out, and the web UI
-has no page for it and no role holds anyone back yet, so leave the mode off. The server does not
-start when a setting is missing or malformed.
+([requirement](Specs/Hadron-sign-in.md)): people can sign in and out, and no role holds anyone back
+yet. With `optional` the header offers to sign in, and whoever does not keeps the access they have
+with `off`. The server does not start when a setting is missing or malformed.
 
 With sign-in on, `/auth/sign-in`, `/auth/callback` and `/auth/sign-out` must reach Hadron through
 any proxy, and Hadron must reach Catalyst's API. `GET /api/v1/me` says who is signed in. Hadron
 asks Catalyst about a person again at least every 60 seconds while they work, so somebody
 deactivated there is out within that time. An API key works as it does without sign-in.
+
+A member of the group in `HADRON_ADMIN_GROUP_ID` is a Hadron Admin, one of the group in
+`HADRON_USER_GROUP_ID` a Hadron User, and one of both an Admin. Anyone else is refused. The groups
+are known by id, so renaming one in Catalyst changes nothing.
+
+If nobody who can sign in is an Admin, run this on the server:
+
+```bash
+kubectl -n hadron exec deploy/hadron -- hadron admin recover ada@example.com
+```
+
+It makes the person with that Catalyst account a Hadron Admin for one hour and is recorded in the
+audit log. They sign in as always, so it does not help while Catalyst is down.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

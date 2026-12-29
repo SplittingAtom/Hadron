@@ -51,6 +51,7 @@ type Catalyst struct {
 	grants   []*grant
 	down     bool
 	version  string
+	faulty   bool
 	counts   map[string]int
 }
 
@@ -99,6 +100,10 @@ func (c *Catalyst) Change(id string, change func(*Person)) {
 
 // SetDown makes every endpoint fail, or work again.
 func (c *Catalyst) SetDown(down bool) { c.mu.Lock(); c.down = down; c.mu.Unlock() }
+
+// SetFaulty makes Catalyst fail inside: introspection then says every token is
+// inactive, as the real one does, and the token endpoint says it is unavailable.
+func (c *Catalyst) SetFaulty(faulty bool) { c.mu.Lock(); c.faulty = faulty; c.mu.Unlock() }
 
 // SetVersion changes the version of the introspection contract.
 func (c *Catalyst) SetVersion(v string) { c.mu.Lock(); c.version = v; c.mu.Unlock() }
@@ -151,6 +156,10 @@ func (c *Catalyst) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
+	if c.faulty {
+		answer(w, http.StatusServiceUnavailable, map[string]any{"error": "temporarily_unavailable"})
+		return
+	}
 	refuse := func() { answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"}) }
 	var g *grant
 	switch f.Get("grant_type") {
@@ -209,7 +218,7 @@ func (c *Catalyst) introspect(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, g := range c.grants {
 		p := c.people[g.person]
-		if g.access != ask.Token || g.revoked || p.Deactivated || ask.Resource != c.Resource {
+		if c.faulty || g.access != ask.Token || g.revoked || p.Deactivated || ask.Resource != c.Resource {
 			continue
 		}
 		groups := []map[string]string{}

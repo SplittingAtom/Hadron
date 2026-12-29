@@ -1248,3 +1248,13 @@ export interface TelemetryHealth {
   lanes: LaneHealth[];
   overdue: OverdueRun[];
 }
+
+// Signing in
+
+export type SiteRole = "admin" | "user";
+
+/** The sign-in mode of the server, and who is signed in. */
+export interface Me {
+  sign_in: "off" | "optional" | "required";
+  user?: { id: string; email: string; display_name: string; site_role: SiteRole };
+}

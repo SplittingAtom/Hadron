@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/splittingatom/hadron/internal/admin"
 	"github.com/splittingatom/hadron/internal/api"
 	"github.com/splittingatom/hadron/internal/signin"
 	"github.com/splittingatom/hadron/internal/signin/signintest"
@@ -141,6 +143,7 @@ type me struct {
 	User   *struct {
 		ID, Email   string
 		DisplayName string `json:"display_name"`
+		SiteRole    string `json:"site_role"`
 	}
 }
 
@@ -374,6 +377,26 @@ func TestSessionsAreCheckedWithCatalyst(t *testing.T) {
 	}
 }
 
+// Introspection calls a token inactive when Catalyst has trouble of its own.
+// That must not sign everybody out.
+func TestAFaultInCatalystDoesNotEndASession(t *testing.T) {
+	s := newSignInServer(t)
+	ada, b := s.newPerson(userGroup), s.newBrowser()
+	b.open("/auth/sign-in")
+	s.catalyst.SetFaulty(true)
+	s.age(ada, "checked_at", "26 seconds")
+	if m := b.me(); m.User == nil {
+		t.Fatal("signed out by a fault in Catalyst")
+	}
+	s.catalyst.SetFaulty(false)
+	if _, err := testPool.Exec(context.Background(), `UPDATE sessions SET checking_until = NULL WHERE user_id = $1`, ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m := b.me(); m.User == nil || s.audited(ada) != "sign_in" {
+		t.Errorf("after it: %+v, audit %q", m.User, s.audited(ada))
+	}
+}
+
 func TestSessionsEnd(t *testing.T) {
 	s := newSignInServer(t)
 	for column, by := range map[string]string{"last_used_at": "481 minutes", "created_at": "721 minutes"} {
@@ -443,5 +466,99 @@ func TestWithoutSignIn(t *testing.T) {
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s answers %d", path, resp.StatusCode)
 		}
+	}
+}
+
+// siteRole is the role of whoever is at the browser, or none.
+func (b *browser) siteRole() string {
+	b.s.t.Helper()
+	if m := b.me(); m.User != nil {
+		return m.User.SiteRole
+	}
+	return "none"
+}
+
+func TestSiteRolesComeFromGroups(t *testing.T) {
+	s := newSignInServer(t)
+	for name, tc := range map[string]struct {
+		groups []string
+		page   string
+		role   string
+	}{
+		"a user":             {[]string{userGroup}, "/", "user"},
+		"an admin":           {[]string{strings.ToUpper(adminGroup)}, "/", "admin"},
+		"both":               {[]string{userGroup, adminGroup}, "/", "admin"},
+		"neither":            {[]string{uuid.NewString()}, "/sign-in?problem=refused", "none"},
+		"no groups whatever": {nil, "/sign-in?problem=refused", "none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, b, live := s.newPerson(tc.groups...), s.newBrowser(), s.catalyst.Live()
+			if page, _ := b.open("/auth/sign-in"); page != tc.page || b.siteRole() != tc.role {
+				t.Errorf("landed on %s as %s", page, b.siteRole())
+			}
+			if tc.role == "none" && (s.audited(p) != "sign_in_refused" || s.catalyst.Live() != live) {
+				t.Errorf("audit = %q, %d live in Catalyst", s.audited(p), s.catalyst.Live()-live)
+			}
+		})
+	}
+}
+
+func TestSiteRolesFollowTheGroups(t *testing.T) {
+	s := newSignInServer(t)
+	p, b := s.newPerson(userGroup), s.newBrowser()
+	b.open("/auth/sign-in")
+	move := func(groups ...string) {
+		s.catalyst.Change(p.ID, func(p *signintest.Person) { p.Groups = groups })
+		s.age(p, "checked_at", "26 seconds")
+	}
+	move(adminGroup)
+	if got := b.siteRole(); got != "admin" {
+		t.Errorf("moved to the administrators: %s", got)
+	}
+	move()
+	resp := b.send(http.MethodGet, "/api/v1/projects", nil, nil).expectStatus(t, http.StatusUnauthorized)
+	if resp.errorCode(t) != "SESSION_ENDED" || s.catalyst.Live() != 0 || s.audited(p) != "sign_in session_ended" {
+		t.Errorf("taken out of both: %s, %d live, audit %q", resp.Body, s.catalyst.Live(), s.audited(p))
+	}
+}
+
+func TestAdminRecover(t *testing.T) {
+	s := newSignInServer(t)
+	p, b := s.newPerson(), s.newBrowser()
+	run := func(args ...string) (int, string) {
+		var out, errOut bytes.Buffer
+		code := admin.Main(context.Background(), args, &out, &errOut, func(ctx context.Context) (*pgxpool.Pool, error) {
+			return pgxpool.NewWithConfig(ctx, testPool.Config())
+		})
+		return code, out.String() + errOut.String()
+	}
+	for _, args := range [][]string{{}, {"recover"}, {"recover", "--help"}, {"recover", "ada"}, {"recover", "a b@example.com"}, {"grant", p.Email}} {
+		if code, out := run(args...); code != 1 || out == "" {
+			t.Errorf("%v: %d %s", args, code, out)
+		}
+	}
+	if page, _ := b.open("/auth/sign-in"); page != "/sign-in?problem=refused" {
+		t.Fatalf("before: %s", page)
+	}
+	if code, out := run("recover", strings.ToUpper(p.Email)); code != 0 || !strings.Contains(out, "Hadron Admin until") {
+		t.Fatalf("recover: %d %s", code, out)
+	}
+	if page, _ := b.open("/auth/sign-in"); page != "/" || b.siteRole() != "admin" {
+		t.Errorf("after: %s as %s", page, b.siteRole())
+	}
+	ctx := context.Background()
+	var minutes float64
+	if err := testPool.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM expires_at - NOW()) / 60 FROM admin_recoveries WHERE email = $1`, p.Email).Scan(&minutes); err != nil || minutes < 59 || minutes > 60 {
+		t.Errorf("lasts %.1f minutes, %v", minutes, err)
+	}
+	var entries int
+	if err := testPool.QueryRow(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'admin_recovered' AND LOWER(detail->>'email') = $1`, p.Email).Scan(&entries); err != nil || entries != 1 {
+		t.Errorf("%d audit entries, %v", entries, err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE admin_recoveries SET expires_at = NOW() WHERE email = $1`, p.Email); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.siteRole(); got != "none" {
+		t.Errorf("after the hour: %s", got)
 	}
 }

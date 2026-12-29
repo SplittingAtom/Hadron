@@ -16,6 +16,7 @@ import {
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
@@ -140,6 +141,7 @@ export function AgentActivityPage() {
           </Button>
           <WhatsNewButton />
           <ThemeToggle />
+          <AccountMenu />
         </div>
       </div>
 

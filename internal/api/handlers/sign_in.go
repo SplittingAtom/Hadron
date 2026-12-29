@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/api/middleware"
+	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/signin"
 )
 
@@ -91,6 +92,8 @@ type MeUser struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
 	DisplayName string    `json:"display_name"`
+	// SiteRole is admin for a Hadron Admin and user for a Hadron User.
+	SiteRole models.SiteRole `json:"site_role"`
 }
 
 // Me answers GET /api/v1/me.
@@ -101,7 +104,7 @@ func (h *SignInHandler) Me(w http.ResponseWriter, r *http.Request) {
 		me.SignIn = h.svc.Config().Mode
 	}
 	if s := middleware.GetSession(r.Context()); s != nil {
-		me.User = &MeUser{ID: s.User.ID, Email: s.User.Email, DisplayName: s.User.DisplayName}
+		me.User = &MeUser{ID: s.User.ID, Email: s.User.Email, DisplayName: s.User.DisplayName, SiteRole: s.SiteRole}
 	}
 	writeJSON(w, r, http.StatusOK, me)
 }

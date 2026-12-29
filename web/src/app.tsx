@@ -17,6 +17,8 @@ import { OnboardingPage } from "@/pages/onboarding";
 import { SuggestionsPage } from "@/pages/suggestions";
 import { DocsLayout } from "@/pages/docs/docs-layout";
 import { DocsPage } from "@/pages/docs/docs-page";
+import { SignInPage, SignedInPage } from "@/pages/sign-in";
+import { SessionEnded } from "@/components/shared/session-ended";
 import { UpdateNotice } from "@/components/shared/update-notice";
 import { WhatsNew } from "@/components/shared/whats-new";
 
@@ -27,6 +29,8 @@ export function App() {
         <Route path="/" element={<Navigate to="/projects" replace />} />
         <Route path="/projects" element={<ProjectListPage />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
+        <Route path="/sign-in" element={<SignInPage />} />
+        <Route path="/signed-in" element={<SignedInPage />} />
         <Route path="/suggestions" element={<SuggestionsPage />} />
         <Route path="/activity" element={<AgentActivityPage />} />
         <Route path="/docs" element={<DocsLayout />}>
@@ -52,6 +56,7 @@ export function App() {
       </Routes>
       <WhatsNew />
       <UpdateNotice />
+      <SessionEnded />
     </div>
   );
 }

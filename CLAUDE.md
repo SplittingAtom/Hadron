@@ -23,6 +23,7 @@ git-ignored.
 | `internal/cli` | A thin HTTP client of the REST API |
 | `internal/mcpserver` | The MCP server at `/mcp`: tools over the service layer, results as compact text |
 | `internal/signin` | Signing in to the web UI with a Catalyst account: settings, flow, sessions |
+| `internal/admin` | `hadron admin recover`: one person a Hadron Admin for an hour, on the server |
 | `internal/openapi` | Builds the OpenAPI document from the router and the structs |
 | `internal/spa` | Serves the embedded web UI |
 | `internal/transfer` | `hadron project export` and `import`: move a project between instances |
