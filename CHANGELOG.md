@@ -5,6 +5,12 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
+## v0.5.0 (2026-12-29)
+
+A lane's gate can carry a list of things for people to try in the running application, and is approved
+only when every item passed or was skipped with a reason. A gate without a list works as before.
+Migration 027 is additive.
+
 ### Added
 
 - **User acceptance on lane gates** (HDN-160): a list of things for a person to try, written by agents
