@@ -3,13 +3,19 @@
 API changes and other things an operator or a client author has to act on. The full list of
 changes in a release is its merged pull requests.
 
-## Unreleased
+## v0.4.0 (2026-12-29)
+
+People can sign in to the web UI with their Catalyst account, and have a role in each project.
+**Sign-in is off by default, and with it off nothing changes** for the web UI, API keys, agents or MCP.
+To turn it on, set `signIn` in the chart (README, "Sign-in") with the mode `optional`: a request with
+neither a session nor a key is then still treated as before, so this release does not close an open
+instance. Migrations 022 to 026 are additive.
 
 ### Added
 
 - **Settings for signing in to the web UI** (HDN-136): `HADRON_AUTH_MODE` and, when it is not
   `off`, the settings listed under "Sign-in" in the README; `signIn` in the chart. `off` is the
-  default and changes nothing. Until sign-in is complete, leave the mode off.
+  default and changes nothing.
 - **Signing in and out through Catalyst** (HDN-137, HDN-138), with the mode on: `/auth/sign-in`,
   `/auth/callback` and `/auth/sign-out`. Migration 022 is additive. `GET /api/v1/me` answers in every
   mode. A request with a session can get the new error codes `SESSION_ENDED`, `CROSS_SITE_REQUEST`
