@@ -165,12 +165,22 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 			r.Use(middleware.APIKeyAuth(cfg.ProjectSvc))
 			r.Use(middleware.RequireKeyOrBrowser(allowedOrigins))
 			r.Use(middleware.AuthorizeProject(actionOf(root), cfg.Roles))
+			r.Use(middleware.RefuseArchived(actionOf(root), cfg.SignIn != nil))
 			r.Use(handlers.ShortReferences(cfg.ShortReferences))
 
 			// Project management
 			r.Get("/", cfg.ProjectHandler.Get)
 			r.Patch("/", cfg.ProjectHandler.Update)
 			r.Delete("/", cfg.ProjectHandler.Delete)
+			// Where people sign in, archiving is for them alone, as deleting an
+			// archived project is.
+			r.Group(func(r chi.Router) {
+				if cfg.SignIn != nil {
+					r.Use(middleware.RequirePerson)
+				}
+				r.Post("/archive", cfg.ProjectHandler.Archive)
+				r.Post("/restore", cfg.ProjectHandler.Restore)
+			})
 
 			// API keys (up to 10 named keys per project). Listing returns key
 			// prefixes, never secrets.

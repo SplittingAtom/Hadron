@@ -611,7 +611,9 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once. 409 if the slug or code is taken |
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
 | PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409). Within settings only the settings sent change; see Project settings |
-| DELETE /api/v1/projects/{slug} | — | Deletes the project and everything in it |
+| DELETE /api/v1/projects/{slug} | ?confirm= | Deletes the project and everything in it, for good. confirm is the project's name: optional with a key, and it must match when sent |
+| POST /api/v1/projects/{slug}/archive | — | The project becomes read-only (a write is 409 PROJECT_ARCHIVED) and leaves the lists. Where people sign in, for a Hadron Admin who is signed in: 403 SIGN_IN_REQUIRED with a key |
+| POST /api/v1/projects/{slug}/restore | — | Undoes it: everything is as it was. For the same people |
 | GET /members | — | Who has which role in the project: people and Catalyst groups. This and the four below are for a Project Admin signed in to the web UI; with an API key, an owner's too, each is 403 SIGN_IN_REQUIRED |
 | GET /members/search | ?q= | People and groups in Catalyst by a part of a name or an email, 2 to 100 characters |
 | POST /members | {kind*, principal_id*, role*} | kind: person or group; role: viewer, contributor or admin. 409 DUPLICATE_MEMBER for one there is |
@@ -1229,6 +1231,8 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | DUPLICATE_PROJECT_SLUG, DUPLICATE_PROJECT_CODE | 409 | Another project has this slug, or this code |
 | PROJECT_CODE_IN_USE | 409 | The project's tickets already use its code, so it cannot change |
 | DUPLICATE_SUB_PROJECT_SLUG | 409 | Another sub-project of the project has this slug |
+| PROJECT_ARCHIVED | 409 | The project is archived and read-only, over MCP too. Stop working in it and tell its owner; a Hadron Admin can restore it |
+| PROJECT_NOT_ARCHIVED | 409 | A signed-in Hadron Admin deletes a project only once it is archived. Never with an API key |
 | DUPLICATE_KEY_NAME, KEY_LIMIT_REACHED, LAST_KEY | 409 | The project has a key of this name; it holds 10 keys already; its only key cannot be revoked |
 | RUN_ENDED | 409 | The agent run has already ended. A run ends once |
 | WAVE_NOT_MERGED, DEPLOY_RUNNING, DEPLOY_NOT_RUNNING, DEPLOY_FINISHED | 409 | Deploys: see "What a refusal means, and the way out" |

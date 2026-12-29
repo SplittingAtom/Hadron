@@ -28,9 +28,11 @@ var routeActions = map[string]policy.Action{
 	"POST /api/v1/suggestions":  policy.Own,
 	"PATCH /api/v1/suggestions": policy.Own,
 
-	"GET " + projectPath:    policy.Read,
-	"PATCH " + projectPath:  policy.Manage,
-	"DELETE " + projectPath: policy.Site,
+	"GET " + projectPath:               policy.Read,
+	"PATCH " + projectPath:             policy.Manage,
+	"DELETE " + projectPath:            policy.Site,
+	"POST " + projectPath + "/archive": policy.Site,
+	"POST " + projectPath + "/restore": policy.Site,
 
 	"GET " + projectPath + "/members":                   policy.Manage,
 	"POST " + projectPath + "/members":                  policy.Manage,

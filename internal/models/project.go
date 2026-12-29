@@ -19,6 +19,9 @@ type Project struct {
 	Settings      *ProjectSettings `json:"settings,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+	// ArchivedAt is when the project was archived: it is read-only since, and
+	// left out of lists.
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 	// YourRole is what somebody signed in to the web UI is in the project. An
 	// API key is told nothing here.
 	YourRole ProjectRole `json:"your_role,omitempty"`

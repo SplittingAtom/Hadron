@@ -189,9 +189,10 @@ func (r *TelemetryRepo) LaneAttention(ctx context.Context, laneID uuid.UUID) (ga
 	return gatesAwaitingOwner, openDecisions, err
 }
 
-// AllThresholds reads the stale and overdue thresholds of every project.
+// AllThresholds reads the stale and overdue thresholds of every project that
+// is not archived.
 func (r *TelemetryRepo) AllThresholds(ctx context.Context) ([]models.HealthThresholds, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id, settings FROM projects ORDER BY slug`)
+	rows, err := r.pool.Query(ctx, `SELECT id, settings FROM projects WHERE archived_at IS NULL ORDER BY slug`)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +254,7 @@ func (r *TelemetryRepo) Scrape(ctx context.Context, now time.Time, stageWindow t
 		`SELECT p.slug, r.role, r.model, r.estimated, COUNT(*),
 		        COALESCE(SUM(r.tokens_in), 0)::bigint, COALESCE(SUM(r.tokens_out), 0)::bigint,
 		        COALESCE(SUM(r.dollars), 0)::float8
-		   FROM agent_runs r JOIN projects p ON p.id = r.project_id
+		   FROM agent_runs r JOIN projects p ON p.id = r.project_id AND p.archived_at IS NULL
 		  GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`)
 	if err != nil {
 		return nil, err
@@ -276,7 +277,7 @@ func (r *TelemetryRepo) Scrape(ctx context.Context, now time.Time, stageWindow t
 		        COUNT(*)
 		   FROM ticket_events e
 		   JOIN tickets t ON t.id = e.ticket_id
-		   JOIN projects p ON p.id = t.project_id
+		   JOIN projects p ON p.id = t.project_id AND p.archived_at IS NULL
 		  GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`)
 	if err != nil {
 		return nil, err

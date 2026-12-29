@@ -36,7 +36,7 @@ func (r *ActivityRepo) recentEvents(ctx context.Context, limit int, filtered boo
 	 FROM execution_log el
 	 JOIN tickets t ON t.id = el.ticket_id
 	 JOIN projects p ON p.id = t.project_id
-	 WHERE t.deleted_at IS NULL`
+	 WHERE t.deleted_at IS NULL AND p.archived_at IS NULL`
 	if skipMirrors {
 		base += ` AND NOT (el.event_type = '` + models.MilestoneLogEventType + `' AND el.metadata ? 'event')`
 	}
@@ -77,7 +77,7 @@ func (r *ActivityRepo) RecentTickets(ctx context.Context, limit int, filtered bo
 	        t.assigned_to, t.updated_at, t.cost, p.slug, p.name
 	 FROM tickets t
 	 JOIN projects p ON p.id = t.project_id
-	 WHERE t.deleted_at IS NULL`
+	 WHERE t.deleted_at IS NULL AND p.archived_at IS NULL`
 
 	var rows pgx.Rows
 	var err error
@@ -115,7 +115,7 @@ func (r *ActivityRepo) ActiveAgents(ctx context.Context, filtered bool, slugs []
 	base := `SELECT t.assigned_to, p.slug, p.name, COUNT(*), MAX(t.updated_at)
 	 FROM tickets t
 	 JOIN projects p ON p.id = t.project_id
-	 WHERE t.deleted_at IS NULL AND t.assigned_to IS NOT NULL AND t.status = ANY($1)`
+	 WHERE t.deleted_at IS NULL AND p.archived_at IS NULL AND t.assigned_to IS NOT NULL AND t.status = ANY($1)`
 	const tail = `
 	 GROUP BY t.assigned_to, p.slug, p.name
 	 ORDER BY MAX(t.updated_at) DESC`

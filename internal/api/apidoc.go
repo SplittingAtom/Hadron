@@ -247,8 +247,8 @@ var routeDocs = map[string]routeDoc{
 	// Projects.
 	"GET " + apiPrefix + "/projects": {
 		Summary:     "List projects",
-		Description: "Somebody signed in to the web UI gets the projects they have a role in, with that role in your_role, and a Hadron Admin gets every one.",
-		Query:       withPagination(),
+		Description: "Somebody signed in to the web UI gets the projects they have a role in, with that role in your_role, and a Hadron Admin gets every one. Archived projects are left out.",
+		Query:       withPagination(openapi.Param{Name: "archived", Description: "true lists the archived projects, and only those."}),
 		Data:        typeOf[models.Project](), Page: true,
 	},
 	"POST " + apiPrefix + "/projects": {
@@ -277,6 +277,22 @@ var routeDocs = map[string]routeDoc{
 	},
 	"DELETE " + projectPath: {
 		Summary: "Delete a project and everything in it",
+		Description: "It cannot be undone. A Hadron Admin who is signed in deletes only an archived project (409 PROJECT_NOT_ARCHIVED otherwise) and sends its name in confirm. " +
+			"With no session it is as it was: a key of the project, or the web UI, deletes it. On a server where people sign in, that no longer goes for an archived project (409 PROJECT_ARCHIVED).",
+		Query:  []openapi.Param{{Name: "confirm", Description: "The project's name, exactly. Required of a signed-in person; when it is sent it must match."}},
+		Errors: []int{http.StatusForbidden, http.StatusConflict},
+	},
+	"POST " + projectPath + "/archive": {
+		Summary:     "Archive a project",
+		Description: "It becomes read-only, over REST and MCP and for its own keys: a write is 409 PROJECT_ARCHIVED. It leaves the project list, the activity feed, the suggestions and the metrics, and is still read under its own address. Nothing in it changes. For a signed-in Hadron Admin; without sign-in, for a key of the project or the web UI.",
+		Data:        typeOf[models.Project](),
+		Errors:      []int{http.StatusForbidden, http.StatusConflict},
+	},
+	"POST " + projectPath + "/restore": {
+		Summary:     "Restore an archived project",
+		Description: "Everything is as it was when it was archived. For whoever may archive it.",
+		Data:        typeOf[models.Project](),
+		Errors:      []int{http.StatusForbidden, http.StatusConflict},
 	},
 
 	// API keys.
@@ -715,14 +731,14 @@ var routeDocs = map[string]routeDoc{
 		Summary: "File a suggestion against a project",
 		Body:    typeOf[models.CreateSuggestionRequest](),
 		Data:    typeOf[models.Suggestion](), Status: http.StatusCreated,
-		Errors: []int{http.StatusNotFound},
+		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	},
 	"PATCH " + apiPrefix + "/suggestions": {
 		Summary: "Set a suggestion's status",
 		Query:   []openapi.Param{{Name: "id", Type: typeOf[uuid.UUID](), Required: true, Description: "The suggestion."}},
 		Body:    typeOf[models.UpdateSuggestionStatusRequest](),
 		Data:    typeOf[models.StatusResponse](),
-		Errors:  []int{http.StatusNotFound},
+		Errors:  []int{http.StatusNotFound, http.StatusConflict},
 	},
 
 	// Tickets.
@@ -1031,6 +1047,8 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "PROJECT_CODE_IN_USE", Status: http.StatusConflict, Meaning: "The project's tickets already use its code, so it cannot change."},
 	{Code: "DUPLICATE_KEY_NAME", Status: http.StatusConflict, Meaning: "The project already has a key of this name."},
 	{Code: "KEY_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has as many keys as it may hold."},
+	{Code: "PROJECT_ARCHIVED", Status: http.StatusConflict, Meaning: "The project is archived and read-only. A Hadron Admin can restore it."},
+	{Code: "PROJECT_NOT_ARCHIVED", Status: http.StatusConflict, Meaning: "A signed-in Hadron Admin deletes a project only once it is archived."},
 	{Code: "LAST_KEY", Status: http.StatusConflict, Meaning: "The project's only key cannot be revoked."},
 	{Code: "RUN_ENDED", Status: http.StatusConflict, Meaning: "The agent run has already ended. A run ends once."},
 	{Code: "WAVE_NOT_MERGED", Status: http.StatusConflict, Meaning: "A deploy is started on a wave that is merged or deployed, and this wave is neither."},
@@ -1171,7 +1189,8 @@ func tagOf(pattern string) string {
 // take (400, from handlers.StrictQuery), and a signed-in person's when
 // Catalyst cannot be asked about them (503); a write, when it does not come
 // from Hadron's own pages (403). One under a project can be asked
-// with another project's key (403) or for a project that does not exist (404).
+// with another project's key (403) or for a project that does not exist (404),
+// and a write there meets an archived project (409).
 func errorStatuses(rt Route, doc routeDoc) []int {
 	statuses := map[int]bool{http.StatusUnauthorized: true, http.StatusBadRequest: true, http.StatusServiceUnavailable: true}
 	if rt.Access == openapi.AccessWrite || rt.Access == openapi.AccessOwner {
@@ -1182,6 +1201,10 @@ func errorStatuses(rt Route, doc routeDoc) []int {
 	}
 	if rt.Access != openapi.AccessPublic && strings.HasPrefix(rt.Pattern, projectPath) {
 		statuses[http.StatusForbidden] = true
+		// A write to an archived project.
+		if rt.Method != http.MethodGet {
+			statuses[http.StatusConflict] = true
+		}
 	}
 	for _, status := range doc.Errors {
 		statuses[status] = true

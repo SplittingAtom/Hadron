@@ -22,6 +22,8 @@ import {
   useDeleteKey,
   useSetDefaultAgentCap,
 } from "@/hooks/use-projects";
+import { ArchiveProject } from "@/components/shared/project-archive";
+import { useMay } from "@/hooks/use-role";
 import { AgentCapEditor } from "@/components/shared/agent-cap-editor";
 import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboarding";
 import { copyText } from "@/lib/clipboard";
@@ -73,6 +75,7 @@ function formatDate(iso: string): string {
 }
 
 export function ProjectSettingsDialog({ project }: { project: Project }) {
+  const may = useMay(project.slug);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? "");
@@ -812,6 +815,12 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               </p>
             )}
           </div>
+          {may.site && (
+            <>
+              <Separator />
+              <ArchiveProject project={project} />
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>

@@ -53,6 +53,10 @@ func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteRefused(w, refused)
 		return
 	}
+	if project.ArchivedAt != nil {
+		middleware.WriteArchived(w)
+		return
+	}
 	if signedIn(r) != nil {
 		req.Author = requestActor(r, "")
 	}
@@ -120,26 +124,29 @@ func (h *SuggestionHandler) UpdateStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	own, err := ownProjectsOf(r, h.roles)
+	var slug string
+	var archived bool
+	if err == nil {
+		slug, archived, err = h.repo.Project(r.Context(), id)
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		writeInternal(w, r, err, "failed to update suggestion")
+		return
+	}
 	// Somebody signed in is held to their role in the suggestion's project.
-	if signedIn(r) != nil {
-		own, err := ownProjectsOf(r, h.roles)
-		var slug string
-		if err == nil {
-			slug, err = h.repo.Project(r.Context(), id)
-		}
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			writeInternal(w, r, err, "failed to update suggestion")
-			return
-		}
-		refused := own.allowed(slug, policy.Work)
-		if err != nil || errors.Is(refused, policy.ErrHidden) {
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "suggestion not found")
-			return
-		}
-		if refused != nil {
-			middleware.WriteRefused(w, refused)
-			return
-		}
+	refused := own.allowed(slug, policy.Work)
+	if signedIn(r) != nil && err != nil || errors.Is(refused, policy.ErrHidden) {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "suggestion not found")
+		return
+	}
+	if refused != nil {
+		middleware.WriteRefused(w, refused)
+		return
+	}
+	if archived {
+		middleware.WriteArchived(w)
+		return
 	}
 
 	if err := h.repo.UpdateStatus(r.Context(), id, string(req.Status)); err != nil {

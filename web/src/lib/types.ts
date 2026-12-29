@@ -12,6 +12,8 @@ export interface Project {
   settings?: ProjectSettings;
   created_at: string;
   updated_at: string;
+  /** Read-only, and left out of lists, since then. */
+  archived_at?: string;
   /** The role of whoever is signed in; absent with nobody signed in. */
   your_role?: ProjectRole;
   /** Told to a Hadron Admin: nobody was made an Admin of it. */

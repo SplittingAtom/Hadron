@@ -66,18 +66,22 @@ type SignInRequest struct {
 type AuditAction string
 
 const (
-	AuditSignIn         AuditAction = "sign_in"
-	AuditSignInRefused  AuditAction = "sign_in_refused"
-	AuditSignOut        AuditAction = "sign_out"
-	AuditSessionEnded   AuditAction = "session_ended"
-	AuditAdminRecovered AuditAction = "admin_recovered"
-	AuditAdminVisit     AuditAction = "admin_visit"
-	AuditGateDecided    AuditAction = "gate_decided"
-	AuditTicketReopened AuditAction = "ticket_reopened"
-	AuditSettings       AuditAction = "settings_changed"
-	AuditMemberAdded    AuditAction = "member_added"
-	AuditMemberChanged  AuditAction = "member_changed"
-	AuditMemberRemoved  AuditAction = "member_removed"
+	AuditSignIn          AuditAction = "sign_in"
+	AuditSignInRefused   AuditAction = "sign_in_refused"
+	AuditSignOut         AuditAction = "sign_out"
+	AuditSessionEnded    AuditAction = "session_ended"
+	AuditAdminRecovered  AuditAction = "admin_recovered"
+	AuditAdminVisit      AuditAction = "admin_visit"
+	AuditGateDecided     AuditAction = "gate_decided"
+	AuditTicketReopened  AuditAction = "ticket_reopened"
+	AuditSettings        AuditAction = "settings_changed"
+	AuditProjectCreated  AuditAction = "project_created"
+	AuditProjectArchived AuditAction = "project_archived"
+	AuditProjectRestored AuditAction = "project_restored"
+	AuditProjectDeleted  AuditAction = "project_deleted"
+	AuditMemberAdded     AuditAction = "member_added"
+	AuditMemberChanged   AuditAction = "member_changed"
+	AuditMemberRemoved   AuditAction = "member_removed"
 )
 
 // AuditEntry is one thing that was done, by whom. Detail holds ids, names and

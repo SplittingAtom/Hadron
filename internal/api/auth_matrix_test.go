@@ -289,6 +289,9 @@ func TestAuthMatrix(t *testing.T) {
 		{"runs", http.MethodPost, base + "/runs", func() map[string]any {
 			return map[string]any{"role": "chore", "label": "started by the auth matrix", "ticket": ticketID}
 		}},
+		// Last, and in this order: an archived project takes no other write.
+		{"archive", http.MethodPost, base + "/archive", func() map[string]any { return nil }},
+		{"restore", http.MethodPost, base + "/restore", func() map[string]any { return nil }},
 	}
 
 	covered := map[string]bool{}

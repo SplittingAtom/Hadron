@@ -849,6 +849,13 @@ A signed-in Project Admin decides gates, reopens tickets and sets agent caps wit
 is named in the record and the audit log. They can revoke an owner key and cannot get one. Owner keys
 keep working beside this while sign-in is optional.
 
+**Archiving and deleting a project** is for Hadron Admins. An archived project is read-only over REST
+and MCP, for its own keys too (409 `PROJECT_ARCHIVED`), and is left out of the project list, the
+activity feed, the suggestions, the GitHub sync and the metrics; `GET /projects?archived=true` lists
+them. Restoring brings everything back as it was. A signed-in person deletes only an archived project
+and types its name. With sign-in off, whoever may delete a project may do all three, and deleting
+works as it always has.
+
 If nobody who can sign in is an Admin, run this on the server:
 
 ```bash

@@ -1,0 +1,6 @@
+{
+  "title": "Archive a project you no longer need",
+  "summary": "If you are a Hadron Admin and signed in, archive a project in its settings: it becomes read-only and leaves the lists. Restore it later with everything in place, or delete it for good.",
+  "area": "Projects",
+  "icon": "folder"
+}

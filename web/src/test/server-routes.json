@@ -1,5 +1,9 @@
 {
-  "DELETE /projects/{slug}": {},
+  "DELETE /projects/{slug}": {
+    "query": {
+      "confirm": true
+    }
+  },
   "DELETE /projects/{slug}/keys/{keyID}": {},
   "DELETE /projects/{slug}/members/{memberID}": {},
   "DELETE /projects/{slug}/memories/{memoryID}": {},
@@ -49,6 +53,10 @@
   "GET /openapi.json": {},
   "GET /projects": {
     "query": {
+      "archived": [
+        "true",
+        "false"
+      ],
       "page": [
         1,
         10000000
@@ -727,6 +735,7 @@
       "slug": true
     }
   },
+  "POST /projects/{slug}/archive": {},
   "POST /projects/{slug}/decisions": {
     "body": {
       "agent_id": true,
@@ -860,6 +869,7 @@
       "body": true
     }
   },
+  "POST /projects/{slug}/restore": {},
   "POST /projects/{slug}/runs": {
     "body": {
       "branch": true,

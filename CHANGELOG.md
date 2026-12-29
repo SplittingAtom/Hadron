@@ -38,6 +38,12 @@ changes in a release is its merged pull requests.
   changing a suggestion takes the role Contributor in its project. Metrics will need
   `HADRON_METRICS_TOKEN` on a server that requires sign-in. Requests without a session get what they
   got.
+- **Archived projects** (HDN-146): `POST /projects/{slug}/archive` and `/restore`, and
+  `GET /projects?archived=true`. An archived project is read-only over REST and MCP (409
+  `PROJECT_ARCHIVED`) and out of the lists, the feed, the GitHub sync and the metrics. Where people
+  sign in, a Hadron Admin archives, restores, creates and deletes projects, and deletes only an
+  archived one, naming it in `confirm`. Without a session, deleting works as before. Creating,
+  archiving, restoring and deleting are in the audit log. Migration 026 is additive.
 
 ## v0.3.0 (2026-12-28)
 
