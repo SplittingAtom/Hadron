@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -6,6 +6,7 @@ import { OwnerKeyDialog } from "@/components/shared/owner-key";
 import { useDecideGate } from "@/hooks/use-lanes";
 import { useOwnerPrompt } from "@/hooks/use-owner-key";
 import { useMay } from "@/hooks/use-role";
+import { acceptanceMissing, acceptanceProgress, rejectionDraft } from "@/lib/acceptance";
 import { ago } from "@/lib/lanes";
 import type { Gate, GateItem, Lane } from "@/lib/types";
 
@@ -29,6 +30,7 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
   const decide = useDecideGate(slug);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [notes, setNotes] = useState("");
+  const missingId = useId();
 
   if (gate.status !== "submitted") {
     const why =
@@ -56,7 +58,7 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
   function start(next: Choice) {
     owner.withKey(() => {
       decide.reset();
-      setNotes("");
+      setNotes(next === "reject" ? rejectionDraft(gate.acceptance) : "");
       setChoice(next);
     });
   }
@@ -70,6 +72,8 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
   const openItems = items.filter((i) => i.state === "open");
   const waived = items.filter((i) => i.state === "waived");
   const unblocks = gate.unblocks ?? [];
+  const missing = acceptanceMissing(gate.acceptance);
+  const skipped = gate.acceptance.items.filter((i) => i.mark?.result === "skipped");
   const approving = choice === "approve";
   const comment = notes.trim();
   const needsComment = choice === "reject" && comment === "";
@@ -95,11 +99,23 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
         </span>
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => start("approve")}>Approve...</Button>
+        <Button
+          onClick={() => start("approve")}
+          disabled={missing !== ""}
+          aria-describedby={missing ? missingId : undefined}
+        >
+          Approve...
+        </Button>
         <Button variant="outline" onClick={() => start("reject")}>
           Reject...
         </Button>
       </div>
+
+      {missing && (
+        <p id={missingId} className="text-sm">
+          Approving waits for the user acceptance list: {missing}.
+        </p>
+      )}
 
       <OwnerKeyDialog {...owner.prompt} />
 
@@ -167,6 +183,26 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
                 </div>
               )}
             </dd>
+            {gate.acceptance.total > 0 && (
+              <>
+                <dt className="text-muted-foreground">User acceptance</dt>
+                <dd className="space-y-1">
+                  <p className="tabular-nums">{acceptanceProgress(gate.acceptance)}.</p>
+                  {skipped.length > 0 && (
+                    <div>
+                      <p className="text-muted-foreground">Skipped, so nobody tried them:</p>
+                      <ul className="list-disc pl-5">
+                        {skipped.map((i) => (
+                          <li key={i.id} className="break-words">
+                            {i.step} <span className="text-muted-foreground">({i.mark?.note})</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </dd>
+              </>
+            )}
             {approving && unblocks.length > 0 && (
               <>
                 <dt className="text-muted-foreground">Lets start</dt>

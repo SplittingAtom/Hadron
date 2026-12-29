@@ -240,13 +240,16 @@ export function LaneDetailPage() {
         }
         className="gap-4"
       >
-        <TabsList aria-label="Parts of the lane">
-          {laneTabs.map((t) => (
-            <TabsTrigger key={t.id} value={t.id} className="px-3 tabular-nums">
-              {t.label(ctx)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        {/* On a phone the tabs scroll by themselves, not the page. */}
+        <div className="max-w-full overflow-x-auto">
+          <TabsList aria-label="Parts of the lane">
+            {laneTabs.map((t) => (
+              <TabsTrigger key={t.id} value={t.id} className="px-3 tabular-nums">
+                {t.label(ctx)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
         {laneTabs.map((t) => (
           <TabsContent key={t.id} value={t.id}>
             {t.render(ctx)}

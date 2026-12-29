@@ -14,6 +14,9 @@ changes in a release is its merged pull requests.
   list is approved only when every item passed or was skipped: 409 `ACCEPTANCE_INCOMPLETE` otherwise.
   Gates gain `submission` and `acceptance`; a gate without a list works as before. Migration 027 is
   additive.
+- **The user acceptance list on the gate page** (HDN-161): Pass, Fail and Skip on each item, what was
+  found last time beside it, and Approve held back until the list is complete. A rejection's comment
+  starts with what failed.
 
 ## v0.4.0 (2026-12-29)
 

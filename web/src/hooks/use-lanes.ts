@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { decisions, gates, lanes, runs } from "@/lib/api";
 import { LANE_REFRESH_MS } from "@/lib/lanes";
-import type { DecisionListParams, GateDecideRequest, LaneListParams, RunListParams } from "@/lib/types";
+import type { AcceptanceResult, DecisionListParams, GateDecideRequest, LaneListParams, RunListParams } from "@/lib/types";
 
 // The lane pages show work in progress, so their queries ask again every
 // LANE_REFRESH_MS while the tab is visible and stop while it is hidden.
@@ -78,6 +78,27 @@ export function useDecideGate(slug: string) {
     mutationFn: ({ gateId, data }: { gateId: string; data: GateDecideRequest }) => gates.decide(slug, gateId, data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["lanes", slug] }),
   });
+}
+
+// What a person found when they tried a user acceptance item; no result takes
+// the mark back. The lanes are read again even when it is refused: the gate
+// may have been withdrawn or submitted again meanwhile.
+export function useMarkAcceptance(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ itemId, submission, result, note }: MarkAcceptance) =>
+      result
+        ? gates.mark(slug, itemId, note ? { submission, result, note } : { submission, result })
+        : gates.clearMark(slug, itemId, submission),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["lanes", slug] }),
+  });
+}
+
+interface MarkAcceptance {
+  itemId: string;
+  submission: number;
+  result: AcceptanceResult | null;
+  note?: string;
 }
 
 // The owner's change to a lane's agent cap, sent with the owner key.

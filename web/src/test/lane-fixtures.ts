@@ -1,7 +1,9 @@
 import type {
   AgentRun,
   Deploy,
+  AcceptanceItem,
   Gate,
+  GateAcceptance,
   GateItem,
   Lane,
   LaneDetail,
@@ -101,6 +103,26 @@ export function gateItem(n: number, over: Partial<GateItem> = {}): GateItem {
   };
 }
 
+export function acceptanceItem(n: number, over: Partial<AcceptanceItem> = {}): AcceptanceItem {
+  return {
+    id: `try-${n}`,
+    gate_id: "gate-1",
+    step: `Step ${n}`,
+    expect: `Result ${n}`,
+    created_by: "claude-b",
+    created_at: minutesAgo(200),
+    updated_at: minutesAgo(200),
+    ...over,
+  };
+}
+
+// A gate's user acceptance list, counted as the server counts it.
+export function acceptance(...items: AcceptanceItem[]): GateAcceptance {
+  const count = (r?: string) => items.filter((i) => i.mark?.result === r).length;
+  const [passed, failed, skipped, unmarked] = [count("passed"), count("failed"), count("skipped"), count(undefined)];
+  return { total: items.length, passed, failed, skipped, unmarked, complete: failed + unmarked === 0, items };
+}
+
 export function gate(over: Partial<Gate> = {}): Gate {
   return {
     id: "gate-1",
@@ -112,11 +134,13 @@ export function gate(over: Partial<Gate> = {}): Gate {
     title: "Lanes pages are ready",
     status: "open",
     round: 0,
+    submission: 0,
     open_items: 0,
     created_by: "claude-coordinator",
     created_at: minutesAgo(300),
     updated_at: minutesAgo(300),
     items: [],
+    acceptance: acceptance(),
     unblocks: [],
     ...over,
   };

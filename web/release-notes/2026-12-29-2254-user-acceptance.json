@@ -1,0 +1,7 @@
+{
+  "title": "Try the work yourself before you approve a gate",
+  "summary": "A gate can carry a list of things to try. Mark each one Pass, Fail or Skip on the gate page; Approve opens once every item has passed or been skipped.",
+  "area": "Lanes",
+  "link": "/docs/lanes",
+  "icon": "sparkles"
+}
