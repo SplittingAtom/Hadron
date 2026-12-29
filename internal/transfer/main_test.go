@@ -471,12 +471,16 @@ func seedGates(t *testing.T, pool *pgxpool.Pool, project, laneID, waveID, ticket
 	_, err = gates.UpdateItem(ctx, project, waived.ID, repository.GateItemUpdate{
 		State: &waivedState, WaiveNote: "nothing to apply", ResolvedBy: "coordinator-1"})
 	must(err)
+	tried, err := gates.AddAcceptanceItem(ctx, project, gate.ID, models.AcceptanceItem{Step: "Open the list — ✓", Expect: "It opens", URL: "https://example.com", SourceTicketID: &ticketID, CreatedBy: "agent-1"})
+	must(err)
 	// A gate is submitted only when every wave of its lane is closed or
 	// cancelled. The open wave is planned again afterwards, as one planned
 	// after the rejection would be.
 	_, err = pool.Exec(ctx, `UPDATE waves SET status = 'cancelled' WHERE id = $1`, waveID)
 	must(err)
 	_, err = gates.Submit(ctx, project, gate.ID, "## Evidence\n\nAll green — ✓", "coordinator-1")
+	must(err)
+	_, err = gates.MarkAcceptance(ctx, project, tried, 1, &models.AcceptanceMark{Result: models.AcceptanceFailed, Note: "Blank page", MarkedBy: "Ada"})
 	must(err)
 	_, err = gates.Decide(ctx, project, gate.ID, false, "owner", "not yet")
 	must(err)

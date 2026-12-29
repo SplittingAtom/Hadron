@@ -98,10 +98,16 @@ var routeActions = map[string]policy.Action{
 	"POST " + projectPath + "/gates/{gateID}/withdraw":   policy.Work,
 	"POST " + projectPath + "/gates/{gateID}/decide":     policy.Decide,
 	"PATCH " + projectPath + "/gate-items/{itemID}":      policy.Work,
-	"GET " + projectPath + "/runs":                       policy.Read,
-	"POST " + projectPath + "/runs":                      policy.Work,
-	"PATCH " + projectPath + "/runs/{runID}":             policy.Work,
-	"POST " + projectPath + "/runs/{runID}/end":          policy.Work,
+
+	"POST " + projectPath + "/gates/{gateID}/acceptance":             policy.Work,
+	"PATCH " + projectPath + "/gate-acceptance/{acceptanceID}":       policy.Work,
+	"DELETE " + projectPath + "/gate-acceptance/{acceptanceID}":      policy.Work,
+	"PUT " + projectPath + "/gate-acceptance/{acceptanceID}/mark":    policy.Work, // skipping takes Decide
+	"DELETE " + projectPath + "/gate-acceptance/{acceptanceID}/mark": policy.Work,
+	"GET " + projectPath + "/runs":                                   policy.Read,
+	"POST " + projectPath + "/runs":                                  policy.Work,
+	"PATCH " + projectPath + "/runs/{runID}":                         policy.Work,
+	"POST " + projectPath + "/runs/{runID}/end":                      policy.Work,
 
 	"GET " + projectPath + "/tickets":                                           policy.Read,
 	"POST " + projectPath + "/tickets":                                          policy.Work,

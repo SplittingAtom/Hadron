@@ -48,7 +48,8 @@ func refuseSubmittedGateTx(ctx context.Context, tx pgx.Tx, laneID uuid.UUID) err
 // from at_gate to active. A `status` entry in the lane log records it, with
 // the reason. All or nothing.
 //
-// The evidence stays on the gate, as the draft of the next submission. A gate
+// The marks made so far stay, as marks of a submission that is over. The
+// evidence stays on the gate, as the draft of the next submission. A gate
 // that is not submitted gives ErrGateNotSubmitted, so a withdrawal and a
 // decision sent at once cannot both happen.
 func (r *GateRepo) Withdraw(ctx context.Context, projectID, id uuid.UUID, withdrawnBy, reason string) (*models.Gate, error) {
@@ -72,6 +73,10 @@ func (r *GateRepo) Withdraw(ctx context.Context, projectID, id uuid.UUID, withdr
 			  WHERE id = $1 AND status = 'submitted'`, id); err != nil {
 			return err
 		}
+		acceptance, err := acceptanceTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		to := g.laneStatus
 		if g.laneStatus == models.LaneStatusAtGate {
 			to = models.LaneStatusActive
@@ -79,7 +84,7 @@ func (r *GateRepo) Withdraw(ctx context.Context, projectID, id uuid.UUID, withdr
 				return err
 			}
 		}
-		return appendLaneLogTx(ctx, tx, gateLogEntry(g, id, "withdrawn", withdrawnBy, reason, g.round, to))
+		return appendLaneLogTx(ctx, tx, logAcceptance(gateLogEntry(g, id, "withdrawn", withdrawnBy, reason, g.round, to), acceptance))
 	})
 	if err != nil {
 		return nil, err

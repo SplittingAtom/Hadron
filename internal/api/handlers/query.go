@@ -104,6 +104,9 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/lanes/{laneID}/deploys": join(params("status"), pageParams),
 	"GET " + projectRoute + "/waves/{waveID}/deploys": join(params("status"), pageParams),
 
+	// Which submission's mark is taken back.
+	"DELETE " + projectRoute + "/gate-acceptance/{acceptanceID}/mark": params("submission"),
+
 	"GET " + projectRoute + "/tickets": join(ticketFilterParams, pageParams),
 	// The count and the summary take the list's whole query string, sort
 	// and paging included, so one query serves all three. Sort and paging do

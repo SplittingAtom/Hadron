@@ -159,6 +159,20 @@ func bodySamples() map[string]bodySample {
 			item := created(ts, p, strings.TrimPrefix(gate(ts, p, "open"), base(p))+"/items", map[string]any{"text": "An item"}, "id")
 			return base(p) + "/gate-items/" + item, map[string]any{"state": "done", "text": "Reworded", "kind": "check", "agent_id": "sampler"}
 		},
+		"POST /api/v1/projects/{slug}/gates/{gateID}/acceptance": func(ts *testServer, p testProject) (string, map[string]any) {
+			return gate(ts, p, "open") + "/acceptance",
+				map[string]any{"step": "Open it", "expect": "It opens", "url": "https://example.com", "source_ticket": ts.newTicket(p, "The source of a step"), "agent_id": "sampler"}
+		},
+		"PATCH /api/v1/projects/{slug}/gate-acceptance/{acceptanceID}": func(ts *testServer, p testProject) (string, map[string]any) {
+			item := created(ts, p, strings.TrimPrefix(gate(ts, p, "open"), base(p))+"/acceptance", map[string]any{"step": "Open it", "expect": "It opens"}, "id")
+			return base(p) + "/gate-acceptance/" + item, map[string]any{"step": "Close it", "expect": "It closes", "url": "https://example.com"}
+		},
+		"PUT /api/v1/projects/{slug}/gate-acceptance/{acceptanceID}/mark": func(ts *testServer, p testProject) (string, map[string]any) {
+			path := gate(ts, p, "open")
+			item := created(ts, p, strings.TrimPrefix(path, base(p))+"/acceptance", map[string]any{"step": "Open it", "expect": "It opens"}, "id")
+			ts.do(http.MethodPost, path+"/submit", p.APIKey, map[string]any{"evidence": "x"}).expectStatus(ts.t, http.StatusOK)
+			return base(p) + "/gate-acceptance/" + item + "/mark", map[string]any{"submission": 1, "result": "passed", "note": "fine"}
+		},
 		"POST /api/v1/projects/{slug}/gates/{gateID}/submit": func(ts *testServer, p testProject) (string, map[string]any) {
 			return gate(ts, p, "open") + "/submit", map[string]any{"evidence": "## Evidence", "agent_id": "sampler"}
 		},
@@ -305,6 +319,7 @@ var oneOfThese = map[string][]string{
 	"POST /api/v1/projects/{slug}/tickets/bulk/label":                {"add", "remove"},
 	"POST /api/v1/projects/{slug}/tickets/{ticketID}/log":            {"message", "metadata"},
 	"PATCH /api/v1/projects/{slug}/gate-items/{itemID}":              {"state", "text", "kind"},
+	"PATCH /api/v1/projects/{slug}/gate-acceptance/{acceptanceID}":   {"step", "expect", "url"},
 	// Exactly one of them, which the server checks and the description says.
 	"POST /api/v1/projects/{slug}/decisions": {"ticket_id", "spec_id", "lane_id"},
 }

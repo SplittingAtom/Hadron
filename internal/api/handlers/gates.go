@@ -53,6 +53,10 @@ func writeGateError(w http.ResponseWriter, r *http.Request, err error, missing s
 		writeError(w, r, http.StatusConflict, "LANE_HAS_GATE", err.Error())
 	case service.GateRefusalNotSubmitted:
 		writeError(w, r, http.StatusConflict, "GATE_NOT_SUBMITTED", err.Error())
+	case service.GateRefusalSubmissionChanged:
+		writeError(w, r, http.StatusConflict, "SUBMISSION_CHANGED", err.Error())
+	case service.GateRefusalAcceptance:
+		writeError(w, r, http.StatusConflict, "ACCEPTANCE_INCOMPLETE", err.Error())
 	default:
 		writeError(w, r, http.StatusConflict, "GATE_NOT_EDITABLE", err.Error())
 	}

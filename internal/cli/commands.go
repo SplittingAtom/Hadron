@@ -179,6 +179,10 @@ Lanes, waves, runs and events (a lane is CODE-Ln, a wave CODE-Ln-Wm, a run its U
   gate item done|reopen <gate> <item>
   gate item waive <gate> <item> --note="why"
                                     An item is its number in 'gate show', or its UUID
+  gate accept add <gate> --expect="what they should see" [--url=U] [--ticket=T] "what a person does"
+  gate accept remove <gate> <item>
+                                    What a person tries before the gate is approved. Only a
+                                    person marks it, in the web UI
   gate submit <gate> (--evidence="markdown" | --evidence-file=PATH)
                                     Ask the owner to decide; refused while an item is open
   gate withdraw <gate> [--reason=R] Take a submission back before the owner decides

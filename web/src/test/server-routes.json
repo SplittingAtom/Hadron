@@ -4,6 +4,12 @@
       "confirm": true
     }
   },
+  "DELETE /projects/{slug}/gate-acceptance/{acceptanceID}": {},
+  "DELETE /projects/{slug}/gate-acceptance/{acceptanceID}/mark": {
+    "query": {
+      "submission": true
+    }
+  },
   "DELETE /projects/{slug}/keys/{keyID}": {},
   "DELETE /projects/{slug}/members/{memberID}": {},
   "DELETE /projects/{slug}/memories/{memoryID}": {},
@@ -605,6 +611,13 @@
       }
     }
   },
+  "PATCH /projects/{slug}/gate-acceptance/{acceptanceID}": {
+    "body": {
+      "expect": true,
+      "step": true,
+      "url": true
+    }
+  },
   "PATCH /projects/{slug}/gate-items/{itemID}": {
     "body": {
       "agent_id": true,
@@ -772,6 +785,15 @@
       "notes": true,
       "status": true,
       "version": true
+    }
+  },
+  "POST /projects/{slug}/gates/{gateID}/acceptance": {
+    "body": {
+      "agent_id": true,
+      "expect": true,
+      "source_ticket": true,
+      "step": true,
+      "url": true
     }
   },
   "POST /projects/{slug}/gates/{gateID}/decide": {
@@ -1096,6 +1118,13 @@
       "author": true,
       "body": true,
       "project_slug": true
+    }
+  },
+  "PUT /projects/{slug}/gate-acceptance/{acceptanceID}/mark": {
+    "body": {
+      "note": true,
+      "result": true,
+      "submission": true
     }
   },
   "PUT /projects/{slug}/waves/{waveID}/tickets": {

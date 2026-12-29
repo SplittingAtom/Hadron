@@ -635,6 +635,9 @@ hadron gate new HDN-L3 "Phase 2 is ready to ship"       # Opens gate HDN-L3-G1; 
 hadron gate item add HDN-L3-G1 --ticket=HDN-12 "Load test at 200 requests a second"   # --kind=check|decision|deploy_step
 hadron gate item done HDN-L3-G1 1        # An item is its number in `gate show`, or its UUID; also `reopen`
 hadron gate item waive HDN-L3-G1 2 --note="Staging has no mail server"
+hadron gate accept add HDN-L3-G1 --expect="The new page lists it" --url=https://app.example.com "Create a report"
+                                         # What a person tries before approving; `accept remove` takes one off. Only a
+                                         # person marks them, in the web UI
 hadron gate submit HDN-L3-G1 --evidence-file=evidence.md   # Or --evidence="..."; the lane moves to at_gate
 hadron gate show HDN-L3-G1               # The checklist, the round, the evidence and the owner's decision
 hadron gate withdraw HDN-L3-G1           # Take a submission back before the owner decides

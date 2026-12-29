@@ -634,7 +634,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron wave plan HDN-L1 "name" --tickets=HDN-1,HDN-2 --reason="..."\` | Add a wave to a lane; also \`set\`, \`rename\`, \`start\`, \`merged\`, \`close\`, \`cancel\` |
 | \`hadron run start HDN-1 --wave=HDN-L1-W1 --role=implementer\` | Record a sub-agent's launch; \`run update\`, \`run end\` and \`run ls\` follow it |
 | \`hadron deploy start HDN-L1-W1 --env=production\` | Record that a merged wave is being deployed; \`deploy finish\` records the result, \`deploy ls\` and \`deploy show\` read |
-| \`hadron gate new HDN-L1 "title"\` | Open the lane's gate; \`gate item add\`, \`done\`, \`waive\` and \`reopen\` work its checklist, \`gate submit\` asks the owner, \`gate withdraw\` takes it back, \`gate show\` reads. No command decides a gate |
+| \`hadron gate new HDN-L1 "title"\` | Open the lane's gate; \`gate item add\`, \`done\`, \`waive\` and \`reopen\` work its checklist, \`gate accept add\` and \`remove\` its user acceptance list, \`gate submit\` asks the owner, \`gate withdraw\` takes it back, \`gate show\` reads. No command decides a gate |
 | \`hadron event HDN-1 merged pr_number=41 commit_sha=abc1234\` | Record a milestone event; the ticket's stage follows |
 | \`hadron hb HDN-L1\` | Heartbeat: the lane's coordinator is alive |
 | \`hadron keys ls\` | List the project's API keys; \`keys set <name> --tools=coordinator\` changes the MCP tools one sees |

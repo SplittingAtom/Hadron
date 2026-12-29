@@ -41,6 +41,11 @@ const (
 	GateRefusalLaneHasGate  = "LANE_HAS_GATE"
 	GateRefusalNotEditable  = "GATE_NOT_EDITABLE"
 	GateRefusalNotSubmitted = "GATE_NOT_SUBMITTED"
+	// GateRefusalSubmissionChanged: a mark is for an earlier submission.
+	GateRefusalSubmissionChanged = "SUBMISSION_CHANGED"
+	// GateRefusalAcceptance: an approval while the user acceptance list is
+	// not complete.
+	GateRefusalAcceptance = "ACCEPTANCE_INCOMPLETE"
 )
 
 // GateStateError reports that a gate, or its lane, is not in a state that
@@ -383,7 +388,8 @@ func (s *GateService) Withdraw(ctx context.Context, gate *models.Gate, req model
 //
 // Approving closes the gate's lane, and is refused while the lane has work
 // that started after the gate was submitted: a deploy that is running, a
-// decision that was opened. Rejecting returns the lane to
+// decision that was opened. It is refused too while an item of the user
+// acceptance list is not marked or failed. Rejecting returns the lane to
 // active and needs notes: they are what the coordinator reads to know what
 // to change, and the reason of the lane log entry.
 func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.DecideGateRequest, decidedBy string) (*models.GateDetail, error) {
@@ -401,10 +407,13 @@ func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.
 	// An approval is checked against the lane's work by the repository, in
 	// the transaction of the decision.
 	var unfinished *repository.UnfinishedError
+	var incomplete *repository.AcceptanceIncompleteError
 	_, err := s.gates.Decide(ctx, gate.ProjectID, gate.ID, approve, decidedBy, notes)
 	switch {
 	case errors.As(err, &unfinished):
 		return nil, unfinishedRefusal(gate, "approved", ", or reject the gate with notes", unfinished.Unfinished)
+	case errors.As(err, &incomplete):
+		return nil, acceptanceIncomplete(gate, incomplete.Acceptance)
 	case errors.Is(err, repository.ErrGateNotSubmitted):
 		return nil, notSubmitted(s.current(ctx, gate), "decided")
 	case errors.Is(err, repository.ErrLaneNotAtGate):
