@@ -22,6 +22,9 @@ import (
 type ProjectFilter struct {
 	On    bool
 	Slugs []string
+	// Archived asks a list of projects for the archived ones. The feed never
+	// has them.
+	Archived bool
 }
 
 // slugs is the filter's list as a query argument, never NULL.
@@ -127,7 +130,7 @@ func (r *ActivityRepo) TimelineMilestones(ctx context.Context, thresholds []mode
 		  LEFT JOIN waves w ON w.id = e.wave_id
 		  LEFT JOIN agent_runs r ON r.id = e.run_id
 		  LEFT JOIN ro ON ro.project_id = r.project_id AND ro.role = r.role
-		 WHERE (NOT $5::boolean OR p.slug = ANY($6))
+		 WHERE p.archived_at IS NULL AND (NOT $5::boolean OR p.slug = ANY($6))
 		 ORDER BY e.created_at DESC, e.id
 		 LIMIT $7`, now, ids, roles, seconds, f.On, f.slugs(), limit)
 	if err != nil {
@@ -176,7 +179,7 @@ func (r *ActivityRepo) TimelineRuns(ctx context.Context, thresholds []models.Hea
 		  LEFT JOIN lanes l ON l.id = r.lane_id
 		  LEFT JOIN waves w ON w.id = r.wave_id
 		 WHERE x.at IS NOT NULL AND (r.ticket_id IS NULL OR t.id IS NOT NULL)
-		   AND (NOT $5::boolean OR p.slug = ANY($6))
+		   AND p.archived_at IS NULL AND (NOT $5::boolean OR p.slug = ANY($6))
 		 ORDER BY x.at DESC, r.id, x.kind
 		 LIMIT $7`, now, ids, roles, seconds, f.On, f.slugs(), limit)
 	if err != nil {
@@ -219,7 +222,7 @@ func (r *ActivityRepo) TimelineLaneEntries(ctx context.Context, limit int, f Pro
 		  JOIN projects p ON p.id = l.project_id
 		  LEFT JOIN waves w ON w.id = g.wave_id
 		 WHERE (g.kind = 'cap_exceeded' OR g.metadata->>'event' = ANY($1))
-		   AND (NOT $2::boolean OR p.slug = ANY($3))
+		   AND p.archived_at IS NULL AND (NOT $2::boolean OR p.slug = ANY($3))
 		 ORDER BY g.at DESC, g.id
 		 LIMIT $4`, models.ActivityLaneEvents, f.On, f.slugs(), limit)
 	if err != nil {
@@ -254,7 +257,7 @@ func (r *ActivityRepo) StaleLanes(ctx context.Context, thresholds []models.Healt
 		  FROM lanes l
 		  JOIN th ON th.project_id = l.project_id
 		  JOIN projects p ON p.id = l.project_id
-		 WHERE `+isStaleSQL+` AND (NOT $7::boolean OR p.slug = ANY($8))
+		 WHERE `+isStaleSQL+` AND p.archived_at IS NULL AND (NOT $7::boolean OR p.slug = ANY($8))
 		 ORDER BY l.last_heartbeat_at NULLS FIRST, p.slug, l.number`, args...)
 	if err != nil {
 		return nil, err
@@ -286,7 +289,7 @@ func (r *ActivityRepo) OverdueRuns(ctx context.Context, thresholds []models.Heal
 		  LEFT JOIN lanes l ON l.id = r.lane_id
 		  LEFT JOIN tickets t ON t.id = r.ticket_id AND t.deleted_at IS NULL
 		 WHERE `+isOverdueSQL+` AND (r.ticket_id IS NULL OR t.id IS NOT NULL)
-		   AND (NOT $7::boolean OR p.slug = ANY($8))
+		   AND p.archived_at IS NULL AND (NOT $7::boolean OR p.slug = ANY($8))
 		 ORDER BY r.started_at, r.id`, args...)
 	if err != nil {
 		return nil, err

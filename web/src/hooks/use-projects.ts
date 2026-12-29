@@ -9,8 +9,32 @@ export function useProjects() {
   });
 }
 
-export function useProject(slug: string) {
+export function useArchivedProjects(enabled: boolean) {
+  return useQuery({ queryKey: ["projects", "", "archived"], queryFn: projects.listArchived, enabled });
+}
+
+/** Archives the project, or restores it with false. */
+export function useArchiveProject(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (archived: boolean) => projects.setArchived(slug, archived),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
+  });
+}
+
+/** Deletes the archived project; its argument is the name the person typed. */
+export function useDeleteProject(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => projects.delete(slug, name),
+    onSuccess: () => qc.removeQueries({ queryKey: ["projects"] }),
+  });
+}
+
+/** staleTime: how old an answer may be, in ms, for a part of a page that opens after it. */
+export function useProject(slug: string, staleTime?: number) {
   return useQuery({
+    staleTime,
     queryKey: ["projects", slug],
     queryFn: () => projects.get(slug),
     enabled: !!slug,

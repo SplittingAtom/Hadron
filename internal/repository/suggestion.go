@@ -25,18 +25,18 @@ func (r *SuggestionRepo) Create(ctx context.Context, s *models.Suggestion) error
 	).Scan(&s.ID, &s.Status, &s.CreatedAt, &s.UpdatedAt)
 }
 
-// Project returns the slug of the project a suggestion is about.
-func (r *SuggestionRepo) Project(ctx context.Context, id uuid.UUID) (string, error) {
-	var slug string
-	err := r.pool.QueryRow(ctx, `SELECT p.slug FROM suggestions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1`, id).Scan(&slug)
-	return slug, err
+// Project returns the slug of the project a suggestion is about, and whether
+// the project is archived.
+func (r *SuggestionRepo) Project(ctx context.Context, id uuid.UUID) (slug string, archived bool, err error) {
+	err = r.pool.QueryRow(ctx, `SELECT p.slug, p.archived_at IS NOT NULL FROM suggestions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1`, id).Scan(&slug, &archived)
+	return slug, archived, err
 }
 
 // List returns a page of the suggestions with a status, or with any when it is
 // empty, newest first, and how many there are.
 func (r *SuggestionRepo) List(ctx context.Context, params models.PaginationParams, status string, only ProjectFilter) ([]models.Suggestion, int, error) {
 	const from = ` FROM suggestions s JOIN projects p ON p.id = s.project_id
-		 WHERE ($1 = '' OR s.status = $1) AND (NOT $2 OR p.slug = ANY($3))`
+		 WHERE ($1 = '' OR s.status = $1) AND (NOT $2 OR p.slug = ANY($3)) AND p.archived_at IS NULL`
 	var total int
 	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*)`+from, status, only.On, only.slugs()).Scan(&total); err != nil {
 		return nil, 0, err

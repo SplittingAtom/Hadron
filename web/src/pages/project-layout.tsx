@@ -8,6 +8,7 @@ import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { OwnerKeyIndicator } from "@/components/shared/owner-key";
+import { ArchivedNotice } from "@/components/shared/project-archive";
 import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
 import {
   LayoutDashboard,
@@ -132,6 +133,7 @@ export function ProjectLayout() {
 
       {/* Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-6">
+        {project?.archived_at && <ArchivedNotice project={project} />}
         <Outlet />
       </main>
     </div>

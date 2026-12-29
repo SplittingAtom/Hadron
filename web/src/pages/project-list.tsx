@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useProjects, useCreateProject } from "@/hooks/use-projects";
+import { useArchivedProjects, useCreateProject, useProjects } from "@/hooks/use-projects";
+import { useMe } from "@/hooks/use-session";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +26,12 @@ export function ProjectListPage() {
   const [slug, setSlug] = useState("");
   const [code, setCode] = useState("");
   const [createdKey, setCreatedKey] = useState("");
+  // Somebody signed in creates projects as a Hadron Admin, and finds the
+  // archived ones here.
+  const { data: me } = useMe();
+  const siteAdmin = me?.user?.site_role === "admin";
+  const mayCreate = !me?.user || siteAdmin;
+  const { data: archived } = useArchivedProjects(siteAdmin);
   const codeValid = isValidProjectCode(code);
 
   function handleCreate() {
@@ -70,6 +77,7 @@ export function ProjectListPage() {
               Guide
             </Button>
           </Link>
+          {mayCreate && (
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button size="sm">
@@ -149,6 +157,7 @@ export function ProjectListPage() {
               )}
             </DialogContent>
           </Dialog>
+          )}
         </div>
       </div>
 
@@ -160,7 +169,9 @@ export function ProjectListPage() {
             <FolderOpen className="mb-4 h-12 w-12 text-muted-foreground" />
             <p className="text-lg font-medium">No projects yet</p>
             <p className="text-sm text-muted-foreground">
-              Create your first project to get started.
+              {mayCreate
+                ? "Create your first project to get started."
+                : "You see the projects you are a member of. Ask a Project Admin to add you."}
             </p>
           </CardContent>
         </Card>
@@ -186,6 +197,26 @@ export function ProjectListPage() {
             </Link>
           ))}
         </div>
+      )}
+
+      {siteAdmin && archived && archived.length > 0 && (
+        <section aria-labelledby="archived-projects" className="mt-10">
+          <h2 id="archived-projects" className="mb-2 text-lg font-semibold">
+            Archived
+          </h2>
+          <ul className="space-y-1 text-sm">
+            {archived.map((p) => (
+              <li key={p.id}>
+                <Link to={`/projects/${p.slug}`} className="text-primary hover:underline">
+                  {p.name}
+                </Link>{" "}
+                <span className="text-muted-foreground">
+                  since {new Date(p.archived_at!).toLocaleDateString(undefined, { dateStyle: "medium" })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

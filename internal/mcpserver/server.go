@@ -199,7 +199,11 @@ func define[A any](set models.ToolSet, name, description string, hints *mcp.Tool
 
 func (d tool) handler() mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		text, err := d.run(ctx, callerOf(ctx, req), req.Params.Arguments)
+		c := callerOf(ctx, req)
+		if c.project.ArchivedAt != nil && !d.hints.ReadOnlyHint {
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: service.ErrProjectArchived.Error()}}}, nil
+		}
+		text, err := d.run(ctx, c, req.Params.Arguments)
 		if err == nil {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 		}

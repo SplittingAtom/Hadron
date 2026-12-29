@@ -47,7 +47,7 @@ func codeAndMessage(r *apiResponse) string {
 var (
 	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/(keys|members)(/|$)|/decide$|/reopen$|` +
 		`^DELETE .*/(tickets/\{ticketID\}|specs/\{specID\}|sub-projects/\{subSlug\})$`)
-	siteRoutes = regexp.MustCompile(`^(POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?)$`)
+	siteRoutes = regexp.MustCompile(`^(POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?|POST /api/v1/projects/\{slug\}/(archive|restore))$`)
 )
 
 // needed is the rank a route takes: 0 anyone signed in, 1 Viewer, 2
@@ -97,8 +97,8 @@ func TestEveryRouteHoldsPeopleToTheirRole(t *testing.T) {
 		seen[need]++
 		for _, c := range callers {
 			at := rt.method + " " + rt.pattern + " as " + c.name
-			if rt.method == http.MethodDelete && need == 4 && c.rank == 4 {
-				continue // it would delete the project; TestSiteRoutes does
+			if need == 4 && c.rank == 4 && strings.Contains(rt.pattern, "{slug}") {
+				continue // it would archive or delete the project; archive_test.go does
 			}
 			got := c.b.send(rt.method, rt.path, map[string]any{}, nil)
 			said := codeAndMessage(got)
@@ -145,7 +145,8 @@ func TestOnlyAHadronAdminCreatesAndDeletesProjects(t *testing.T) {
 	b.open("/auth/sign-in")
 	slug := unique("site")
 	b.send(http.MethodPost, "/api/v1/projects", map[string]any{"name": slug, "slug": slug, "code": uniqueCode()}, nil).expectStatus(t, http.StatusCreated)
-	b.send(http.MethodDelete, "/api/v1/projects/"+slug, nil, nil).expectStatus(t, http.StatusNoContent)
+	b.send(http.MethodPost, "/api/v1/projects/"+slug+"/archive", nil, nil).expectStatus(t, http.StatusOK)
+	b.send(http.MethodDelete, "/api/v1/projects/"+slug+"?confirm="+slug, nil, nil).expectStatus(t, http.StatusNoContent)
 }
 
 // Approving a spec shares its route with every other move of a spec.

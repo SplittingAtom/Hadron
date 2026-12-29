@@ -50,6 +50,8 @@ func refusal(t *testing.T, what string, resp *apiResponse) string {
 // takes none is added here.
 var bodylessWrites = map[string]bool{
 	"POST /api/v1/projects/{slug}/keys/{keyID}/rotate":      true,
+	"POST /api/v1/projects/{slug}/archive":                  true,
+	"POST /api/v1/projects/{slug}/restore":                  true,
 	"POST /api/v1/projects/{slug}/lanes/{laneID}/heartbeat": true,
 }
 

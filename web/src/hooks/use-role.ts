@@ -12,19 +12,27 @@ export interface May {
   work: boolean;
   /** Delete, approve, decide, and change settings and members. */
   admin: boolean;
+  /** A signed-in Hadron Admin: archive, restore and delete the project. */
+  site: boolean;
 }
 
 /**
  * What to offer in this project. It only keeps controls away that the server
  * would refuse; the server decides. With nobody signed in everything is
  * offered, as without sign-in. Until a signed-in person's role is known,
- * nothing is.
+ * nothing is. An archived project is read-only for everybody.
  */
 export function useMay(slug: string): May {
   const { data: me } = useMe();
-  const { data: project } = useProject(slug);
+  const { data: project } = useProject(slug, 10_000);
   const signedIn = Boolean(me?.user) || project?.your_role !== undefined;
-  if (!signedIn) return { signedIn, work: true, admin: true };
+  const inUse = !project?.archived_at;
+  if (!signedIn) return { signedIn, work: inUse, admin: inUse, site: false };
   const has = project?.your_role ? rank[project.your_role] : 0;
-  return { signedIn, work: has >= rank.contributor, admin: has >= rank.admin };
+  return {
+    signedIn,
+    work: inUse && has >= rank.contributor,
+    admin: inUse && has >= rank.admin,
+    site: me?.user?.site_role === "admin",
+  };
 }

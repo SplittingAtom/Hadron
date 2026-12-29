@@ -76,11 +76,12 @@ const projectRoute = "/api/v1/projects/{slug}"
 // QueryParams maps "METHOD pattern", as the router spells the pattern, to the
 // query parameters that route accepts. A route that is absent accepts none.
 var QueryParams = map[string][]QueryParam{
-	"GET /api/v1/projects":    pageParams,
-	"GET /api/v1/onboarding":  params("format"),
-	"GET /api/v1/agent-api":   params("format"),
-	"GET /api/v1/activity":    {intParam("limit", 1, 200), param("projects")},
-	"GET /api/v1/suggestions": join([]QueryParam{enumParam("status", models.SuggestionStatus(""))}, pageParams),
+	"GET /api/v1/projects":           join([]QueryParam{enumParam("archived", archivedParam(""))}, pageParams),
+	"DELETE /api/v1/projects/{slug}": params("confirm"),
+	"GET /api/v1/onboarding":         params("format"),
+	"GET /api/v1/agent-api":          params("format"),
+	"GET /api/v1/activity":           {intParam("limit", 1, 200), param("projects")},
+	"GET /api/v1/suggestions":        join([]QueryParam{enumParam("status", models.SuggestionStatus(""))}, pageParams),
 	// The suggestion to change is named in the query, not the path.
 	"PATCH /api/v1/suggestions": params("id"),
 

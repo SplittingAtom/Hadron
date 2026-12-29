@@ -83,7 +83,14 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.svc.Create(r.Context(), req)
+	var result *models.ProjectWithKey
+	created := &models.Project{}
+	err := h.audit.Do(r.Context(), signedIn(r), created, models.AuditProjectCreated, map[string]any{"name": req.Name}, func(ctx context.Context) (err error) {
+		if result, err = h.svc.Create(ctx, req); err == nil {
+			*created = result.Project
+		}
+		return err
+	})
 	if err != nil {
 		writeProjectError(w, r, err, "failed to create project")
 		return
@@ -100,7 +107,7 @@ func (h *ProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, err, "failed to list projects")
 		return
 	}
-	projects, total, err := h.svc.List(r.Context(), params, own.filter(repository.ProjectFilter{}))
+	projects, total, err := h.svc.List(r.Context(), params, own.filter(repository.ProjectFilter{Archived: r.URL.Query().Get("archived") == "true"}))
 	if err != nil {
 		writeInternal(w, r, err, "failed to list projects")
 		return
@@ -186,14 +193,70 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallba
 	}
 }
 
+// Delete deletes a project and everything in it. Somebody signed in deletes
+// only an archived one, and names it.
 func (h *ProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
-	if err := h.svc.Delete(r.Context(), slug); err != nil {
+	project := middleware.GetProject(r.Context())
+	who, confirm := signedIn(r), r.URL.Query().Get("confirm")
+	if who != nil && project.ArchivedAt == nil {
+		writeError(w, r, http.StatusConflict, "PROJECT_NOT_ARCHIVED", service.ErrProjectNotArchived.Error())
+		return
+	}
+	if (who != nil || confirm != "") && confirm != project.Name {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "confirm: expected the project's name, exactly as it is written; deleting cannot be undone")
+		return
+	}
+	err := h.audit.Do(r.Context(), who, project, models.AuditProjectDeleted, map[string]any{"name": project.Name}, func(ctx context.Context) error {
+		if who != nil {
+			return h.svc.DeleteArchived(ctx, project.ID)
+		}
+		return h.svc.Delete(ctx, project.Slug)
+	})
+	if errors.Is(err, service.ErrProjectNotArchived) { // restored a moment ago
+		writeError(w, r, http.StatusConflict, "PROJECT_NOT_ARCHIVED", err.Error())
+		return
+	}
+	if err != nil {
 		writeProjectError(w, r, err, "failed to delete project")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// Archive makes a project read-only and takes it out of the lists.
+func (h *ProjectHandler) Archive(w http.ResponseWriter, r *http.Request) {
+	h.setArchived(w, r, true, models.AuditProjectArchived)
+}
+
+// Restore undoes Archive.
+func (h *ProjectHandler) Restore(w http.ResponseWriter, r *http.Request) {
+	h.setArchived(w, r, false, models.AuditProjectRestored)
+}
+
+// setArchived answers with the project. Asked for what is so already, it
+// changes and records nothing.
+func (h *ProjectHandler) setArchived(w http.ResponseWriter, r *http.Request, archived bool, action models.AuditAction) {
+	project := middleware.GetProject(r.Context())
+	if (project.ArchivedAt != nil) != archived {
+		err := h.audit.Do(r.Context(), signedIn(r), project, action, map[string]any{}, func(ctx context.Context) (err error) {
+			project, err = h.svc.SetArchived(ctx, project.ID, archived)
+			return err
+		})
+		if err != nil {
+			writeProjectError(w, r, err, "failed to archive or restore the project")
+			return
+		}
+	}
+	project.Settings = project.Settings.WithDefaults()
+	project.YourRole = middleware.GetRole(r.Context())
+	writeJSON(w, r, http.StatusOK, project)
+}
+
+// archivedParam is the archived parameter of the project list.
+type archivedParam string
+
+func (archivedParam) EnumName() string     { return "archived" }
+func (archivedParam) EnumValues() []string { return []string{"true", "false"} }
 
 func (h *ProjectHandler) ListKeys(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")

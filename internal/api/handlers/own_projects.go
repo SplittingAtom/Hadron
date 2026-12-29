@@ -58,7 +58,7 @@ func (o ownProjects) filter(asked repository.ProjectFilter) repository.ProjectFi
 	if o.roles == nil {
 		return asked
 	}
-	mine := repository.ProjectFilter{On: true}
+	mine := repository.ProjectFilter{On: true, Archived: asked.Archived}
 	for slug := range o.roles {
 		if !asked.On || slices.Contains(asked.Slugs, slug) {
 			mine.Slugs = append(mine.Slugs, slug)

@@ -301,6 +301,9 @@ async function requestAll<T>(path: string, params?: object): Promise<T[]> {
 // Projects
 export const projects = {
   list: () => requestAll<Project>("/projects"),
+  listArchived: () => requestAll<Project>("/projects", { archived: "true" }),
+  setArchived: (slug: string, archived: boolean) =>
+    request<Project>(`/projects/${slug}/${archived ? "archive" : "restore"}`, { method: "POST" }),
   get: (slug: string) => request<Project>(`/projects/${slug}`),
   create: (data: ProjectCreateRequest) =>
     request<ProjectCreateResponse>("/projects", {
@@ -312,8 +315,9 @@ export const projects = {
       method: "PATCH",
       body: json<ProjectUpdateRequest>(data),
     }),
-  delete: (slug: string) =>
-    request<void>(`/projects/${slug}`, { method: "DELETE" }),
+  // name is the project's, as the person typed it.
+  delete: (slug: string, name: string) =>
+    request<void>(`/projects/${slug}${queryString({ confirm: name })}`, { method: "DELETE" }),
   // Owner key only: the agent cap a lane gets when it is created.
   setDefaultAgentCap: (slug: string, cap: number) =>
     ownerRequest<Project>(slug, "", {

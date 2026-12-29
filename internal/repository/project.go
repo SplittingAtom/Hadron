@@ -79,7 +79,7 @@ func scanProject(row pgx.Row) (*models.Project, error) {
 	var code *string
 
 	err := row.Scan(&p.ID, &p.Name, &p.Slug, &code, &p.Description, &p.Repository, &p.DefaultBranch,
-		&p.TicketSeq, &settingsJSON, &p.CreatedAt, &p.UpdatedAt)
+		&p.TicketSeq, &settingsJSON, &p.CreatedAt, &p.UpdatedAt, &p.ArchivedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func scanProject(row pgx.Row) (*models.Project, error) {
 	return p, nil
 }
 
-const projectAllColumns = `id, name, slug, code, description, repository, default_branch, ticket_seq, settings, created_at, updated_at`
+const projectAllColumns = `id, name, slug, code, description, repository, default_branch, ticket_seq, settings, created_at, updated_at, archived_at`
 
 func (r *ProjectRepo) GetBySlug(ctx context.Context, slug string) (*models.Project, error) {
 	row := r.pool.QueryRow(ctx,
@@ -112,17 +112,19 @@ func (r *ProjectRepo) GetByID(ctx context.Context, id uuid.UUID) (*models.Projec
 	return scanProject(row)
 }
 
+// List returns a page of the projects, newest first, and how many there are:
+// those in use, or the archived ones when only says so.
 func (r *ProjectRepo) List(ctx context.Context, params models.PaginationParams, only ProjectFilter) ([]models.Project, int, error) {
 	var total int
-	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM projects WHERE NOT $1 OR slug = ANY($2)`, only.On, only.slugs()).Scan(&total)
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM projects WHERE (NOT $1 OR slug = ANY($2)) AND (archived_at IS NOT NULL) = $3`, only.On, only.slugs(), only.Archived).Scan(&total)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, name, slug, code, description, repository, default_branch, settings, created_at, updated_at
-		 FROM projects WHERE NOT $3 OR slug = ANY($4) ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
-		params.PerPage, params.Offset(), only.On, only.slugs(),
+		`SELECT id, name, slug, code, description, repository, default_branch, settings, created_at, updated_at, archived_at
+		 FROM projects WHERE (NOT $3 OR slug = ANY($4)) AND (archived_at IS NOT NULL) = $5 ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+		params.PerPage, params.Offset(), only.On, only.slugs(), only.Archived,
 	)
 	if err != nil {
 		return nil, 0, err
@@ -134,7 +136,7 @@ func (r *ProjectRepo) List(ctx context.Context, params models.PaginationParams, 
 		var p models.Project
 		var settingsJSON []byte
 		var code *string
-		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &code, &p.Description, &p.Repository, &p.DefaultBranch, &settingsJSON, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &code, &p.Description, &p.Repository, &p.DefaultBranch, &settingsJSON, &p.CreatedAt, &p.UpdatedAt, &p.ArchivedAt); err != nil {
 			return nil, 0, err
 		}
 		if code != nil {
@@ -224,4 +226,16 @@ func (r *ProjectRepo) Delete(ctx context.Context, slug string) error {
 		return pgx.ErrNoRows
 	}
 	return nil
+}
+
+// SetArchived archives a project or restores it.
+func (r *ProjectRepo) SetArchived(ctx context.Context, id uuid.UUID, archived bool) (*models.Project, error) {
+	return scanProject(r.pool.QueryRow(ctx,
+		`UPDATE projects SET archived_at = CASE WHEN $2 THEN COALESCE(archived_at, NOW()) END WHERE id = $1 RETURNING `+projectAllColumns, id, archived))
+}
+
+// DeleteArchived deletes a project if it is archived, and says whether it did.
+func (r *ProjectRepo) DeleteArchived(ctx context.Context, id uuid.UUID) (bool, error) {
+	ct, err := r.pool.Exec(ctx, `DELETE FROM projects WHERE id = $1 AND archived_at IS NOT NULL`, id)
+	return ct.RowsAffected() == 1, err
 }
