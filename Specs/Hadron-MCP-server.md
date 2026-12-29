@@ -69,7 +69,7 @@ complete responses return the same ticket JSON as get, and are counted at that s
 | Measure | Old | Target | Measured |
 |---|---|---|---|
 | Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 997 |
-| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,156 |
+| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,199 |
 | Work loop responses, one ticket (brief, take, three reports, complete) | about 5,800 | 1,500 or less | 937 |
 | Work loop in total | about 8,600 | 2,500 or less | 1,934 |
 | Resuming a lane (its state, what is next, open runs, open decisions) | about 6,600 over REST | 800 or less | 568 |
@@ -77,7 +77,7 @@ complete responses return the same ticket JSON as get, and are counted at that s
 | Any single response | up to 61,300 | 2,000 or less by default, with a way to ask for more | 1,607, one page of a long spec section |
 
 The measured figures are from `test/mcp/measure.sh` on the project it seeds, with the `o200k_base`
-tokenizer, on 2026-12-28. CI measures them again on every change and fails when a target is
+tokenizer, on 2026-12-28; the coordinator's definitions on 2026-12-29. CI measures them again on every change and fails when a target is
 exceeded.
 
 The definitions target for all tools is a smaller cut than the others on purpose: 15 tools that
@@ -112,7 +112,7 @@ Hadron has four kinds of caller. The tools follow what each one does, in the ord
 | Record each sub-agent: its launch, its usage so far, its end and outcome | run start, update, end | `hadron_run` |
 | Report milestones on a task for a sub-agent | events | `hadron_report` |
 | Close merged tasks with their evidence, several at once | bulk close | `hadron_update` |
-| End the lane at the owner's gate: open it, add and resolve checklist items, submit, withdraw | gates, gate items | `hadron_gate` |
+| End the lane at the owner's gate: open it, add and resolve checklist items, write what people are to try, submit, withdraw | gates, gate items, gate acceptance | `hadron_gate` |
 | Record the owner's answer to a question | decision answer | `hadron_decision` |
 
 **Planner: an agent shaping work, or a reviewer.**
@@ -150,7 +150,7 @@ Names keep the `hadron_` prefix so they stay distinct beside other servers' tool
 | Coordinator | `hadron_lane` | Creates or changes a lane from a plan: name, goal, waves in order and each wave's tasks with the reason. Also the lane's status, what is next, and a log note. | The lane in a few lines |
 | Coordinator | `hadron_wave` | Moves a wave to active, merged, closed or cancelled, and records a deploy's start and result. | One line, with what the move was refused for when it was |
 | Coordinator | `hadron_run` | Starts a run for a sub-agent, updates its usage, ends it with an outcome. | One line, with the agent-cap warning when over |
-| Coordinator | `hadron_gate` | Opens the lane's gate, adds an item, marks an item done or waived, submits with evidence, withdraws. | The gate's items, one line each |
+| Coordinator | `hadron_gate` | Opens the lane's gate, adds an item, marks an item done or waived, submits with evidence, withdraws. Before the submission it also writes the user acceptance list (`try`, `untry`); it marks none of it. | The gate's items and what people found, one line each |
 
 A coordinator key has all three sets, a planner key the first two, a worker key the first.
 
@@ -261,7 +261,7 @@ Settled with the owner on 2026-12-28.
 | # | Decision |
 |---|---|
 | 1 | **Tool sets on the key.** A worker key sees the 8 core tools, a planner key 11, a coordinator key all 15. |
-| 2 | **Owner-only actions are not in MCP in this version**, so no agent can approve a gate. |
+| 2 | **Owner-only actions are not in MCP in this version**, so no agent can approve a gate. Marking its user acceptance list is a person's too (`Specs/Hadron-user-acceptance.md`). |
 | 3 | **Agents write specs through MCP**: `hadron_spec` is in the planner set. |
 | 4 | **Coordinator tools are phase 2**, planner tools phase 3. |
 | 5 | **HTTP only.** No stdio transport. |

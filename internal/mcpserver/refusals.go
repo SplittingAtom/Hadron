@@ -24,7 +24,7 @@ var (
 
 var restTools = map[string]string{
 	"waves": "hadron_wave", "deploys": "hadron_wave", "lanes": "hadron_lane", "gates": "hadron_gate",
-	"gate-items": "hadron_gate", "runs": "hadron_run", "decisions": "hadron_decision",
+	"gate-items": "hadron_gate", "gate-acceptance": "hadron_gate", "runs": "hadron_run", "decisions": "hadron_decision",
 }
 
 // ticketTool names the tool for a request about tickets.

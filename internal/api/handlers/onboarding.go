@@ -281,6 +281,12 @@ pipeline:
   gate (` + "`" + `MYP-L1-G1` + "`" + `), resolves its checklist items and submits it with evidence; the lane
   waits as ` + "`" + `at_gate` + "`" + `; the owner approves, which closes the lane, or rejects with notes, which
   returns it to the coordinator. Only an owner key decides a gate.
+- **User acceptance**: a list on the gate of what a person tries in the running application
+  before it is approved. Write one when the lane changes something people can see, before you
+  submit: ` + "`" + `hadron gate accept add` + "`" + `, ` + "`" + `try` + "`" + ` of the MCP tool ` + "`" + `hadron_gate` + "`" + `, or
+  ` + "`" + `POST /gates/{id}/acceptance` + "`" + `. One action and one visible result per item, in words a person
+  who did not build it can follow, and never a password or a key. People mark the items; an
+  agent cannot. After a rejection, read the gate: it shows what failed and why.
 
 ` + "```" + `bash
 BASE=$HADRON_API_URL/api/v1/projects/my-project
