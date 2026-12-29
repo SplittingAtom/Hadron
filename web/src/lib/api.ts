@@ -49,6 +49,8 @@ import type {
   RunListParams,
   AnalyticsSummary,
   ActivityFeed,
+  AcceptanceItem,
+  AcceptanceMarkRequest,
   Gate,
   GateDecideRequest,
   LaneCapRequest,
@@ -161,7 +163,7 @@ export const account = {
 // The owner's actions.
 //
 // A handful of requests take an owner API key: deciding a gate, reopening a
-// closed ticket, changing an agent cap. For somebody signed in their role
+// closed ticket, changing an agent cap, marking a user acceptance item. For somebody signed in their role
 // decides instead, and no key is asked for or sent. ownerRequest is the only function
 // that sends the key the browser holds (lib/owner-key.ts), and only the API
 // functions for those actions call it, so the key travels with an owner-only
@@ -561,6 +563,17 @@ export const gates = {
     ownerRequest<Gate>(slug, `/gates/${encodeURIComponent(gateId)}/decide`, {
       method: "POST",
       body: json<GateDecideRequest>(data),
+    }),
+  // What a person found when they tried an item. The server takes it from
+  // somebody signed in or with the owner key.
+  mark: (slug: string, itemId: string, data: AcceptanceMarkRequest) =>
+    ownerRequest<AcceptanceItem>(slug, `/gate-acceptance/${encodeURIComponent(itemId)}/mark`, {
+      method: "PUT",
+      body: json<AcceptanceMarkRequest>(data),
+    }),
+  clearMark: (slug: string, itemId: string, submission: number) =>
+    ownerRequest<AcceptanceItem>(slug, `/gate-acceptance/${encodeURIComponent(itemId)}/mark?submission=${submission}`, {
+      method: "DELETE",
     }),
 };
 

@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Markdown } from "@/components/shared/markdown";
 import { GateItemStateBadge, GateStatusBadge, LaneStatusBadge } from "@/components/lanes/badges";
+import { GateAcceptanceList } from "@/components/lanes/gate-acceptance";
 import { TicketLink } from "@/components/lanes/lane-plan";
 import { ago, decisionIsFromEarlierRound, exact, words } from "@/lib/lanes";
 import type { Gate } from "@/lib/types";
@@ -19,9 +20,10 @@ function When({ at }: { at?: string }) {
 
 // One gate of a lane: where it stands, who submitted it and in which round,
 // what the owner decided and said, the evidence, and the checklist with each
-// item's state. The panel only shows the gate. `actions` is where a page
-// that lets the owner decide puts its controls; without it nothing here
-// changes anything.
+// item's state. Between them is what people try, which they mark there
+// (gate-acceptance.tsx). The rest of the panel only shows the gate. `actions` is where a page
+// that lets the owner decide puts its controls; without it the
+// gate cannot be decided here.
 export function GatePanel({ slug, gate, actions }: { slug: string; gate: Gate; actions?: ReactNode }) {
   const items = gate.items ?? [];
   const unblocks = gate.unblocks ?? [];
@@ -95,6 +97,8 @@ export function GatePanel({ slug, gate, actions }: { slug: string; gate: Gate; a
             </ul>
           </div>
         )}
+
+        <GateAcceptanceList slug={slug} gate={gate} />
 
         <div className="space-y-2">
           <h4 className="text-sm font-medium">

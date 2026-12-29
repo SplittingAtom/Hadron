@@ -803,17 +803,33 @@ A gate is decided by the project's owner, a person, and by nobody else: the serv
 
 1. Open the gate: from **Awaiting the owner** on the Lanes page, or the **Gate** tab of the lane.
 2. Read the evidence and the checklist. An item is done or waived; a waived item has a note saying why the gate may pass without it.
-3. Choose **Approve** or **Reject**. The first time, Hadron asks for the owner key. Paste it and choose **Use this key**. The server checks it at once: a wrong key, an expired key and an agent key are refused there, with the reason, and are not kept.
-4. Check the summary: the lane, the gate, the round and the checklist. A rejection needs a comment saying what has to change; an approval may carry one.
-5. Confirm. The page shows the result without a reload.
+3. If the gate has a **user acceptance** list, try each item and mark it (see below). **Approve** opens once every item has passed or been skipped.
+4. Choose **Approve** or **Reject**. The first time, Hadron asks for the owner key. Paste it and choose **Use this key**. The server checks it at once: a wrong key, an expired key and an agent key are refused there, with the reason, and are not kept.
+5. Check the summary: the lane, the gate, the round, the checklist and what you found. A rejection needs a comment saying what has to change; an approval may carry one.
+6. Confirm. The page shows the result without a reload.
 
 **Approving** closes the lane, for good, and lets any lane that was waiting on this gate start. If something is still going on in the lane (an open wave, a running agent or deploy, an open decision), the server refuses the approval and the dialog shows its answer, which names what is in the way. **Rejecting** returns the lane to active: the coordinator reads the comment, makes the changes and submits the same gate again as the next round, and it appears under **Awaiting the owner** again.
+
+### Trying it yourself: user acceptance
+
+A gate can carry a list of things for a person to try in the running application. The agents write it before they submit the gate, and it does not change after that. Each item says what to do and what you should see, and may have a link to the page.
+
+While the gate waits for its decision, mark each item:
+
+- **Pass** when you saw what the item says. It is saved at once.
+- **Fail** when you did not. Say what went wrong: the agents read it, and it starts the comment if you reject the gate.
+- **Skip** when it cannot be tried, with the reason. Only a Project Admin or the owner key can skip, and the approval names what was skipped.
+
+You can change or clear a mark until the gate is decided. A failed item, or one nobody has marked, keeps the gate from being approved. When a gate comes back after a rejection, every item is to be tried again, with what was found last time beside it. A gate without a list is approved as before.
+
+People mark items, never agents: anybody signed in as a **Contributor** or a **Project Admin**, or whoever holds the owner key.
 
 ### The owner key
 
 An owner key is the key of the person who owns the project. No other key can:
 
 - approve or reject a gate;
+- mark a gate's user acceptance items, unless you are signed in;
 - change a lane's agent cap, or the cap new lanes get;
 - reopen a done or cancelled ticket;
 - turn the project's GitHub sync on or off;

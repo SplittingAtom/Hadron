@@ -993,6 +993,49 @@ export interface GateItem {
   updated_at: string;
 }
 
+export type AcceptanceResult = "passed" | "failed" | "skipped";
+
+export interface AcceptanceMark {
+  submission: number;
+  result: AcceptanceResult;
+  note?: string;
+  marked_by: string;
+  marked_at: string;
+}
+
+// One thing for a person to try before a gate is approved.
+export interface AcceptanceItem {
+  id: string;
+  gate_id: string;
+  step: string;
+  expect: string;
+  url?: string;
+  source_ticket_id?: string;
+  source_ticket_display_id?: string;
+  created_by?: string;
+  // Of the gate's latest submission, and the latest from before it.
+  mark?: AcceptanceMark;
+  previous?: AcceptanceMark;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GateAcceptance {
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  unmarked: number;
+  complete: boolean;
+  items: AcceptanceItem[];
+}
+
+export interface AcceptanceMarkRequest {
+  submission: number;
+  result: AcceptanceResult;
+  note?: string;
+}
+
 export interface LaneSummary {
   id: string;
   display_id: string;
@@ -1023,6 +1066,7 @@ export interface Gate {
   status: GateStatus;
   evidence?: string;
   round: number;
+  submission: number;
   created_by?: string;
   submitted_by?: string;
   submitted_at?: string;
@@ -1033,6 +1077,7 @@ export interface Gate {
   created_at: string;
   updated_at: string;
   items: GateItem[] | null;
+  acceptance: GateAcceptance;
   unblocks: LaneSummary[] | null;
 }
 
