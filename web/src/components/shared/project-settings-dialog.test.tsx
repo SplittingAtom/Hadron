@@ -18,6 +18,7 @@ const project: Project = {
 
 const baseKey = {
   tool_set: "core" as const,
+  access: "contributor" as const,
   project_id: "p1",
   created_at: "2030-01-01T00:00:00Z",
 };
@@ -218,6 +219,7 @@ describe("ProjectSettingsDialog key creation", () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toEqual({
       name: "planner",
+      access: "contributor",
       agent_id: "claude-a",
       tool_set: "coordinator",
       expires_at: expiryFromDateInput("2999-01-02"),
@@ -237,17 +239,26 @@ describe("ProjectSettingsDialog key creation", () => {
 
     const name = screen.getByLabelText("New key name");
     fireEvent.change(name, { target: { value: "plain" } });
-    fireEvent.keyDown(name, { key: "Enter" });
+    fireEvent.submit(name.closest("form")!);
 
     await waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0]).toEqual({ name: "plain", tool_set: "core" });
+    expect(posted[0]).toEqual({ name: "plain", access: "contributor", tool_set: "core" });
   });
 
   it("does nothing without a name", async () => {
     openDialog();
     await keyRow("default");
-    fireEvent.keyDown(screen.getByLabelText("New key name"), { key: "Enter" });
+    fireEvent.submit(screen.getByLabelText("New key name").closest("form")!);
     expect(posted).toHaveLength(0);
+  });
+
+  it("offers an eleventh key: how many there may be is the server's to say", async () => {
+    keys = Array.from({ length: 10 }, (_, i) => ({ ...keys[0], id: `k${i}`, name: `key ${i}` }));
+    openDialog();
+    await keyRow("key 9");
+    fireEvent.change(screen.getByLabelText("New key name"), { target: { value: "eleventh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Key" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
   });
 });
 

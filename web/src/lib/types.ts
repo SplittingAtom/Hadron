@@ -816,6 +816,9 @@ export interface ProjectCreateResponse {
 
 export type ApiKeyRole = "agent" | "owner";
 
+// The most a key may do. No key has a Project Admin's rights.
+export type KeyAccess = "viewer" | "contributor";
+
 export type ToolSet = "core" | "planner" | "coordinator";
 
 export interface ApiKey {
@@ -824,6 +827,10 @@ export interface ApiKey {
   name: string;
   key_prefix: string;
   role: ApiKeyRole;
+  access: KeyAccess;
+  // Whose personal key it is. A key of the project has neither.
+  owner_id?: string;
+  owner_name?: string;
   // A label naming the agent the key was issued to.
   agent_id?: string;
   // The MCP tools the key sees.
@@ -843,6 +850,9 @@ export interface ApiKeyWithSecret extends ApiKey {
 export interface ApiKeyCreateRequest {
   name: string;
   role?: ApiKeyRole;
+  access?: KeyAccess;
+  // A key of their own, for whoever is signed in.
+  personal?: boolean;
   agent_id?: string;
   tool_set?: ToolSet;
   expires_at?: string;

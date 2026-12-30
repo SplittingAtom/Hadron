@@ -6,6 +6,7 @@ import { useMay } from "@/hooks/use-role";
 import { Badge } from "@/components/ui/badge";
 import { pill } from "@/lib/tones";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { ApiKeysDialog } from "@/components/shared/api-keys";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { OwnerKeyIndicator } from "@/components/shared/owner-key";
@@ -87,6 +88,7 @@ export function ProjectLayout() {
             <WhatsNewButton />
             <ThemeToggle />
             <AccountMenu />
+            {project && may.keys && <ApiKeysDialog project={project} />}
             {project && may.admin && <ProjectSettingsDialog project={project} />}
           </div>
         </div>

@@ -695,7 +695,7 @@ Other clients need the same address and header; the onboarding guide
 
 - **The tools an agent sees follow its key**, never the connection. A key has one of three
   sets: `core` to work a task, `planner` to file and shape work as well, and `coordinator` to run
-  a lane of agents as well. It is chosen when the key is created and changed in Project Settings,
+  a lane of agents as well. It is chosen when the key is created and changed where the web UI lists the key,
   with `hadron keys set <name> --tools=<set>` or with `PATCH /projects/{slug}/keys/{id}`. A tool
   outside the set is refused with the name of the set that has it.
 
@@ -791,7 +791,8 @@ oversight surface:
 - **Ticket detail** — markdown rendering with syntax highlighting, acceptance criteria indicators, completion evidence, dependencies, decisions, linked tickets, execution log
 - **Docs** — the user documentation, rendered in-app: getting started, specs and tickets, lanes, analytics
 - **Suggestions** — lightweight feedback inbox across projects
-- **Project settings** (gear icon) — edit project fields and the workflow settings, create, rotate and revoke agent keys, and copy a ready-made agent onboarding snippet (a key just created or rotated is embedded in the snippet)
+- **Project settings** (gear icon) — edit project fields and the workflow settings, and, where nobody signs in, create, rotate and revoke agent keys and copy a ready-made agent onboarding snippet (a key just created or rotated is embedded in the snippet)
+- **API keys** (key icon, for people signed in) — create, rotate and revoke your own keys and copy the agent onboarding snippet; a Project Admin also manages the project's keys, and sees and revokes everybody's
 - **Owner actions** — approving or rejecting a gate, reopening a closed ticket and changing an agent cap ask for an owner key, which the page holds in memory only (see [Owner keys](#owner-keys))
 - A notice when a new version has been deployed, and a **What's new** dialog after the reload
 - Three themes (Light, Dark, Tokyo Night) on a toggle; the choice is remembered, and the first visit follows the system preference
@@ -858,7 +859,8 @@ is named in the record and the audit log. They can revoke an owner key and canno
 keep working beside this while sign-in is optional.
 
 **Personal API keys.** Everyone with a role in a project can make keys of their own for it, for their
-agents: `POST /api/v1/projects/{slug}/keys` with `"personal": true`, from a signed-in browser. A key's rights are its access
+agents: under the key button in the project's header, or `POST /api/v1/projects/{slug}/keys` with
+`"personal": true` from a signed-in browser. A key's rights are its access
 or its person's role now, whichever is less, and never a Project Admin's. A role changed in Hadron
 counts at the key's next request, and a change in Catalyst within 60 seconds. While its person has no
 access the key is suspended (403 `KEY_SUSPENDED`), and it works again when they do. It expires after

@@ -16,6 +16,9 @@ cannot hold to their limits.
   after 90 days, or up to 365. Keys gain `owner_id`, `owner_name` and `access`.
 - **Read-only keys** (HDN-147): `"access": "viewer"` on `POST /keys`, and `hadron keys create --access viewer`.
 - **`HADRON_PERSONAL_KEY_LIMIT` and `HADRON_PROJECT_KEY_LIMIT`** (HDN-147), `apiKeys` in the chart.
+- **Keys in the web UI** (HDN-148): somebody signed in finds their keys, and the agent setup text, under the
+  key button in a project's header; a Project Admin also finds the project's keys and everybody else's.
+  With nobody signed in, the project's keys stay in Project Settings, which no longer stops at 10.
 
 ### Changed
 
