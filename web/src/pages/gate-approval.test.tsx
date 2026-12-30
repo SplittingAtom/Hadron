@@ -31,8 +31,8 @@ const UNLISTED = "hdn_proj_ghostFFF_made-up-for-the-tests_0f";
 const everyKey = [OWNER, AGENT, WRONG, EXPIRED, ELSEWHERE, UNLISTED];
 
 const listedKeys: ApiKey[] = [
-  { id: "k1", project_id: "p", name: "boss", key_prefix: OWNER.slice(0, 17), role: "owner", tool_set: "core", created_at: minutesAgo(900) },
-  { id: "k2", project_id: "p", name: "builder", key_prefix: AGENT.slice(0, 17), role: "agent", tool_set: "core", created_at: minutesAgo(900) },
+  { id: "k1", project_id: "p", name: "boss", key_prefix: OWNER.slice(0, 17), role: "owner", access: "contributor", tool_set: "core", created_at: minutesAgo(900) },
+  { id: "k2", project_id: "p", name: "builder", key_prefix: AGENT.slice(0, 17), role: "agent", access: "contributor", tool_set: "core", created_at: minutesAgo(900) },
 ];
 
 const project: Project = {

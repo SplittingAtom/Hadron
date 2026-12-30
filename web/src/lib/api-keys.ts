@@ -30,6 +30,14 @@ export function todayDateInput(now: Date = new Date()): string {
 }
 
 /**
+ * The latest day a personal key can expire on. A key lasts 365 days at most and
+ * the day chosen counts to its end, so that is one day less from today.
+ */
+export function lastPersonalExpiry(now: Date = new Date()): string {
+  return todayDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 364));
+}
+
+/**
  * The server-side command that creates a project's first owner key. It runs
  * inside the Hadron container, so on Kubernetes it goes through kubectl exec;
  * the namespace and deployment are whatever the chart was installed as.

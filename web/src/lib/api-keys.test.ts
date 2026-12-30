@@ -3,6 +3,7 @@ import {
   expiryFromDateInput,
   isKeyExpired,
   keyRoleTone,
+  lastPersonalExpiry,
   ownerKeyCommand,
   todayDateInput,
 } from "./api-keys";
@@ -49,6 +50,17 @@ describe("todayDateInput", () => {
   it("formats the local date with padding", () => {
     expect(todayDateInput(new Date(2030, 0, 5, 9, 0, 0))).toBe("2030-01-05");
     expect(todayDateInput()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe("lastPersonalExpiry", () => {
+  it("is a day whose end is within 365 days, at any time of today", () => {
+    for (const now of [new Date(2030, 0, 1, 0, 0, 1), new Date(2030, 5, 15, 12), new Date(2031, 11, 31, 23, 59, 58)]) {
+      const end = new Date(expiryFromDateInput(lastPersonalExpiry(now))!);
+      const days = (end.getTime() - now.getTime()) / 86_400_000;
+      expect(days).toBeLessThanOrEqual(365);
+      expect(days).toBeGreaterThan(363);
+    }
   });
 });
 

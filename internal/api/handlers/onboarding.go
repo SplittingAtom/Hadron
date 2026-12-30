@@ -169,8 +169,8 @@ and header. For Cursor, in ` + "`" + `.cursor/mcp.json` + "`" + `:
 
 Which tools the agent sees follows its key: ` + "`" + `core` + "`" + ` (the default) to work a task,
 ` + "`" + `planner` + "`" + ` to file and shape work as well, ` + "`" + `coordinator` + "`" + ` to run a lane of agents
-as well. Choose it when you create the key, or change it later in Project
-Settings, with ` + "`" + `hadron keys set <name> --tools=coordinator` + "`" + ` or with
+as well. Choose it when you create the key, or change it later where
+the web UI lists the key, with ` + "`" + `hadron keys set <name> --tools=coordinator` + "`" + ` or with
 ` + "`" + `PATCH /projects/{slug}/keys/{id}` + "`" + `.
 
 A client that cannot send an ` + "`" + `Authorization` + "`" + ` header can send the key as
@@ -305,6 +305,14 @@ is the "Coordinating a lane" section of the agent API reference, with curl and w
 ` + "`" + `curl -s $HADRON_API_URL/api/v1/agent-api` + "`" + `. Its "Lane gates" section has the gate, what each
 refusal means and the way out of it, and "Keys and who may do what" says what only the owner
 does.
+
+**A person's keys and the project's.** Where people sign in to the web UI, everybody with a role in a
+project makes personal keys for their own agents, under the key button in the project's header. A
+personal key does what its person may at that moment and never a Project Admin's work, is suspended
+(403 ` + "`" + `KEY_SUSPENDED` + "`" + `) while they have no access, and expires after 90 days unless another date is
+chosen, 365 at most. A key of the project belongs to nobody in particular, such as a build job's: a
+Project Admin makes it, and it keeps working when they leave. Either kind can be read-only. Where
+nobody signs in there are only the project's keys, under Project Settings.
 
 **Owner keys.** A key is an agent key unless it was created as an owner key. Deciding a gate,
 reopening a closed ticket, setting an agent cap and managing owner keys take an owner key;

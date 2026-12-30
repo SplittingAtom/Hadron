@@ -34,6 +34,9 @@ const contributor = [
   "New Ticket", "Edit", "New Spec", "New Sub-Project", "Edit Backend", "Ask a question", "Add dependency", "Remove blocked by HDN-7",
   "Record answer", "Change the answer", "Accept", "Dismiss", "cancel", "backlog", "ready", "assigned", "in progress", "draft", "blocked",
 ];
+// Everybody signed in has keys of their own; with nobody signed in the project's
+// are in its settings.
+const ownKeys = "API keys";
 const admin = [
   "Project settings", "Delete", "Delete Backend", "approved", "Approve...", "Reject...", "Reopen...", "Change the agent cap of lane HDN-L2",
 ];
@@ -134,10 +137,10 @@ async function buttons(server: ReturnType<typeof strictServer>) {
 }
 
 const allowed: Record<Who, string[]> = {
-  viewer: [],
+  viewer: [ownKeys],
   archived: [],
-  contributor,
-  admin: [...contributor, ...admin],
+  contributor: [...contributor, ownKeys],
+  admin: [...contributor, ...admin, ownKeys],
   "nobody signed in": [...contributor, ...admin],
 };
 
@@ -154,7 +157,7 @@ describe.each(Object.keys(allowed) as Who[])("as %s", (who) => {
     expect(offered.filter((b) => !allowed[who].includes(b))).toEqual([]);
     // Cards of the board move only for whoever may move them.
     if (path === "board") {
-      expect(document.querySelectorAll('[draggable="true"]').length > 0).toBe(allowed[who].length > 0);
+      expect(document.querySelectorAll('[draggable="true"]').length > 0).toBe(allowed[who].includes("Edit"));
     }
     // Who is signed in and the project are asked for once, whatever goes by them.
     for (const once of ["/me", "/projects/p"]) {
@@ -171,7 +174,7 @@ describe.each(Object.keys(allowed) as Who[])("as %s", (who) => {
   });
 
   it("nothing that may be done is missing", () => {
-    expect(["New Ticket", "Edit", "Add dependency", "Accept", "Record answer", "approved", "Delete", "Reopen...", "Approve...", "Project settings"]
+    expect(["New Ticket", "Edit", "Add dependency", "Accept", "Record answer", "approved", "Delete", "Reopen...", "Approve...", "Project settings", ownKeys]
       .filter((b) => allowed[who].includes(b) && !seen.has(b))).toEqual([]);
   });
 });

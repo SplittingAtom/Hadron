@@ -28,6 +28,22 @@ A Project Admin adds people in **Project Settings**, under **Members**: search f
 
 A Hadron Admin can **archive** a project at the end of its settings. It is then read-only, for agents too, and leaves the lists; restore it from its own page, or delete it there for good.
 
+### API Keys
+
+An agent or a tool works in one project, with an API key. There are two kinds:
+
+| | Your own key | A key of the project |
+|---|---|---|
+| **For** | Your agents and tools | What belongs to nobody in particular, such as a build job |
+| **Made by** | Anybody with a role in the project; a Viewer's keys are read-only | A Project Admin |
+| **May do** | What you may at that moment, and no more | Read and write, or only read |
+| **Lasts** | 90 days unless you choose a date, a year at most | Until its date, or until it is revoked |
+| **When you lose access** | It stops within a minute, and works again if you get access back | It keeps working |
+
+If you sign in, choose the **key button** in the project's header to create, rotate and revoke your keys. A key is shown once, when it is created or rotated. Only you see your keys, apart from Project Admins: they see every key of the project, with its owner and when it was last used, and can revoke any of them, but cannot rotate or change yours. No key of your own can approve a spec or a gate, delete anything or change settings, whatever your role.
+
+Where nobody signs in there are only the project's keys, in **Project Settings**.
+
 ## 2. The Project Code
 
 Every project has a **code**, chosen when it is created. It is the prefix for ticket display IDs like \`APP-1\`, \`APP-2\`, etc. Display IDs make it easy for agents and humans to reference tickets.
@@ -69,12 +85,12 @@ Link tickets to a spec so agents get the full context when they pick up work.
 
 ## 6. Connect an Agent
 
-**The fast path:** open **Project Settings** (the gear icon in the header).
-The **Agent Onboarding** section contains a ready-made block — the
+**The fast path:** open **API keys** (the key icon in the header) or, where nobody
+signs in, **Project Settings** (the gear icon). The **Agent Onboarding** section contains a ready-made block — the
 address, the key, the MCP connection, and workflow rules — to
 paste into your coding agent's prompt or CLAUDE.md. Create or rotate a key
 in the same dialog first and that key is embedded in the block, so no editing
-is needed; otherwise the block holds a placeholder. Keys made here are agent
+is needed; otherwise the block holds a placeholder. Keys made there are agent
 keys, which is what an agent should have.
 
 Under the hood, agents connect via three methods:
@@ -331,8 +347,8 @@ session-start hook or CLAUDE.md to orient agents automatically.
 
 ### MCP Tools
 
-An agent that connects over MCP sees the tools of its key's tool set, chosen in Project
-Settings: **core** to work a ticket, **planner** to file and shape work as well, and
+An agent that connects over MCP sees the tools of its key's tool set, chosen where
+the key is made: **core** to work a ticket, **planner** to file and shape work as well, and
 **coordinator** to run a lane of agents as well. The core tools:
 
 - \`hadron_brief\`: where the project stands, for the start of a session
@@ -643,7 +659,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 ### API Authentication
 Every change made through the API needs an \`X-API-Key\` header with one of your project's API keys. Reading needs no key, unless your server was set up to require one. The web UI itself works without a key.
 
-A key is an \`agent\` key or an \`owner\` key. Keys made in Project Settings are agent keys, and agents get agent keys only. Approving a gate, reopening a closed ticket, changing an agent cap and managing owner keys need an owner key. A project's first one is created on the server with \`hadron keys create --project <slug> --name owner --role owner\`. [Lanes](/docs/lanes) says what the owner key is for and how the web UI holds it.
+A key is an \`agent\` key or an \`owner\` key. Keys made in the web UI are agent keys, and agents get agent keys only. Approving a gate, reopening a closed ticket, changing an agent cap and managing owner keys need an owner key. A project's first one is created on the server with \`hadron keys create --project <slug> --name owner --role owner\`. [Lanes](/docs/lanes) says what the owner key is for and how the web UI holds it.
 
 ### Display IDs
 Tickets use human-friendly IDs like \`HDN-1\` based on the project code. These work in the API, CLI, MCP tools, and web UI wherever a ticket ID is needed.
@@ -839,7 +855,7 @@ Everything else in Hadron works with an agent key, or in the web UI with no key 
 
 The first owner key is created on the server (Project settings, under API keys, shows the command). Keep it like a password.
 
-**Never give an owner key to an agent**, and least of all to a coordinator: not in its settings, its instructions or a file it can read. The gate is where you check the coordinator's work and the cap is your limit on it. A coordinator holding your key could approve its own gate. Agents get agent keys, which Project Settings makes.
+**Never give an owner key to an agent**, and least of all to a coordinator: not in its settings, its instructions or a file it can read. The gate is where you check the coordinator's work and the cap is your limit on it. A coordinator holding your key could approve its own gate. Agents get agent keys, which is what the web UI makes.
 
 ### If you sign in to Hadron
 
