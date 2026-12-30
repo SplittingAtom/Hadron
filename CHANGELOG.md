@@ -5,6 +5,24 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
+Migration 028 is additive. Reversing it revokes personal and read-only keys, which the older schema
+cannot hold to their limits.
+
+### Added
+
+- **Personal API keys** (HDN-147): with sign-in on, somebody signed in makes keys of their own with
+  `POST /keys` and `"personal": true`. Such a key never does more than its person may at that moment, and
+  never a Project Admin's work. It is suspended while they have no access (403 `KEY_SUSPENDED`) and expires
+  after 90 days, or up to 365. Keys gain `owner_id`, `owner_name` and `access`.
+- **Read-only keys** (HDN-147): `"access": "viewer"` on `POST /keys`, and `hadron keys create --access viewer`.
+- **`HADRON_PERSONAL_KEY_LIMIT` and `HADRON_PROJECT_KEY_LIMIT`** (HDN-147), `apiKeys` in the chart.
+
+### Changed
+
+- A project may have 50 API keys of its own, where the limit was 10 (HDN-147).
+- With sign-in on, `GET /keys` answers every member with their own keys, where it was 403 below Project
+  Admin (HDN-147). Existing keys belong to the project and work as before.
+
 ## v0.5.0 (2026-12-29)
 
 A lane's gate can carry a list of things for people to try in the running application, and is approved

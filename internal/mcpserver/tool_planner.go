@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -232,6 +234,11 @@ type specArgs struct {
 func (t *tools) spec(ctx context.Context, c *caller, a specArgs) (string, error) {
 	if a.Section != "" && a.Text == nil {
 		return "", errors.New("section: goes with the text that replaces it")
+	}
+	if a.Status == models.SpecStatusApproved {
+		if err := middleware.Allowed(ctx, policy.ApproveSpec); err != nil {
+			return "", fmt.Errorf("status: %w", err)
+		}
 	}
 	move := models.TransitionSpecRequest{Status: a.Status, ApprovedBy: a.ApprovedBy}
 	if strings.TrimSpace(a.Spec) == "" {

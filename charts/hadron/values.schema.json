@@ -177,6 +177,20 @@
         }
       }
     },
+    "apiKeys": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectLimit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "personalLimit": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "service": {
       "type": "object",
       "additionalProperties": false,

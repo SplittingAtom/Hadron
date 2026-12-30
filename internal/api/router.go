@@ -153,7 +153,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 
 		// Global writes: a valid key for any project, or the web UI.
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireAnyKeyOrBrowser(cfg.ProjectSvc, allowedOrigins))
+			r.Use(middleware.RequireAnyKeyOrBrowser(cfg.ProjectSvc, actionOf(root), allowedOrigins))
 			r.Post("/projects", cfg.ProjectHandler.Create)
 			r.Post("/suggestions", cfg.SuggestionHandler.Create)
 			r.Patch("/suggestions", cfg.SuggestionHandler.UpdateStatus)
@@ -182,7 +182,8 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/restore", cfg.ProjectHandler.Restore)
 			})
 
-			// API keys (up to 10 named keys per project). Listing returns key
+			// API keys: the project's, and people's own. Whose the caller may
+			// see and change is in service.KeyCaller. Listing returns key
 			// prefixes, never secrets.
 			r.Route("/keys", func(r chi.Router) {
 				r.Get("/", cfg.ProjectHandler.ListKeys)

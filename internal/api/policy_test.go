@@ -45,7 +45,10 @@ func codeAndMessage(r *apiResponse) string {
 // The table of section 5.2 of the requirement, by what a route looks like. It
 // is written apart from the server's own list, so that each checks the other.
 var (
-	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/(keys|members)(/|$)|/decide$|/reopen$|` +
+	// Everyone with a role has keys of their own; whose they may change is in
+	// personal_keys_test.go. An API key manages none.
+	keyRoutes   = regexp.MustCompile(`/\{slug\}/keys(/|$)`)
+	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/members(/|$)|/decide$|/reopen$|` +
 		`^DELETE .*/(tickets/\{ticketID\}|specs/\{specID\}|sub-projects/\{subSlug\})$`)
 	siteRoutes = regexp.MustCompile(`^(POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?|POST /api/v1/projects/\{slug\}/(archive|restore))$`)
 )
@@ -61,6 +64,8 @@ func needed(rt route) int {
 		return 0
 	case adminRoutes.MatchString(key):
 		return 3
+	case keyRoutes.MatchString(rt.pattern):
+		return 1
 	case isWrite(rt.method):
 		return 2
 	}

@@ -59,6 +59,12 @@ func cmdKeys(c *Client, base string, args []string, out io.Writer) error {
 
 func keyNotes(k *models.APIKey, now time.Time) string {
 	notes := ""
+	if k.Access == models.AccessViewer {
+		notes += ", read-only"
+	}
+	if k.Personal() {
+		notes += ", personal key of " + k.OwnerName
+	}
 	if k.AgentID != nil {
 		notes += ", agent " + *k.AgentID
 	}

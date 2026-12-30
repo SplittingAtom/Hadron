@@ -16,6 +16,7 @@ import (
 	"github.com/splittingatom/hadron/internal/githubsync"
 	"github.com/splittingatom/hadron/internal/keys"
 	"github.com/splittingatom/hadron/internal/server"
+	"github.com/splittingatom/hadron/internal/service"
 	"github.com/splittingatom/hadron/internal/signin"
 	"github.com/splittingatom/hadron/internal/transfer"
 	"github.com/splittingatom/hadron/internal/version"
@@ -86,6 +87,10 @@ func runServer() {
 		os.Exit(1)
 	}
 	slog.Info("sign-in", "mode", signIn.Mode)
+	if _, err := service.KeyLimitsFromEnv(os.Getenv); err != nil {
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(1)
+	}
 
 	// Connect to database
 	pool, err := database.Connect(ctx)

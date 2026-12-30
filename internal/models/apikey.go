@@ -7,8 +7,20 @@ import (
 	"github.com/google/uuid"
 )
 
-// MaxAPIKeysPerProject caps how many named keys a single project may hold.
-const MaxAPIKeysPerProject = 10
+// KeyLimits caps how many keys there may be.
+type KeyLimits struct {
+	Personal int // of one person in one project
+	Project  int // of one project, beside personal ones
+}
+
+// DefaultKeyLimits are the limits of a server that sets none.
+var DefaultKeyLimits = KeyLimits{Personal: 10, Project: 50}
+
+// How long a personal key works.
+const (
+	PersonalKeyLife    = 90 * 24 * time.Hour // when nobody says
+	MaxPersonalKeyLife = 365 * 24 * time.Hour
+)
 
 // API key roles. An agent key does the day-to-day work. An owner key is the
 // one the owner-only actions ask for; the first is created on the server
@@ -43,6 +55,23 @@ func (s ToolSet) Has(of ToolSet) bool {
 	return slices.Index(ToolSets, of) <= slices.Index(ToolSets, s)
 }
 
+// KeyAccess is the most a key may do. There is none for a Project Admin's
+// rights: agents hold keys, and those rights are for people.
+type KeyAccess string
+
+const (
+	AccessViewer      KeyAccess = "viewer"
+	AccessContributor KeyAccess = "contributor"
+)
+
+func (KeyAccess) EnumName() string { return "access" }
+func (KeyAccess) EnumValues() []string {
+	return []string{string(AccessViewer), string(AccessContributor)}
+}
+
+// Role is the role in a project that the access amounts to.
+func (a KeyAccess) Role() ProjectRole { return ProjectRole(a) }
+
 // APIKey is one named credential for a project. The plaintext secret is never
 // stored — only a bcrypt hash and the lookup prefix. KeyPrefix is safe to show
 // so users can tell keys apart in the UI.
@@ -54,18 +83,25 @@ type APIKey struct {
 	// PeopleDecide says that this server leaves the owner's actions to people
 	// who are signed in, so that no key does them. An owner key then counts as
 	// an agent key.
-	PeopleDecide bool       `json:"-"`
-	ID           uuid.UUID  `json:"id"`
-	ProjectID    uuid.UUID  `json:"project_id"`
-	Name         string     `json:"name"`
-	KeyPrefix    string     `json:"key_prefix"`
-	KeyHash      string     `json:"-"`
-	Role         string     `json:"role"`
-	AgentID      *string    `json:"agent_id,omitempty"`
-	ToolSet      ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
+	PeopleDecide bool `json:"-"`
+	// Rights is what the key may do now: Access, and for a personal key no more
+	// than its owner. It is set when the key authenticates.
+	Rights    ProjectRole `json:"-"`
+	ID        uuid.UUID   `json:"id"`
+	ProjectID uuid.UUID   `json:"project_id"`
+	Name      string      `json:"name"`
+	KeyPrefix string      `json:"key_prefix"`
+	KeyHash   string      `json:"-"`
+	Role      string      `json:"role"`
+	// OwnerID is nil for a key of the project.
+	OwnerID    *uuid.UUID `json:"owner_id,omitempty" doc:"Whose personal key it is. Absent for a key of the project."`
+	OwnerName  string     `json:"owner_name,omitempty"`
+	Access     KeyAccess  `json:"access" doc:"The most the key may do: viewer (read) or contributor. A personal key never does more than its owner may."`
+	AgentID    *string    `json:"agent_id,omitempty"`
+	ToolSet    ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 // APIKeyWithSecret is returned only when a key is created or rotated, exposing
@@ -81,6 +117,8 @@ type APIKeyWithSecret struct {
 type CreateAPIKeyRequest struct {
 	Name      string     `json:"name" openapi:"required"`
 	Role      string     `json:"role,omitempty"`
+	Personal  bool       `json:"personal,omitempty" doc:"A key of your own. Only somebody signed in to the web UI can make one."`
+	Access    KeyAccess  `json:"access,omitempty" doc:"viewer or contributor, which is the default; for a personal key of a Viewer the default is viewer."`
 	AgentID   string     `json:"agent_id,omitempty"`
 	ToolSet   ToolSet    `json:"tool_set,omitempty" doc:"The MCP tools the key sees. core when left out."`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
@@ -90,6 +128,14 @@ type CreateAPIKeyRequest struct {
 type UpdateAPIKeyRequest struct {
 	ToolSet ToolSet `json:"tool_set" openapi:"required"`
 }
+
+// Personal reports whether the key is a person's and not the project's.
+func (k *APIKey) Personal() bool { return k.OwnerID != nil }
+
+// Held reports whether the key is held to its Rights, as a person is to their
+// role. A key of the project that may contribute is not until the server
+// requires sign-in: it does then what keys did before people had roles.
+func (k *APIKey) Held() bool { return k.PeopleDecide || k.Personal() || k.Access == AccessViewer }
 
 // Expired reports whether the key's expiry has passed at the given moment.
 func (k *APIKey) Expired(now time.Time) bool {

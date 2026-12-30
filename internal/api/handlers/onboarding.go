@@ -343,7 +343,7 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 
 | Concept | Description |
 |---------|-------------|
-| **Project** | A codebase or repository. Has its own API keys (up to 10), each an agent key or an owner key. |
+| **Project** | A codebase or repository. Has its own API keys, each an agent key or an owner key; people can have personal ones beside them. |
 | **Sub-Project** | Optional grouping within a project (module, service). |
 | **Spec** | A feature design or architecture decision. The unit of planning. |
 | **Ticket** | An atomic unit of work. The unit of execution. |
@@ -408,7 +408,7 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | GET | /projects/{slug}/members/search?q= | People and groups to add |
 | PATCH, DELETE | /projects/{slug}/members/{id} | Change or remove a member |
 | GET | /projects/{slug}/keys | List API keys |
-| POST | /projects/{slug}/keys | Create a named API key (max 10); role owner needs an owner key |
+| POST | /projects/{slug}/keys | Create a named API key; role owner needs an owner key |
 | PATCH | /projects/{slug}/keys/{id} | Change the MCP tools a key sees (an owner key: owner key only) |
 | POST | /projects/{slug}/keys/{id}/rotate | Rotate an API key (an owner key: owner key only) |
 | DELETE | /projects/{slug}/keys/{id} | Revoke an API key (an owner key: owner key only) |

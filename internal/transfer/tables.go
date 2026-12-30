@@ -49,7 +49,9 @@ var tables = []table{
 		CrossProject: `(t.source_id IN ` + projectTickets + `) <> (t.target_id IN ` + projectTickets + `)`,
 	},
 	{Name: "project_memories", Where: `t.project_id = $1`, OrderBy: `t.id`},
-	{Name: "project_api_keys", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	// A personal key stays behind with its person. Read through jsonb, because a
+	// source before migration 028 has no such column.
+	{Name: "project_api_keys", Where: `t.project_id = $1 AND to_jsonb(t)->>'owner_id' IS NULL`, OrderBy: `t.id`},
 	{Name: "suggestions", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	// Lanes and what hangs off them (migration 015). An export from a schema
 	// before 015 has none of these tables, and the project arrives with no

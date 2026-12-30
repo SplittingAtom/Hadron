@@ -105,5 +105,11 @@ func warnAboutMembers(ctx context.Context, tx pgx.Tx, doc *Document) error {
 	if n > 0 {
 		doc.Warnings = append(doc.Warnings, fmt.Sprintf("%d member(s) are not exported: give people their roles again after the import", n))
 	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM project_api_keys t WHERE project_id = $1 AND to_jsonb(t)->>'owner_id' IS NOT NULL`, doc.Project.ID).Scan(&n); err != nil {
+		return fmt.Errorf("count the personal keys: %w", err)
+	}
+	if n > 0 {
+		doc.Warnings = append(doc.Warnings, fmt.Sprintf("%d personal API key(s) are not exported: people make new ones after the import", n))
+	}
 	return nil
 }

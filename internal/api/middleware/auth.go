@@ -14,6 +14,7 @@ import (
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/service"
+	"github.com/splittingatom/hadron/internal/signin"
 )
 
 type contextKey string
@@ -214,15 +215,28 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 }
 
 // writeKeyError refuses a request whose API key did not authenticate. An
-// expired key is told so, and when it expired; any other failure gets the
-// same answer, so the response does not reveal which part was wrong.
+// expired key is told so, and when it expired, and a personal key what is the
+// matter with its owner; any other failure gets the same answer, so the response does not reveal which part was wrong.
 func writeKeyError(w http.ResponseWriter, err error) {
 	if errors.Is(err, service.ErrKeyExpired) {
 		writeError(w, http.StatusUnauthorized, "KEY_EXPIRED", err.Error())
 		return
 	}
-	writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
+	switch {
+	case errors.Is(err, service.ErrKeySuspended):
+		writeError(w, http.StatusForbidden, KeySuspendedCode, err.Error())
+	case errors.Is(err, signin.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "SIGN_IN_UNAVAILABLE", keyOwnerUnknown)
+	default:
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
+	}
 }
+
+// KeySuspendedCode is the error code for a personal key whose owner has no
+// access to the project now.
+const KeySuspendedCode = "KEY_SUSPENDED"
+
+const keyOwnerUnknown = "Catalyst cannot be reached to check who this personal API key belongs to; try again shortly"
 
 // unrecognisedAuthHeaders are headers a client might reasonably use to send a
 // credential that this server does not read. Hadron reads X-API-Key only.
@@ -360,7 +374,7 @@ func RequireKeyOrBrowser(allowedOrigins []string) func(http.Handler) http.Handle
 // RequireAnyKeyOrBrowser guards the routes that sit outside any project
 // (creating a project, suggestions). Reads pass. A write passes with a valid
 // API key for any project, or from the web UI in a browser.
-func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, allowedOrigins []string) func(http.Handler) http.Handler {
+func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, actionOf ActionOf, allowedOrigins []string) func(http.Handler) http.Handler {
 	origins := newOriginChecker(allowedOrigins)
 
 	return func(next http.Handler) http.Handler {
@@ -370,11 +384,23 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, allowedOrigins [
 				return
 			}
 			if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
-				if _, _, err := projectSvc.AuthenticateKey(r.Context(), apiKey); err != nil {
+				_, key, err := projectSvc.AuthenticateKey(r.Context(), apiKey)
+				if err != nil {
 					writeKeyError(w, err)
 					return
 				}
-				next.ServeHTTP(w, r)
+				if key.Held() {
+					// What is done for a project here is work in it.
+					action, _, _ := actionOf(r)
+					if action != policy.Site {
+						action = policy.Work
+					}
+					if err := policy.CheckKey(key.Rights, action); err != nil {
+						WriteRefused(w, err)
+						return
+					}
+				}
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), apiKeyContextKey, key)))
 				return
 			}
 			if origins.fromBrowser(r) {

@@ -44,7 +44,7 @@ func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	refused := own.allowed(req.ProjectSlug, policy.Work)
 	project, err := h.projectRepo.GetBySlug(r.Context(), req.ProjectSlug)
-	if err != nil || errors.Is(refused, policy.ErrHidden) {
+	if err != nil || keyIsOfAnother(r, project) || errors.Is(refused, policy.ErrHidden) {
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "project not found")
 		return
 	}
@@ -73,6 +73,13 @@ func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, r, http.StatusCreated, s)
+}
+
+// keyIsOfAnother says whether the request's key is held to its rights, and they
+// are in another project.
+func keyIsOfAnother(r *http.Request, project *models.Project) bool {
+	key := middleware.GetAPIKey(r.Context())
+	return key != nil && key.Held() && key.ProjectID != project.ID
 }
 
 func (h *SuggestionHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +143,12 @@ func (h *SuggestionHandler) UpdateStatus(w http.ResponseWriter, r *http.Request)
 	}
 	// Somebody signed in is held to their role in the suggestion's project.
 	refused := own.allowed(slug, policy.Work)
-	if signedIn(r) != nil && err != nil || errors.Is(refused, policy.ErrHidden) {
+	hidden := errors.Is(refused, policy.ErrHidden)
+	if err == nil {
+		project, err := h.projectRepo.GetBySlug(r.Context(), slug)
+		hidden = hidden || err != nil || keyIsOfAnother(r, project)
+	}
+	if signedIn(r) != nil && err != nil || hidden {
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "suggestion not found")
 		return
 	}

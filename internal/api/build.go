@@ -2,6 +2,8 @@ package api
 
 import (
 	"io/fs"
+	"log/slog"
+	"os"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,6 +13,13 @@ import (
 	"github.com/splittingatom/hadron/internal/service"
 	"github.com/splittingatom/hadron/internal/signin"
 )
+
+// keyOwners is what personal API keys go by: who somebody is, from Catalyst,
+// and their role in a project, from its members.
+type keyOwners struct {
+	*signin.Service
+	*service.MemberService
+}
 
 // BuildRouter wires the full dependency graph — repositories, services and
 // handlers — onto pool and returns the configured router.
@@ -45,7 +54,11 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 	laneLogRepo := repository.NewLaneLogRepo(pool)
 
 	// Services
-	projectSvc := service.NewProjectService(projectRepo, subProjectRepo, apiKeyRepo)
+	keyLimits, err := service.KeyLimitsFromEnv(os.Getenv)
+	if err != nil {
+		slog.Error("the default limits of API keys apply", "error", err) // serve does not start with these
+	}
+	projectSvc := service.NewProjectService(projectRepo, subProjectRepo, apiKeyRepo).WithKeyLimits(keyLimits)
 	specSvc := service.NewSpecService(specRepo)
 	ticketSvc := service.NewTicketService(ticketRepo, projectRepo, execLogRepo)
 	analyticsSvc := service.NewAnalyticsService(analyticsRepo)
@@ -81,6 +94,9 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 	}
 	memberRepo := repository.NewMemberRepo(pool)
 	memberSvc := service.NewMemberService(tx, memberRepo, repository.NewAuditRepo(pool), directory)
+	if signInSvc != nil {
+		projectSvc.WithPeople(keyOwners{signInSvc, memberSvc})
+	}
 	auditSvc := service.NewAuditService(tx, repository.NewAuditRepo(pool))
 
 	// The MCP server's tools call the same services as the handlers.

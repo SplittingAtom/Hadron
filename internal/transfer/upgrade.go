@@ -41,6 +41,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"025_admin_visits":               nil,               // the same
 	"026_archived_projects":          nil,               // new column; an older project is not archived
 	"027_gate_acceptance":            numberSubmissions, // and two new tables
+	"028_key_owners":                 nil,               // new columns; an older key is the project's and may contribute
 }
 
 // applyUpgrades brings doc from its schema version up to target, which is the

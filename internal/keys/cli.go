@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,11 +24,12 @@ import (
 const usage = `Usage:
   hadron keys create --project <slug> --name <name> [--role agent|owner]
                      [--agent-id <label>] [--tools core|planner|coordinator]
-                     [--expires-at <RFC 3339 time>]
+                     [--access contributor|viewer] [--expires-at <RFC 3339 time>]
       Create an API key for the project in the database named by DATABASE_URL and
       print its secret once. Run it on the server. --role defaults to agent;
       --role owner creates an owner key, which is how a project gets its first one.
       --tools is the set of MCP tools the key sees, core by default.
+      --access viewer makes a key that can only read.
   hadron keys ls | set
       List a project's keys, or change the tools one sees, over the API.
 `
@@ -66,11 +68,12 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, connect func
 	agentID := flags.String("agent-id", "", "")
 	expiresAt := flags.String("expires-at", "", "")
 	tools := flags.String("tools", "", "")
+	access := flags.String("access", "", "")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 || *slug == "" || *name == "" {
 		return fmt.Errorf("%s", usage)
 	}
 
-	req := models.CreateAPIKeyRequest{Name: *name, Role: *role, AgentID: *agentID, ToolSet: models.ToolSet(*tools)}
+	req := models.CreateAPIKeyRequest{Name: *name, Role: *role, AgentID: *agentID, ToolSet: models.ToolSet(*tools), Access: models.KeyAccess(*access)}
 	if *expiresAt != "" {
 		t, err := time.Parse(time.RFC3339, *expiresAt)
 		if err != nil {
@@ -79,6 +82,10 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, connect func
 		req.ExpiresAt = &t
 	}
 
+	limits, err := service.KeyLimitsFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
 	pool, err := connect(ctx)
 	if err != nil {
 		return err
@@ -86,7 +93,7 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, connect func
 	defer pool.Close()
 
 	svc := service.NewProjectService(
-		repository.NewProjectRepo(pool), repository.NewSubProjectRepo(pool), repository.NewAPIKeyRepo(pool))
+		repository.NewProjectRepo(pool), repository.NewSubProjectRepo(pool), repository.NewAPIKeyRepo(pool)).WithKeyLimits(limits)
 	key, err := svc.CreateKeyOnServer(ctx, *slug, req)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

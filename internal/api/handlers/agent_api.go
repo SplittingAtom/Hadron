@@ -624,11 +624,11 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /members | {kind*, principal_id*, role*} | kind: person or group; role: viewer, contributor or admin. 409 DUPLICATE_MEMBER for one there is |
 | PATCH /members/{uuid} | {role*} | |
 | DELETE /members/{uuid} | — | |
-| GET /keys | — | Keys by prefix, each with its name, role, agent_id, tool_set and expires_at; secrets are never returned |
-| POST /keys | {name*, role, agent_id, tool_set, expires_at} | role: agent (default) or owner, which takes an owner key (403 OWNER_KEY_REQUIRED otherwise). agent_id labels what the key writes; tool_set is the MCP tools the key sees: core (default), planner or coordinator; expires_at is an RFC 3339 time in the future. The secret is in api_key, once. A project holds 10 keys at most: 409 KEY_LIMIT_REACHED, and 409 DUPLICATE_KEY_NAME for a name it has |
+| GET /keys | — | Keys by prefix, each with its name, role, access, agent_id, tool_set and expires_at; secrets are never returned. People signed in to the web UI also have personal keys, with owner_id, which an API key does not see |
+| POST /keys | {name*, role, access, personal, agent_id, tool_set, expires_at} | access: contributor (default) or viewer, a key that only reads. personal: a key of their own, for somebody signed in to the web UI (403 SIGN_IN_REQUIRED with a key). role: agent (default) or owner, which takes an owner key (403 OWNER_KEY_REQUIRED otherwise). agent_id labels what the key writes; tool_set is the MCP tools the key sees: core (default), planner or coordinator; expires_at is an RFC 3339 time in the future. The secret is in api_key, once. A project holds 50 keys of its own and 10 personal ones a person, unless the server sets other limits: 409 KEY_LIMIT_REACHED, and 409 DUPLICATE_KEY_NAME for a name it has |
 | PATCH /keys/{uuid} | {tool_set*} | Change the MCP tools the key sees, at once and with the same secret. Changing an owner key takes an owner key |
 | POST /keys/{uuid}/rotate | — | New secret in api_key, once; the name, role, label, tool set and expiry stay. Rotating an owner key takes an owner key |
-| DELETE /keys/{uuid} | — | Revoke. Revoking an owner key takes an owner key. A project keeps at least one key: 409 LAST_KEY |
+| DELETE /keys/{uuid} | — | Revoke. Revoking an owner key takes an owner key. A project keeps at least one key of its own: 409 LAST_KEY |
 | POST /sub-projects | {name*, slug*, description, path} | Create a sub-project. slug: lower-case letters and digits, in words joined by single hyphens, 100 characters at most; 409 DUPLICATE_SUB_PROJECT_SLUG if the project already has it |
 | GET /sub-projects | ?page= ?per_page= | List sub-projects |
 | GET /sub-projects/{slug} | — | One sub-project |
@@ -1046,11 +1046,13 @@ Nothing on a lane is forced. A refusal names what is in the way by the id to act
 
 ## Keys and who may do what
 
-A project has up to 10 API keys, each with a name, a role (` + "`" + `agent` + "`" + ` or ` + "`" + `owner` + "`" + `), and optionally an agent label (` + "`" + `agent_id` + "`" + `) and an expiry (` + "`" + `expires_at` + "`" + `). The role decides what the key may do. Its tool set (` + "`" + `tool_set` + "`" + `) decides which MCP tools it sees at ` + "`" + `/mcp` + "`" + `, and nothing over REST: ` + "`" + `core` + "`" + ` to work a task, ` + "`" + `planner` + "`" + ` to file and shape work as well, ` + "`" + `coordinator` + "`" + ` to run a lane as well.
+A project has up to 50 API keys of its own, each with a name, a role (` + "`" + `agent` + "`" + ` or ` + "`" + `owner` + "`" + `), and optionally an agent label (` + "`" + `agent_id` + "`" + `) and an expiry (` + "`" + `expires_at` + "`" + `). The role decides what the key may do. Its tool set (` + "`" + `tool_set` + "`" + `) decides which MCP tools it sees at ` + "`" + `/mcp` + "`" + `, and nothing over REST: ` + "`" + `core` + "`" + ` to work a task, ` + "`" + `planner` + "`" + ` to file and shape work as well, ` + "`" + `coordinator` + "`" + ` to run a lane as well.
 
 | Who | Reads | Ordinary writes | Owner-only actions |
 |---|---|---|---|
 | An agent key (` + "`" + `X-API-Key` + "`" + `) | Yes | Yes, recorded under the key's agent label, or its name | No: 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + ` |
+| A personal key | While its person has a role in the project; else 403 ` + "`" + `KEY_SUSPENDED` + "`" + ` | From the role Contributor up; 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` for a read-only key or a Viewer's | No: 403 ` + "`" + `SIGN_IN_REQUIRED` + "`" + `, nor settings, keys, deletes or new projects |
+| A read-only key (` + "`" + `"access": "viewer"` + "`" + `) | Yes | No: 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` | No |
 | An owner key | Yes | Yes | Yes |
 | The web UI in a browser, with no key | Yes | Yes, recorded as ` + "`" + `web_ui` + "`" + ` | No: 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `, until the owner enters an owner key in the page |
 | Somebody signed in to the web UI | In the projects they have a role in; others are 404, and left out of lists that span projects | From the role Contributor up; 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` below it | From the role Project Admin, with no key |
@@ -1065,6 +1067,8 @@ A project has up to 10 API keys, each with a name, a role (` + "`" + `agent` + "
 - an agent cap: ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `POST /lanes` + "`" + ` when it is not the project's default, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `PATCH /lanes/{id}` + "`" + ` when it is not the lane's own, and ` + "`" + `settings.default_agent_cap` + "`" + ` on ` + "`" + `PATCH /api/v1/projects/{slug}` + "`" + ` when it is not the value in effect. ` + "`" + `POST /api/v1/projects` + "`" + ` takes no other default cap either: a new project has no owner key yet.
 
 Everything else takes any key of the project, the planning, the runs, the events, the deploys, the gate up to its submission, the decisions and the other settings included.
+
+**Personal keys.** Somebody signed in to the web UI can make keys of their own, for their agents. Such a key never does more than its person may at that moment: a change to their role counts at the key's next request, and one in Catalyst within 60 seconds. It is suspended while they have no access and works again when they do. It expires after 90 days unless another time is given, 365 at most.
 
 **How an owner key is made.** The API never gives an owner key to a caller that does not hold one, so a project's first is created on the server, by a command that writes to the database directly: ` + "`" + `hadron keys create --project <slug> --name owner --role owner` + "`" + `, run where ` + "`" + `DATABASE_URL` + "`" + ` is set (in a cluster, ` + "`" + `kubectl exec` + "`" + ` into the Hadron deployment). It prints the secret once, alone on standard output. After that an owner key creates further ones with ` + "`" + `POST /keys` + "`" + ` and ` + "`" + `"role": "owner"` + "`" + `.
 
@@ -1224,12 +1228,14 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | UNAUTHORIZED | 401 | No valid key where one is needed, or a credential in a header other than X-API-Key |
 | KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
 | SESSION_ENDED | 401 | The web UI's session has ended. Never with an API key |
+| KEY_SUSPENDED | 403 | The person this personal key belongs to has no access to the project now. Stop, and tell them |
+| NOT_YOUR_KEY | 403 | Only its owner changes or rotates a personal key. Never with an API key |
 | SIGN_IN_REQUIRED | 403 | Only somebody signed in to the web UI can do this. No API key can |
 | DUPLICATE_MEMBER | 409 | The person or group has a role in the project already |
 | DIRECTORY_UNAVAILABLE | 503 | Catalyst could not be asked about people and groups. Never with an API key |
-| ROLE_REQUIRED | 403 | Somebody signed in to the web UI needs a higher role for this; the message names it. Never with an API key |
+| ROLE_REQUIRED | 403 | Somebody signed in to the web UI needs a higher role for this, or the API key may only read; the message names the role |
 | CROSS_SITE_REQUEST | 403 | A change made with a web UI session came from another site. Never with an API key |
-| SIGN_IN_UNAVAILABLE | 503 | Catalyst cannot be reached to check a web UI session. Never with an API key |
+| SIGN_IN_UNAVAILABLE | 503 | Catalyst cannot be reached to check a web UI session, or whose personal key this is. Try again shortly |
 | FORBIDDEN | 403 | The key belongs to another project |
 | OWNER_KEY_REQUIRED | 403 | The action takes an owner key of the project. See "Keys and who may do what" |
 | NOT_FOUND | 404 | No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket |
@@ -1240,7 +1246,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | DUPLICATE_SUB_PROJECT_SLUG | 409 | Another sub-project of the project has this slug |
 | PROJECT_ARCHIVED | 409 | The project is archived and read-only, over MCP too. Stop working in it and tell its owner; a Hadron Admin can restore it |
 | PROJECT_NOT_ARCHIVED | 409 | A signed-in Hadron Admin deletes a project only once it is archived. Never with an API key |
-| DUPLICATE_KEY_NAME, KEY_LIMIT_REACHED, LAST_KEY | 409 | The project has a key of this name; it holds 10 keys already; its only key cannot be revoked |
+| DUPLICATE_KEY_NAME, KEY_LIMIT_REACHED, LAST_KEY | 409 | The project has a key of this name; there are as many keys as the limit allows; its only key cannot be revoked |
 | RUN_ENDED | 409 | The agent run has already ended. A run ends once |
 | WAVE_NOT_MERGED, DEPLOY_RUNNING, DEPLOY_NOT_RUNNING, DEPLOY_FINISHED | 409 | Deploys: see "What a refusal means, and the way out" |
 | LANE_HAS_GATE, GATE_NOT_EDITABLE, GATE_SUBMITTED, GATE_NOT_SUBMITTED, SUBMISSION_CHANGED, ACCEPTANCE_INCOMPLETE | 409 | Gates: see the same table |

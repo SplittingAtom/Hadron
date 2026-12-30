@@ -824,9 +824,11 @@
   },
   "POST /projects/{slug}/keys": {
     "body": {
+      "access": true,
       "agent_id": true,
       "expires_at": true,
       "name": true,
+      "personal": true,
       "role": true,
       "tool_set": true
     }

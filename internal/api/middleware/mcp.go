@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/splittingatom/hadron/internal/service"
+	"github.com/splittingatom/hadron/internal/signin"
 )
 
 // MCPAuth guards the MCP endpoint. Every request needs a project API key,
@@ -50,7 +51,14 @@ func MCPAuth(projectSvc *service.ProjectService, allowedOrigins []string) func(h
 				if errors.Is(err, service.ErrKeyExpired) {
 					message = err.Error()
 				}
-				writeMCPUnauthorized(w, message)
+				switch {
+				case errors.Is(err, service.ErrKeySuspended):
+					writeMCPError(w, http.StatusForbidden, err.Error())
+				case errors.Is(err, signin.ErrUnavailable):
+					writeMCPError(w, http.StatusServiceUnavailable, keyOwnerUnknown)
+				default:
+					writeMCPUnauthorized(w, message)
+				}
 				return
 			}
 

@@ -14,8 +14,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/repository"
 	"github.com/splittingatom/hadron/internal/service"
+	"github.com/splittingatom/hadron/internal/signin"
 )
 
 type ProjectHandler struct {
@@ -258,65 +260,69 @@ type archivedParam string
 func (archivedParam) EnumName() string     { return "archived" }
 func (archivedParam) EnumValues() []string { return []string{"true", "false"} }
 
-func (h *ProjectHandler) ListKeys(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
-	keys, err := h.svc.ListKeys(r.Context(), slug)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
-			return
+// keyCaller says who asks about the project's keys.
+func keyCaller(r *http.Request) service.KeyCaller {
+	return service.KeyCaller{Key: middleware.GetAPIKey(r.Context()), User: signedIn(r), Role: middleware.GetRole(r.Context())}
+}
+
+// auditKey runs do, and records what it did to a key when somebody signed in did it.
+func (h *ProjectHandler) auditKey(r *http.Request, action models.AuditAction, do func(context.Context) (*models.APIKey, error)) error {
+	detail := map[string]any{}
+	return h.audit.Do(r.Context(), signedIn(r), middleware.GetProject(r.Context()), action, detail, func(ctx context.Context) error {
+		k, err := do(ctx)
+		if err != nil {
+			return err
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list keys")
+		detail["key_id"], detail["name"], detail["access"] = k.ID, k.Name, k.Access
+		if k.Personal() {
+			detail["owner_id"] = k.OwnerID
+		}
+		return nil
+	})
+}
+
+func (h *ProjectHandler) ListKeys(w http.ResponseWriter, r *http.Request) {
+	keys, err := h.svc.ListKeys(r.Context(), chi.URLParam(r, "slug"), keyCaller(r))
+	if err != nil {
+		writeKeyProblem(w, r, err, "failed to list keys")
 		return
-	}
-	if keys == nil {
-		keys = []models.APIKey{}
 	}
 	writeJSON(w, r, http.StatusOK, keys)
 }
 
 func (h *ProjectHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
 	var req models.CreateAPIKeyRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
-
-	key, err := h.svc.CreateKey(r.Context(), slug, req, middleware.GetAPIKey(r.Context()))
-	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrKeyLimitReached):
-			writeError(w, r, http.StatusConflict, "KEY_LIMIT_REACHED", err.Error())
-		case errors.Is(err, service.ErrOwnerKeyRequired):
-			writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
-		case errors.Is(err, repository.ErrDuplicateKeyName):
-			writeError(w, r, http.StatusConflict, "DUPLICATE_KEY_NAME", err.Error())
-		default:
-			writeRefusal(w, r, err)
+	var key *models.APIKeyWithSecret
+	err := h.auditKey(r, models.AuditKeyCreated, func(ctx context.Context) (_ *models.APIKey, err error) {
+		if key, err = h.svc.CreateKey(ctx, chi.URLParam(r, "slug"), req, keyCaller(r)); err != nil {
+			return nil, err
 		}
+		return &key.APIKey, nil
+	})
+	if err != nil {
+		writeKeyProblem(w, r, err, "")
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, key)
 }
 
 func (h *ProjectHandler) RotateKey(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
-	keyID, err := uuid.Parse(chi.URLParam(r, "keyID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid key ID")
+	keyID, ok := keyIDOf(w, r)
+	if !ok {
 		return
 	}
-
-	key, err := h.svc.RotateKey(r.Context(), slug, keyID, middleware.GetAPIKey(r.Context()))
-	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrOwnerKeyRequired):
-			writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
-		case errors.Is(err, pgx.ErrNoRows):
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
-		default:
-			writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to rotate key")
+	var key *models.APIKeyWithSecret
+	err := h.auditKey(r, models.AuditKeyRotated, func(ctx context.Context) (_ *models.APIKey, err error) {
+		if key, err = h.svc.RotateKey(ctx, chi.URLParam(r, "slug"), keyID, keyCaller(r)); err != nil {
+			return nil, err
 		}
+		return &key.APIKey, nil
+	})
+	if err != nil {
+		writeKeyProblem(w, r, err, "failed to rotate key")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, key)
@@ -324,48 +330,77 @@ func (h *ProjectHandler) RotateKey(w http.ResponseWriter, r *http.Request) {
 
 // UpdateKey changes the MCP tools a key sees.
 func (h *ProjectHandler) UpdateKey(w http.ResponseWriter, r *http.Request) {
-	keyID, err := uuid.Parse(chi.URLParam(r, "keyID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid key ID")
+	keyID, ok := keyIDOf(w, r)
+	if !ok {
 		return
 	}
 	var req models.UpdateAPIKeyRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	key, err := h.svc.UpdateKey(r.Context(), chi.URLParam(r, "slug"), keyID, req, middleware.GetAPIKey(r.Context()))
-	switch {
-	case errors.Is(err, service.ErrOwnerKeyRequired):
-		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
-	case errors.Is(err, pgx.ErrNoRows):
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
-	case err != nil:
-		writeRefusal(w, r, err)
-	default:
-		writeJSON(w, r, http.StatusOK, key)
+	var key *models.APIKey
+	err := h.auditKey(r, models.AuditKeyChanged, func(ctx context.Context) (_ *models.APIKey, err error) {
+		key, err = h.svc.UpdateKey(ctx, chi.URLParam(r, "slug"), keyID, req, keyCaller(r))
+		return key, err
+	})
+	if err != nil {
+		writeKeyProblem(w, r, err, "")
+		return
 	}
+	writeJSON(w, r, http.StatusOK, key)
 }
 
 func (h *ProjectHandler) DeleteKey(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
-	keyID, err := uuid.Parse(chi.URLParam(r, "keyID"))
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid key ID")
+	keyID, ok := keyIDOf(w, r)
+	if !ok {
 		return
 	}
-
-	if err := h.svc.DeleteKey(r.Context(), slug, keyID, middleware.IsOwner(r.Context())); err != nil {
-		switch {
-		case errors.Is(err, service.ErrOwnerKeyRequired):
-			writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
-		case errors.Is(err, service.ErrLastKey):
-			writeError(w, r, http.StatusConflict, "LAST_KEY", err.Error())
-		case errors.Is(err, pgx.ErrNoRows):
-			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
-		default:
-			writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to delete key")
-		}
+	err := h.auditKey(r, models.AuditKeyRevoked, func(ctx context.Context) (*models.APIKey, error) {
+		return h.svc.DeleteKey(ctx, chi.URLParam(r, "slug"), keyID, keyCaller(r))
+	})
+	if err != nil {
+		writeKeyProblem(w, r, err, "failed to delete key")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func keyIDOf(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "keyID"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid key ID")
+	}
+	return id, err == nil
+}
+
+// writeKeyProblem answers for an error of the key rules. fallback words a fault
+// of the server; without one, an error that is not known here is about the
+// request.
+func writeKeyProblem(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	var role *policy.RoleError
+	switch {
+	case errors.Is(err, service.ErrKeyLimitReached):
+		writeError(w, r, http.StatusConflict, "KEY_LIMIT_REACHED", err.Error())
+	case errors.Is(err, service.ErrLastKey):
+		writeError(w, r, http.StatusConflict, "LAST_KEY", err.Error())
+	case errors.Is(err, repository.ErrDuplicateKeyName):
+		writeError(w, r, http.StatusConflict, "DUPLICATE_KEY_NAME", err.Error())
+	case errors.Is(err, service.ErrOwnerKeyRequired):
+		writeError(w, r, http.StatusForbidden, middleware.OwnerKeyRequiredCode, err.Error())
+	case errors.Is(err, service.ErrPersonNeeded):
+		writeError(w, r, http.StatusForbidden, middleware.SignInRequiredCode, err.Error())
+	case errors.Is(err, service.ErrNotYourKey):
+		writeError(w, r, http.StatusForbidden, "NOT_YOUR_KEY", err.Error())
+	case errors.As(err, &role):
+		middleware.WriteRefused(w, err)
+	case errors.Is(err, signin.ErrUnavailable):
+		writeError(w, r, http.StatusServiceUnavailable, "DIRECTORY_UNAVAILABLE",
+			"Catalyst cannot be asked about people now, and a personal key depends on it; try again shortly, or ask the operator whether "+signin.EnvDirectoryKey+" is set")
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "key not found")
+	case fallback != "":
+		writeInternal(w, r, err, fallback)
+	default:
+		writeRefusal(w, r, err)
+	}
 }

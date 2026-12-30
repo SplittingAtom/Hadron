@@ -117,6 +117,11 @@ render no-drain -f "$CHART/examples/cnpg.yaml" --set config.shutdownDrainSeconds
 grep -A1 'name: SHUTDOWN_DRAIN' "$OUT/no-drain.yaml" | grep -q 'value: "0s"' || fail "no-drain: SHUTDOWN_DRAIN is not 0s"
 has no-drain 'terminationGracePeriodSeconds: 15$'
 
+# How many API keys there may be.
+render key-limits -f "$CHART/examples/cnpg.yaml" --set apiKeys.projectLimit=7
+grep -A1 'name: HADRON_PROJECT_KEY_LIMIT' "$OUT/key-limits.yaml" | grep -q 'value: "7"' || fail "key-limits: HADRON_PROJECT_KEY_LIMIT is not 7"
+grep -A1 'name: HADRON_PERSONAL_KEY_LIMIT' "$OUT/key-limits.yaml" | grep -q 'value: "10"' || fail "key-limits: HADRON_PERSONAL_KEY_LIMIT is not 10"
+
 render no-netpol -f "$CHART/examples/cnpg.yaml" --set networkPolicy.enabled=false
 lacks no-netpol 'kind: NetworkPolicy'
 

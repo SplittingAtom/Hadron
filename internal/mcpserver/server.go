@@ -203,6 +203,9 @@ func (d tool) handler() mcp.ToolHandler {
 		if c.project.ArchivedAt != nil && !d.hints.ReadOnlyHint {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: service.ErrProjectArchived.Error()}}}, nil
 		}
+		if c.key.Held() && !d.hints.ReadOnlyHint && c.key.Rights.Rank() < models.RoleContributor.Rank() {
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: d.name + " changes the project, and this key may only read it."}}}, nil
+		}
 		text, err := d.run(ctx, c, req.Params.Arguments)
 		if err == nil {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
