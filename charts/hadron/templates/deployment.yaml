@@ -77,6 +77,11 @@ spec:
             # drain period the server keeps serving (and reports not ready); then it stops
             # listening and gives requests in flight the shutdown timeout to finish. The
             # image has no shell, so this is done by the server and not by a preStop sleep.
+            {{- $keys := .Values.apiKeys | default dict }}
+            - name: HADRON_PROJECT_KEY_LIMIT
+              value: {{ $keys.projectLimit | default 50 | quote }}
+            - name: HADRON_PERSONAL_KEY_LIMIT
+              value: {{ $keys.personalLimit | default 10 | quote }}
             - name: SHUTDOWN_DRAIN
               value: "{{ int .Values.config.shutdownDrainSeconds }}s"
             - name: SHUTDOWN_TIMEOUT

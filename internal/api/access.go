@@ -11,8 +11,8 @@ import (
 // routeActions says what every route does, for the roles of people who are
 // signed in. A route that is not here is refused to them, and fails the tests.
 //
-// Two rules depend on the body and are asked for in the handler: approving a
-// spec, and changing an agent cap.
+// Some rules depend on more than the route and are asked for in the handler:
+// approving a spec, changing an agent cap, and whose an API key is.
 var routeActions = map[string]policy.Action{
 	"GET /api/v1/me":           policy.Public,
 	"GET /api/v1/version":      policy.Public,
@@ -39,11 +39,11 @@ var routeActions = map[string]policy.Action{
 	"GET " + projectPath + "/members/search":            policy.Manage,
 	"PATCH " + projectPath + "/members/{memberID}":      policy.Manage,
 	"DELETE " + projectPath + "/members/{memberID}":     policy.Manage,
-	"GET " + projectPath + "/keys":                      policy.Manage,
-	"POST " + projectPath + "/keys":                     policy.Manage,
-	"PATCH " + projectPath + "/keys/{keyID}":            policy.Manage,
-	"POST " + projectPath + "/keys/{keyID}/rotate":      policy.Manage,
-	"DELETE " + projectPath + "/keys/{keyID}":           policy.Manage,
+	"GET " + projectPath + "/keys":                      policy.OwnKeys,
+	"POST " + projectPath + "/keys":                     policy.OwnKeys,
+	"PATCH " + projectPath + "/keys/{keyID}":            policy.OwnKeys,
+	"POST " + projectPath + "/keys/{keyID}/rotate":      policy.OwnKeys,
+	"DELETE " + projectPath + "/keys/{keyID}":           policy.OwnKeys,
 	"GET " + projectPath + "/sub-projects":              policy.Read,
 	"POST " + projectPath + "/sub-projects":             policy.Work,
 	"GET " + projectPath + "/sub-projects/{subSlug}":    policy.Read,

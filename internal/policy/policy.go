@@ -2,8 +2,9 @@
 // this project. Every route names its action in internal/api/access.go, and a
 // handler whose rule depends on the body of a request asks here too.
 //
-// It is about people who are signed in. An API key and, while sign-in is not
-// required, a request with neither keep the rules in internal/api/middleware.
+// It is about people who are signed in, and the API keys that are held to their
+// rights (models.APIKey.Held). Any other key and, while sign-in is not required,
+// a request with neither keep the rules in internal/api/middleware.
 package policy
 
 import (
@@ -31,6 +32,9 @@ const (
 	ApproveSpec Action = "approve_spec"
 	// Decide is deciding a gate, reopening a ticket and changing an agent cap.
 	Decide Action = "decide"
+	// OwnKeys is what everyone with a role does with API keys of their own. The
+	// project's keys, and other people's, take Manage.
+	OwnKeys Action = "own_keys"
 	// Manage is the project's settings, members and keys.
 	Manage Action = "manage"
 	// Site is creating, archiving, restoring and deleting projects.
@@ -41,6 +45,7 @@ const (
 // not here takes no role in a project.
 var needs = map[Action]models.ProjectRole{
 	Read:        models.RoleViewer,
+	OwnKeys:     models.RoleViewer,
 	Work:        models.RoleContributor,
 	Delete:      models.RoleAdmin,
 	ApproveSpec: models.RoleAdmin,
@@ -64,6 +69,24 @@ func Role(site models.SiteRole, given models.ProjectRole) models.ProjectRole {
 		return models.RoleAdmin
 	}
 	return given
+}
+
+// ErrNoKey refuses what takes a person: no API key has a Project Admin's rights.
+var ErrNoKey = errors.New("this takes a Project Admin who is signed in to the web UI; no API key can do it")
+
+// CheckKey says whether an API key with these rights may do this. The error is
+// ErrNoKey or a RoleError.
+func CheckKey(rights models.ProjectRole, action Action) error {
+	least, inProject := needs[action]
+	switch {
+	case action == Public || action == Own:
+		return nil
+	case !inProject || action == OwnKeys || least == models.RoleAdmin:
+		return ErrNoKey
+	case rights.Rank() < least.Rank():
+		return &RoleError{Needed: least.Title()}
+	}
+	return nil
 }
 
 // Check says whether a person may do this. role is what Role returned for the

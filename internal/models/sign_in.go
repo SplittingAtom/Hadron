@@ -1,6 +1,7 @@
 package models
 
 import (
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,6 +45,23 @@ type Session struct {
 	SiteRole SiteRole
 }
 
+// Standing is what Catalyst's directory last said about a person.
+type Standing struct {
+	Active   bool
+	GroupIDs []string
+	// CheckedAt is when it was asked, nil when it never was.
+	CheckedAt *time.Time
+	Recovered bool // as in Session
+}
+
+// Age is how old the answer is.
+func (s *Standing) Age(now time.Time) time.Duration {
+	if s.CheckedAt == nil {
+		return math.MaxInt64
+	}
+	return now.Sub(*s.CheckedAt)
+}
+
 // SiteRole is what a person is in Hadron as a whole.
 type SiteRole string
 
@@ -82,6 +100,10 @@ const (
 	AuditMemberAdded     AuditAction = "member_added"
 	AuditMemberChanged   AuditAction = "member_changed"
 	AuditMemberRemoved   AuditAction = "member_removed"
+	AuditKeyCreated      AuditAction = "key_created"
+	AuditKeyChanged      AuditAction = "key_changed"
+	AuditKeyRotated      AuditAction = "key_rotated"
+	AuditKeyRevoked      AuditAction = "key_revoked"
 )
 
 // AuditEntry is one thing that was done, by whom. Detail holds ids, names and

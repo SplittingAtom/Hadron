@@ -174,6 +174,7 @@ func TestKeysCreateCommand(t *testing.T) {
 	})
 
 	t.Run("the key limit applies", func(t *testing.T) {
+		t.Setenv("HADRON_PROJECT_KEY_LIMIT", "10")
 		full := ts.newProject()
 		for i := 1; i < 10; i++ {
 			if _, _, err := runKeys("create", "--project", full.Slug, "--name", unique("k")); err != nil {
@@ -181,7 +182,7 @@ func TestKeysCreateCommand(t *testing.T) {
 			}
 		}
 		if _, _, err := runKeys("create", "--project", full.Slug, "--name", "one-too-many", "--role", "owner"); err == nil ||
-			!strings.Contains(err.Error(), "maximum") {
+			!strings.Contains(err.Error(), "limit of API keys") {
 			t.Errorf("err = %v, want the key limit", err)
 		}
 	})

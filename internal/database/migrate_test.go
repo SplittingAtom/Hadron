@@ -720,3 +720,34 @@ func TestDown009KeepsTheOldestKey(t *testing.T) {
 		t.Fatalf("key after migrating up again = %q, %v", prefix, err)
 	}
 }
+
+// The schema before 028 cannot hold a key to its limits, so those that have any
+// are revoked and do not come back as keys of the project.
+func TestDown028RevokesKeysWithLimits(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := migratedDatabase(t)
+	if _, err := pool.Exec(ctx, `WITH p AS (INSERT INTO projects (name, slug, code) VALUES ('Keys', 'keys', 'KEY') RETURNING id),
+		u AS (INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'ada@example.com') RETURNING id)
+		INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, access, owner_id, expires_at)
+		SELECT p.id, 'same name', 'project', 'x', 'contributor', NULL::uuid, NULL::timestamptz FROM p
+		UNION ALL SELECT p.id, 'reader', 'reader', 'x', 'viewer', NULL, NULL FROM p
+		UNION ALL SELECT p.id, 'same name', 'personal', 'x', 'contributor', u.id, NOW() + INTERVAL '1 day' FROM p, u`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Down(ctx, pool, DownOptions{To: "027_gate_acceptance"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	left := func() (prefixes string) {
+		if err := pool.QueryRow(ctx, `SELECT string_agg(k.key_prefix, ',') FROM project_api_keys k JOIN projects p ON p.id = k.project_id WHERE p.slug = 'keys'`).Scan(&prefixes); err != nil {
+			t.Fatal(err)
+		}
+		return prefixes
+	}
+	if got := left(); got != "project" {
+		t.Errorf("left after down: %s", got)
+	}
+	migrateUp(t, pool)
+	if got := left(); got != "project" {
+		t.Errorf("left after up: %s", got)
+	}
+}

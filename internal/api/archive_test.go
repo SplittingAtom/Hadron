@@ -36,7 +36,16 @@ func TestArchivingAProject(t *testing.T) {
 			projectAdmin, _ := s.member(project, "admin")
 			base := "/api/v1/projects/" + project.Slug
 			before := s.snapshot(project)
-			mcp := s.mcp(s.createKey(t, project, map[string]any{"name": "plan", "tool_set": "planner"}))
+			var planner keyView
+			projectAdmin.makeKey(project, map[string]any{"name": "plan", "tool_set": "planner"}).expectStatus(t, http.StatusCreated).decodeData(t, &planner)
+			mcp := s.mcp(planner.Secret)
+			// What a key may never do where sign-in is required is refused as that first.
+			keyRefused := func(needsAdmin bool) (int, string) {
+				if needsAdmin && mode == signin.ModeRequired {
+					return http.StatusForbidden, "SIGN_IN_REQUIRED"
+				}
+				return http.StatusConflict, "PROJECT_ARCHIVED"
+			}
 
 			// For a Hadron Admin alone.
 			for _, path := range []string{base + "/archive", base + "/restore"} {
@@ -65,13 +74,15 @@ func TestArchivingAProject(t *testing.T) {
 				if got := admin.send(rt.method, rt.path, map[string]any{}, nil); got.Status != http.StatusConflict || got.errorCode(t) != "PROJECT_ARCHIVED" {
 					t.Errorf("%s %s as a Hadron Admin: %d", rt.method, rt.pattern, got.Status)
 				}
-				if got := s.do(rt.method, rt.path, project.APIKey, map[string]any{}); got.Status != http.StatusConflict || got.errorCode(t) != "PROJECT_ARCHIVED" {
+				status, code := keyRefused(needed(rt) >= 3 || keyRoutes.MatchString(rt.pattern))
+				if got := s.do(rt.method, rt.path, project.APIKey, map[string]any{}); got.Status != status || got.errorCode(t) != code {
 					t.Errorf("%s %s with its key: %d", rt.method, rt.pattern, got.Status)
 				}
 			}
 			for _, path := range []string{base, base + "/restore"} {
 				method := map[bool]string{true: http.MethodPost, false: http.MethodDelete}[strings.HasSuffix(path, "restore")]
-				if code := s.do(method, path, project.APIKey, nil).expectStatus(t, http.StatusConflict).errorCode(t); code != "PROJECT_ARCHIVED" {
+				status, want := keyRefused(true)
+				if code := s.do(method, path, project.APIKey, nil).expectStatus(t, status).errorCode(t); code != want {
 					t.Errorf("%s %s with a key: %s", method, path, code)
 				}
 			}

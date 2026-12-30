@@ -210,6 +210,8 @@ Hadron assumes a trusted network. These rules govern the REST API; the
   and `expires_at` (RFC 3339, in the future);
   the key list shows them. An expired key gets 401 with code `KEY_EXPIRED` and a
   message saying when it expired. Rotating a key keeps its role, label, tool set and expiry.
+- **A key can be read-only.** `"access": "viewer"` makes one that reads and changes nothing, over REST and
+  MCP. The default is `contributor`.
 - **Owner-only actions need an owner key.** The role is `agent` unless the request
   asks for `owner`. Deciding a gate, reopening a closed ticket, setting an agent cap
   and creating, rotating or revoking an owner key take an owner key of the project. An
@@ -253,7 +255,8 @@ command for it. The secret is the only line written to standard output, and it i
 Hadron stores a hash of it, like every key, and it is not logged. Lines about the key (its
 role, id and expiry) go to standard error. The command also takes `--agent-id <label>` and
 `--expires-at <RFC 3339 time>`, and without `--role` it creates an agent key. The limit of
-10 keys per project applies.
+50 keys of its own per project applies (`HADRON_PROJECT_KEY_LIMIT`). `--access viewer` makes a key that
+can only read.
 
 With an owner key you can create further owner keys through the API:
 
@@ -854,6 +857,16 @@ A signed-in Project Admin decides gates, reopens tickets and sets agent caps wit
 is named in the record and the audit log. They can revoke an owner key and cannot get one. Owner keys
 keep working beside this while sign-in is optional.
 
+**Personal API keys.** Everyone with a role in a project can make keys of their own for it, for their
+agents: `POST /api/v1/projects/{slug}/keys` with `"personal": true`, from a signed-in browser. A key's rights are its access
+or its person's role now, whichever is less, and never a Project Admin's. A role changed in Hadron
+counts at the key's next request, and a change in Catalyst within 60 seconds. While its person has no
+access the key is suspended (403 `KEY_SUSPENDED`), and it works again when they do. It expires after
+90 days unless `expires_at` says otherwise, 365 at most. People see and revoke their own keys; a
+Project Admin sees and revokes every key of the project, and makes the ones that belong to the project
+and not to a person. Personal keys need `HADRON_CATALYST_DIRECTORY_KEY`, stop working while sign-in is
+`off`, and do not move with `hadron project export`.
+
 **Archiving and deleting a project** is for Hadron Admins. An archived project is read-only over REST
 and MCP, for its own keys too (409 `PROJECT_ARCHIVED`), and is left out of the project list, the
 activity feed, the suggestions, the GitHub sync and the metrics; `GET /projects?archived=true` lists
@@ -881,7 +894,9 @@ audit log. They sign in as always, so it does not help while Catalyst is down.
 | `HADRON_CATALYST_DIRECTORY_KEY` | — | The key of a Catalyst service account that may read Catalyst's directory and nothing else. Without it nobody can be looked up, and so nobody given a role. The chart reads it from the Secret in `signIn.directoryKey.existingSecret` |
 | `HADRON_SESSION_IDLE` | `8h` | A session ends after this long without use |
 | `HADRON_SESSION_MAX` | `12h` | A session ends after this long in any case |
-| `HADRON_CATALYST_GRACE` | `1h` | How long the last good answer about a person counts while Catalyst cannot be reached |
+| `HADRON_CATALYST_GRACE` | `1h` | How long the last good answer about a person counts while Catalyst cannot be reached, for their session and their personal API keys |
+| `HADRON_PERSONAL_KEY_LIMIT` | `10` | How many personal API keys one person may have in a project |
+| `HADRON_PROJECT_KEY_LIMIT` | `50` | How many API keys a project may have of its own. Read whatever the mode is |
 
 ### Health endpoints
 

@@ -532,3 +532,29 @@ func TestExportLeavesMembersOutAndSaysSo(t *testing.T) {
 		t.Errorf("%d members arrived, %v", n, err)
 	}
 }
+
+// A personal key belongs to somebody in one Catalyst, so it stays behind too.
+func TestExportLeavesPersonalKeysOutAndSaysSo(t *testing.T) {
+	ctx := context.Background()
+	source, target := newDatabase(t, true), newDatabase(t, true)
+	seed(t, newInstance(t, source), "mine", "MNE")
+	if _, err := source.Exec(ctx, `WITH u AS (INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'ada@example.com') RETURNING id)
+		INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, owner_id, expires_at)
+		SELECT p.id, 'laptop', 'hdn_proj_personal', 'x', u.id, NOW() + INTERVAL '1 day' FROM projects p, u WHERE p.slug = 'mine'`); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Export(ctx, source, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Warnings) != 1 || !strings.Contains(doc.Warnings[0], "1 personal API key(s) are not exported") {
+		t.Fatalf("warnings = %v, want one about personal keys", doc.Warnings)
+	}
+	if _, err := Import(ctx, target, doc, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var own, personal int
+	if err := target.QueryRow(ctx, `SELECT count(*) FILTER (WHERE owner_id IS NULL), count(owner_id) FROM project_api_keys`).Scan(&own, &personal); err != nil || own != doc.Counts["project_api_keys"] || personal != 0 {
+		t.Errorf("%d of the project's keys and %d personal ones arrived, %v", own, personal, err)
+	}
+}

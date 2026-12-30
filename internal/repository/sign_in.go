@@ -142,6 +142,29 @@ func (r *SignInRepo) AdminRecovered(ctx context.Context, email string) (bool, er
 	return yes, err
 }
 
+// Standing returns what the directory last said about a person.
+func (r *SignInRepo) Standing(ctx context.Context, userID uuid.UUID) (*models.Standing, error) {
+	s := &models.Standing{}
+	err := r.pool.QueryRow(ctx,
+		`SELECT u.active, u.group_ids, u.checked_at, EXISTS (SELECT 1 FROM admin_recoveries a WHERE a.email = LOWER(u.email) AND a.expires_at > NOW())
+		   FROM users u WHERE u.id = $1`, userID).Scan(&s.Active, &s.GroupIDs, &s.CheckedAt, &s.Recovered)
+	return s, err
+}
+
+// BeginStandingCheck reports whether the caller is the one to ask the directory
+// again: nobody else has been asking for less than lease.
+func (r *SignInRepo) BeginStandingCheck(ctx context.Context, userID uuid.UUID, lease time.Duration) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE users SET checking_until = NOW() + $2::interval WHERE id = $1 AND (checking_until IS NULL OR checking_until < NOW())`, userID, lease)
+	return tag.RowsAffected() == 1, err
+}
+
+// SaveStanding stores what the directory said about a person.
+func (r *SignInRepo) SaveStanding(ctx context.Context, userID uuid.UUID, active bool, groupIDs []string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE users SET active = $2, group_ids = $3, checked_at = NOW(), checking_until = NULL WHERE id = $1`, userID, active, groupIDs)
+	return err
+}
+
 // AuditRepo writes and reads the audit log. It has no way to change an entry.
 type AuditRepo struct {
 	pool db

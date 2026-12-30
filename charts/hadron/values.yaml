@@ -87,6 +87,12 @@ signIn:
   # How long the last good answer about a person counts while Catalyst cannot be reached.
   catalystGrace: 1h
 
+# How many API keys there may be: of its own in each project, and personal ones of one person in
+# one project. Personal keys need sign-in.
+apiKeys:
+  projectLimit: 50
+  personalLimit: 10
+
 service:
   port: 80
 

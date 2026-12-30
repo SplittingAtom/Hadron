@@ -23,11 +23,12 @@ func NewAPIKeyRepo(pool *pgxpool.Pool) *APIKeyRepo {
 	return &APIKeyRepo{pool: db{pool}}
 }
 
-const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, role, agent_id, expires_at, last_used_at, created_at, tool_set`
+const apiKeyColumns = `id, project_id, name, key_prefix, key_hash, role, agent_id, expires_at, last_used_at, created_at, tool_set, access, owner_id,
+	COALESCE((SELECT COALESCE(NULLIF(u.display_name, ''), u.email) FROM users u WHERE u.id = owner_id), '')`
 
 func scanAPIKey(row pgx.Row) (*models.APIKey, error) {
 	k := &models.APIKey{}
-	if err := row.Scan(&k.ID, &k.ProjectID, &k.Name, &k.KeyPrefix, &k.KeyHash, &k.Role, &k.AgentID, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.ToolSet); err != nil {
+	if err := row.Scan(&k.ID, &k.ProjectID, &k.Name, &k.KeyPrefix, &k.KeyHash, &k.Role, &k.AgentID, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.ToolSet, &k.Access, &k.OwnerID, &k.OwnerName); err != nil {
 		return nil, err
 	}
 	return k, nil
@@ -44,23 +45,28 @@ func isUniqueViolation(err error, constraint string) bool {
 }
 
 // Create stores a new key. An empty role is stored as agent, and an empty
-// tool set as core.
+// tool set as core, and an
+// empty access as contributor.
 func (r *APIKeyRepo) Create(ctx context.Context, projectID uuid.UUID, k *models.APIKey) error {
-	k.ProjectID = projectID
 	if k.Role == "" {
 		k.Role = models.KeyRoleAgent
 	}
 	if k.ToolSet == "" {
 		k.ToolSet = models.ToolSetCore
 	}
-	err := r.pool.QueryRow(ctx,
-		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, role, agent_id, expires_at, tool_set)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		 RETURNING id, created_at`,
-		projectID, k.Name, k.KeyPrefix, k.KeyHash, k.Role, k.AgentID, k.ExpiresAt, k.ToolSet,
-	).Scan(&k.ID, &k.CreatedAt)
-	if isUniqueViolation(err, "project_api_keys_project_id_name_key") {
+	if k.Access == "" {
+		k.Access = models.AccessContributor
+	}
+	stored, err := scanAPIKey(r.pool.QueryRow(ctx,
+		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, role, agent_id, expires_at, tool_set, access, owner_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		 RETURNING `+apiKeyColumns,
+		projectID, k.Name, k.KeyPrefix, k.KeyHash, k.Role, k.AgentID, k.ExpiresAt, k.ToolSet, k.Access, k.OwnerID))
+	if isUniqueViolation(err, "project_api_keys_project_id_name_key") || isUniqueViolation(err, "project_api_keys_owner_name_key") {
 		return ErrDuplicateKeyName
+	}
+	if err == nil {
+		*k = *stored
 	}
 	return err
 }
@@ -86,10 +92,12 @@ func (r *APIKeyRepo) List(ctx context.Context, projectID uuid.UUID) ([]models.AP
 	return keys, rows.Err()
 }
 
-func (r *APIKeyRepo) Count(ctx context.Context, projectID uuid.UUID) (int, error) {
+// Count returns how many keys a person has in a project, or with no owner how
+// many the project has of its own.
+func (r *APIKeyRepo) Count(ctx context.Context, projectID uuid.UUID, ownerID *uuid.UUID) (int, error) {
 	var n int
 	err := r.pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM project_api_keys WHERE project_id = $1`, projectID,
+		`SELECT COUNT(*) FROM project_api_keys WHERE project_id = $1 AND owner_id IS NOT DISTINCT FROM $2`, projectID, ownerID,
 	).Scan(&n)
 	return n, err
 }

@@ -35,11 +35,14 @@ func GetRole(ctx context.Context) models.ProjectRole {
 }
 
 // Allowed says whether whoever sent the request may do this, for a rule that
-// depends on more than the route. A request without a session passes: it has
-// been held to the rules for keys.
+// depends on more than the route. A request without a session passes, unless
+// its key is held to its rights: it has been held to the rules for keys.
 func Allowed(ctx context.Context, action policy.Action) error {
 	session := GetSession(ctx)
 	if session == nil {
+		if key := GetAPIKey(ctx); key != nil && key.Held() {
+			return policy.CheckKey(key.Rights, action)
+		}
 		return nil
 	}
 	return policy.Check(session.SiteRole, GetRole(ctx), action)
@@ -54,7 +57,7 @@ func AuthorizeSite(actionOf ActionOf) func(http.Handler) http.Handler {
 }
 
 // AuthorizeProject holds a signed-in person to their role in the project of
-// the request, after APIKeyAuth.
+// the request, and a key to its rights (models.APIKey.Held), after APIKeyAuth.
 func AuthorizeProject(actionOf ActionOf, roles Roles) func(http.Handler) http.Handler {
 	return authorize(actionOf, func(r *http.Request, _ policy.Action) (models.ProjectRole, bool, error) {
 		session, project := GetSession(r.Context()), GetProject(r.Context())
@@ -69,8 +72,8 @@ func AuthorizeProject(actionOf ActionOf, roles Roles) func(http.Handler) http.Ha
 func authorize(actionOf ActionOf, roleFor func(*http.Request, policy.Action) (role models.ProjectRole, mine bool, err error)) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			session := GetSession(r.Context())
-			if session == nil {
+			session, key := GetSession(r.Context()), GetAPIKey(r.Context())
+			if session == nil && (key == nil || !key.Held()) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -81,6 +84,14 @@ func authorize(actionOf ActionOf, roleFor func(*http.Request, policy.Action) (ro
 			}
 			if !declared {
 				slog.Error("a route has no action, so no signed-in person may use it", "method", r.Method, "path", r.URL.Path)
+			}
+			if session == nil {
+				if err := policy.CheckKey(key.Rights, action); err != nil {
+					WriteRefused(w, err)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
 			}
 			role, mine, err := roleFor(r, action)
 			if err != nil {
@@ -121,6 +132,10 @@ func RequirePerson(next http.Handler) http.Handler {
 // WriteRefused answers for an error of Allowed: 404 for a project the person
 // cannot see, in the words used when there is none, and 403 otherwise.
 func WriteRefused(w http.ResponseWriter, err error) {
+	if errors.Is(err, policy.ErrNoKey) {
+		writeError(w, http.StatusForbidden, SignInRequiredCode, err.Error())
+		return
+	}
 	if errors.Is(err, policy.ErrHidden) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 		return
