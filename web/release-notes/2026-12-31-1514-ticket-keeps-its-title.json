@@ -1,0 +1,6 @@
+{
+  "title": "A ticket always keeps a title",
+  "summary": "Saving a ticket with an empty title is refused with a message, and your other edits stay in the form. Before, the ticket was saved without a title.",
+  "area": "Tickets",
+  "icon": "ticket"
+}

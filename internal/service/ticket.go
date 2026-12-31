@@ -52,7 +52,7 @@ func NewTicketService(repo *repository.TicketRepo, projectRepo *repository.Proje
 // actually created, and false when an existing ticket was returned because
 // the request carried an idempotency key that was already used.
 func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req models.CreateTicketRequest) (*models.Ticket, bool, error) {
-	if req.Title == "" {
+	if strings.TrimSpace(req.Title) == "" {
 		return nil, false, fmt.Errorf("title is required")
 	}
 	if req.Description == "" {
@@ -397,10 +397,15 @@ func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query s
 // Update changes the editable fields of a ticket. A spec_id moves the ticket
 // to another spec of the same project, and DetachSpec takes it out of its
 // spec; either is recorded in the ticket's log with the old and the new spec.
+// A ticket always has a title, so a blank one is refused.
 func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {
 	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
+	}
+
+	if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
+		return nil, &InvalidFieldError{Field: "title", Message: "cannot be empty"}
 	}
 
 	var specChange *models.ExecutionLogEntry
