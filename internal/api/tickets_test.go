@@ -106,7 +106,7 @@ func TestTicketCRUD(t *testing.T) {
 			if code := resp.errorCode(t); code != "BAD_REQUEST" {
 				t.Errorf("title %q: code %s, want BAD_REQUEST", title, code)
 			}
-			if msg := resp.errorMessage(t); msg != "title: cannot be empty; leave it out to keep it" {
+			if msg := resp.errorMessage(t); msg != "title: cannot be empty" {
 				t.Errorf("title %q: message %q does not name the field", title, msg)
 			}
 		}

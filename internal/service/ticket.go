@@ -403,7 +403,7 @@ func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUI
 	}
 
 	if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
-		return nil, &InvalidFieldError{Field: "title", Message: "cannot be empty; leave it out to keep it"}
+		return nil, &InvalidFieldError{Field: "title", Message: "cannot be empty"}
 	}
 
 	var specChange *models.ExecutionLogEntry
