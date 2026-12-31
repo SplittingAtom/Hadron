@@ -1,0 +1,7 @@
+{
+  "title": "Group tickets by priority or tag",
+  "summary": "The dashboard's ticket table can be grouped by priority or by tag. Put your own tags on a ticket when you create it, or add and remove them on its page. Existing labels are now shown as tags.",
+  "area": "Tickets",
+  "link": "/docs/specs-and-tickets",
+  "icon": "ticket"
+}

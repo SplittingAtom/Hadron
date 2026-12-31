@@ -1,4 +1,6 @@
 import type {
+  BulkLabelRequest,
+  BulkResponse,
   AgentCost,
   ApiKey,
   ApiKeyCreateRequest,
@@ -443,6 +445,20 @@ export const tickets = {
       method: "PATCH",
       body: json<TicketUpdateRequest>(data),
     }),
+  // The bulk route, for one ticket: it changes only the labels named. It
+  // answers 200 with the ticket's own error when it refused the change.
+  changeLabels: async (
+    slug: string,
+    ticketId: string,
+    change: { add?: string[]; remove?: string[] },
+  ) => {
+    const answer = await request<BulkResponse>(`/projects/${slug}/tickets/bulk/label`, {
+      method: "POST",
+      body: json<BulkLabelRequest>({ tickets: [ticketId], ...change }),
+    });
+    const refused = answer.results.find((r) => !r.ok);
+    if (refused) throw new Error(refused.error?.message ?? "The tags were not changed.");
+  },
   delete: (slug: string, ticketId: string) =>
     request<void>(`/projects/${slug}/tickets/${ticketId}`, {
       method: "DELETE",

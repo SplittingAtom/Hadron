@@ -2,17 +2,17 @@ import { useMay } from "@/hooks/use-role";
 import { useState, useMemo } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAnalytics } from "@/hooks/use-analytics";
-import { useTicketsPaginated, useCreateTicket } from "@/hooks/use-tickets";
+import { useAllTickets, useTicketsPaginated, useCreateTicket } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
 import { useSpecs } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { TicketStatusBadge, SpecStatusBadge } from "@/components/shared/status-badge";
-import { TypeBadge } from "@/components/shared/type-badge";
+import { SpecStatusBadge } from "@/components/shared/status-badge";
+import { TagInput } from "@/components/shared/tag-input";
+import { GroupedTicketTable, TicketTable } from "@/components/shared/ticket-table";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import {
@@ -51,15 +51,15 @@ import {
 } from "lucide-react";
 import { allTicketStatuses, openTicketStatuses } from "@/lib/ticket-status";
 import { formatCost } from "@/lib/cost";
+import { groupByPriority, groupByTag, parseGrouping } from "@/lib/tags";
 import type {
   TicketType,
   PriorityLevel,
-  SubProject,
   CostBreakdown,
   StatusCount,
   DailyCostPoint,
   TicketCreateRequest,
-  TicketListParams,
+  TicketFilterParams,
 } from "@/lib/types";
 
 const PER_PAGE = 25;
@@ -79,11 +79,14 @@ export function DashboardPage() {
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   // A link can open the table on one status: /projects/<slug>?status=done.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [statusFilter, setStatusFilter] = useState<string>(() => {
     const asked = searchParams.get("status") ?? "";
     return (allStatuses as string[]).includes(asked) ? asked : "all";
   });
+  // And on a grouping: /projects/<slug>?group=priority. The address follows
+  // the control, so that going back from a ticket finds the same groups.
+  const grouping = parseGrouping(searchParams.get("group"));
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
   const [hideDone, setHideDone] = useState(true);
@@ -97,13 +100,12 @@ export function DashboardPage() {
   const [newPriority, setNewPriority] = useState<PriorityLevel>("medium");
   const [newSpecId, setNewSpecId] = useState<string>("none");
   const [newSubProjectId, setNewSubProjectId] = useState<string>("none");
+  const [newTagList, setNewTagList] = useState<string[]>([]);
   const createMutation = useCreateTicket();
   const may = useMay(slug!);
 
-  const params = useMemo(() => {
-    const p: TicketListParams = {
-      page: String(page),
-      per_page: String(PER_PAGE),
+  const filters = useMemo(() => {
+    const p: TicketFilterParams = {
       sort: "updated_at",
       order: "desc",
     };
@@ -116,9 +118,35 @@ export function DashboardPage() {
     if (typeFilter !== "all") p.ticket_type = typeFilter;
     if (subProjectFilter !== "all") p.sub_project_id = subProjectFilter;
     return p;
-  }, [page, search, statusFilter, typeFilter, subProjectFilter, hideDone]);
+  }, [search, statusFilter, typeFilter, subProjectFilter, hideDone]);
 
-  const { data: ticketData, isLoading: ticketsLoading, error: ticketsError, refetch: refetchTickets } = useTicketsPaginated(slug!, params);
+  // Groups are made of every ticket the filters select: one page of them would
+  // show part of each group. Without groups the table reads a page at a time.
+  const grouped = grouping !== "none";
+  const paged = useTicketsPaginated(
+    slug!,
+    { page: String(page), per_page: String(PER_PAGE), ...filters },
+    !grouped,
+  );
+  const all = useAllTickets(slug!, filters, grouped);
+  const { isLoading: ticketsLoading, error: ticketsError, refetch: refetchTickets } = grouped ? all : paged;
+  const groups = useMemo(() => {
+    if (!all.data) return [];
+    return grouping === "tag" ? groupByTag(all.data) : groupByPriority(all.data);
+  }, [all.data, grouping]);
+
+  function handleGrouping(value: string) {
+    setPage(1);
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value === "none") next.delete("group");
+        else next.set("group", value);
+        return next;
+      },
+      { replace: true },
+    );
+  }
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -140,6 +168,7 @@ export function DashboardPage() {
       ticket_type: newType,
       priority: newPriority,
     };
+    if (newTagList.length > 0) data.labels = newTagList;
     if (newSpecId !== "none") data.spec_id = newSpecId;
     if (newSubProjectId !== "none") data.sub_project_id = newSubProjectId;
 
@@ -154,6 +183,7 @@ export function DashboardPage() {
           setNewPriority("medium");
           setNewSpecId("none");
           setNewSubProjectId("none");
+          setNewTagList([]);
           refetchTickets();
           refetchAnalytics();
           navigate(`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`);
@@ -167,8 +197,9 @@ export function DashboardPage() {
   if (!summary) return null;
 
   const { overview } = summary;
-  const tickets = ticketData?.items ?? [];
-  const pagination = ticketData?.pagination;
+  const tickets = (grouped ? all.data : paged.data?.items) ?? [];
+  const pagination = grouped ? undefined : paged.data?.pagination;
+  const total = grouped ? all.data?.length : pagination?.total;
   const totalPages = pagination?.pages ?? 1;
 
   return (
@@ -265,7 +296,7 @@ export function DashboardPage() {
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <CardTitle className="text-base">
-              Tickets {pagination ? `(${pagination.total})` : ""}
+              Tickets {total !== undefined ? `(${total})` : ""}
             </CardTitle>
             {may.work && (
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -357,6 +388,15 @@ export function DashboardPage() {
                       </Select>
                     </div>
                   )}
+                  <div>
+                    <p className="mb-1 text-sm font-medium">Tags (optional)</p>
+                    <TagInput
+                      slug={slug!}
+                      tags={newTagList}
+                      onAdd={(added) => setNewTagList((tags) => [...tags, ...added])}
+                      onRemove={(tag) => setNewTagList((tags) => tags.filter((t) => t !== tag))}
+                    />
+                  </div>
                   <Button
                     onClick={handleCreateTicket}
                     disabled={!newTitle || createMutation.isPending}
@@ -395,7 +435,7 @@ export function DashboardPage() {
               )}
             </form>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select value={statusFilter} onValueChange={handleFilterChange(setStatusFilter)}>
                 <SelectTrigger className="w-40">
                   <SelectValue placeholder="Status" />
@@ -434,6 +474,17 @@ export function DashboardPage() {
                 </Select>
               )}
 
+              <Select value={grouping} onValueChange={handleGrouping}>
+                <SelectTrigger className="w-44" aria-label="Group by">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No grouping</SelectItem>
+                  <SelectItem value="priority">Group by priority</SelectItem>
+                  <SelectItem value="tag">Group by tag</SelectItem>
+                </SelectContent>
+              </Select>
+
               <div className="flex items-center gap-2 pl-2">
                 <Switch
                   id="hide-done"
@@ -464,48 +515,16 @@ export function DashboardPage() {
             </p>
           ) : (
             <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-24">ID</TableHead>
-                    <TableHead className="w-32">Sub-Project</TableHead>
-                    <TableHead className="w-28">Type</TableHead>
-                    <TableHead>Title</TableHead>
-                    <TableHead className="w-36">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tickets.map((ticket) => (
-                    <TableRow key={ticket.id} className="cursor-pointer hover:bg-accent">
-                      <TableCell>
-                        <Link
-                          to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}
-                          className="font-mono text-xs text-primary hover:underline"
-                        >
-                          {ticket.display_id ?? ticket.id.slice(0, 8)}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <SubProjectCell subProjectId={ticket.sub_project_id} subProjects={subProjectList} />
-                      </TableCell>
-                      <TableCell>
-                        <TypeBadge type={ticket.ticket_type} />
-                      </TableCell>
-                      <TableCell>
-                        <Link
-                          to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}
-                          className="text-sm hover:underline"
-                        >
-                          {ticket.title}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <TicketStatusBadge status={ticket.status} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              {grouped ? (
+                <GroupedTicketTable
+                  key={grouping}
+                  groups={groups}
+                  slug={slug!}
+                  subProjects={subProjectList}
+                />
+              ) : (
+                <TicketTable tickets={tickets} slug={slug!} subProjects={subProjectList} />
+              )}
 
               {/* Pagination */}
               {totalPages > 1 && (
@@ -704,11 +723,4 @@ function CostTypeBreakdown({ items }: { items: CostBreakdown[] }) {
       ))}
     </div>
   );
-}
-
-function SubProjectCell({ subProjectId, subProjects }: { subProjectId?: string; subProjects?: SubProject[] }) {
-  if (!subProjectId || !subProjects) return <span className="text-xs text-muted-foreground">-</span>;
-  const sp = subProjects.find((s) => s.id === subProjectId);
-  if (!sp) return <span className="text-xs text-muted-foreground">-</span>;
-  return <Badge variant="outline" className="text-xs">{sp.name}</Badge>;
 }
