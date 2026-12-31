@@ -17,6 +17,7 @@ import {
   useSetDefaultAgentCap,
 } from "@/hooks/use-projects";
 import { ApiKeys } from "@/components/shared/api-keys";
+import { AuditLogDialog } from "@/components/shared/audit-log";
 import { Members } from "@/components/shared/members";
 import { ArchiveProject } from "@/components/shared/project-archive";
 import { useMay } from "@/hooks/use-role";
@@ -373,6 +374,20 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
             </p>
           ) : (
             <ApiKeys project={project} />
+          )}
+          {may.signedIn && (
+            <>
+              <Separator />
+              <section aria-labelledby="audit-log" className="space-y-2">
+                <h3 id="audit-log" className="text-sm font-medium">
+                  Audit log
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Who changed members, keys and settings, decided gates and reopened tickets here.
+                </p>
+                <AuditLogDialog slug={project.slug} />
+              </section>
+            </>
           )}
           {may.site && (
             <>

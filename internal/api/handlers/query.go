@@ -69,6 +69,9 @@ var (
 
 	// The caller of a delete may name itself; see requestActor.
 	actorParam = params("agent_id")
+
+	// Which audit entries; see auditFilter.
+	auditParams = []QueryParam{param("person"), enumParam("action", models.AuditAction("")), param("after"), param("before")}
 )
 
 const projectRoute = "/api/v1/projects/{slug}"
@@ -78,6 +81,8 @@ const projectRoute = "/api/v1/projects/{slug}"
 var QueryParams = map[string][]QueryParam{
 	"GET /api/v1/projects":           join([]QueryParam{enumParam("archived", archivedParam(""))}, pageParams),
 	"DELETE /api/v1/projects/{slug}": params("confirm"),
+	"GET /api/v1/audit":              join(params("project"), auditParams, pageParams),
+	"GET /api/v1/audit/export":       join(params("project"), auditParams),
 	"GET /api/v1/onboarding":         params("format"),
 	"GET /api/v1/agent-api":          params("format"),
 	"GET /api/v1/activity":           {intParam("limit", 1, 200), param("projects")},
@@ -85,6 +90,8 @@ var QueryParams = map[string][]QueryParam{
 	// The suggestion to change is named in the query, not the path.
 	"PATCH /api/v1/suggestions": params("id"),
 
+	"GET " + projectRoute + "/audit":             join(auditParams, pageParams),
+	"GET " + projectRoute + "/audit/export":      auditParams,
 	"GET " + projectRoute + "/sub-projects":      pageParams,
 	"GET " + projectRoute + "/specs":             join([]QueryParam{enumParam("status", models.SpecStatus(""))}, pageParams),
 	"DELETE " + projectRoute + "/specs/{specID}": actorParam,

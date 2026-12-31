@@ -163,7 +163,8 @@ func TestAuthMatrix(t *testing.T) {
 
 	t.Run("a read with no key is served", func(t *testing.T) {
 		for _, rt := range routes {
-			if isWrite(rt.method) || rt.group == "members" || rt.pattern == "/api/v1/provisioning-keys" || rt.pattern == "/api/v1/unsigned-callers" { // for people alone: TestMembersAreForPeopleAlone
+			if isWrite(rt.method) || rt.group == "members" || rt.pattern == "/api/v1/provisioning-keys" || rt.pattern == "/api/v1/unsigned-callers" ||
+				strings.HasSuffix(rt.pattern, "/audit") || strings.HasSuffix(rt.pattern, "/audit/export") { // for people alone: TestMembersAreForPeopleAlone, TestWhoReadsTheAuditLog
 				continue
 			}
 			resp := ts.do(rt.method, rt.path, "", nil)

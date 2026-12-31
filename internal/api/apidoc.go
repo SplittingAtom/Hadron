@@ -77,6 +77,7 @@ func typeOf[T any]() reflect.Type { return openapi.TypeOf[T]() }
 var (
 	ticketType    = typeOf[models.Ticket]()
 	markdownMedia = openapi.Media{ContentType: "text/markdown", Schema: &openapi.Schema{Type: "string"}}
+	csvMedia      = []openapi.Media{{ContentType: "text/csv", Schema: &openapi.Schema{Type: "string"}}}
 	formatQuery   = openapi.Param{Name: "format", Enum: []string{"json"}, Description: "json returns the document in the JSON envelope, as data.content, instead of as Markdown."}
 	actorQuery    = openapi.Param{Name: "agent_id", Description: "Who is deleting it, kept on the record as deleted_by. The key's agent label or name when left out."}
 )
@@ -105,6 +106,23 @@ var pageQuery = []openapi.Param{
 	{Name: "page", Description: "The page to return. 1 when left out."},
 	{Name: "per_page", Description: "Items per page. 50 when left out."},
 }
+
+// auditQuery describes the parameters handlers.auditFilter reads.
+var auditQuery = []openapi.Param{
+	{Name: "person", Description: "Entries of who did it: a user id, or a part of the name the entry has. At most 200 characters."},
+	{Name: "action", Description: "Entries of this action."},
+	{Name: "after", Type: typeOf[time.Time](), Description: "At or after this time: an RFC 3339 timestamp or a date (2026-01-31, midnight UTC)."},
+	{Name: "before", Type: typeOf[time.Time](), Description: "Before this time."},
+}
+
+var auditProjectQuery = openapi.Param{Name: "project", Description: "Entries of this project, which may be deleted: its id, or its slug. Two projects may have had one slug, one after the other; the id tells them apart."}
+
+const (
+	auditSays = "It has what people do beyond the work itself: signing in and out, members, keys, settings, gate decisions, reopening, creating, archiving and deleting projects, and a Hadron Admin's visit to a project they are no member of. " +
+		"An API key cannot read it. detail has ids, names and codes, and never a key or a token. "
+	auditExportSays = "The columns are named as the fields are, and detail is JSON. A text that a spreadsheet would take for a formula has an apostrophe before it. " +
+		"The entries come as they are read, however many there are; if reading fails half way the connection is cut, so a file that ends without an error is whole."
+)
 
 // ignoredPageQuery describes page and per_page where the server takes them
 // and they change nothing.
@@ -304,6 +322,34 @@ var routeDocs = map[string]routeDoc{
 			"The report has no address, person, project or key: client is the name of the program from its User-Agent header, or browser, unnamed or other. A client chooses that name, so it is a hint and not proof. " +
 			"50 clients are told apart, about, and any more are counted as other. A row goes 30 days after the last such request.",
 		Data: typeOf[handlers.UnsignedCallers](),
+	},
+
+	// The audit log.
+	"GET " + apiPrefix + "/audit": {
+		Summary: "List the audit log, the newest entry first",
+		Description: "For a signed-in Hadron Admin: every entry, those of no project and of deleted projects included. " + auditSays +
+			"Entries are removed once they are older than the server keeps them, 365 days unless its operator set another number.",
+		Query: withPagination(append([]openapi.Param{auditProjectQuery}, auditQuery...)...),
+		Data:  typeOf[models.AuditEntry](), Page: true,
+	},
+	"GET " + apiPrefix + "/audit/export": {
+		Summary:     "Export the audit log as CSV",
+		Description: "For a signed-in Hadron Admin, with the filters of GET /audit. " + auditExportSays,
+		Query:       append([]openapi.Param{auditProjectQuery}, auditQuery...),
+		Media:       csvMedia,
+	},
+	"GET " + projectPath + "/audit": {
+		Summary: "List what the audit log has about the project, the newest entry first",
+		Description: "For a signed-in Project Admin. Entries go by the project and not by its slug: those of a deleted project that had the same slug are not among them, and neither are those of no project, such as signing in. " +
+			auditSays,
+		Query: withPagination(auditQuery...),
+		Data:  typeOf[models.AuditEntry](), Page: true,
+	},
+	"GET " + projectPath + "/audit/export": {
+		Summary:     "Export what the audit log has about the project as CSV",
+		Description: "For a signed-in Project Admin, with the filters of the project's /audit. " + auditExportSays,
+		Query:       auditQuery,
+		Media:       csvMedia,
 	},
 
 	// Provisioning keys.
@@ -787,7 +833,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"GET " + projectPath + "/analytics/export": {
 		Summary: "Every ticket of the project as CSV. Read it by column name",
-		Media:   []openapi.Media{{ContentType: "text/csv", Schema: &openapi.Schema{Type: "string"}}},
+		Media:   csvMedia,
 	},
 
 	// Suggestions.

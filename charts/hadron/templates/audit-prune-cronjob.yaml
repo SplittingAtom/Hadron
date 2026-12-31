@@ -1,0 +1,68 @@
+{{- if (.Values.auditLog | default dict).prune }}
+{{- $prune := .Values.auditLog -}}
+{{- /*
+Removes the audit entries that are past their age, once a day: `hadron admin prune-audit`. It
+is a pod of its own; the API process runs no background work.
+*/ -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "hadron.fullname" . }}-audit-prune
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: audit-prune
+spec:
+  schedule: {{ $prune.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ $prune.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ $prune.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $prune.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "hadron.labels" . | nindent 8 }}
+        app.kubernetes.io/component: audit-prune
+    spec:
+      # A failed run is not retried: the next scheduled run does what it left.
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $prune.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "hadron.labels" . | nindent 12 }}
+            app.kubernetes.io/component: audit-prune
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "hadron.podSecurityContext" . | nindent 12 }}
+          containers:
+            - name: audit-prune
+              image: {{ include "hadron.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args: ["admin", "prune-audit"]
+              securityContext:
+                {{- include "hadron.containerSecurityContext" . | nindent 16 }}
+              env:
+                - name: HADRON_AUDIT_RETENTION_DAYS
+                  value: {{ int $prune.retentionDays | quote }}
+                {{- include "hadron.databaseURLEnv" . | nindent 16 }}
+                # A database that does not answer within this fails the run; the next one
+                # tries again.
+                - name: DB_CONNECT_TIMEOUT
+                  value: "20s"
+              resources:
+                {{- toYaml $prune.resources | nindent 16 }}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

@@ -116,8 +116,8 @@ type AuditEntry struct {
 	At          time.Time      `json:"at"`
 	Action      AuditAction    `json:"action"`
 	UserID      *uuid.UUID     `json:"user_id,omitempty"`
-	Actor       string         `json:"actor"`
+	Actor       string         `json:"actor" doc:"The name of who did it, as it was then: a person, a provisioning key or the server's operator. Empty for a sign-in that was refused before it was known whose it was."`
 	ProjectID   *uuid.UUID     `json:"project_id,omitempty"`
-	ProjectSlug string         `json:"project_slug,omitempty"`
+	ProjectSlug string         `json:"project_slug,omitempty" doc:"The project's slug as it was then. The project may be deleted, and its slug another's; project_id is not."`
 	Detail      map[string]any `json:"detail"`
 }

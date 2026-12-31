@@ -501,6 +501,8 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | GET | /version | The running build's version and commit |
 | GET | /me | The sign-in mode, and who is signed in to the web UI |
 | GET | /unsigned-callers | Which requests still come with neither a session nor a key; for a Hadron Admin who is signed in |
+| GET | /audit | The audit log, filtered by person, action and date; /audit/export is CSV. For a Hadron Admin who is signed in |
+| GET | /projects/{slug}/audit | The project's part of it, and /projects/{slug}/audit/export; for a Project Admin who is signed in |
 | GET, POST, PATCH | /suggestions | The cross-project suggestion inbox |
 | GET | /onboarding | This document |
 | GET | /agent-api | Compact curl-first REST reference for agents |

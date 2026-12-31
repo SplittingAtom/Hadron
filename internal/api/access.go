@@ -29,6 +29,8 @@ var routeActions = map[string]policy.Action{
 	"GET /api/v1/activity":  policy.Own,
 
 	"GET /api/v1/unsigned-callers": policy.Site,
+	"GET /api/v1/audit":            policy.Site,
+	"GET /api/v1/audit/export":     policy.Site,
 
 	"GET /api/v1/provisioning-keys":            policy.Site,
 	"POST /api/v1/provisioning-keys":           policy.Site,
@@ -45,6 +47,8 @@ var routeActions = map[string]policy.Action{
 	"POST " + projectPath + "/archive": policy.Site,
 	"POST " + projectPath + "/restore": policy.Site,
 
+	"GET " + projectPath + "/audit":                     policy.Manage,
+	"GET " + projectPath + "/audit/export":              policy.Manage,
 	"GET " + projectPath + "/members":                   policy.Manage,
 	"POST " + projectPath + "/members":                  policy.Manage,
 	"GET " + projectPath + "/members/search":            policy.Manage,

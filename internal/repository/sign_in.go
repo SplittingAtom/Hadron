@@ -164,37 +164,3 @@ func (r *SignInRepo) SaveStanding(ctx context.Context, userID uuid.UUID, active 
 	_, err := r.pool.Exec(ctx, `UPDATE users SET active = $2, group_ids = $3, checked_at = NOW(), checking_until = NULL WHERE id = $1`, userID, active, groupIDs)
 	return err
 }
-
-// AuditRepo writes and reads the audit log. It has no way to change an entry.
-type AuditRepo struct {
-	pool db
-}
-
-func NewAuditRepo(pool *pgxpool.Pool) *AuditRepo {
-	return &AuditRepo{pool: db{pool}}
-}
-
-// Add writes an entry.
-func (r *AuditRepo) Add(ctx context.Context, e *models.AuditEntry) error {
-	if e.Detail == nil {
-		e.Detail = map[string]any{}
-	}
-	return r.pool.QueryRow(ctx,
-		`INSERT INTO audit_log (action, user_id, actor, project_id, project_slug, detail) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, at`,
-		e.Action, e.UserID, e.Actor, e.ProjectID, e.ProjectSlug, e.Detail,
-	).Scan(&e.ID, &e.At)
-}
-
-// ListForUser returns a person's newest entries first.
-func (r *AuditRepo) ListForUser(ctx context.Context, userID uuid.UUID, limit int) ([]models.AuditEntry, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT id, at, action, user_id, actor, project_id, project_slug, detail FROM audit_log WHERE user_id = $1 ORDER BY id DESC LIMIT $2`, userID, limit)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (models.AuditEntry, error) {
-		var e models.AuditEntry
-		err := row.Scan(&e.ID, &e.At, &e.Action, &e.UserID, &e.Actor, &e.ProjectID, &e.ProjectSlug, &e.Detail)
-		return e, err
-	})
-}

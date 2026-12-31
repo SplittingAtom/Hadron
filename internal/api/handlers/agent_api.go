@@ -529,6 +529,10 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /api/v1/me (not under a project) | — | {sign_in, user} for the web UI: the sign-in mode and who is signed in. With an API key there is no user |
 | GET /api/v1/unsigned-callers | — | What requests with neither a session nor a key still get while sign-in is optional, by route and client, with how often and when. For a Hadron Admin signed in to the web UI |
+| GET /api/v1/audit | ?person= ?action= ?after= ?before= ?project= ?page= ?per_page= | The audit log, newest first: who signed in, changed members, keys and settings, decided gates and so on. For a Hadron Admin signed in to the web UI; no key reads it |
+| GET /api/v1/audit/export | ?person= ?action= ?after= ?before= ?project= | The same as CSV, without paging |
+| GET /audit | ?person= ?action= ?after= ?before= ?page= ?per_page= | The project's entries of the audit log, for a Project Admin signed in to the web UI; no key reads them |
+| GET /audit/export | ?person= ?action= ?after= ?before= | The same as CSV, without paging |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?stage= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
 | GET /tickets/count | Every filter of GET /tickets | {count} |

@@ -6,6 +6,8 @@ import type {
   ApiKeyCreateRequest,
   ApiKeyUpdateRequest,
   ApiKeyWithSecret,
+  AuditEntry,
+  AuditFilter,
   CostReportRequest,
   CriterionReportRequest,
   Decision,
@@ -335,6 +337,14 @@ export const provisioningKeys = {
 
 export const unsignedCallers = {
   report: () => request<UnsignedCallersReport>("/unsigned-callers"),
+};
+
+// Of one project for its Admins, and without a slug of everything for Hadron Admins.
+const auditPath = (slug?: string) => (slug ? `/projects/${slug}/audit` : "/audit");
+export const audit = {
+  list: (slug: string | undefined, filter: AuditFilter, page: number) =>
+    requestPaginated<AuditEntry>(`${auditPath(slug)}${queryString({ ...filter, page: String(page) })}`),
+  exportUrl: (slug: string | undefined, filter: AuditFilter) => `${BASE_URL}${auditPath(slug)}/export${queryString(filter)}`,
 };
 
 export const projects = {

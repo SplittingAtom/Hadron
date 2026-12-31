@@ -223,6 +223,15 @@ exercise() {
 	call "$ns" -H "X-API-Key: $key" "http://hadron/api/v1/projects/$slug/tickets/search?q=smoke" \
 		| grep -q "$code_-1" || { echo "search did not find the ticket" >&2; return 1; }
 	echo "api: project, ticket and search work"
+
+	# The CronJob that prunes the audit log, run now: its pod reaches the database, and the
+	# command takes the chart's setting.
+	kubectl -n "$ns" delete job audit-prune-now --ignore-not-found > /dev/null
+	kubectl -n "$ns" create job --from=cronjob/hadron-audit-prune audit-prune-now > /dev/null
+	kubectl -n "$ns" wait --for=condition=Complete job/audit-prune-now --timeout=120s > /dev/null \
+		|| { echo "pruning the audit log did not finish" >&2; return 1; }
+	kubectl -n "$ns" logs job/audit-prune-now | grep 'entries are kept for 365 days' \
+		|| { echo "pruning the audit log did not say what it did" >&2; return 1; }
 }
 
 run_case() { # run_case <namespace> <helm values args...>

@@ -1,0 +1,7 @@
+{
+  "title": "Read the audit log",
+  "summary": "Where people sign in, Project Admins see who changed members, keys and settings or decided gates, in Project Settings. Hadron Admins see it for all of Hadron on the home page. Filter it by person, action and date, and export it.",
+  "area": "Hadron",
+  "link": "/docs/onboarding",
+  "icon": "wrench"
+}

@@ -912,6 +912,55 @@ export interface UnsignedCallersReport {
   callers: UnsignedCaller[];
 }
 
+/** What an entry of the audit log records (models.AuditActions). */
+export type AuditAction =
+  | "sign_in"
+  | "sign_in_refused"
+  | "sign_out"
+  | "session_ended"
+  | "admin_recovered"
+  | "admin_visit"
+  | "gate_decided"
+  | "ticket_reopened"
+  | "settings_changed"
+  | "project_created"
+  | "project_archived"
+  | "project_restored"
+  | "project_deleted"
+  | "member_added"
+  | "member_changed"
+  | "member_removed"
+  | "key_created"
+  | "key_changed"
+  | "key_rotated"
+  | "key_revoked"
+  | "provisioning_key_created"
+  | "provisioning_key_revoked";
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  action: AuditAction;
+  // Who did it, by name; empty for a refused sign-in of nobody known.
+  actor: string;
+  // Absent when it was no person who is known.
+  user_id?: string;
+  project_id?: string;
+  // The project may be deleted since.
+  project_slug?: string;
+  detail: Record<string, unknown>;
+}
+
+export interface AuditFilter {
+  // A user id, or a part of a name.
+  person?: string;
+  action?: AuditAction;
+  after?: string;
+  before?: string;
+  // An id or a slug; of the whole log only.
+  project?: string;
+}
+
 // CreateProvisioningKeyRequest.
 export interface ProvisioningKeyCreateRequest {
   name: string;

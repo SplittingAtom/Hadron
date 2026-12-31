@@ -383,13 +383,12 @@ done
 SYNC="--set githubSync.enabled=true --set githubSync.token.existingSecret=hadron-github"
 
 # Off by default: no CronJob, no token, and the database admits no pod of it.
-lacks defaults 'kind: CronJob'
 lacks defaults 'github-sync'
 lacks defaults 'HADRON_GITHUB'
-lacks cnpg 'kind: CronJob'
+lacks cnpg 'github-sync'
 
 render sync $DIGEST $BASE $SYNC
-count sync '^kind: CronJob$' 1
+count sync '^kind: CronJob$' 2 # and the one that prunes the audit log
 has sync 'name: hadron-github-sync$'
 has sync 'args: \["github-sync"\]'
 has sync 'schedule: "\*/5 \* \* \* \*"'
@@ -413,15 +412,15 @@ grep -A1 'name: HADRON_GITHUB_SYNC_MERGE_QUEUE' "$OUT/sync.yaml" | grep -q 'valu
 grep -A1 'name: HADRON_GITHUB_SYNC_TIMEOUT' "$OUT/sync.yaml" | grep -q 'value: "240s"' || fail "sync: the run's timeout is not 40s under the deadline"
 # The pod reaches the database: it has the URL from the Secret, and the database's
 # NetworkPolicy admits it. The same hardening as the other pods.
-sed -n '/^kind: CronJob$/,/^---$/p' "$OUT/sync.yaml" > "$OUT/sync-cronjob.yaml"
+sed -n '\#^\# Source: hadron/templates/github-sync-cronjob#,/^---$/p' "$OUT/sync.yaml" > "$OUT/sync-cronjob.yaml"
 has sync-cronjob 'name: DATABASE_URL'
 has sync-cronjob 'name: hadron-pg-app'
 has sync-cronjob 'readOnlyRootFilesystem: true'
 has sync-cronjob 'runAsNonRoot: true'
 has sync-cronjob 'automountServiceAccountToken: false'
 has sync-cronjob '@sha256:'
-has sync 'values: \["api", "migrate", "github-sync"\]'
-has defaults 'values: \["api", "migrate"\]'
+has sync 'values: \["api", "migrate", "github-sync", "audit-prune"\]'
+has defaults 'values: \["api", "migrate", "audit-prune"\]'
 if grep -n -i -E 'ghp_|github_pat_|postgres(ql)?://|password:' "$OUT/sync.yaml"; then
 	fail "sync: the render contains what looks like a credential"
 fi
@@ -448,6 +447,46 @@ refuses sync-no-secret 'githubSync.token.existingSecret is required' $DIGEST $BA
 refuses sync-http 'apiUrl' $DIGEST $BASE $SYNC --set githubSync.apiUrl=http://github.example.com/api/v3
 refuses sync-token-value 'token' $DIGEST $BASE $SYNC --set githubSync.token.value=abc
 refuses sync-bad-schedule 'schedule' $DIGEST $BASE $SYNC --set githubSync.schedule=hourly
+
+# --- Audit log pruning --------------------------------------------------------------------------
+# On by default, once a day, with the setting in days as a plain number.
+count defaults '^kind: CronJob$' 1
+sed -n '\#^\# Source: hadron/templates/audit-prune-cronjob#,/^---$/p' "$OUT/defaults.yaml" > "$OUT/prune.yaml"
+has prune 'name: hadron-audit-prune$'
+has prune 'args: \["admin", "prune-audit"\]'
+has prune 'schedule: "17 3 \* \* \*"'
+has prune 'concurrencyPolicy: Forbid'
+has prune 'backoffLimit: 0'
+has prune 'restartPolicy: Never'
+has prune 'name: DATABASE_URL'
+has prune 'readOnlyRootFilesystem: true'
+has prune 'runAsNonRoot: true'
+has prune 'automountServiceAccountToken: false'
+has prune '@sha256:'
+lacks prune 'HADRON_GITHUB'
+grep -A1 'name: HADRON_AUDIT_RETENTION_DAYS' "$OUT/prune.yaml" | grep -q 'value: "365"' || fail "prune: entries are not kept for 365 days"
+
+render prune-custom $DIGEST $BASE --set auditLog.retentionDays=36500 --set 'auditLog.schedule=0 1 * * 0'
+grep -A1 'name: HADRON_AUDIT_RETENTION_DAYS' "$OUT/prune-custom.yaml" | grep -q 'value: "36500"' || fail "prune-custom: the days are not the ones set"
+count prune-custom 'name: HADRON_AUDIT_RETENTION_DAYS' 2 # the CronJob, and a run by hand in an API pod
+count prune-custom 'value: "36500"' 2
+has prune-custom 'schedule: "0 1 \* \* 0"'
+render prune-off $DIGEST $BASE --set auditLog.prune=false
+lacks prune-off 'kind: CronJob'
+has prune-off 'values: \["api", "migrate"\]'
+render prune-external -f "$CHART/examples/external.yaml"
+has prune-external 'name: hadron-audit-prune$'
+has prune-external 'name: hadron-db'
+# An upgrade with --reuse-values from a release before this setting has none of it.
+render prune-reused $DIGEST $BASE --set auditLog=null
+lacks prune-reused 'kind: CronJob'
+grep -A1 'name: HADRON_AUDIT_RETENTION_DAYS' "$OUT/prune-reused.yaml" | grep -q 'value: "365"' || fail "prune-reused: entries are not kept for 365 days"
+# A mistake must not empty the log.
+for days in 0 -1 29 3.65 36501 365d; do
+	refuses prune-days 'retentionDays' $DIGEST $BASE --set "auditLog.retentionDays=$days"
+done
+refuses prune-days-text 'retentionDays' $DIGEST $BASE --set-string auditLog.retentionDays=365
+refuses prune-bad-schedule 'schedule' $DIGEST $BASE --set auditLog.schedule=daily
 
 # --- Sign-in --------------------------------------------------------------------------------
 SIGNIN="--set signIn.mode=optional --set signIn.catalystUrl=https://catalyst-api.example.com --set signIn.clientId=client-1 \

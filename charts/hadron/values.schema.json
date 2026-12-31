@@ -587,6 +587,20 @@
         }
       }
     },
+    "auditLog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "retentionDays": { "type": "integer", "minimum": 30, "maximum": 36500 },
+        "prune": { "type": "boolean" },
+        "schedule": { "type": "string", "pattern": "^(\\S+\\s+){4}\\S+$" },
+        "startingDeadlineSeconds": { "type": "integer", "minimum": 10 },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 60 },
+        "successfulJobsHistoryLimit": { "type": "integer", "minimum": 0 },
+        "failedJobsHistoryLimit": { "type": "integer", "minimum": 0 },
+        "resources": { "type": "object" }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,

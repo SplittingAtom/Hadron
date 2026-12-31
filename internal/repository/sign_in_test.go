@@ -129,7 +129,7 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 	if _, err := db.Exec(ctx, `UPDATE audit_log SET actor = 'Eve' WHERE id = $1`, e.ID); err == nil || !strings.Contains(err.Error(), "cannot be changed") {
 		t.Errorf("changing an entry: %v", err)
 	}
-	got, err := repo.ListForUser(ctx, who, 10)
+	got, _, err := repo.List(ctx, models.AuditFilter{Person: who.String()}, models.DefaultPagination())
 	if err != nil || len(got) != 2 || got[0].Action != models.AuditSignOut || got[1].Actor != "Ada" || got[1].Detail["role"] != "admin" || got[1].ProjectSlug != "gone" {
 		t.Errorf("entries = %+v, %v", got, err)
 	}

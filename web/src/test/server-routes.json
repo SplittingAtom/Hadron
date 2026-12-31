@@ -51,6 +51,78 @@
       "format": true
     }
   },
+  "GET /audit": {
+    "query": {
+      "action": [
+        "sign_in",
+        "sign_in_refused",
+        "sign_out",
+        "session_ended",
+        "admin_recovered",
+        "admin_visit",
+        "gate_decided",
+        "ticket_reopened",
+        "settings_changed",
+        "project_created",
+        "project_archived",
+        "project_restored",
+        "project_deleted",
+        "member_added",
+        "member_changed",
+        "member_removed",
+        "key_created",
+        "key_changed",
+        "key_rotated",
+        "key_revoked",
+        "provisioning_key_created",
+        "provisioning_key_revoked"
+      ],
+      "after": true,
+      "before": true,
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "person": true,
+      "project": true
+    }
+  },
+  "GET /audit/export": {
+    "query": {
+      "action": [
+        "sign_in",
+        "sign_in_refused",
+        "sign_out",
+        "session_ended",
+        "admin_recovered",
+        "admin_visit",
+        "gate_decided",
+        "ticket_reopened",
+        "settings_changed",
+        "project_created",
+        "project_archived",
+        "project_restored",
+        "project_deleted",
+        "member_added",
+        "member_changed",
+        "member_removed",
+        "key_created",
+        "key_changed",
+        "key_rotated",
+        "key_revoked",
+        "provisioning_key_created",
+        "provisioning_key_revoked"
+      ],
+      "after": true,
+      "before": true,
+      "person": true,
+      "project": true
+    }
+  },
   "GET /me": {},
   "GET /metrics": {},
   "GET /onboarding": {
@@ -85,6 +157,76 @@
     }
   },
   "GET /projects/{slug}/analytics/export": {},
+  "GET /projects/{slug}/audit": {
+    "query": {
+      "action": [
+        "sign_in",
+        "sign_in_refused",
+        "sign_out",
+        "session_ended",
+        "admin_recovered",
+        "admin_visit",
+        "gate_decided",
+        "ticket_reopened",
+        "settings_changed",
+        "project_created",
+        "project_archived",
+        "project_restored",
+        "project_deleted",
+        "member_added",
+        "member_changed",
+        "member_removed",
+        "key_created",
+        "key_changed",
+        "key_rotated",
+        "key_revoked",
+        "provisioning_key_created",
+        "provisioning_key_revoked"
+      ],
+      "after": true,
+      "before": true,
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ],
+      "person": true
+    }
+  },
+  "GET /projects/{slug}/audit/export": {
+    "query": {
+      "action": [
+        "sign_in",
+        "sign_in_refused",
+        "sign_out",
+        "session_ended",
+        "admin_recovered",
+        "admin_visit",
+        "gate_decided",
+        "ticket_reopened",
+        "settings_changed",
+        "project_created",
+        "project_archived",
+        "project_restored",
+        "project_deleted",
+        "member_added",
+        "member_changed",
+        "member_removed",
+        "key_created",
+        "key_changed",
+        "key_rotated",
+        "key_revoked",
+        "provisioning_key_created",
+        "provisioning_key_revoked"
+      ],
+      "after": true,
+      "before": true,
+      "person": true
+    }
+  },
   "GET /projects/{slug}/decisions": {
     "query": {
       "key": true,

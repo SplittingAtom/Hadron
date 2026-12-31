@@ -16,6 +16,7 @@ import { isValidProjectCode, PROJECT_CODE_RULE } from "@/lib/project-code";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { ProvisioningKeysDialog } from "@/components/shared/provisioning-keys";
 import { UnsignedCallersDialog } from "@/components/shared/unsigned-callers";
+import { AuditLogDialog } from "@/components/shared/audit-log";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Atom, Plus, FolderOpen, BookOpen, Lightbulb, Radio } from "lucide-react";
@@ -226,6 +227,7 @@ export function ProjectListPage() {
         <div className="mt-10 flex flex-wrap gap-2">
           <ProvisioningKeysDialog />
           <UnsignedCallersDialog />
+          <AuditLogDialog />
         </div>
       )}
     </div>
