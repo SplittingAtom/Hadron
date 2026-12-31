@@ -1,4 +1,4 @@
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { Atom } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -45,6 +45,23 @@ export function SignInPage() {
     <Message title={title} text={text}>
       <Button asChild className="w-full">
         <a href={signInAddress("/projects")}>Sign in with Catalyst</a>
+      </Button>
+    </Message>
+  );
+}
+
+/**
+ * The pages that show data. Where sign-in is required, somebody who has not
+ * signed in is asked to in their place, and comes back to the page they opened.
+ */
+export function SignInWhereRequired() {
+  const { data: me } = useMe();
+  const { pathname, search } = useLocation();
+  if (me?.sign_in !== "required" || me.user) return <Outlet />;
+  return (
+    <Message title={WELCOME.title} text={WELCOME.text}>
+      <Button asChild className="w-full">
+        <a href={signInAddress(pathname + search)}>Sign in with Catalyst</a>
       </Button>
     </Message>
   );

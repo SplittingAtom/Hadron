@@ -2,10 +2,13 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/splittingatom/hadron/internal/api/handlers"
+	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/policy"
+	"github.com/splittingatom/hadron/internal/signin"
 )
 
 // routeActions says what every route does, for the roles of people who are
@@ -24,6 +27,8 @@ var routeActions = map[string]policy.Action{
 	"GET /api/v1/projects":  policy.Own,
 	"POST /api/v1/projects": policy.Site,
 	"GET /api/v1/activity":  policy.Own,
+
+	"GET /api/v1/unsigned-callers": policy.Site,
 
 	"GET /api/v1/provisioning-keys":            policy.Site,
 	"POST /api/v1/provisioning-keys":           policy.Site,
@@ -156,11 +161,54 @@ var provisioningRoutes = map[string]bool{
 // provisioningRoutes. It reads the path the router will go by.
 func provisioningMayUse(routes chi.Routes) func(*http.Request) bool {
 	return func(r *http.Request) bool {
-		path := r.URL.RawPath
-		if path == "" {
-			path = r.URL.Path
+		return provisioningRoutes[r.Method+" "+handlers.RouteKey(patternOf(routes, r))]
+	}
+}
+
+// patternOf finds the route a request is headed for, by the path the router
+// will go by, or nothing.
+func patternOf(routes chi.Routes, r *http.Request) string {
+	path := r.URL.RawPath
+	if path == "" {
+		path = r.URL.Path
+	}
+	return routes.Find(chi.NewRouteContext(), r.Method, path)
+}
+
+// openRoutes are the routes outside /api/v1 that a server which requires
+// sign-in serves to anyone. It refuses any other there. Under /api/v1 they are
+// the ones whose action is policy.Public. The web UI's own files are no route:
+// they answer what no route does, and hold no data.
+var openRoutes = map[string]bool{
+	"GET /health":                true,
+	"GET /ready":                 true,
+	"GET /auth/sign-in":          true,
+	"GET " + signin.CallbackPath: true,
+	"POST /auth/sign-out":        true,
+}
+
+// mcpPath is open to requests of any method, because MCPAuth asks each for a key.
+const mcpPath = "/mcp"
+
+func declaredOpen(routes chi.Routes) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		pattern := patternOf(routes, r)
+		return pattern == "" || pattern == mcpPath || strings.HasPrefix(pattern, apiPrefix+"/") || openRoutes[r.Method+" "+pattern]
+	}
+}
+
+// callerNeed says what a request under /api/v1 needs where sign-in is required.
+// A route with no action is not public.
+func callerNeed(routes chi.Routes, metricsToken string) func(*http.Request) middleware.CallerNeed {
+	return func(r *http.Request) middleware.CallerNeed {
+		route := handlers.RouteKey(patternOf(routes, r))
+		action := routeActions[r.Method+" "+route]
+		return middleware.CallerNeed{
+			Route:        route,
+			Public:       action == policy.Public,
+			NoToken:      route == handlers.MetricsPath && metricsToken == "",
+			KeyUnchecked: action == policy.Own && r.Method == http.MethodGet,
 		}
-		return provisioningRoutes[r.Method+" "+handlers.RouteKey(routes.Find(chi.NewRouteContext(), r.Method, path))]
 	}
 }
 
@@ -168,7 +216,7 @@ func provisioningMayUse(routes chi.Routes) func(*http.Request) bool {
 // false when no route answers it, and declared when the route has no action.
 func actionOf(routes chi.Routes) func(*http.Request) (action policy.Action, matched, declared bool) {
 	return func(r *http.Request) (policy.Action, bool, bool) {
-		pattern := routes.Find(chi.NewRouteContext(), r.Method, r.URL.Path)
+		pattern := patternOf(routes, r)
 		if pattern == "" {
 			return "", false, false
 		}

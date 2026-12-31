@@ -472,6 +472,14 @@ refuses signin-no-group 'signIn.userGroupId is required' $DIGEST $BASE $SIGNIN -
 refuses signin-group-name 'adminGroupId' $DIGEST $BASE $SIGNIN --set signIn.adminGroupId=admins
 refuses signin-http 'catalystUrl' $DIGEST $BASE $SIGNIN --set signIn.catalystUrl=http://catalyst.example.com
 refuses signin-key-value 'sessionKey' $DIGEST $BASE $SIGNIN --set signIn.sessionKey.value=abc
-refuses signin-required 'mode' $DIGEST $BASE $SIGNIN --set signIn.mode=required
+refuses signin-mode 'mode' $DIGEST $BASE $SIGNIN --set signIn.mode=on
+render signin-required $DIGEST $BASE $SIGNIN --set signIn.mode=required
+grep -A1 'name: HADRON_AUTH_MODE' "$OUT/signin-required.yaml" | grep -q 'value: "required"' || fail "signin-required: the mode is not required"
+# Only the mode differs, so it can be turned back.
+sed 's/value: "optional"/value: "required"/' "$OUT/signin.yaml" | cmp -s - "$OUT/signin-required.yaml" || fail "signin-required: more than the mode changed"
+# A scrape without a token would be refused, so the chart says so first.
+refuses signin-required-metrics 'metrics.token.existingSecret is required' $DIGEST $BASE $SIGNIN --set signIn.mode=required $SM
+render signin-required-monitor $DIGEST $BASE $SIGNIN --set signIn.mode=required $SM $TOKEN
+has signin-required-monitor '^kind: ServiceMonitor$'
 
 echo "chart: lint and render checks passed"

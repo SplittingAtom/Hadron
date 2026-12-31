@@ -119,6 +119,29 @@ describe("the sign-in page", () => {
   });
 });
 
+describe("where sign-in is required", () => {
+  const required: Me = { sign_in: "required" };
+  const unsigned = refuse(401, "UNAUTHORIZED", "this server requires sign-in");
+
+  it.each(["/projects", "/projects/p/decisions?tab=1", "/activity", "/suggestions"])("%s asks to sign in, and comes back", async (page) => {
+    show(page, { "GET /me": required, "GET /projects": unsigned, "GET /projects/{slug}": unsigned, "GET /activity": unsigned, "GET /suggestions": unsigned });
+    const link = await screen.findByRole("link", { name: "Sign in with Catalyst" });
+    expect(link.getAttribute("href")).toBe(`/auth/sign-in?return_to=${encodeURIComponent(page)}`);
+    expect(screen.queryByRole("button", { name: "New Project" })).toBeNull();
+  });
+
+  it("opens the page for somebody signed in", async () => {
+    show("/projects", { "GET /me": { ...ada, sign_in: "required" } });
+    expect(await screen.findByRole("button", { name: "New Project" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign in with Catalyst" })).toBeNull();
+  });
+
+  it("leaves the guide open", async () => {
+    show("/docs/onboarding", { "GET /me": required });
+    expect(await screen.findByRole("heading", { name: "When Sign-In Is Required" })).toBeTruthy();
+  });
+});
+
 describe("a session that ends while a form is open", () => {
   // The server as it is once the session has ended, until signedIn is set.
   function server() {

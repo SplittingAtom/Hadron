@@ -54,6 +54,9 @@ type RouterConfig struct {
 	// Provisioning tells a provisioning key by its secret.
 	Provisioning        *service.ProvisioningService
 	ProvisioningHandler *handlers.ProvisioningHandler
+	// Unsigned counts requests with neither a session nor a key.
+	Unsigned        *service.UnsignedCallerService
+	UnsignedHandler *handlers.UnsignedCallerHandler
 	// MCP serves the MCP endpoint, behind middleware.MCPAuth.
 	MCP      http.Handler
 	StaticFS fs.FS // Embedded React SPA (nil in dev mode)
@@ -87,6 +90,14 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 	// is refused wherever provisioningRoutes does not name.
 	r.Use(middleware.ProvisioningKeys(cfg.Provisioning, provisioningMayUse(r)))
 
+	// The same for a server that requires sign-in: a route outside /api/v1 is
+	// refused unless openRoutes names it. RequireCaller guards the others.
+	mode := signin.ModeOff
+	if cfg.SignIn != nil {
+		mode = cfg.SignIn.Config().Mode
+	}
+	r.Use(middleware.RequireDeclared(mode == signin.ModeRequired, declaredOpen(r)))
+
 	// Liveness check: answers whenever the process is serving, without
 	// touching the database. It also reports which build is running.
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +116,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 
 	// The MCP server: the tools agents work Hadron with, over HTTP. Every
 	// request needs a project key.
-	r.With(middleware.MCPAuth(cfg.ProjectSvc, allowedOrigins)).Handle("/mcp", cfg.MCP)
+	r.With(middleware.MCPAuth(cfg.ProjectSvc, allowedOrigins)).Handle(mcpPath, cfg.MCP)
 
 	// Signing in and out, for browsers. Without sign-in the paths do not exist.
 	signIn := handlers.NewSignInHandler(cfg.SignIn)
@@ -139,10 +150,18 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		// Who is signed in, when people sign in.
 		r.Use(middleware.Session(cfg.SignIn, "/api/v1/me"))
 
+		// Where sign-in is required, nothing passes without a session or a key
+		// but what is declared public. Where it is optional, what would be
+		// refused is counted.
+		r.Use(middleware.RequireCaller(mode, cfg.ProjectSvc, cfg.Unsigned, callerNeed(root, metricsToken)))
+
 		// What a signed-in person may do: see routeActions.
 		r.Use(middleware.AuthorizeSite(actionOf(root)))
 
-		// Global reads (no key required)
+		// Who still calls without signing in, for Hadron Admins.
+		r.With(middleware.RequirePerson).Get("/unsigned-callers", cfg.UnsignedHandler.List)
+
+		// Global reads (no key required, unless sign-in is)
 		r.Get("/me", signIn.Me)
 		r.Get("/version", cfg.VersionHandler.Get)
 		r.Get("/projects", cfg.ProjectHandler.List)
@@ -155,8 +174,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		// Prometheus metrics, in the text exposition format rather than the
 		// JSON envelope. Open unless HADRON_METRICS_TOKEN is set or sign-in is
 		// required.
-		signInRequired := cfg.SignIn != nil && cfg.SignIn.Config().Mode == signin.ModeRequired
-		r.With(middleware.MetricsToken(metricsToken, signInRequired)).Get("/metrics", cfg.MetricsHandler.Get)
+		r.With(middleware.MetricsToken(metricsToken, mode == signin.ModeRequired)).Get("/metrics", cfg.MetricsHandler.Get)
 
 		// Global writes: a valid key for any project, or the web UI.
 		r.Group(func(r chi.Router) {
@@ -177,7 +195,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		})
 
 		// Project-scoped routes. Reads are keyless unless REQUIRE_API_KEY is
-		// set; every write needs a key for this project or the web UI.
+		// set or sign-in is required; every write needs a key for this project or the web UI.
 		r.Route("/projects/{slug}", func(r chi.Router) {
 			r.Use(middleware.APIKeyAuth(cfg.ProjectSvc))
 			r.Use(middleware.RequireKeyOrBrowser(allowedOrigins))

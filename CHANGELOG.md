@@ -5,7 +5,7 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028 to 031 are additive. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028 to 032 are additive. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
@@ -31,6 +31,17 @@ cannot hold to their limits.
 - **The person behind a record** (HDN-150): records keep the user id of the person who was signed in, or
   whose personal key was used, beside the name. It is in the database and in a project export, not in API
   answers. A ticket's log entry says who wrote it in the web UI and over MCP.
+
+- **`HADRON_AUTH_MODE=required`** (HDN-152), `signIn.mode: required` in the chart: every request needs a session
+  or a valid API key, reads included. An `Origin` header lets no write through, project keys and owner keys
+  no longer do a Project Admin's work, and `GET /projects`, `/activity` and `/suggestions` answer a key for
+  its own project. The metrics need `HADRON_METRICS_TOKEN`. Set it back to undo it. `off` stays the default,
+  and `off` and `optional` serve everybody they did. See "Requiring sign-in" in the README.
+- **A report of unsigned callers** (HDN-152): while sign-in is `optional`, a Hadron Admin sees which requests
+  come with neither a session nor a key, by route and client, on the home page or at
+  `GET /unsigned-callers`.
+- `x-hadron-access` in the OpenAPI document can be `open` (HDN-152): served without a key unless sign-in is
+  required. `GET /projects`, `/activity` and `/suggestions` were `public`.
 
 ### Changed
 

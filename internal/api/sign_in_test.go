@@ -46,7 +46,7 @@ func newSignInServerIn(t *testing.T, mode signin.Mode) *signInServer {
 	t.Cleanup(srv.Close)
 	catalyst := signintest.New(t, srv.URL)
 	env := map[string]string{
-		signin.EnvMode: "optional", signin.EnvPublicURL: srv.URL, signin.EnvCatalystURL: catalyst.URL, signin.EnvClientID: signintest.ClientID,
+		signin.EnvMode: string(mode), signin.EnvPublicURL: srv.URL, signin.EnvCatalystURL: catalyst.URL, signin.EnvClientID: signintest.ClientID,
 		signin.EnvAdminGroup: adminGroup, signin.EnvUserGroup: userGroup,
 		signin.EnvDirectoryKey: signintest.DirectoryKey,
 		signin.EnvSessionKey:   base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)),
@@ -55,13 +55,22 @@ func newSignInServerIn(t *testing.T, mode signin.Mode) *signInServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Mode = mode // required cannot be set yet; what it will change is tested
 	svc, err := signin.Open(cfg, testPool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	router = api.BuildRouter(testPool, nil, svc)
 	return &signInServer{&testServer{t: t, URL: srv.URL, client: srv.Client()}, catalyst, svc}
+}
+
+// newProject creates a project as with nobody signed in, which a server that
+// requires sign-in refuses: another on the same database does it.
+func (s *signInServer) newProject() testProject {
+	s.t.Helper()
+	if s.service.Config().Mode == signin.ModeRequired {
+		return newTestServer(s.t).newProject()
+	}
+	return s.testServer.newProject()
 }
 
 // browser is a person's browser: it keeps cookies and follows redirects until

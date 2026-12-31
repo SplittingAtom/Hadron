@@ -58,7 +58,9 @@ config:
 # on API keys alone. README: "Sign-in".
 signIn:
   # off: no sign-in. optional: people can sign in, and a request without a session or a key is
-  # treated as with off. (required is not available yet.)
+  # treated as with off, and counted for the Hadron Admins. required: every request needs a session
+  # or a key, and the metrics need metrics.token. Look at the count before; README: "Requiring
+  # sign-in". Changing the mode migrates nothing, so it can be changed back.
   mode: "off"
   # The address of Catalyst's API, e.g. https://catalyst-api.example.com. The pods must reach it.
   catalystUrl: ""
@@ -101,7 +103,7 @@ service:
 # role and model; no ticket ids, titles or agent names.
 metrics:
   # Leave existingSecret empty and the endpoint is open to whoever can reach the API, as its
-  # other reads are. Name a Secret in the release namespace and a scrape must send the token
+  # other reads are, or refused to everybody when signIn.mode is required. Name a Secret in the release namespace and a scrape must send the token
   # under `key` as a bearer token; the ServiceMonitor below then does. The token is never a
   # value. Pods read it when they start: restart the Deployment after changing the Secret.
   token:

@@ -528,6 +528,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /ignite?agent= ?format= | — | Briefing Markdown in data.content, or alone as the body with format=text. With an active lane it has a Lanes section, with a submitted gate a Gates awaiting the owner section, and with an unanswered decision an Open decisions section (see "The briefing" below) |
 | GET /api/v1/version (not under a project) | — | {version, commit} of the running server |
 | GET /api/v1/me (not under a project) | — | {sign_in, user} for the web UI: the sign-in mode and who is signed in. With an API key there is no user |
+| GET /api/v1/unsigned-callers | — | What requests with neither a session nor a key still get while sign-in is optional, by route and client, with how often and when. For a Hadron Admin signed in to the web UI |
 | GET /tickets/next | ?type= ?priority= | 404 when queue empty; skips blocked. Tickets of an active wave come first, in the wave's order, then priority, then age |
 | GET /tickets | ?status= ?type= ?priority= ?label= ?assigned_to= ?spec_id= ?sub_project_id= ?q= ?created_after= ?created_before= ?closed_after= ?closed_before= ?updated_after= ?stage= ?lane= ?wave= ?sort= ?order= ?page= ?per_page= | See "Listing tickets" below |
 | GET /tickets/count | Every filter of GET /tickets | {count} |
@@ -1064,6 +1065,8 @@ A project has up to 50 API keys of its own, each with a name, a role (` + "`" + 
 | Somebody signed in to the web UI | In the projects they have a role in; others are 404, and left out of lists that span projects | From the role Contributor up; 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` below it | From the role Project Admin, with no key |
 | Any other request with no key | Yes, unless the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + ` | No: 401 ` + "`" + `UNAUTHORIZED` + "`" + ` | No |
 
+**A server that requires sign-in** (` + "`" + `GET /api/v1/me` + "`" + ` says ` + "`" + `"sign_in": "required"` + "`" + `) refuses every request with neither a session nor a valid key with 401 ` + "`" + `UNAUTHORIZED` + "`" + `, reads included, whatever its ` + "`" + `Origin` + "`" + `. Only ` + "`" + `/health` + "`" + `, ` + "`" + `/ready` + "`" + `, ` + "`" + `/version` + "`" + `, ` + "`" + `/me` + "`" + `, this reference, the onboarding guide and the OpenAPI document need neither. Your key goes on working over REST, the CLI and ` + "`" + `/mcp` + "`" + ` for reads and ordinary writes, and the project list, the activity feed and the suggestions answer for its project alone. No key, an owner key included, changes settings or keys, deletes, creates a project or does what is the owner's there: 403 ` + "`" + `SIGN_IN_REQUIRED` + "`" + `, and a person who is signed in does it.
+
 **The owner-only actions**, all of them:
 
 - deciding a gate: ` + "`" + `POST /gates/{id}/decide` + "`" + `;
@@ -1233,7 +1236,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 |---|---|---|
 | BAD_REQUEST | 400 | The body, a field or a parameter cannot be used, or the rules refuse the change. The message names it and says what is expected |
 | BLOCKED | 400 | The ticket cannot start: it has unfinished blockers, named in the message |
-| UNAUTHORIZED | 401 | No valid key where one is needed, or a credential in a header other than X-API-Key |
+| UNAUTHORIZED | 401 | No valid key where one is needed, which is everywhere on a server that requires sign-in, or a credential in a header other than X-API-Key |
 | KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
 | SESSION_ENDED | 401 | The web UI's session has ended. Never with an API key |
 | KEY_SUSPENDED | 403 | The person this personal key belongs to has no access to the project now. Stop, and tell them |

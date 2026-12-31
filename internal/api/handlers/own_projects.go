@@ -25,9 +25,14 @@ type ownProjects struct {
 
 // ownProjectsOf finds them. A signed-in person sees the projects they have a
 // role in, and a Hadron Admin every one. A request without a session sees
-// every one too, as without sign-in.
+// every one too, as without sign-in, unless sign-in is required: then it has a
+// key, and sees the key's project.
 func ownProjectsOf(r *http.Request, roles RolesOf) (ownProjects, error) {
 	own := ownProjects{session: middleware.GetSession(r.Context())}
+	if key, project := middleware.GetAPIKey(r.Context()), middleware.GetProject(r.Context()); own.session == nil && key != nil && key.PeopleDecide && project != nil {
+		own.roles = map[string]models.ProjectRole{project.Slug: key.Rights}
+		return own, nil
+	}
 	if own.session == nil || own.session.SiteRole == models.SiteAdmin {
 		return own, nil
 	}

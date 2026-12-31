@@ -1,5 +1,8 @@
 {{- if .Values.metrics.serviceMonitor.enabled }}
 {{- $sm := .Values.metrics.serviceMonitor }}
+{{- if and (eq .Values.signIn.mode "required") (not (.Values.metrics.token | default dict).existingSecret) }}
+{{- fail "metrics.token.existingSecret is required when signIn.mode is required and the ServiceMonitor is on: the metrics are refused without a token" }}
+{{- end }}
 # Tells a Prometheus Operator to scrape /api/v1/metrics on every API pod. Every pod answers
 # for the whole instance, so each series arrives once per pod: aggregate with max, not sum.
 apiVersion: monitoring.coreos.com/v1

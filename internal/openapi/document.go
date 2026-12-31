@@ -29,11 +29,15 @@ type Access string
 const (
 	// AccessPublic is served to anyone, whatever the server's settings.
 	AccessPublic Access = "public"
-	// AccessRead is served without a key unless the server runs with
-	// REQUIRE_API_KEY=true, which demands a key of the project.
+	// AccessOpen is served without a key unless the server requires sign-in,
+	// which demands a session or any key.
+	AccessOpen Access = "open"
+	// AccessRead is that, and also demands a key of the project of a server
+	// that runs with REQUIRE_API_KEY=true.
 	AccessRead Access = "read"
 	// AccessWrite needs a valid key, or a same-origin request from the
-	// bundled web UI.
+	// bundled web UI, in which somebody must be signed in where the server
+	// requires it.
 	AccessWrite Access = "write"
 	// AccessOwner needs an owner key of the project. An agent key and the
 	// web UI are refused with 403 OWNER_KEY_REQUIRED.
@@ -347,7 +351,7 @@ func security(access Access) []map[string][]string {
 	switch access {
 	case AccessPublic:
 		return []map[string][]string{}
-	case AccessRead:
+	case AccessOpen, AccessRead:
 		return []map[string][]string{{}, key}
 	case AccessPerson:
 		return []map[string][]string{{SessionScheme: {}}}

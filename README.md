@@ -219,7 +219,7 @@ Hadron assumes a trusted network. These rules govern the REST API; the
   the web UI included until the owner enters an owner key in the page. Agent keys are
   managed by any key of the project or the web UI. [Owner keys](#owner-keys) has the
   complete list and how the first one is created.
-- **Reads need no key.** Without one, the project comes from the URL slug. Set
+- **Reads need no key** unless sign-in is [required](#requiring-sign-in). Without one, the project comes from the URL slug. Set
   `REQUIRE_API_KEY=true` to require a key for reads as well; the bundled web UI
   sends no key, so its project pages stop working in that mode.
 - **The metrics endpoint has a token of its own.** `GET /api/v1/metrics` is open like the
@@ -236,7 +236,8 @@ Hadron assumes a trusted network. These rules govern the REST API; the
 
 The `Origin` check keeps an agent that forgot its key from writing
 unattributed; it is not a security boundary, since `Origin` can be set by any
-client. Put Hadron on a trusted network.
+client. Put Hadron on a trusted network, or [require sign-in](#requiring-sign-in): then every
+request needs a session or a key, reads included, and `Origin` lets nothing through.
 
 ### Owner keys
 
@@ -829,16 +830,17 @@ Environment variables for the API server:
 
 ### Sign-in
 
-People signing in to the web UI with a Catalyst account. It is being built
+People signing in to the web UI with a Catalyst account
 ([requirement](Specs/Hadron-sign-in.md)): people sign in and are held to their role, given in
 Project Settings, under Members, or over REST. With `optional` the header offers to sign in, and
-whoever does not keeps the access they have with `off`. The server does not start when a setting is
+whoever does not keeps the access they have with `off`. With `required` nobody gets in without
+[signing in or a key](#requiring-sign-in). The server does not start when a setting is
 missing or malformed.
 
 With sign-in on, `/auth/sign-in`, `/auth/callback` and `/auth/sign-out` must reach Hadron through
 any proxy, and Hadron must reach Catalyst's API. `GET /api/v1/me` says who is signed in. Hadron
 asks Catalyst about a person again at least every 60 seconds while they work, so somebody
-deactivated there is out within that time. An API key works as it does without sign-in.
+deactivated there is out within that time. While sign-in is `optional`, an API key works as it does without it.
 
 A member of the group in `HADRON_ADMIN_GROUP_ID` is a Hadron Admin, one of the group in
 `HADRON_USER_GROUP_ID` a Hadron User, and one of both an Admin. Anyone else is refused. The groups
@@ -930,6 +932,38 @@ them. Restoring brings everything back as it was. A signed-in person deletes onl
 and types its name. With sign-in off, whoever may delete a project may do all three, and deleting
 works as it always has.
 
+#### Requiring sign-in
+
+With `HADRON_AUTH_MODE=required` (`signIn.mode` in the chart) every request needs a session or a valid API
+key. Anything else is 401, reads included, and an `Origin` header no longer makes up for a missing key.
+Public are only `/health`, `/ready`, the sign-in addresses, the web UI's own files and, under `/api/v1`,
+`/version`, `/me`, `/onboarding`, `/agent-api` and `/openapi.json`. A route that is added and not declared
+public is refused.
+
+Look first at who would be refused. While the mode is `optional`, Hadron counts the requests it serves that
+came with neither, by route and client, and a Hadron Admin finds them on the home page under **Unsigned
+Callers**, or at `GET /api/v1/unsigned-callers`. It also counts a key that no longer works on a read outside a
+project, where keys are not checked until sign-in is required, and scrapes of the metrics while they have no
+token. A client is the name of the program from its `User-Agent`, such as `curl`; the report has no address,
+person, project or key. Clients choose that name themselves, so take it as a hint. About 50 are told apart and the rest
+are `other`; a row goes 30 days after its last request. `browser` is any web browser, the web UI before somebody signs in included.
+
+What changes with `required`:
+
+| Who | What to do before |
+|-----|-------------------|
+| Scripts and dashboards that read without a key, or write with an `Origin` header | Give each an API key, in `X-API-Key`; a read-only one if it only reads |
+| People who do not sign in | They need a Catalyst account in one of the two groups, and a role in their projects |
+| A Prometheus scrape without a token | Set `HADRON_METRICS_TOKEN`: the metrics are refused until there is one. The chart does not render a `ServiceMonitor` without it |
+| Automation that changes settings or keys, deletes, or creates projects with a project's key | No project key does these any more (403 `SIGN_IN_REQUIRED`). A person does, and a [provisioning key](#sign-in) creates projects |
+| Owner keys | They work as ordinary keys. Signed-in Project Admins decide gates, reopen tickets and set agent caps |
+
+The CLI and `/mcp` always send a key and go on working, and the GitHub sync works on the database. With a key,
+`GET /projects`, `/activity` and `/suggestions` answer for the key's project only.
+
+Only the setting changes, so set it back to `optional` and restart to undo it: nothing is migrated, and
+sessions, keys and roles stay as they are.
+
 If nobody who can sign in is an Admin, run this on the server:
 
 ```bash
@@ -941,7 +975,7 @@ audit log. They sign in as always, so it does not help while Catalyst is down.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `HADRON_AUTH_MODE` | `off` | `off` or `optional`. With `off` none of the settings below is read |
+| `HADRON_AUTH_MODE` | `off` | `off`, `optional` or [`required`](#requiring-sign-in). With `off` none of the settings below is read |
 | `HADRON_PUBLIC_URL` | — | Hadron's address in a browser, with no path: `https://hadron.example.com`. Required. The return address to register in Catalyst is this plus `/auth/callback` |
 | `HADRON_CATALYST_URL` | — | The address of Catalyst's API. Required; `https`, or `http` for localhost |
 | `HADRON_CATALYST_CLIENT_ID` | — | The client Hadron is registered as in Catalyst. Required |
@@ -962,6 +996,7 @@ audit log. They sign in as always, so it does not help while Catalyst is down.
 | `GET /ready` | Readiness. 200 when the database answers and no migration is pending; otherwise 503 with a `reason`. Also 503 (`shutting down`) from the moment the server is told to stop. |
 | `GET /api/v1/version` | The running build's `version` and `commit`. |
 | `GET /api/v1/me` | The sign-in mode, and who is signed in to the web UI. |
+| `GET /api/v1/unsigned-callers` | Who still calls without signing in or a key; for a Hadron Admin. See [Requiring sign-in](#requiring-sign-in). |
 | `GET /api/v1/metrics` | Prometheus metrics; see [Metrics](#metrics). 503 when the database cannot be read in time. |
 
 ### Metrics
@@ -987,7 +1022,7 @@ project of the instance at once. It is the one success of the API that is not JS
   counts, and token and dollar totals by role and model. No ticket id, title, description,
   agent name, key or log text is in it. `model` is whatever clients reported as a run's model.
 - **Who may read it.** Anyone who can reach the API, as with its other reads, unless
-  `HADRON_METRICS_TOKEN` is set. Then a request must send `Authorization: Bearer <token>`;
+  `HADRON_METRICS_TOKEN` is set, or sign-in is required. Then a request must send `Authorization: Bearer <token>`;
   anything else gets 401, a project API key included.
 - **Series are bounded by what is open.** A lane has its own series while it is planned,
   active or at its gate; once closed or abandoned it is only counted in `hadron_lanes`.
@@ -1006,7 +1041,7 @@ The chart's values for it:
 
 | Value | Default | What it does |
 |-------|---------|--------------|
-| `metrics.token.existingSecret` | `""` | A Secret in the release namespace holding the bearer token. Empty: the endpoint is open. The pods read it at start, so restart the Deployment after changing it |
+| `metrics.token.existingSecret` | `""` | A Secret in the release namespace holding the bearer token. Empty: the endpoint is open, or refused where sign-in is required. The pods read it at start, so restart the Deployment after changing it |
 | `metrics.token.key` | `token` | The key of that Secret that holds the token |
 | `metrics.serviceMonitor.enabled` | `false` | Create a `ServiceMonitor` for the Prometheus Operator, whose CRDs must be installed. It scrapes the Service's `http` port and sends the token when one is configured |
 | `metrics.serviceMonitor.interval` | `30s` | How often to scrape. 15s or more |
