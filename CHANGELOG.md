@@ -34,6 +34,8 @@ cannot hold to their limits.
 
 ### Changed
 
+- A blank ticket title is refused with 400 (HDN-132): `PATCH /tickets/{id}` took an empty one, and
+  `POST /tickets` one of spaces only.
 - **Work done with a personal key is recorded as `agent for Ada`** (HDN-150) wherever a record names the
   agent: assignee, author, coordinator, who asked, closed or submitted. `?assigned_to=agent` and
   `ignite?agent=agent` still find it. Keys of the project record what they did before.
@@ -42,6 +44,11 @@ cannot hold to their limits.
 - A project may have 50 API keys of its own, where the limit was 10 (HDN-147).
 - With sign-in on, `GET /keys` answers every member with their own keys, where it was 403 below Project
   Admin (HDN-147). Existing keys belong to the project and work as before.
+
+### Fixed
+
+- Adding a link a ticket already has no longer writes a second line in its log (HDN-131). The request succeeds
+  as before.
 
 ## v0.5.0 (2026-12-29)
 

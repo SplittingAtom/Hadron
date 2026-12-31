@@ -533,7 +533,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | GET /tickets/count | Every filter of GET /tickets | {count} |
 | GET /tickets/summary | Every filter of GET /tickets | {total, by_status, by_label, by_lane, by_wave} for the tickets selected |
 | GET /tickets/search | ?q=* ?limit= (max 50) | {query, results}: the tickets in data.results (not data.items), each with a score 0-1, best first. Not paginated |
-| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. spec_id (a spec of this project, by display id or UUID) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
+| PATCH /tickets/{id} | {title, description, ticket_type, priority, effort, labels, acceptance_criteria, spec_id, sub_project_id, target_branch, repository, reviewer, review_notes} | Only the fields sent change. An empty title is refused. spec_id (a spec of this project, by display id or UUID) moves the ticket to that spec; null takes it out of its spec. sub_project_id works the same way: a sub-project UUID moves the ticket, null takes it out of its sub-project. Not status: use transition |
 | POST /tickets | See "Creating a ticket" below + Idempotency-Key header | 201 created / 200 idempotent replay. One call sets up the whole ticket, or nothing |
 | GET /tickets/{id} | — | Full detail incl. criteria, dependencies, links, evidence, references (see "Ticket references" below) and decisions: every decision that bears on the ticket (see "Decisions") |
 | POST /tickets/{id}/claim | {agent_id, agent_provider} | ready/assigned/changes_requested -> in_progress. A claim without agent_id is recorded under the key's agent label, or else its name; send agent_id when several agents share a key. 409 CONFLICT naming the holder if another agent has it; 400 BLOCKED naming the blockers; 400 if not claimable |
@@ -549,7 +549,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification, evidence} | in_progress -> in_review. evidence: a list of at most 20 texts, each a URL or Markdown, for what else shows the work was done |
 | POST /tickets/{id}/cost | {tokens_in, tokens_out, dollars, model, estimated} | Numbers, not strings, zero or more; one left out counts as zero. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/reopen | {reason*, agent_id} | Owner key only. done/cancelled -> ready. 403 OWNER_KEY_REQUIRED for an agent key or no key |
-| POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
+| POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related. Repeating a link succeeds and changes nothing |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
 | POST /tickets/bulk/transition | {tickets*, status*, reason, agent_id} | See "Bulk operations" below |
 | POST /tickets/bulk/label | {tickets*, add, remove} | Adds and removes labels; the other labels stay |
