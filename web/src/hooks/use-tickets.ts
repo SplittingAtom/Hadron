@@ -22,11 +22,11 @@ export function useTickets(slug: string, params?: TicketListParams) {
 
 // Every ticket the filters select, or every ticket of the project without
 // filters, however many pages that takes.
-export function useAllTickets(slug: string, params?: TicketFilterParams) {
+export function useAllTickets(slug: string, params?: TicketFilterParams, enabled = true) {
   return useQuery({
     queryKey: ["tickets", slug, "all", params],
     queryFn: () => tickets.listAll(slug, params),
-    enabled: !!slug,
+    enabled: !!slug && enabled,
   });
 }
 
@@ -40,19 +40,19 @@ export function useTicketCount(slug: string, params?: TicketFilterParams) {
 }
 
 // How many tickets the filters select, by status and by label.
-export function useTicketSummary(slug: string, params?: TicketFilterParams) {
+export function useTicketSummary(slug: string, params?: TicketFilterParams, enabled = true) {
   return useQuery({
     queryKey: ["tickets", slug, "summary", params],
     queryFn: () => tickets.summary(slug, params),
-    enabled: !!slug,
+    enabled: !!slug && enabled,
   });
 }
 
-export function useTicketsPaginated(slug: string, params?: TicketListParams) {
+export function useTicketsPaginated(slug: string, params?: TicketListParams, enabled = true) {
   return useQuery<PaginatedData<Ticket>>({
     queryKey: ["tickets-paginated", slug, params],
     queryFn: () => tickets.listPaginated(slug, params),
-    enabled: !!slug,
+    enabled: !!slug && enabled,
   });
 }
 
@@ -97,6 +97,21 @@ export function useUpdateTicket() {
     }) => tickets.update(slug, ticketId, data),
     onSuccess: (_d, vars) =>
       qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+  });
+}
+
+// Adds tags to a ticket and takes others off. Only the change is sent, so tags
+// an agent put on the ticket meanwhile stay.
+export function useChangeTags(slug: string, ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (change: { add?: string[]; remove?: string[] }) =>
+      tickets.changeLabels(slug, ticketId, change),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["tickets", slug] }),
+        qc.invalidateQueries({ queryKey: ["tickets-paginated", slug] }),
+      ]),
   });
 }
 

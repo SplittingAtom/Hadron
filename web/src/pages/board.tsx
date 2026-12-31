@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { TagInput } from "@/components/shared/tag-input";
 import { TypeBadge } from "@/components/shared/type-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { StageBadge } from "@/components/shared/stage-badge";
@@ -103,6 +104,7 @@ export function BoardPage() {
   const [newType, setNewType] = useState<TicketType>("feature");
   const [newPriority, setNewPriority] = useState<PriorityLevel>("medium");
   const [newSpecId, setNewSpecId] = useState<string>("");
+  const [newTagList, setNewTagList] = useState<string[]>([]);
   const [newSubProjectId, setNewSubProjectId] = useState<string>("");
 
   if (openTickets.isLoading || done.isLoading) return <Loading message="Loading board..." />;
@@ -147,6 +149,7 @@ export function BoardPage() {
           description: newDescription,
           ticket_type: newType,
           priority: newPriority,
+          ...(newTagList.length > 0 ? { labels: newTagList } : {}),
           ...(newSpecId && newSpecId !== "none" ? { spec_id: newSpecId } : {}),
           ...(newSubProjectId && newSubProjectId !== "none" ? { sub_project_id: newSubProjectId } : {}),
         },
@@ -159,6 +162,7 @@ export function BoardPage() {
           setNewType("feature");
           setNewPriority("medium");
           setNewSpecId("");
+          setNewTagList([]);
           setNewSubProjectId("");
         },
       },
@@ -264,6 +268,15 @@ export function BoardPage() {
                   </Select>
                 </div>
               )}
+              <div>
+                <p className="mb-1 text-sm font-medium">Tags (optional)</p>
+                <TagInput
+                  slug={slug!}
+                  tags={newTagList}
+                  onAdd={(added) => setNewTagList((tags) => [...tags, ...added])}
+                  onRemove={(tag) => setNewTagList((tags) => tags.filter((t) => t !== tag))}
+                />
+              </div>
               <Button
                 onClick={handleCreate}
                 disabled={!newTitle || createMutation.isPending}

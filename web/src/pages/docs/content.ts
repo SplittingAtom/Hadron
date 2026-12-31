@@ -84,8 +84,9 @@ Create tickets from the **Dashboard** or the **Board**. Each ticket represents a
 - **Type** — Feature, Enhancement, Optimization, or Bug
 - **Priority** — Critical, High, Medium, or Low
 - **Spec** and **Sub-Project** — offered when the project has any
+- **Tags** — any words you like, to group and find tickets by
 
-**Acceptance criteria**, effort and labels are added on the ticket's page, with **Edit**. An agent that files a ticket through the API sets all of them in one call.
+**Acceptance criteria** and effort are added on the ticket's page, with **Edit**; tags are added and removed there directly. An agent that files a ticket through the API sets all of them in one call.
 
 Link tickets to a spec so agents get the full context when they pick up work.
 
@@ -215,7 +216,7 @@ A ticket is a bounded unit of work. It should be small enough for an agent to co
 | **Effort** | Trivial, Small, Medium, Large, Epic |
 | **Spec** | Linked planning document (optional but recommended) |
 | **Sub-Project** | Module or service grouping (optional) |
-| **Labels** | Free-form tags for filtering |
+| **Tags** | Free-form words for grouping and filtering. The API and the CLI call them \`labels\` |
 | **Acceptance Criteria** | Specific conditions the implementation must satisfy |
 
 ### Ticket Statuses
@@ -595,6 +596,9 @@ The project **Dashboard** (home page) also shows key metrics:
 - Full ticket table with similarity-backed search (matches descriptions,
   not just titles), status/type/sub-project filters, and a **Hide closed**
   toggle that leaves out done and cancelled tickets (on by default)
+- **Group by priority** or **Group by tag**, which shows every ticket the
+  filters select under headings that fold away. A ticket with several tags is
+  under each of them, and tickets without a tag come last
 - In-page ticket creation
 - Quick access to any ticket by clicking its display ID
 
