@@ -1,4 +1,4 @@
-{{- if .Values.auditLog.prune }}
+{{- if (.Values.auditLog | default dict).prune }}
 {{- $prune := .Values.auditLog -}}
 {{- /*
 Removes the audit entries that are past their age, once a day: `hadron admin prune-audit`. It

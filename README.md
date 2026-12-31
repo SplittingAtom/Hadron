@@ -989,10 +989,10 @@ to keep it. The setting is a whole number of days, 30 at least. Anything else is
 by the command, which then removes nothing. To see what a run would remove:
 
 ```bash
-kubectl -n hadron exec deploy/hadron -- env HADRON_AUDIT_RETENTION_DAYS=365 hadron admin prune-audit --dry-run
+kubectl -n hadron exec deploy/hadron -- hadron admin prune-audit --dry-run
 ```
 
-The variable is set on the CronJob only, so name your number of days here. Without the chart, run the command on a schedule of your own.
+Without the chart, run the command on a schedule of your own.
 
 | Value | Default | |
 |---|---|---|

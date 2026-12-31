@@ -468,6 +468,8 @@ grep -A1 'name: HADRON_AUDIT_RETENTION_DAYS' "$OUT/prune.yaml" | grep -q 'value:
 
 render prune-custom $DIGEST $BASE --set auditLog.retentionDays=36500 --set 'auditLog.schedule=0 1 * * 0'
 grep -A1 'name: HADRON_AUDIT_RETENTION_DAYS' "$OUT/prune-custom.yaml" | grep -q 'value: "36500"' || fail "prune-custom: the days are not the ones set"
+count prune-custom 'name: HADRON_AUDIT_RETENTION_DAYS' 2 # the CronJob, and a run by hand in an API pod
+count prune-custom 'value: "36500"' 2
 has prune-custom 'schedule: "0 1 \* \* 0"'
 render prune-off $DIGEST $BASE --set auditLog.prune=false
 lacks prune-off 'kind: CronJob'
@@ -475,6 +477,10 @@ has prune-off 'values: \["api", "migrate"\]'
 render prune-external -f "$CHART/examples/external.yaml"
 has prune-external 'name: hadron-audit-prune$'
 has prune-external 'name: hadron-db'
+# An upgrade with --reuse-values from a release before this setting has none of it.
+render prune-reused $DIGEST $BASE --set auditLog=null
+lacks prune-reused 'kind: CronJob'
+grep -A1 'name: HADRON_AUDIT_RETENTION_DAYS' "$OUT/prune-reused.yaml" | grep -q 'value: "365"' || fail "prune-reused: entries are not kept for 365 days"
 # A mistake must not empty the log.
 for days in 0 -1 29 3.65 36501 365d; do
 	refuses prune-days 'retentionDays' $DIGEST $BASE --set "auditLog.retentionDays=$days"

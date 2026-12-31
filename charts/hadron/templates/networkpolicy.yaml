@@ -59,7 +59,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["api", "migrate"{{ if .Values.githubSync.enabled }}, "github-sync"{{ end }}{{ if .Values.auditLog.prune }}, "audit-prune"{{ end }}]
+                values: ["api", "migrate"{{ if .Values.githubSync.enabled }}, "github-sync"{{ end }}{{ if (.Values.auditLog | default dict).prune }}, "audit-prune"{{ end }}]
       ports:
         - protocol: TCP
           port: 5432
