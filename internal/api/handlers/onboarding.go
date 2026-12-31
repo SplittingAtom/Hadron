@@ -415,6 +415,9 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | DELETE | /projects/{slug} | Delete project |
 | POST | /projects/{slug}/archive | Make a project read-only and take it out of the lists |
 | POST | /projects/{slug}/restore | Undo it |
+| GET, POST | /provisioning-keys | Keys for a script that sets up projects (for a signed-in Hadron Admin, no key) |
+| DELETE | /provisioning-keys/{id} | Revoke one |
+| DELETE | /provisioned-keys/{id} | With a provisioning key: revoke a project's key that it made |
 | GET, POST | /projects/{slug}/members | Who has which role in the project (for a signed-in Project Admin, no key) |
 | GET | /projects/{slug}/members/search?q= | People and groups to add |
 | PATCH, DELETE | /projects/{slug}/members/{id} | Change or remove a member |
