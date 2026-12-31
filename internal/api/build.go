@@ -98,6 +98,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		projectSvc.WithPeople(keyOwners{signInSvc, memberSvc})
 	}
 	auditSvc := service.NewAuditService(tx, repository.NewAuditRepo(pool))
+	provisioningSvc := service.NewProvisioningService(repository.NewProvisioningKeyRepo(pool), projectSvc, signInSvc != nil)
 
 	// The MCP server's tools call the same services as the handlers.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
@@ -149,7 +150,11 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		SignIn:            signInSvc,
 		Roles:             memberSvc,
 		MemberHandler:     handlers.NewMemberHandler(memberSvc),
-		MCP:               mcpHandler,
-		StaticFS:          staticFS,
+
+		Provisioning:        provisioningSvc,
+		ProvisioningHandler: handlers.NewProvisioningHandler(provisioningSvc, auditSvc),
+
+		MCP:      mcpHandler,
+		StaticFS: staticFS,
 	})
 }

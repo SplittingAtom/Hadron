@@ -21,9 +21,15 @@ var routeActions = map[string]policy.Action{
 	"GET /api/v1/openapi.json": policy.Public,
 	"GET /api/v1/metrics":      policy.Public, // it has a token of its own
 
-	"GET /api/v1/projects":      policy.Own,
-	"POST /api/v1/projects":     policy.Site,
-	"GET /api/v1/activity":      policy.Own,
+	"GET /api/v1/projects":  policy.Own,
+	"POST /api/v1/projects": policy.Site,
+	"GET /api/v1/activity":  policy.Own,
+
+	"GET /api/v1/provisioning-keys":            policy.Site,
+	"POST /api/v1/provisioning-keys":           policy.Site,
+	"DELETE /api/v1/provisioning-keys/{keyID}": policy.Site,
+	"DELETE /api/v1/provisioned-keys/{keyID}":  policy.Site, // and for no person: see provisioningRoutes
+
 	"GET /api/v1/suggestions":   policy.Own,
 	"POST /api/v1/suggestions":  policy.Own,
 	"PATCH /api/v1/suggestions": policy.Own,
@@ -137,6 +143,25 @@ var routeActions = map[string]policy.Action{
 	"POST " + projectPath + "/tickets/{ticketID}/log":                           policy.Work,
 	"GET " + projectPath + "/tickets/{ticketID}/events":                         policy.Read,
 	"POST " + projectPath + "/tickets/{ticketID}/events":                        policy.Work,
+}
+
+// provisioningRoutes are the routes a provisioning key is for. It is refused on
+// every other one.
+var provisioningRoutes = map[string]bool{
+	"POST /api/v1/projects":                   true,
+	"DELETE /api/v1/provisioned-keys/{keyID}": true,
+}
+
+// provisioningMayUse says whether a request is headed for one of
+// provisioningRoutes. It reads the path the router will go by.
+func provisioningMayUse(routes chi.Routes) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		path := r.URL.RawPath
+		if path == "" {
+			path = r.URL.Path
+		}
+		return provisioningRoutes[r.Method+" "+handlers.RouteKey(routes.Find(chi.NewRouteContext(), r.Method, path))]
+	}
 }
 
 // actionOf finds the action of the route a request is headed for. matched is

@@ -50,7 +50,7 @@ var (
 	keyRoutes   = regexp.MustCompile(`/\{slug\}/keys(/|$)`)
 	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/members(/|$)|/decide$|/reopen$|` +
 		`^DELETE .*/(tickets/\{ticketID\}|specs/\{specID\}|sub-projects/\{subSlug\})$`)
-	siteRoutes = regexp.MustCompile(`^(POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?|POST /api/v1/projects/\{slug\}/(archive|restore))$`)
+	siteRoutes = regexp.MustCompile(`^([A-Z]+ /api/v1/provision(ing|ed)-keys(/\{keyID\})?|POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?|POST /api/v1/projects/\{slug\}/(archive|restore))$`)
 )
 
 // needed is the rank a route takes: 0 anyone signed in, 1 Viewer, 2
@@ -123,8 +123,8 @@ func TestEveryRouteHoldsPeopleToTheirRole(t *testing.T) {
 			}
 		}
 		// Nobody signed in: as without sign-in, while it is not required.
-		if strings.Contains(rt.pattern, "/members") {
-			continue // TestMembersAreForPeopleAlone
+		if strings.Contains(rt.pattern, "/members") || rt.group == "global" && strings.HasPrefix(rt.pattern, "/api/v1/provisioning-keys") {
+			continue // TestMembersAreForPeopleAlone, TestOnlyAHadronAdminHasProvisioningKeys
 		}
 		if got := s.do(rt.method, rt.path, "", map[string]any{}); isWrite(rt.method) != (got.Status == http.StatusUnauthorized) {
 			t.Errorf("%s %s with nobody signed in: %d", rt.method, rt.pattern, got.Status)

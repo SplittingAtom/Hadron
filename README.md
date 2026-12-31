@@ -851,7 +851,7 @@ Somebody signed in has a role in each project, or none:
 | Viewer | Read everything in the project |
 | Contributor | Also create and edit tickets, specs, decisions, notes and sub-projects, and run lanes |
 | Project Admin | Also delete tickets, specs and sub-projects, approve a spec, decide a gate, reopen a ticket, set an agent cap, and change the project's settings and keys |
-| Hadron Admin | Is a Project Admin of every project, and creates and deletes projects |
+| Hadron Admin | Is a Project Admin of every project, creates and deletes projects, and makes provisioning keys |
 
 A role is given to a person or to a Catalyst group in Project Settings, under **Members**, or under
 `/api/v1/projects/{slug}/members`, and somebody has the highest of theirs. The web UI offers people
@@ -878,6 +878,44 @@ access the key is suspended (403 `KEY_SUSPENDED`), and it works again when they 
 Project Admin sees and revokes every key of the project, and makes the ones that belong to the project
 and not to a person. Personal keys need `HADRON_CATALYST_DIRECTORY_KEY`, stop working while sign-in is
 `off`, and do not move with `hadron project export`.
+
+**Provisioning keys** are for a script that sets up projects. A Hadron Admin makes one on the home page, under
+**Provisioning Keys**, with the day it expires, a year away at most: make the script a new one before then.
+The key belongs to no project and does two
+things: it creates a project, which returns the project's first API key once, and it revokes the keys it
+made. Any other request with it is 403 `PROVISIONING_KEY_REFUSED`, over REST and MCP, reads and the
+projects it created included. Each use is in the audit log under the key's name. Revoking it leaves its
+projects and their keys as they are. It stops working while sign-in is `off`, and does not move with
+`hadron project export`.
+
+This creates a project and leaves its key in a file for the agent that will work there. It needs `curl`
+and `jq`, and `HADRON_PROVISIONING_KEY` from wherever the script keeps its secrets:
+
+```bash
+set -eu
+umask 077   # the file holds a key
+HADRON_API_URL=https://hadron.example.com
+
+project=$(curl -sS --fail-with-body -X POST "$HADRON_API_URL/api/v1/projects" \
+  -H "X-API-Key: $HADRON_PROVISIONING_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "Team Blue", "slug": "team-blue", "code": "BLUE"}')
+
+# The key is in this answer and in no later one. Its id is what revokes it.
+printf '%s' "$project" | jq -r --arg url "$HADRON_API_URL" '.data |
+  "HADRON_API_URL=\($url)", "HADRON_PROJECT=\(.slug)", "HADRON_API_KEY=\(.api_key)", "HADRON_KEY_ID=\(.key_id)"' > team-blue.env
+```
+
+A slug or code that is taken is 409, and nothing is created. The key may read and write in its project
+and does not expire, even when the provisioning key does. When the project's work is over, or the key has leaked, the script revokes it:
+
+```bash
+. ./team-blue.env
+curl -sS --fail-with-body -X DELETE "$HADRON_API_URL/api/v1/provisioned-keys/$HADRON_KEY_ID" \
+  -H "X-API-Key: $HADRON_PROVISIONING_KEY"
+```
+
+The project stays, and a Project Admin can make it another key. A new project has no members, so a Hadron
+Admin gives the first people their role.
 
 **Records name the person.** What somebody signed in does is recorded under their name, whatever name the
 request sends. Work done with a personal key is recorded as the agent's for them, `claude-code for Ada`,

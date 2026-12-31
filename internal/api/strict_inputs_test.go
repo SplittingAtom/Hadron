@@ -117,9 +117,9 @@ func TestStrictInputs(t *testing.T) {
 		// And a person, for the routes that no key gets into.
 		people := newSignInServer(t)
 		theirs := people.newProject()
-		person, _ := people.member(theirs, "admin")
+		person, _ := people.siteAdmin()
 		send := func(method, path, raw string) *apiResponse {
-			if strings.Contains(path, "/members") {
+			if strings.Contains(path, "/members") || strings.HasPrefix(path, provisioningPath) {
 				return person.sendRaw(method, strings.Replace(path, project.Slug, theirs.Slug, 1), raw, nil)
 			}
 			return ts.doRaw(method, path, key, raw)

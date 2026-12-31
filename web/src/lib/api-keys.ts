@@ -7,6 +7,11 @@ export const keyRoleTone: Record<ApiKeyRole, Tone> = {
   owner: "violet",
 };
 
+/** The day of a moment, as the reader writes it. */
+export function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
 /** Whether the key's expiry has passed. A key with no expiry never expires. */
 export function isKeyExpired(key: Pick<ApiKey, "expires_at">, now: Date = new Date()): boolean {
   return !!key.expires_at && new Date(key.expires_at).getTime() <= now.getTime();
@@ -30,11 +35,16 @@ export function todayDateInput(now: Date = new Date()): string {
 }
 
 /**
- * The latest day a personal key can expire on. A key lasts 365 days at most and
+ * The latest day a personal or a provisioning key can expire on. It lasts 365 days at most and
  * the day chosen counts to its end, so that is one day less from today.
  */
-export function lastPersonalExpiry(now: Date = new Date()): string {
+export function lastKeyExpiry(now: Date = new Date()): string {
   return todayDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 364));
+}
+
+/** The day a new provisioning key expires on unless another is chosen: in 90 days. */
+export function usualExpiry(now: Date = new Date()): string {
+  return todayDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 90));
 }
 
 /**

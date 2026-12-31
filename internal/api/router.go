@@ -51,6 +51,9 @@ type RouterConfig struct {
 	// Roles finds what a signed-in person may do in a project.
 	Roles         middleware.Roles
 	MemberHandler *handlers.MemberHandler
+	// Provisioning tells a provisioning key by its secret.
+	Provisioning        *service.ProvisioningService
+	ProvisioningHandler *handlers.ProvisioningHandler
 	// MCP serves the MCP endpoint, behind middleware.MCPAuth.
 	MCP      http.Handler
 	StaticFS fs.FS // Embedded React SPA (nil in dev mode)
@@ -79,6 +82,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
+
+	// Before every route, this router's and those below it: a provisioning key
+	// is refused wherever provisioningRoutes does not name.
+	r.Use(middleware.ProvisioningKeys(cfg.Provisioning, provisioningMayUse(r)))
 
 	// Liveness check: answers whenever the process is serving, without
 	// touching the database. It also reports which build is running.
@@ -157,6 +164,16 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 			r.Post("/projects", cfg.ProjectHandler.Create)
 			r.Post("/suggestions", cfg.SuggestionHandler.Create)
 			r.Patch("/suggestions", cfg.SuggestionHandler.UpdateStatus)
+
+			// Provisioning keys, for Hadron Admins, and the one thing such a key
+			// does beside creating projects.
+			r.Route("/provisioning-keys", func(r chi.Router) {
+				r.Use(middleware.RequirePerson)
+				r.Get("/", cfg.ProvisioningHandler.List)
+				r.Post("/", cfg.ProvisioningHandler.Create)
+				r.Delete("/{keyID}", cfg.ProvisioningHandler.Revoke)
+			})
+			r.With(middleware.RequireProvisioningKey).Delete("/provisioned-keys/{keyID}", cfg.ProvisioningHandler.RevokeMade)
 		})
 
 		// Project-scoped routes. Reads are keyless unless REQUIRE_API_KEY is

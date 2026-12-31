@@ -58,10 +58,10 @@ func (r *APIKeyRepo) Create(ctx context.Context, projectID uuid.UUID, k *models.
 		k.Access = models.AccessContributor
 	}
 	stored, err := scanAPIKey(r.pool.QueryRow(ctx,
-		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, role, agent_id, expires_at, tool_set, access, owner_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		`INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, role, agent_id, expires_at, tool_set, access, owner_id, provisioned_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 RETURNING `+apiKeyColumns,
-		projectID, k.Name, k.KeyPrefix, k.KeyHash, k.Role, k.AgentID, k.ExpiresAt, k.ToolSet, k.Access, k.OwnerID))
+		projectID, k.Name, k.KeyPrefix, k.KeyHash, k.Role, k.AgentID, k.ExpiresAt, k.ToolSet, k.Access, k.OwnerID, k.ProvisionedBy))
 	if isUniqueViolation(err, "project_api_keys_project_id_name_key") || isUniqueViolation(err, "project_api_keys_owner_name_key") {
 		return ErrDuplicateKeyName
 	}

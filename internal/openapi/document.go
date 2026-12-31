@@ -20,7 +20,7 @@ const SessionScheme = "Session"
 
 // AccessExtension is the operation field that says who may call it. The
 // security requirement beside it can only say "a key" or "no key"; this says
-// which of the four rules applies.
+// which of these rules applies.
 const AccessExtension = "x-hadron-access"
 
 // Access is who may call an operation.
@@ -40,6 +40,8 @@ const (
 	AccessOwner Access = "owner"
 	// AccessPerson needs somebody signed in to the web UI. No key does.
 	AccessPerson Access = "person"
+	// AccessProvisioning needs a provisioning key. Nothing else does.
+	AccessProvisioning Access = "provisioning"
 )
 
 // Document is an OpenAPI 3.0 document.

@@ -61,6 +61,9 @@ import type {
   MemberAddRequest,
   MemberCandidate,
   ProjectRole,
+  ProvisioningKey,
+  ProvisioningKeyCreateRequest,
+  ProvisioningKeyWithSecret,
   TicketReopenRequest,
 } from "./types";
 import {
@@ -316,6 +319,17 @@ export const members = {
   setRole: (slug: string, id: string, role: ProjectRole) =>
     request<Member>(`/projects/${slug}/members/${id}`, { method: "PATCH", body: json<{ role: ProjectRole }>({ role }) }),
   remove: (slug: string, id: string) => request<void>(`/projects/${slug}/members/${id}`, { method: "DELETE" }),
+};
+
+// For Hadron Admins.
+export const provisioningKeys = {
+  list: () => request<ProvisioningKey[]>("/provisioning-keys"),
+  create: (data: ProvisioningKeyCreateRequest) =>
+    request<ProvisioningKeyWithSecret>("/provisioning-keys", {
+      method: "POST",
+      body: json<ProvisioningKeyCreateRequest>(data),
+    }),
+  revoke: (id: string) => request<void>(`/provisioning-keys/${id}`, { method: "DELETE" }),
 };
 
 export const projects = {

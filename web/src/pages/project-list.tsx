@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { isValidProjectCode, PROJECT_CODE_RULE } from "@/lib/project-code";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { ProvisioningKeysDialog } from "@/components/shared/provisioning-keys";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Atom, Plus, FolderOpen, BookOpen, Lightbulb, Radio } from "lucide-react";
@@ -218,6 +219,12 @@ export function ProjectListPage() {
             ))}
           </ul>
         </section>
+      )}
+
+      {siteAdmin && (
+        <div className="mt-10">
+          <ProvisioningKeysDialog />
+        </div>
       )}
     </div>
   );

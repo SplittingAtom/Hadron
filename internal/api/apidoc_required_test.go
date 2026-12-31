@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/splittingatom/hadron/internal/openapi"
 	"github.com/splittingatom/hadron/internal/signin/signintest"
@@ -73,6 +74,9 @@ func bodySamples() map[string]bodySample {
 		"POST /api/v1/projects": func(ts *testServer, p testProject) (string, map[string]any) {
 			s := unique("sample")
 			return "/api/v1/projects", map[string]any{"name": s, "slug": s, "code": uniqueCode(), "description": "d"}
+		},
+		"POST /api/v1/provisioning-keys": func(ts *testServer, p testProject) (string, map[string]any) {
+			return "/api/v1/provisioning-keys", map[string]any{"name": unique("sample"), "expires_at": time.Now().Add(time.Hour)}
 		},
 		"PATCH /api/v1/projects/{slug}": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p), map[string]any{"description": "changed"}
@@ -342,7 +346,8 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 	people := newSignInServer(t)
 	people.catalyst.SetGroups(signintest.Group{ID: sampleGroup, Name: "Sampled"})
 	theirs := people.newProject()
-	person, _ := people.member(theirs, "admin")
+	// A Hadron Admin, who may do what any person may.
+	person, _ := people.siteAdmin()
 	keyFor := func(op *openapi.OperationObject) string {
 		if op.Access != openapi.AccessOwner {
 			return project.APIKey

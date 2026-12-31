@@ -20,9 +20,10 @@ import { buildAgentOnboarding, type OnboardingMode } from "@/lib/agent-onboardin
 import {
   TOOL_SETS,
   expiryFromDateInput,
+  formatDate,
   isKeyExpired,
   keyRoleTone,
-  lastPersonalExpiry,
+  lastKeyExpiry,
   ownerKeyCommand,
   todayDateInput,
 } from "@/lib/api-keys";
@@ -36,11 +37,7 @@ import { cn } from "@/lib/utils";
 // project's and may revoke anybody's. With nobody signed in there are the
 // project's keys only, and they are in Project Settings.
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
-
-function Pill({ tone, title, children }: { tone: Tone; title?: string; children: ReactNode }) {
+export function Pill({ tone, title, children }: { tone: Tone; title?: string; children: ReactNode }) {
   return (
     <span
       className={cn("shrink-0 rounded-full border border-transparent px-2 py-0.5 text-xs font-medium", pill[tone])}
@@ -51,7 +48,7 @@ function Pill({ tone, title, children }: { tone: Tone; title?: string; children:
   );
 }
 
-function CopyButton({ text, label, children }: { text: string; label?: string; children?: ReactNode }) {
+export function CopyButton({ text, label, children }: { text: string; label?: string; children?: ReactNode }) {
   const [said, setSaid] = useState<"copied" | "failed" | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   async function copy() {
@@ -365,7 +362,7 @@ function CreateKey({ slug, personal, readOnly, onReveal }: CreateKeyProps) {
           title="Expires on (optional)"
           value={expiry}
           min={todayDateInput()}
-          max={personal ? lastPersonalExpiry() : undefined}
+          max={personal ? lastKeyExpiry() : undefined}
           onChange={(e) => setExpiry(e.target.value)}
         />
         <Button type="submit" disabled={name.trim() === "" || create.isPending}>

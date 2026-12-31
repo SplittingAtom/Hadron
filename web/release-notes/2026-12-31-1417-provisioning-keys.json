@@ -1,0 +1,7 @@
+{
+  "title": "Keys for scripts that set up projects",
+  "summary": "Hadron Admins find Provisioning Keys on the home page. Such a key creates projects, each with its first API key, and can revoke those keys. It cannot open or change any project, and lasts a year at most.",
+  "area": "Projects",
+  "link": "/docs/onboarding",
+  "icon": "wrench"
+}

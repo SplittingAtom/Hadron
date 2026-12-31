@@ -86,13 +86,20 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var result *models.ProjectWithKey
-	created := &models.Project{}
-	err := h.audit.Do(r.Context(), signedIn(r), created, models.AuditProjectCreated, map[string]any{"name": req.Name}, func(ctx context.Context) (err error) {
-		if result, err = h.svc.Create(ctx, req); err == nil {
+	created, detail, by := &models.Project{}, map[string]any{"name": req.Name}, middleware.GetProvisioningKey(r.Context())
+	create := func(ctx context.Context) (err error) {
+		if result, err = h.svc.Create(ctx, req, by); err == nil {
 			*created = result.Project
+			detail["key_id"] = result.KeyID
 		}
 		return err
-	})
+	}
+	var err error
+	if by != nil {
+		err = h.audit.DoWithKey(r.Context(), by, created, models.AuditProjectCreated, detail, create)
+	} else {
+		err = h.audit.Do(r.Context(), signedIn(r), created, models.AuditProjectCreated, detail, create)
+	}
 	if err != nil {
 		writeProjectError(w, r, err, "failed to create project")
 		return
