@@ -892,6 +892,26 @@ export interface ProvisioningKeyWithSecret extends ProvisioningKey {
   provisioning_key: string;
 }
 
+/** One kind of request that came with neither a session nor a key. */
+export interface UnsignedCaller {
+  method: string;
+  // The route's pattern: /api/v1/projects/{slug}/tickets.
+  route: string;
+  // The program's name, or browser, unnamed or other.
+  client: string;
+  requests: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+export interface UnsignedCallersReport {
+  sign_in: Me["sign_in"];
+  days: number;
+  // callers has the latest 500 of them.
+  total: number;
+  callers: UnsignedCaller[];
+}
+
 // CreateProvisioningKeyRequest.
 export interface ProvisioningKeyCreateRequest {
   name: string;

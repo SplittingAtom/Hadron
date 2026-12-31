@@ -1,0 +1,7 @@
+{
+  "title": "Hadron can require everybody to sign in",
+  "summary": "Where it does, Hadron asks you to sign in before it shows anything. Hadron Admins can look under Unsigned Callers on the home page first, to see which programs still call without signing in or an API key.",
+  "area": "Hadron",
+  "link": "/docs/onboarding",
+  "icon": "wrench"
+}

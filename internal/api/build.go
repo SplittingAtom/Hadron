@@ -86,9 +86,11 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 	tx := repository.NewTransactor(pool)
 
 	var directory signin.Directory
+	mode := signin.ModeOff
 	if signInSvc != nil {
+		mode = signInSvc.Config().Mode
 		directory = signInSvc.Directory()
-		if signInSvc.Config().Mode == signin.ModeRequired {
+		if mode == signin.ModeRequired {
 			projectSvc.LeaveDecisionsToPeople()
 		}
 	}
@@ -99,6 +101,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 	}
 	auditSvc := service.NewAuditService(tx, repository.NewAuditRepo(pool))
 	provisioningSvc := service.NewProvisioningService(repository.NewProvisioningKeyRepo(pool), projectSvc, signInSvc != nil)
+	unsignedSvc := service.NewUnsignedCallerService(repository.NewUnsignedCallerRepo(pool))
 
 	// The MCP server's tools call the same services as the handlers.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
@@ -153,6 +156,9 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 
 		Provisioning:        provisioningSvc,
 		ProvisioningHandler: handlers.NewProvisioningHandler(provisioningSvc, auditSvc),
+
+		Unsigned:        unsignedSvc,
+		UnsignedHandler: handlers.NewUnsignedCallerHandler(unsignedSvc, mode),
 
 		MCP:      mcpHandler,
 		StaticFS: staticFS,

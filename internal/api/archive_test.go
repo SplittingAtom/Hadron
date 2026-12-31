@@ -22,7 +22,7 @@ func (s *signInServer) snapshot(p testProject) string {
 	base := "/api/v1/projects/" + p.Slug
 	var all strings.Builder
 	for _, path := range []string{"/tickets", "/specs", "/lanes", "/sub-projects", "/decisions"} {
-		all.WriteString(metaless(string(s.do(http.MethodGet, base+path, "", nil).expectStatus(s.t, http.StatusOK).Body)))
+		all.WriteString(metaless(string(s.do(http.MethodGet, base+path, p.APIKey, nil).expectStatus(s.t, http.StatusOK).Body)))
 	}
 	return all.String()
 }

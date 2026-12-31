@@ -28,6 +28,7 @@ func refused(status int) bool {
 // compares what happens with the access the document states for it:
 //
 //   - public: served without a key, also when the server demands keys
+//   - open:   the same, until sign-in is required (required_test.go)
 //   - read:   served without a key, and refused without one when the server
 //     runs with REQUIRE_API_KEY=true
 //   - write:  refused without a key
@@ -55,7 +56,7 @@ func TestOpenAPIAccessIsWhatTheServerDoes(t *testing.T) {
 		keyless := ts.do(rt.Method, path, "", body)
 
 		switch access {
-		case openapi.AccessPublic, openapi.AccessRead:
+		case openapi.AccessPublic, openapi.AccessOpen, openapi.AccessRead:
 			if refused(keyless.Status) {
 				t.Errorf("%s is %s in the document and a keyless request got %d", rt.Key(), access, keyless.Status)
 			}

@@ -585,6 +585,7 @@
       ]
     }
   },
+  "GET /unsigned-callers": {},
   "GET /version": {},
   "PATCH /projects/{slug}": {
     "body": {

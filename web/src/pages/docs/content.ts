@@ -50,6 +50,12 @@ Where nobody signs in there are only the project's keys, in **Project Settings**
 
 A script that sets up projects by itself needs a key that belongs to no project. A Hadron Admin makes one on the home screen, under **Provisioning Keys**. It creates projects, each with its first API key, and can revoke the keys it made. It cannot open, read or change any project, not even one it created, and agents cannot work with it. It expires on the day you choose, a year away at most, so give the script a new key before then. Revoke it when the script is retired: the projects and their keys stay.
 
+### When Sign-In Is Required
+
+Whoever runs Hadron can let people sign in, or require it. Where it is required, Hadron opens on the sign-in page and shows nothing until you sign in, agents and scripts need an API key even to read, and what takes a Project Admin is done by one who is signed in, never with a key.
+
+Before that is switched on, a Hadron Admin can see who would be shut out: **Unsigned Callers**, on the home screen, lists the requests of the last 30 days that came with neither a signed-in person nor an API key, by the program that sent them. It names no person, address, project or key. Give each program you recognise an API key. A web browser in the list is somebody using Hadron without signing in.
+
 ## 2. The Project Code
 
 Every project has a **code**, chosen when it is created. It is the prefix for ticket display IDs like \`APP-1\`, \`APP-2\`, etc. Display IDs make it easy for agents and humans to reference tickets.

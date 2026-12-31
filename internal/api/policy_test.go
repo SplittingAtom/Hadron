@@ -50,7 +50,7 @@ var (
 	keyRoutes   = regexp.MustCompile(`/\{slug\}/keys(/|$)`)
 	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/members(/|$)|/decide$|/reopen$|` +
 		`^DELETE .*/(tickets/\{ticketID\}|specs/\{specID\}|sub-projects/\{subSlug\})$`)
-	siteRoutes = regexp.MustCompile(`^([A-Z]+ /api/v1/provision(ing|ed)-keys(/\{keyID\})?|POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?|POST /api/v1/projects/\{slug\}/(archive|restore))$`)
+	siteRoutes = regexp.MustCompile(`^([A-Z]+ /api/v1/provision(ing|ed)-keys(/\{keyID\})?|GET /api/v1/unsigned-callers|POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?|POST /api/v1/projects/\{slug\}/(archive|restore))$`)
 )
 
 // needed is the rank a route takes: 0 anyone signed in, 1 Viewer, 2

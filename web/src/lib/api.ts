@@ -65,6 +65,7 @@ import type {
   ProvisioningKeyCreateRequest,
   ProvisioningKeyWithSecret,
   TicketReopenRequest,
+  UnsignedCallersReport,
 } from "./types";
 import {
   KEY_PREFIX,
@@ -330,6 +331,10 @@ export const provisioningKeys = {
       body: json<ProvisioningKeyCreateRequest>(data),
     }),
   revoke: (id: string) => request<void>(`/provisioning-keys/${id}`, { method: "DELETE" }),
+};
+
+export const unsignedCallers = {
+  report: () => request<UnsignedCallersReport>("/unsigned-callers"),
 };
 
 export const projects = {

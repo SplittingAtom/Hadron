@@ -179,7 +179,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 					return
 				}
 
-				project, key, err := projectSvc.AuthenticateKey(r.Context(), apiKey)
+				project, key, err := authenticateKey(r, projectSvc, apiKey)
 				if err != nil {
 					writeKeyError(w, err)
 					return
@@ -336,7 +336,8 @@ func isSafeMethod(method string) bool {
 //
 // Origin is trivially spoofed, so this is a guardrail for a trusted network,
 // not a security boundary: it stops an agent that forgot its key from writing
-// unattributed, it does not stop someone who has decided to.
+// unattributed, it does not stop someone who has decided to. Where sign-in is
+// required it lets nothing through: RequireCaller has refused the request.
 type originChecker map[string]bool
 
 func newOriginChecker(allowedOrigins []string) originChecker {
@@ -392,7 +393,7 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, actionOf ActionO
 				return
 			}
 			if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
-				_, key, err := projectSvc.AuthenticateKey(r.Context(), apiKey)
+				_, key, err := authenticateKey(r, projectSvc, apiKey)
 				if err != nil {
 					writeKeyError(w, err)
 					return

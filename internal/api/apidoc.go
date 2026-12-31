@@ -17,6 +17,7 @@ import (
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/openapi"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/version"
 )
 
@@ -200,7 +201,7 @@ var routeDocs = map[string]routeDoc{
 	"GET " + apiPrefix + "/me": {
 		Summary: "Who is signed in to the web UI",
 		Description: "For the web UI. sign_in is the server's sign-in mode: with off nobody signs in, and user is always absent. " +
-			"With a session cookie, user is the signed-in person. An API key is not a person, so with one user is absent.",
+			"With required, every other route but the references, /version and /metrics needs a session or a key. With a session cookie, user is the signed-in person. An API key is not a person, so with one user is absent.",
 		Data: typeOf[handlers.Me](),
 	},
 	"GET " + apiPrefix + "/openapi.json": {
@@ -225,7 +226,7 @@ var routeDocs = map[string]routeDoc{
 		Description: "events, active_tickets and agents are the recent log entries, the tickets being worked on and who is working. " +
 			"timeline is the feed, newest first: log entries (without the ones that mirror a milestone event), milestone events, agent runs starting and ending with role and model, and the lane-log entries worth attention (a gate submitted, approved, rejected or withdrawn; a deploy succeeded, failed or rolled back; the coordinator changed; the agent cap exceeded). Each row names the ticket or the lane it links to. " +
 			"Entries about one ticket, or one run with no ticket, that follow each other by no more than two minutes are one row, the newest, with the others in its earlier; lane rows are never folded. " +
-			"attention lists what is wrong now: the stale lanes and the overdue runs, by each project's own thresholds. Somebody signed in to the web UI gets the projects they have a role in.",
+			"attention lists what is wrong now: the stale lanes and the overdue runs, by each project's own thresholds. Somebody signed in to the web UI gets the projects they have a role in, and where sign-in is required an API key gets its own.",
 		Query: []openapi.Param{
 			{Name: "limit", Description: "How many events, tickets and timeline rows to return. 50 when left out."},
 			{Name: "projects", List: true, Description: "Only these project slugs. Left out, every project."},
@@ -248,7 +249,7 @@ var routeDocs = map[string]routeDoc{
 	// Projects.
 	"GET " + apiPrefix + "/projects": {
 		Summary:     "List projects",
-		Description: "Somebody signed in to the web UI gets the projects they have a role in, with that role in your_role, and a Hadron Admin gets every one. Archived projects are left out.",
+		Description: "Somebody signed in to the web UI gets the projects they have a role in, with that role in your_role, and a Hadron Admin gets every one. Where sign-in is required, an API key gets its own project. Archived projects are left out.",
 		Query:       withPagination(openapi.Param{Name: "archived", Description: "true lists the archived projects, and only those."}),
 		Data:        typeOf[models.Project](), Page: true,
 	},
@@ -294,6 +295,15 @@ var routeDocs = map[string]routeDoc{
 		Description: "Everything is as it was when it was archived. For whoever may archive it.",
 		Data:        typeOf[models.Project](),
 		Errors:      []int{http.StatusForbidden, http.StatusConflict},
+	},
+
+	// Who still calls without signing in.
+	"GET " + apiPrefix + "/unsigned-callers": {
+		Summary: "List what requests with neither a session nor a key still get",
+		Description: "For a signed-in Hadron Admin. While sign-in is optional, every such request that is served is counted by route and client; with HADRON_AUTH_MODE=required each would be refused. A request with a key that no longer works counts too, where the key is not looked at yet, and so does a scrape of /metrics while the server has no HADRON_METRICS_TOKEN. " +
+			"The report has no address, person, project or key: client is the name of the program from its User-Agent header, or browser, unnamed or other. A client chooses that name, so it is a hint and not proof. " +
+			"50 clients are told apart, about, and any more are counted as other. A row goes 30 days after the last such request.",
+		Data: typeOf[handlers.UnsignedCallers](),
 	},
 
 	// Provisioning keys.
@@ -783,7 +793,7 @@ var routeDocs = map[string]routeDoc{
 	// Suggestions.
 	"GET " + apiPrefix + "/suggestions": {
 		Summary:     "List suggestions across projects",
-		Description: "Somebody signed in to the web UI gets those of the projects they have a role in.",
+		Description: "Somebody signed in to the web UI gets those of the projects they have a role in, and where sign-in is required an API key gets its own project's.",
 		Query: withPagination(
 			openapi.Param{Name: "status", Description: "Only suggestions in this status."},
 		),
@@ -1199,7 +1209,8 @@ func handlerName(handler http.Handler) string {
 //     RequireAnyKeyOrBrowser let reads pass and guard the rest);
 //   - a read under a project is keyless unless REQUIRE_API_KEY is set
 //     (APIKeyAuth);
-//   - any other read is open.
+//   - any other read is public when routeActions says so, and otherwise open
+//     until sign-in is required (RequireCaller).
 //
 // Only those guards can be recognised as values: they are plain functions,
 // and the others are closures, which cannot be compared. So the last three
@@ -1225,8 +1236,10 @@ func accessOf(method, pattern string, mws []func(http.Handler) http.Handler) ope
 		return openapi.AccessWrite
 	case strings.HasPrefix(pattern, projectPath):
 		return openapi.AccessRead
+	case routeActions[method+" "+handlers.RouteKey(pattern)] == policy.Public:
+		return openapi.AccessPublic
 	}
-	return openapi.AccessPublic
+	return openapi.AccessOpen
 }
 
 // operationID names an operation after its handler: TicketHandler.Create is
@@ -1269,7 +1282,7 @@ func tagOf(pattern string) string {
 // and a write there meets an archived project (409).
 func errorStatuses(rt Route, doc routeDoc) []int {
 	statuses := map[int]bool{http.StatusUnauthorized: true, http.StatusBadRequest: true, http.StatusServiceUnavailable: true}
-	if rt.Access != openapi.AccessPublic && rt.Access != openapi.AccessRead {
+	if rt.Access != openapi.AccessPublic {
 		statuses[http.StatusForbidden] = true
 	}
 	if strings.Contains(rt.Pattern, "{") {

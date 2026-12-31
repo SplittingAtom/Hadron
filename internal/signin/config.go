@@ -23,7 +23,8 @@ const (
 	// ModeOff is Hadron without users.
 	ModeOff Mode = "off"
 	// ModeOptional lets people sign in and holds those who do to their role.
-	// A request with neither a session nor a key is treated as with ModeOff.
+	// A request with neither a session nor a key is treated as with ModeOff,
+	// and counted.
 	ModeOptional Mode = "optional"
 	// ModeRequired refuses a request with neither a session nor a key.
 	ModeRequired Mode = "required"
@@ -101,9 +102,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	switch mode {
 	case "", ModeOff:
 		return Config{Mode: ModeOff}, nil
-	case ModeOptional:
-	case ModeRequired:
-		return Config{}, fmt.Errorf("%s: required is not available yet; use optional", EnvMode)
+	case ModeOptional, ModeRequired:
 	default:
 		return Config{}, fmt.Errorf("%s must be off, optional or required", EnvMode)
 	}

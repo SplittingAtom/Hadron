@@ -50,12 +50,23 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
+// The modes with sign-in take the same settings, so changing between them is
+// changing one.
+func TestConfigReadsEveryMode(t *testing.T) {
+	for value, want := range map[string]Mode{"off": ModeOff, "": ModeOff, "optional": ModeOptional, " Required ": ModeRequired} {
+		c, err := ConfigFromEnv(settings(map[string]string{EnvMode: value}))
+		if err != nil || c.Mode != want || c.On() != (want != ModeOff) {
+			t.Errorf("%q: %+v, %v", value, c.Mode, err)
+		}
+	}
+}
+
 // A setting that is missing or wrong stops the server, and the message names
 // the setting and does not repeat what was in it.
 func TestConfigRefusesWhatItCannotUse(t *testing.T) {
 	const secretish = "do-not-print-me"
 	cases := map[string][]string{
-		EnvMode:         {"on", "required", secretish},
+		EnvMode:         {"on", "require", secretish},
 		EnvPublicURL:    {"", "hadron.example.com", "http://hadron.example.com", "https://hadron.example.com/app", "https://a@b.example.com", "https://h.example.com#x", "https://h.example.com?x=1"},
 		EnvCatalystURL:  {"", "http://catalyst.example.com", "://"},
 		EnvClientID:     {"", "  "},
