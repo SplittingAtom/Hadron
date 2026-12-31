@@ -68,6 +68,7 @@ complete responses return the same ticket JSON as get, and are counted at that s
 
 | Measure | Old | Target | Measured |
 |---|---|---|---|
+| Tool definitions for a read-only key, 3 tools | not possible | 350 or less | 328 |
 | Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 997 |
 | Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,199 |
 | Work loop responses, one ticket (brief, take, three reports, complete) | about 5,800 | 1,500 or less | 937 |
@@ -77,8 +78,8 @@ complete responses return the same ticket JSON as get, and are counted at that s
 | Any single response | up to 61,300 | 2,000 or less by default, with a way to ask for more | 1,607, one page of a long spec section |
 
 The measured figures are from `test/mcp/measure.sh` on the project it seeds, with the `o200k_base`
-tokenizer, on 2026-12-28; the coordinator's definitions on 2026-12-29. CI measures them again on every change and fails when a target is
-exceeded.
+tokenizer, on 2026-12-28; the coordinator's definitions on 2026-12-29 and the read-only key's on
+2026-12-30. CI measures them again on every change and fails when a target is exceeded.
 
 The definitions target for all tools is a smaller cut than the others on purpose: 15 tools that
 reach nearly all of Hadron, in fewer tokens than the 16 that reach a sixth of it.
@@ -131,17 +132,17 @@ recorded with `hadron_decision`.
 
 ## Tools
 
-Fifteen tools in three sets. A key carries one set, so an agent is shown only what its role needs.
+Fifteen tools in four sets. A key carries one set, so an agent is shown only what its role needs.
 Names keep the `hadron_` prefix so they stay distinct beside other servers' tools.
 
 | Set | Tool | What one call does | Returns |
 |---|---|---|---|
-| Core | `hadron_brief` | The project's briefing: in progress, ready, blocked, open decisions, gates waiting on the owner, active lanes. With a lane named, that lane's resume brief instead: status, what is next, waves and their tasks by stage, running agents against the cap, open decisions. Notes are capped to the newest few with a count of the rest. | Compact Markdown, 600 to 800 tokens |
+| Reader | `hadron_brief` | The project's briefing: in progress, ready, blocked, open decisions, gates waiting on the owner, active lanes. With a lane named, that lane's resume brief instead: status, what is next, waves and their tasks by stage, running agents against the cap, open decisions. Notes are capped to the newest few with a count of the rest. | Compact Markdown, 600 to 800 tokens |
 | Core | `hadron_take` | Picks the next ready task, or takes the one named, and claims it in one transaction. | A working brief: reference, title, description, criteria, blockers, stage, its wave, the decisions that bear on it, the spec's title and reference |
 | Core | `hadron_report` | On one task, any of: a message and its kind, criteria results, cost, blocked with a reason, one milestone event with its fields, the run it belongs to. | One line, with the task's stage when an event changed it |
 | Core | `hadron_complete` | Summary, evidence items, criteria results and cost; the task moves to review. | One line |
-| Core | `hadron_read` | Reads a task, spec, lane, wave, gate or decision by reference. A `part` argument asks for one piece: a spec section, a log, runs, telemetry. A spec answers with its outline first. | Compact text |
-| Core | `hadron_find` | Free text and filters together, over tasks by default, or decisions, lanes, specs, notes. 20 rows by default, with a cursor. | One line a row |
+| Reader | `hadron_read` | Reads a task, spec, lane, wave, gate or decision by reference. A `part` argument asks for one piece: a spec section, a log, runs, telemetry. A spec answers with its outline first. | Compact text |
+| Reader | `hadron_find` | Free text and filters together, over tasks by default, or decisions, lanes, specs, notes. 20 rows by default, with a cursor. | One line a row |
 | Core | `hadron_decision` | Asks a question about a task, spec or lane; records the answer with who decided; supersedes an answer. | One line with the decision's key |
 | Core | `hadron_remember` | Stores a project note. | One line |
 | Planner | `hadron_file` | Creates a task. If a close match exists it returns the matches and creates only when told to. Takes links, blockers and a spec. | One line, or the matches |
@@ -152,7 +153,16 @@ Names keep the `hadron_` prefix so they stay distinct beside other servers' tool
 | Coordinator | `hadron_run` | Starts a run for a sub-agent, updates its usage, ends it with an outcome. | One line, with the agent-cap warning when over |
 | Coordinator | `hadron_gate` | Opens the lane's gate, adds an item, marks an item done or waived, submits with evidence, withdraws. Before the submission it also writes the user acceptance list (`try`, `untry`); it marks none of it. | The gate's items and what people found, one line each |
 
-A coordinator key has all three sets, a planner key the first two, a worker key the first.
+Each set holds the one before it: a reader key sees 3 tools, a worker key those and the rest of core, 8
+in all, a planner key 11, a coordinator key all 15.
+
+**The `reader` set** (HDN-149) looks and changes nothing. A read-only key always has it and takes no
+other. So does a personal key while its owner is a Viewer, whatever set it was given: it sees the
+tools of its own set again when the owner may contribute again. A key that may write can be given the
+set too, for an agent that has no use for the rest. Its instructions name its three tools only.
+
+**A tool set is not the control.** Every tool names its action, and the policy that answers for a REST
+route is asked about it before the tool runs, whatever set the tool is in.
 
 **Why these and not fewer.** One tool with an `action` argument for all of lanes was the first idea
 and is cheaper in definitions. It was rejected: lanes, waves, runs and gates have different
@@ -260,7 +270,7 @@ Settled with the owner on 2026-12-28.
 
 | # | Decision |
 |---|---|
-| 1 | **Tool sets on the key.** A worker key sees the 8 core tools, a planner key 11, a coordinator key all 15. |
+| 1 | **Tool sets on the key.** A worker key sees the 8 core tools, a planner key 11, a coordinator key all 15. Since HDN-149 a read-only key sees 3: the `reader` set. |
 | 2 | **Owner-only actions are not in MCP in this version**, so no agent can approve a gate. Marking its user acceptance list is a person's too (`Specs/Hadron-user-acceptance.md`). |
 | 3 | **Agents write specs through MCP**: `hadron_spec` is in the planner set. |
 | 4 | **Coordinator tools are phase 2**, planner tools phase 3. |

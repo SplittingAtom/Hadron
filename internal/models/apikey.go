@@ -38,13 +38,14 @@ const MaxKeyAgentIDLength = 100
 type ToolSet string
 
 const (
-	ToolSetCore        ToolSet = "core"        // work a task
+	ToolSetReader      ToolSet = "reader"      // look, and change nothing
+	ToolSetCore        ToolSet = "core"        // and work a task
 	ToolSetPlanner     ToolSet = "planner"     // and file and shape work
 	ToolSetCoordinator ToolSet = "coordinator" // and run a lane
 )
 
 // ToolSets lists every tool set, the smallest first.
-var ToolSets = []ToolSet{ToolSetCore, ToolSetPlanner, ToolSetCoordinator}
+var ToolSets = []ToolSet{ToolSetReader, ToolSetCore, ToolSetPlanner, ToolSetCoordinator}
 
 func (ToolSet) EnumName() string     { return "tool set" }
 func (ToolSet) EnumValues() []string { return enumStrings(ToolSets) }
@@ -98,7 +99,7 @@ type APIKey struct {
 	OwnerName  string     `json:"owner_name,omitempty"`
 	Access     KeyAccess  `json:"access" doc:"The most the key may do: viewer (read) or contributor. A personal key never does more than its owner may."`
 	AgentID    *string    `json:"agent_id,omitempty"`
-	ToolSet    ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
+	ToolSet    ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: reader (read only), core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -120,7 +121,7 @@ type CreateAPIKeyRequest struct {
 	Personal  bool       `json:"personal,omitempty" doc:"A key of your own. Only somebody signed in to the web UI can make one."`
 	Access    KeyAccess  `json:"access,omitempty" doc:"viewer or contributor, which is the default; for a personal key of a Viewer the default is viewer."`
 	AgentID   string     `json:"agent_id,omitempty"`
-	ToolSet   ToolSet    `json:"tool_set,omitempty" doc:"The MCP tools the key sees. core when left out."`
+	ToolSet   ToolSet    `json:"tool_set,omitempty" doc:"The MCP tools the key sees. core when left out, and reader for a viewer key, which takes no other."`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
@@ -136,6 +137,21 @@ func (k *APIKey) Personal() bool { return k.OwnerID != nil }
 // role. A key of the project that may contribute is not until the server
 // requires sign-in: it does then what keys did before people had roles.
 func (k *APIKey) Held() bool { return k.PeopleDecide || k.Personal() || k.Access == AccessViewer }
+
+// ReadsOnly reports whether the key may change nothing now: it is read-only, or
+// its owner is a Viewer at the moment.
+func (k *APIKey) ReadsOnly() bool {
+	return k.Held() && k.Rights.Rank() < RoleContributor.Rank()
+}
+
+// Tools is the tool set the key sees now. One that may only read sees the
+// tools that read, whatever set it was given.
+func (k *APIKey) Tools() ToolSet {
+	if k.ReadsOnly() {
+		return ToolSetReader
+	}
+	return k.ToolSet
+}
 
 // Expired reports whether the key's expiry has passed at the given moment.
 func (k *APIKey) Expired(now time.Time) bool {

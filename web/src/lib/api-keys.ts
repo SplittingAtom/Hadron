@@ -48,6 +48,7 @@ export function ownerKeyCommand(slug: string): string {
 
 // The sets of MCP tools a key can see, the smallest first.
 export const TOOL_SETS: { value: ToolSet; label: string }[] = [
+  { value: "reader", label: "Reader: look only" },
   { value: "core", label: "Core: work a ticket" },
   { value: "planner", label: "Planner: and file work" },
   { value: "coordinator", label: "Coordinator: and run a lane" },

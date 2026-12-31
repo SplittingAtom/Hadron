@@ -114,17 +114,17 @@ describe("your keys", () => {
     type("Name of your key", "reader");
     press("Create Your Key");
     expect(await section("Your keys").findByText("read-only")).toBeTruthy();
-    expect(bodies(server, "POST")).toEqual([{ name: "reader", personal: true, access: "viewer", tool_set: "core" }]);
+    expect(bodies(server, "POST")).toEqual([{ name: "reader", personal: true, access: "viewer", tool_set: "reader" }]);
   });
 
-  it("a read-only one has the core tools, whatever was chosen before", async () => {
+  it("a read-only one has the reader tools, whatever was chosen before", async () => {
     const server = await open("contributor");
     type("Name of your key", "reader");
     type("MCP tools of your key", "coordinator");
     type("Access of your key", "viewer");
     press("Create Your Key");
     await screen.findByText("hdn_proj_made_secret");
-    expect(bodies(server, "POST")).toEqual([{ name: "reader", personal: true, access: "viewer", tool_set: "core" }]);
+    expect(bodies(server, "POST")).toEqual([{ name: "reader", personal: true, access: "viewer", tool_set: "reader" }]);
   });
 
   it("are rotated, changed and revoked, the last one too", async () => {

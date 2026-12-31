@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 )
 
 func TestSchemaOf(t *testing.T) {
@@ -73,7 +74,7 @@ func TestRefusal(t *testing.T) {
 // A fault of the server is an error result in fixed words: the cause can hold
 // database text, and goes to the log.
 func TestToolFaultHidesTheCause(t *testing.T) {
-	broken := define(core, "broken", "x", hints(true, false, true), func(context.Context, *caller, struct{}) (string, error) {
+	broken := define(core, policy.Work, "broken", "x", hints(true, false, true), func(context.Context, *caller, struct{}) (string, error) {
 		return "", &pgconn.PgError{Code: "XX000", Message: "secret detail"}
 	})
 	ctx := middleware.WithKey(context.Background(), &models.Project{}, &models.APIKey{Name: "k"})

@@ -819,7 +819,7 @@ export type ApiKeyRole = "agent" | "owner";
 // The most a key may do. No key has a Project Admin's rights.
 export type KeyAccess = "viewer" | "contributor";
 
-export type ToolSet = "core" | "planner" | "coordinator";
+export type ToolSet = "reader" | "core" | "planner" | "coordinator";
 
 export interface ApiKey {
   id: string;

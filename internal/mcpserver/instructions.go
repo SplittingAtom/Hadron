@@ -13,6 +13,13 @@ While you work, hadron_report what happens: progress, criteria, cost, being bloc
 A choice that is the owner's to make is a hadron_decision; go on with something else until it is answered.
 Learned something the next session needs? hadron_remember.`
 
+// readingOnly is what a key that only reads is told instead.
+const readingOnly = `Hadron tracks this project's work. The API key fixes the project, and may only read it.
+
+Start with hadron_brief; with a lane it says where that lane stands. hadron_find searches and lists tasks, specs, lanes, decisions and notes. hadron_read gives any record, or one part of it, by its reference.
+Results are short. What ends with a cursor goes on with the same call and that cursor.
+You cannot claim, change or file anything: tell the person you work for what should change.`
+
 // planning is what a key that files and shapes work is told as well.
 const planning = `
 
@@ -27,6 +34,9 @@ When the lane changes something people can see, give the gate a try list before 
 
 // instructionsFor are the instructions of the keys that carry set.
 func instructionsFor(set models.ToolSet) string {
+	if !set.Has(core) {
+		return readingOnly
+	}
 	text := instructions
 	if set.Has(planner) {
 		text += planning

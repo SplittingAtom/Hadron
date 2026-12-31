@@ -23,13 +23,13 @@ import (
 
 const usage = `Usage:
   hadron keys create --project <slug> --name <name> [--role agent|owner]
-                     [--agent-id <label>] [--tools core|planner|coordinator]
+                     [--agent-id <label>] [--tools reader|core|planner|coordinator]
                      [--access contributor|viewer] [--expires-at <RFC 3339 time>]
       Create an API key for the project in the database named by DATABASE_URL and
       print its secret once. Run it on the server. --role defaults to agent;
       --role owner creates an owner key, which is how a project gets its first one.
       --tools is the set of MCP tools the key sees, core by default.
-      --access viewer makes a key that can only read.
+      --access viewer makes a key that can only read, with the reader tools.
   hadron keys ls | set
       List a project's keys, or change the tools one sees, over the API.
 `

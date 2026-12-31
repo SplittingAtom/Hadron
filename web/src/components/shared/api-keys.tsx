@@ -289,8 +289,8 @@ function CreateKey({ slug, personal, readOnly, onReveal }: CreateKeyProps) {
         personal: personal || undefined,
         access,
         agent_id: agent.trim() || undefined,
-        // The other sets add tools that write.
-        tool_set: access === "viewer" ? "core" : tools,
+        // The other sets have tools that write.
+        tool_set: access === "viewer" ? "reader" : tools,
         expires_at: expiryFromDateInput(expiry),
       },
       {

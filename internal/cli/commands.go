@@ -132,7 +132,7 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   close <ticket-id>... [--pr <n>]   Close tickets from their merged pull request (needs gh)
   reopen <ticket-id> --reason="..." Return a done or cancelled ticket to ready (needs an owner key)
   keys ls                           List the project's API keys: role, label, MCP tool set
-  keys set <name> --tools=<set>     The MCP tools a key sees: core, planner or coordinator
+  keys set <name> --tools=<set>     The MCP tools a key sees: reader, core, planner or coordinator
   settings set <setting> <value>    Change a project setting (see: hadron settings).
                                     default-agent-cap <N>, the agent cap of lanes created
                                     from now on, needs an owner key

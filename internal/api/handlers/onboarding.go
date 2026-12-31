@@ -169,7 +169,8 @@ and header. For Cursor, in ` + "`" + `.cursor/mcp.json` + "`" + `:
 
 Which tools the agent sees follows its key: ` + "`" + `core` + "`" + ` (the default) to work a task,
 ` + "`" + `planner` + "`" + ` to file and shape work as well, ` + "`" + `coordinator` + "`" + ` to run a lane of agents
-as well. Choose it when you create the key, or change it later where
+as well. A read-only key has ` + "`" + `reader` + "`" + `, which finds and reads and changes nothing.
+Choose it when you create the key, or change it later where
 the web UI lists the key, with ` + "`" + `hadron keys set <name> --tools=coordinator` + "`" + ` or with
 ` + "`" + `PATCH /projects/{slug}/keys/{id}` + "`" + `.
 
