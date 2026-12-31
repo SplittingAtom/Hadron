@@ -159,6 +159,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 
 		Unsigned:        unsignedSvc,
 		UnsignedHandler: handlers.NewUnsignedCallerHandler(unsignedSvc, mode),
+		AuditHandler:    handlers.NewAuditHandler(auditSvc),
 
 		MCP:      mcpHandler,
 		StaticFS: staticFS,

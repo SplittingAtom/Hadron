@@ -5,7 +5,7 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028 to 032 are additive. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028 to 033 are additive. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
@@ -40,6 +40,13 @@ cannot hold to their limits.
 - **A report of unsigned callers** (HDN-152): while sign-in is `optional`, a Hadron Admin sees which requests
   come with neither a session nor a key, by route and client, on the home page or at
   `GET /unsigned-callers`.
+- **Reading the audit log** (HDN-153): a signed-in Project Admin reads their project's entries, in Project
+  Settings or at `GET /projects/{slug}/audit`, and a Hadron Admin all of them, on the home page or at
+  `GET /audit`, those of deleted projects included. Both filter by `person`, `action`, `after` and
+  `before`, and have an `/export` as CSV. No API key reads them.
+- **Audit entries are removed after 365 days** (HDN-153): the chart now has a CronJob, on by default, that runs
+  `hadron admin prune-audit` once a day. `auditLog.retentionDays` sets the days, 30 at least, and
+  `auditLog.prune: false` keeps entries for ever. See "The audit log" in the README.
 - `x-hadron-access` in the OpenAPI document can be `open` (HDN-152): served without a key unless sign-in is
   required. `GET /projects`, `/activity` and `/suggestions` were `public`.
 

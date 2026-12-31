@@ -53,8 +53,8 @@ func main() {
 		// Creating a key on the server, the first owner key included, works on the database directly.
 		os.Exit(keys.Main(context.Background(), os.Args[2:], os.Stdout, os.Stderr, database.Connect))
 	case "admin":
-		// Giving one person the Admin role for an hour works on the database directly.
-		os.Exit(admin.Main(context.Background(), os.Args[2:], os.Stdout, os.Stderr, database.Connect))
+		// Giving one person the Admin role for an hour, and pruning the audit log, work on the database directly.
+		os.Exit(admin.Main(context.Background(), os.Args[2:], os.Stdout, os.Stderr, os.Getenv, database.Connect))
 	case "github-sync":
 		// One pass of the GitHub sync, for a CronJob. It works on the database directly.
 		os.Exit(githubsync.Main(context.Background(), os.Args[2:], os.Stdout, os.Stderr, os.Getenv, database.Connect))

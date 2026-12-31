@@ -859,7 +859,7 @@ A role is given to a person or to a Catalyst group in Project Settings, under **
 `/api/v1/projects/{slug}/members`, and somebody has the highest of theirs. The web UI offers people
 what their role allows. Only a signed-in Project Admin can give one: no API key can, and
 nor can the web UI with nobody signed in. The first is given by a Hadron Admin, whose visits to
-projects they are not a member of are in the audit log, once a session. Members do not move with
+projects they are not a member of are in the [audit log](#the-audit-log), once a session. Members do not move with
 `hadron project export`, because their ids belong to one Catalyst.
 
 A project somebody has no role in answers 404, as one that does not exist, and is left out of the
@@ -964,6 +964,47 @@ The CLI and `/mcp` always send a key and go on working, and the GitHub sync work
 Only the setting changes, so set it back to `optional` and restart to undo it: nothing is migrated, and
 sessions, keys and roles stay as they are.
 
+#### The audit log
+
+Where people sign in, Hadron records what they do beyond the work itself: signing in and out and being
+refused; members, API keys and settings changed; gates decided and tickets reopened; projects created,
+archived, restored and deleted; and a Hadron Admin opening a project they are not a member of. What a
+provisioning key does is there under the key's name. An entry says who, what and when, and holds no key or
+token. The application never changes one.
+
+| Who | Reads | Where |
+|-----|-------|-------|
+| Project Admin | The entries of their project | Project Settings, or `GET /api/v1/projects/{slug}/audit` |
+| Hadron Admin | Every entry, those of no project and of deleted projects included | **Audit Log** on the home page, or `GET /api/v1/audit` |
+
+It takes somebody signed in: no API key of any kind reads the log. Entries go by the project itself and not by
+its slug, so a new project with the slug of a deleted one does not show the old one's. Filter with `person`
+(a user id, or a part of a name), `action`, `after` and `before`, and for the whole log `project` (an id or a slug).
+Both addresses have an `/export` with the same filters, as CSV. A text in it that a spreadsheet would run as a
+formula has an apostrophe before it. If an export breaks off half way the download fails, so one that finished is whole.
+
+The chart's CronJob `hadron-audit-prune` runs `hadron admin prune-audit` once a day, which removes the
+entries that are older than `auditLog.retentionDays`. **What it removes is gone**: export it first if you have
+to keep it. The setting is a whole number of days, 30 at least. Anything else is refused by the chart and
+by the command, which then removes nothing. To see what a run would remove:
+
+```bash
+kubectl -n hadron exec deploy/hadron -- env HADRON_AUDIT_RETENTION_DAYS=365 hadron admin prune-audit --dry-run
+```
+
+The variable is set on the CronJob only, so name your number of days here. Without the chart, run the command on a schedule of your own.
+
+| Value | Default | |
+|---|---|---|
+| `auditLog.retentionDays` | `365` | How many days entries are kept: 30 to 36500. `HADRON_AUDIT_RETENTION_DAYS` for the command |
+| `auditLog.prune` | `true` | Create the CronJob. Without it entries are kept for ever |
+| `auditLog.schedule` | `17 3 * * *` | When it runs, in five-field cron |
+| `auditLog.startingDeadlineSeconds`, `activeDeadlineSeconds` | `3600`, `1800` | How late a run may start, and how long it may take. The next goes on where a stopped one was |
+| `auditLog.successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | `3`, `5` | Finished Jobs kept, for their logs |
+| `auditLog.resources` | 20m CPU, 32Mi; limits 200m, 128Mi | The pod's resources |
+
+#### When nobody is an Admin
+
 If nobody who can sign in is an Admin, run this on the server:
 
 ```bash
@@ -987,6 +1028,7 @@ audit log. They sign in as always, so it does not help while Catalyst is down.
 | `HADRON_CATALYST_GRACE` | `1h` | How long the last good answer about a person counts while Catalyst cannot be reached, for their session and their personal API keys |
 | `HADRON_PERSONAL_KEY_LIMIT` | `10` | How many personal API keys one person may have in a project |
 | `HADRON_PROJECT_KEY_LIMIT` | `50` | How many API keys a project may have of its own. Read whatever the mode is |
+| `HADRON_AUDIT_RETENTION_DAYS` | `365` | How many days [audit entries](#the-audit-log) are kept, 30 to 36500. Read by `hadron admin prune-audit` and not by the server |
 
 ### Health endpoints
 
@@ -997,6 +1039,7 @@ audit log. They sign in as always, so it does not help while Catalyst is down.
 | `GET /api/v1/version` | The running build's `version` and `commit`. |
 | `GET /api/v1/me` | The sign-in mode, and who is signed in to the web UI. |
 | `GET /api/v1/unsigned-callers` | Who still calls without signing in or a key; for a Hadron Admin. See [Requiring sign-in](#requiring-sign-in). |
+| `GET /api/v1/audit`, `/api/v1/audit/export` | The audit log; for a Hadron Admin. See [The audit log](#the-audit-log). |
 | `GET /api/v1/metrics` | Prometheus metrics; see [Metrics](#metrics). 503 when the database cannot be read in time. |
 
 ### Metrics

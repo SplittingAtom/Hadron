@@ -56,6 +56,12 @@ Whoever runs Hadron can let people sign in, or require it. Where it is required,
 
 Before that is switched on, a Hadron Admin can see who would be shut out: **Unsigned Callers**, on the home screen, lists the requests of the last 30 days that came with neither a signed-in person nor an API key, by the program that sent them. It names no person, address, project or key. Give each program you recognise an API key. A web browser in the list is somebody using Hadron without signing in.
 
+### The Audit Log
+
+Where people sign in, Hadron records who signed in, changed members, API keys or settings, decided a gate, reopened a ticket, or created, archived or deleted a project. It also records when a Hadron Admin opens a project they are not a member of. A Project Admin reads their project's entries at the end of **Project Settings**; a Hadron Admin reads all of them, those of deleted projects too, under **Audit Log** on the home screen.
+
+Filter by person, action and date, or choose a name in an entry to see only what that person did. **Export CSV** downloads what the filters select. Nobody can change an entry. Old ones are removed after a year, unless whoever runs Hadron chose another time.
+
 ## 2. The Project Code
 
 Every project has a **code**, chosen when it is created. It is the prefix for ticket display IDs like \`APP-1\`, \`APP-2\`, etc. Display IDs make it easy for agents and humans to reference tickets.

@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -545,7 +546,7 @@ func TestAdminRecover(t *testing.T) {
 	p, b := s.newPerson(), s.newBrowser()
 	run := func(args ...string) (int, string) {
 		var out, errOut bytes.Buffer
-		code := admin.Main(context.Background(), args, &out, &errOut, func(ctx context.Context) (*pgxpool.Pool, error) {
+		code := admin.Main(context.Background(), args, &out, &errOut, os.Getenv, func(ctx context.Context) (*pgxpool.Pool, error) {
 			return pgxpool.NewWithConfig(ctx, testPool.Config())
 		})
 		return code, out.String() + errOut.String()

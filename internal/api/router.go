@@ -57,6 +57,7 @@ type RouterConfig struct {
 	// Unsigned counts requests with neither a session nor a key.
 	Unsigned        *service.UnsignedCallerService
 	UnsignedHandler *handlers.UnsignedCallerHandler
+	AuditHandler    *handlers.AuditHandler
 	// MCP serves the MCP endpoint, behind middleware.MCPAuth.
 	MCP      http.Handler
 	StaticFS fs.FS // Embedded React SPA (nil in dev mode)
@@ -161,6 +162,10 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 		// Who still calls without signing in, for Hadron Admins.
 		r.With(middleware.RequirePerson).Get("/unsigned-callers", cfg.UnsignedHandler.List)
 
+		// The whole audit log, for Hadron Admins; a project's own is below.
+		r.With(middleware.RequirePerson).Get("/audit", cfg.AuditHandler.List)
+		r.With(middleware.RequirePerson).Get("/audit/export", cfg.AuditHandler.Export)
+
 		// Global reads (no key required, unless sign-in is)
 		r.Get("/me", signIn.Me)
 		r.Get("/version", cfg.VersionHandler.Get)
@@ -238,6 +243,11 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Patch("/{memberID}", cfg.MemberHandler.Update)
 				r.Delete("/{memberID}", cfg.MemberHandler.Remove)
 			})
+
+			// What the audit log has about this project, for its Admins, and
+			// for people alone.
+			r.With(middleware.RequirePerson).Get("/audit", cfg.AuditHandler.ListForProject)
+			r.With(middleware.RequirePerson).Get("/audit/export", cfg.AuditHandler.ExportForProject)
 
 			// Sub-projects
 			r.Route("/sub-projects", func(r chi.Router) {

@@ -290,6 +290,29 @@ githubSync:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { cpu: 200m, memory: 128Mi }
 
+# The audit log: who signed in, changed members, keys and settings, decided gates and so on. It
+# has entries where people sign in. README: "The audit log".
+auditLog:
+  # Remove entries that are older than this many days, 30 at least. What is removed is gone.
+  retentionDays: 365
+  # Create the CronJob that removes them. Without it they are kept for ever.
+  prune: true
+  # When, in five-field cron; the cluster's time zone, usually UTC.
+  schedule: "17 3 * * *"
+  # A run that could not start within this of its time is skipped, and one that takes longer
+  # than the deadline is stopped. The next goes on from there.
+  startingDeadlineSeconds: 3600
+  activeDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
 networkPolicy:
   enabled: true
   # The ingress controller's pods, admitted to the API.
