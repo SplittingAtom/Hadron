@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
+  useChangeTags,
   useTicket,
   useTicketLog,
   useUpdateTicket,
@@ -16,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
+import { TagInput } from "@/components/shared/tag-input";
 import { TypeBadge } from "@/components/shared/type-badge";
 import { StageBadge } from "@/components/shared/stage-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
@@ -87,6 +89,7 @@ export function TicketDetailPage() {
   const updateMutation = useUpdateTicket();
   const transitionMutation = useTransitionTicket();
   const deleteMutation = useDeleteTicket();
+  const tagsMutation = useChangeTags(slug!, ticketId!);
   const { data: subProjectList } = useSubProjects(slug!);
   const { data: specList } = useSpecs(slug!);
 
@@ -96,7 +99,6 @@ export function TicketDetailPage() {
   const [ticketType, setTicketType] = useState<TicketType>("feature");
   const [priority, setPriority] = useState<PriorityLevel>("medium");
   const [effort, setEffort] = useState<EffortLevel | "">("");
-  const [labelsText, setLabelsText] = useState("");
   const [criteria, setCriteria] = useState<AcceptanceCriterion[]>([]);
   const [subProjectId, setSubProjectId] = useState<string>("none");
   const [specId, setSpecId] = useState<string>("none");
@@ -110,7 +112,6 @@ export function TicketDetailPage() {
     setTicketType(ticket.ticket_type);
     setPriority(ticket.priority);
     setEffort(ticket.effort ?? "");
-    setLabelsText(ticket.labels?.join(", ") ?? "");
     setCriteria(ticket.acceptance_criteria ?? []);
     setSubProjectId(ticket.sub_project_id ?? "none");
     setSpecId(ticket.spec_id ?? "none");
@@ -120,10 +121,6 @@ export function TicketDetailPage() {
   }
 
   function handleSave() {
-    const labels = labelsText
-      .split(",")
-      .map((l) => l.trim())
-      .filter(Boolean);
     updateMutation.mutate(
       {
         slug: slug!,
@@ -134,7 +131,6 @@ export function TicketDetailPage() {
           ticket_type: ticketType,
           priority,
           ...(effort ? { effort } : {}),
-          labels: labels.length > 0 ? labels : [],
           acceptance_criteria: criteria,
           // The sub-project and the spec are each sent only when changed;
           // null takes the ticket out of the one it is in.
@@ -191,6 +187,7 @@ export function TicketDetailPage() {
 
   // A deleted ticket is shown as it was and offers nothing that would change it.
   const deleted = Boolean(ticket.deleted_at);
+  const tags = [...new Set(ticket.labels ?? [])];
   // The moves offered are the ones the server allows from this status
   // (ticketTransitions is the server's table). The server still decides: what
   // it refuses, for a ticket that changed meanwhile or a blocker this page has
@@ -401,17 +398,9 @@ export function TicketDetailPage() {
         <PriorityIndicator priority={ticket.priority} />
       )}
 
-      {/* Labels, Sub-Project & Git Issue URL (edit mode) */}
+      {/* Sub-project and spec (edit mode) */}
       {editing && (
         <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium">Labels (comma-separated)</label>
-            <Input
-              value={labelsText}
-              onChange={(e) => setLabelsText(e.target.value)}
-              placeholder='e.g. backend, auth, urgent'
-            />
-          </div>
           {subProjectList && subProjectList.length > 0 && (
             <div>
               <label className="mb-1 block text-sm font-medium">Sub-Project</label>
@@ -455,20 +444,32 @@ export function TicketDetailPage() {
         </div>
       )}
 
-      {/* Labels & Sub-Project (read mode) */}
-      {!editing && (
-        <div className="flex flex-wrap items-center gap-2">
-          {ticket.sub_project_id && subProjectList && (
-            <Badge variant="outline">
-              {subProjectList.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
+      {/* Sub-project (read mode) and tags, which are changed here in both modes */}
+      <div className="flex flex-wrap items-center gap-2">
+        {!editing && ticket.sub_project_id && subProjectList && (
+          <Badge variant="outline">
+            {subProjectList.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
+          </Badge>
+        )}
+        {deleted || !may.work ? (
+          tags.map((tag) => (
+            <Badge key={tag} variant="secondary">
+              {tag}
             </Badge>
-          )}
-          {ticket.labels?.map((label) => (
-            <Badge key={label} variant="secondary">
-              {label}
-            </Badge>
-          ))}
-        </div>
+          ))
+        ) : (
+          <TagInput
+            slug={slug!}
+            tags={tags}
+            onAdd={(add) => tagsMutation.mutate({ add })}
+            onRemove={(tag) => tagsMutation.mutate({ remove: [tag] })}
+          />
+        )}
+      </div>
+      {tagsMutation.error && (
+        <p role="alert" className="text-sm text-status-error">
+          {tagsMutation.error.message}
+        </p>
       )}
 
       {/* Description */}

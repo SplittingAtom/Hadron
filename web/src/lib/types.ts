@@ -677,6 +677,18 @@ export interface TicketUpdateRequest {
   review_notes?: string;
 }
 
+// BulkLabelRequest: the ticket's other labels stay.
+export interface BulkLabelRequest {
+  tickets: string[];
+  add?: string[];
+  remove?: string[];
+}
+
+// BulkResponse, as far as the web UI reads it.
+export interface BulkResponse {
+  results: { ref: string; ok: boolean; error?: { code: string; message: string } }[];
+}
+
 // TransitionTicketRequest. reason is required to cancel.
 export interface TicketTransitionRequest {
   status: TicketStatus;

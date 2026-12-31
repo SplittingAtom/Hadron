@@ -124,7 +124,6 @@ describe("ticket sub-project", () => {
       description: "What to do",
       ticket_type: "feature",
       priority: "medium",
-      labels: [],
       acceptance_criteria: [],
     });
     expect(server.refusals).toEqual([]);
@@ -174,12 +173,13 @@ describe("ticket edit form", () => {
     await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(server.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
       effort: "small",
-      labels: ["ui"],
       acceptance_criteria: [
         { id: "ac-1", description: "It works", passed: true },
         { id: "ac-2", description: "" },
       ],
     });
+    // Tags are changed by themselves: a save must not write over them.
+    expect(server.calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("labels");
     expect(server.refusals).toEqual([]);
   });
 
