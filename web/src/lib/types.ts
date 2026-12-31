@@ -882,7 +882,7 @@ export interface ProvisioningKey {
   key_prefix: string;
   created_by?: string;
   created_by_name?: string;
-  expires_at?: string;
+  expires_at: string;
   last_used_at?: string;
   created_at: string;
 }
@@ -895,7 +895,8 @@ export interface ProvisioningKeyWithSecret extends ProvisioningKey {
 // CreateProvisioningKeyRequest.
 export interface ProvisioningKeyCreateRequest {
   name: string;
-  expires_at?: string;
+  // At most 365 days from now.
+  expires_at: string;
 }
 
 // CreateDecisionRequest. Exactly one of ticket_id, spec_id and lane_id says

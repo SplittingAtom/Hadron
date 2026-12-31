@@ -26,7 +26,7 @@ type provisioningKey struct {
 	KeyPrefix string     `json:"key_prefix"`
 	Secret    string     `json:"provisioning_key"`
 	CreatedBy string     `json:"created_by_name"`
-	ExpiresAt *time.Time `json:"expires_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
 	LastUsed  *time.Time `json:"last_used_at"`
 }
 
@@ -51,7 +51,7 @@ func (s *signInServer) siteAdmin() (*browser, string) {
 
 func (b *browser) provisioningKey(more map[string]any) provisioningKey {
 	b.s.t.Helper()
-	body := map[string]any{"name": unique("workspaces")}
+	body := map[string]any{"name": unique("workspaces"), "expires_at": time.Now().Add(90 * 24 * time.Hour)}
 	for k, v := range more {
 		body[k] = v
 	}
@@ -110,9 +110,10 @@ func TestAProvisioningKeySetsUpAProject(t *testing.T) {
 
 			s := newSignInServerIn(t, mode)
 			admin, adminName := s.siteAdmin()
-			key := admin.provisioningKey(map[string]any{"name": "  workspaces " + uniqueCode() + " "})
+			expires := time.Now().Add(30 * 24 * time.Hour).UTC().Truncate(time.Second)
+			key := admin.provisioningKey(map[string]any{"name": "  workspaces " + uniqueCode() + " ", "expires_at": expires})
 			if !strings.HasPrefix(key.Secret, "hdn_prov_") || !strings.HasPrefix(key.Secret, key.KeyPrefix) || key.CreatedBy != adminName ||
-				key.ExpiresAt != nil || strings.TrimSpace(key.Name) != key.Name {
+				!key.ExpiresAt.Equal(expires) || strings.TrimSpace(key.Name) != key.Name {
 				t.Fatalf("made %+v", key)
 			}
 
@@ -146,7 +147,7 @@ func TestAProvisioningKeySetsUpAProject(t *testing.T) {
 			entries := audited(t, key.ID)
 			actor := "provisioning key " + key.Name
 			want := []string{
-				`provisioning_key_created|` + adminName + `||true|{"name": "` + key.Name + `", "expires_at": null}`,
+				`provisioning_key_created|` + adminName + `||true|{"name": "` + key.Name + `", "expires_at": "` + expires.Format(time.RFC3339) + `"}`,
 				`project_created|` + actor + `|` + made.Slug + `|false|{"name": "` + made.Slug + `", "key_id": "` + made.KeyID + `"}`,
 				`key_revoked|` + actor + `|` + made.Slug + `|false|{"name": "default", "access": "contributor", "key_id": "` + made.KeyID + `"}`,
 				`provisioning_key_revoked|` + adminName + `||true|{"name": "` + key.Name + `"}`,
@@ -342,7 +343,7 @@ func TestOnlyAHadronAdminHasProvisioningKeys(t *testing.T) {
 	projectAdmin, _ := s.member(project, "admin")
 	ownerKey := s.newOwnerKey(project, unique("owner"))
 	for _, rt := range [][2]string{{http.MethodGet, provisioningPath}, {http.MethodPost, provisioningPath}, {http.MethodDelete, provisioningPath + "/" + key.ID}} {
-		body := map[string]any{"name": unique("mine")}
+		body := map[string]any{"name": unique("mine"), "expires_at": time.Now().Add(time.Hour)}
 		s.expectCode(projectAdmin.send(rt[0], rt[1], body, nil), http.StatusForbidden, "ROLE_REQUIRED", rt[0]+" as a Project Admin")
 		for who, secret := range map[string]string{"an agent key": project.APIKey, "an owner key": ownerKey} {
 			s.expectCode(s.do(rt[0], rt[1], secret, body), http.StatusForbidden, "SIGN_IN_REQUIRED", rt[0]+" with "+who)
@@ -350,12 +351,27 @@ func TestOnlyAHadronAdminHasProvisioningKeys(t *testing.T) {
 		s.expectCode(s.doWithHeaders(rt[0], rt[1], "", body, s.browserHeaders()), http.StatusForbidden, "SIGN_IN_REQUIRED", rt[0]+" with nobody signed in")
 		s.expectCode(s.do(rt[0], rt[1], key.Secret, body), http.StatusForbidden, "PROVISIONING_KEY_REFUSED", rt[0]+" with a provisioning key")
 	}
-	for why, body := range map[string]map[string]any{
-		"no name": {"name": " "}, "a long name": {"name": strings.Repeat("n", 101)}, "expired": {"name": unique("n"), "expires_at": time.Now().Add(-time.Hour)},
+	const day = 24 * time.Hour
+	soon := time.Now().Add(day)
+	for why, tc := range map[string]struct {
+		body map[string]any
+		says string
+	}{
+		"no name":          {map[string]any{"name": " ", "expires_at": soon}, "name: "},
+		"a long name":      {map[string]any{"name": strings.Repeat("n", 101), "expires_at": soon}, "name: "},
+		"no expiry":        {map[string]any{"name": unique("n")}, "expires_at: an expiry is required"},
+		"an empty expiry":  {map[string]any{"name": unique("n"), "expires_at": nil}, "expires_at: an expiry is required"},
+		"a past expiry":    {map[string]any{"name": unique("n"), "expires_at": time.Now().Add(-time.Minute)}, "expires_at: must be in the future"},
+		"more than a year": {map[string]any{"name": unique("n"), "expires_at": time.Now().Add(365*day + time.Minute)}, "expires_at: a provisioning key works for 365 days at most"},
 	} {
-		s.expectCode(admin.send(http.MethodPost, provisioningPath, body, nil), http.StatusBadRequest, "BAD_REQUEST", why)
+		got := admin.send(http.MethodPost, provisioningPath, tc.body, nil)
+		s.expectCode(got, http.StatusBadRequest, "BAD_REQUEST", why)
+		if said := got.errorMessage(t); !strings.HasPrefix(said, tc.says) {
+			t.Errorf("%s: said %q, want %q", why, said, tc.says)
+		}
 	}
-	s.expectCode(admin.send(http.MethodPost, provisioningPath, map[string]any{"name": key.Name}, nil), http.StatusConflict, "DUPLICATE_KEY_NAME", "a taken name")
+	admin.provisioningKey(map[string]any{"expires_at": time.Now().Add(365*day - time.Minute)}) // a year is allowed
+	s.expectCode(admin.send(http.MethodPost, provisioningPath, map[string]any{"name": key.Name, "expires_at": soon}, nil), http.StatusConflict, "DUPLICATE_KEY_NAME", "a taken name")
 	s.expectCode(admin.send(http.MethodDelete, provisioningPath+"/nonsense", nil, nil), http.StatusBadRequest, "BAD_REQUEST", "no id")
 }
 

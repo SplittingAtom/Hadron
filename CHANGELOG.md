@@ -26,7 +26,7 @@ cannot hold to their limits.
 - **Provisioning keys** (HDN-151): with sign-in on, a Hadron Admin makes a key (`hdn_prov_...`) for a script that
   sets up projects, on the home page or with `POST /provisioning-keys`. It creates projects and revokes the
   keys it made (`DELETE /provisioned-keys/{id}`), and is refused everywhere else with 403
-  `PROVISIONING_KEY_REFUSED`. It can expire and be revoked, and its uses are in the audit log. The README has a script.
+  `PROVISIONING_KEY_REFUSED`. It must have an expiry, 365 days away at most, can be revoked, and its uses are in the audit log. The README has a script.
 - **`key_id`** in the answer of `POST /projects` (HDN-151): the id of the project's first key.
 - **The person behind a record** (HDN-150): records keep the user id of the person who was signed in, or
   whose personal key was used, beside the name. It is in the database and in a project export, not in API

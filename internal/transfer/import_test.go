@@ -591,7 +591,7 @@ func TestAProvisionedKeyMovesWithoutItsMaker(t *testing.T) {
 	ctx := context.Background()
 	source, target := newDatabase(t, true), newDatabase(t, true)
 	seed(t, newInstance(t, source), "mine", "MNE")
-	if _, err := source.Exec(ctx, `WITH v AS (INSERT INTO provisioning_keys (name, key_prefix, key_hash) VALUES ('workspaces', 'hdn_prov_a', 'x') RETURNING id)
+	if _, err := source.Exec(ctx, `WITH v AS (INSERT INTO provisioning_keys (name, key_prefix, key_hash, expires_at) VALUES ('workspaces', 'hdn_prov_a', 'x', NOW() + INTERVAL '1 day') RETURNING id)
 		INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, provisioned_by)
 		SELECT p.id, 'provisioned', 'hdn_proj_made', 'x', v.id FROM projects p, v WHERE p.slug = 'mine'`); err != nil {
 		t.Fatal(err)

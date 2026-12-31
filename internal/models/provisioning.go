@@ -6,6 +6,9 @@ import (
 	"github.com/google/uuid"
 )
 
+// MaxProvisioningKeyLife is how long a provisioning key works at most.
+const MaxProvisioningKeyLife = 365 * 24 * time.Hour
+
 // What every key's secret starts with, by kind. Both are as long.
 const (
 	ProjectKeyPrefix      = "hdn_proj_"
@@ -23,7 +26,7 @@ type ProvisioningKey struct {
 	// CreatedBy is nil when the person is no longer known.
 	CreatedBy     *uuid.UUID `json:"created_by,omitempty" doc:"The Hadron Admin who made it."`
 	CreatedByName string     `json:"created_by_name,omitempty"`
-	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	ExpiresAt     time.Time  `json:"expires_at"`
 	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 }
@@ -37,10 +40,10 @@ type ProvisioningKeyWithSecret struct {
 // CreateProvisioningKeyRequest is the input for making a provisioning key.
 type CreateProvisioningKeyRequest struct {
 	Name      string     `json:"name" openapi:"required"`
-	ExpiresAt *time.Time `json:"expires_at,omitempty" doc:"When it stops working. Without one it works until it is revoked."`
+	ExpiresAt *time.Time `json:"expires_at" openapi:"required" doc:"When it stops working: in the future, and 365 days from now at most."`
 }
 
 // Expired reports whether the key's expiry has passed at the given moment.
 func (k *ProvisioningKey) Expired(now time.Time) bool {
-	return k.ExpiresAt != nil && !k.ExpiresAt.After(now)
+	return !k.ExpiresAt.After(now)
 }

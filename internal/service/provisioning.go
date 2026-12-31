@@ -47,14 +47,20 @@ func (s *ProvisioningService) CreateKey(ctx context.Context, req models.CreatePr
 	if len(name) > 100 {
 		return nil, &InvalidFieldError{Field: "name", Message: "must be 100 characters or fewer"}
 	}
-	if req.ExpiresAt != nil && !req.ExpiresAt.After(time.Now()) {
+	now := time.Now()
+	switch {
+	case req.ExpiresAt == nil:
+		return nil, &InvalidFieldError{Field: "expires_at", Message: "an expiry is required, 365 days from now at most"}
+	case !req.ExpiresAt.After(now):
 		return nil, &InvalidFieldError{Field: "expires_at", Message: "must be in the future"}
+	case req.ExpiresAt.After(now.Add(models.MaxProvisioningKeyLife)):
+		return nil, &InvalidFieldError{Field: "expires_at", Message: "a provisioning key works for 365 days at most"}
 	}
 	secret, prefix, hash, err := generateKey(models.ProvisioningKeyPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("generate provisioning key: %w", err)
 	}
-	k, err := s.repo.Create(ctx, &models.ProvisioningKey{Name: name, KeyPrefix: prefix, KeyHash: hash, CreatedBy: &by, ExpiresAt: req.ExpiresAt})
+	k, err := s.repo.Create(ctx, &models.ProvisioningKey{Name: name, KeyPrefix: prefix, KeyHash: hash, CreatedBy: &by, ExpiresAt: *req.ExpiresAt})
 	if err != nil {
 		return nil, err
 	}

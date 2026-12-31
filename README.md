@@ -880,7 +880,8 @@ and not to a person. Personal keys need `HADRON_CATALYST_DIRECTORY_KEY`, stop wo
 `off`, and do not move with `hadron project export`.
 
 **Provisioning keys** are for a script that sets up projects. A Hadron Admin makes one on the home page, under
-**Provisioning Keys**, with an expiry if it should have one. The key belongs to no project and does two
+**Provisioning Keys**, with the day it expires, a year away at most: make the script a new one before then.
+The key belongs to no project and does two
 things: it creates a project, which returns the project's first API key once, and it revokes the keys it
 made. Any other request with it is 403 `PROVISIONING_KEY_REFUSED`, over REST and MCP, reads and the
 projects it created included. Each use is in the audit log under the key's name. Revoking it leaves its
@@ -905,7 +906,7 @@ printf '%s' "$project" | jq -r --arg url "$HADRON_API_URL" '.data |
 ```
 
 A slug or code that is taken is 409, and nothing is created. The key may read and write in its project
-and does not expire. When the project's work is over, or the key has leaked, the script revokes it:
+and does not expire, even when the provisioning key does. When the project's work is over, or the key has leaked, the script revokes it:
 
 ```bash
 . ./team-blue.env

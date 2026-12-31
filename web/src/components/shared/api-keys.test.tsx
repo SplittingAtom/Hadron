@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ProjectLayout } from "@/pages/project-layout";
-import { expiryFromDateInput, lastPersonalExpiry } from "@/lib/api-keys";
+import { expiryFromDateInput, lastKeyExpiry } from "@/lib/api-keys";
 import { session } from "@/lib/session";
 import { paginate, refuse, strictServer, type Call } from "@/test/strict-server";
 import type { ApiKey, ProjectRole } from "@/lib/types";
@@ -81,12 +81,12 @@ describe("your keys", () => {
     const server = await open("contributor");
     type("Name of your key", " desk ");
     type("MCP tools of your key", "planner");
-    type("Your key expires on", lastPersonalExpiry());
+    type("Your key expires on", lastKeyExpiry());
     press("Create Your Key");
 
     expect(await screen.findByText("hdn_proj_made_secret")).toBeTruthy();
     expect(bodies(server, "POST")).toEqual([
-      { name: "desk", personal: true, access: "contributor", tool_set: "planner", expires_at: expiryFromDateInput(lastPersonalExpiry()) },
+      { name: "desk", personal: true, access: "contributor", tool_set: "planner", expires_at: expiryFromDateInput(lastKeyExpiry()) },
     ]);
     // The text for an agent has it too, and nothing has it after closing.
     expect((screen.getByLabelText("Setup text for a coding agent") as HTMLTextAreaElement).value).toContain("hdn_proj_made_secret");

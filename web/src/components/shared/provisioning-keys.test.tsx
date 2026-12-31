@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ProjectListPage } from "@/pages/project-list";
-import { expiryFromDateInput } from "@/lib/api-keys";
+import { expiryFromDateInput, lastKeyExpiry, usualExpiry } from "@/lib/api-keys";
 import { session } from "@/lib/session";
 import { paginate, refuse, strictServer, type Call } from "@/test/strict-server";
 import type { ProvisioningKey, SiteRole } from "@/lib/types";
@@ -13,7 +13,7 @@ import type { ProvisioningKey, SiteRole } from "@/lib/types";
 // the real one would (internal/api/handlers/provisioning.go).
 
 const key = (over: Partial<ProvisioningKey>): ProvisioningKey => ({
-  id: "k", name: "k", key_prefix: "hdn_prov_aaaaaaaa", created_at: "2030-01-01T12:00:00Z", ...over,
+  id: "k", name: "k", key_prefix: "hdn_prov_aaaaaaaa", created_at: "2030-01-01T12:00:00Z", expires_at: "2999-01-01T12:00:00Z", ...over,
 });
 
 let keys: ProvisioningKey[];
@@ -90,11 +90,11 @@ describe("provisioning keys", () => {
     expect((screen.getByRole("button", { name: "Create Key" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.submit(screen.getByRole("form", { name: "Create a provisioning key" })); // nothing to send
     type("Name of the provisioning key", " nightly ");
-    type("Expires on", "2999-05-05");
+    type("Expires on", lastKeyExpiry());
     press("Create Key");
     expect(await screen.findByText("hdn_prov_made_secret")).toBeTruthy();
     expect(server.calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
-      { name: "nightly", expires_at: expiryFromDateInput("2999-05-05") },
+      { name: "nightly", expires_at: expiryFromDateInput(lastKeyExpiry()) },
     ]);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -102,6 +102,26 @@ describe("provisioning keys", () => {
     expect(await screen.findByText("nightly")).toBeTruthy();
     expect(screen.queryByText("hdn_prov_made_secret")).toBeNull();
     expect(server.refusals).toEqual([]);
+  });
+
+  it("expire in 90 days unless another day is chosen, and always on some day within a year", async () => {
+    const server = await open();
+    const day = screen.getByLabelText("Expires on") as HTMLInputElement;
+    const create = screen.getByRole("button", { name: "Create Key" }) as HTMLButtonElement;
+    expect([day.value, day.required, day.max]).toEqual([usualExpiry(), true, lastKeyExpiry()]);
+    type("Name of the provisioning key", "nightly");
+    for (const [value, said] of [["", /Choose the day/], ["2020-01-01", /in the past/], ["2999-01-01", /a year at most/]] as const) {
+      type("Expires on", value);
+      expect(screen.getByText(said)).toBeTruthy();
+      expect(day.getAttribute("aria-invalid")).toBe("true");
+      expect(create.disabled).toBe(true);
+      fireEvent.submit(screen.getByRole("form", { name: "Create a provisioning key" }));
+    }
+    expect(server.calls.some((c) => c.method === "POST")).toBe(false);
+    type("Expires on", usualExpiry());
+    press("Create Key");
+    await screen.findByText("hdn_prov_made_secret");
+    expect(server.calls.find((c) => c.method === "POST")?.body).toEqual({ name: "nightly", expires_at: expiryFromDateInput(usualExpiry()) });
   });
 
   it("revoking one asks first, and takes its secret off the page", async () => {

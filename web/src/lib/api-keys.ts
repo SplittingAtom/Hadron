@@ -35,11 +35,16 @@ export function todayDateInput(now: Date = new Date()): string {
 }
 
 /**
- * The latest day a personal key can expire on. A key lasts 365 days at most and
+ * The latest day a personal or a provisioning key can expire on. It lasts 365 days at most and
  * the day chosen counts to its end, so that is one day less from today.
  */
-export function lastPersonalExpiry(now: Date = new Date()): string {
+export function lastKeyExpiry(now: Date = new Date()): string {
   return todayDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 364));
+}
+
+/** The day a new provisioning key expires on unless another is chosen: in 90 days. */
+export function usualExpiry(now: Date = new Date()): string {
+  return todayDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 90));
 }
 
 /**

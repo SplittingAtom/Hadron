@@ -48,7 +48,7 @@ Where nobody signs in there are only the project's keys, in **Project Settings**
 
 ### Provisioning Keys
 
-A script that sets up projects by itself needs a key that belongs to no project. A Hadron Admin makes one on the home screen, under **Provisioning Keys**. It creates projects, each with its first API key, and can revoke the keys it made. It cannot open, read or change any project, not even one it created, and agents cannot work with it. Give it an expiry if the script is needed for a while only, and revoke it when the script is retired: the projects and their keys stay.
+A script that sets up projects by itself needs a key that belongs to no project. A Hadron Admin makes one on the home screen, under **Provisioning Keys**. It creates projects, each with its first API key, and can revoke the keys it made. It cannot open, read or change any project, not even one it created, and agents cannot work with it. It expires on the day you choose, a year away at most, so give the script a new key before then. Revoke it when the script is retired: the projects and their keys stay.
 
 ## 2. The Project Code
 

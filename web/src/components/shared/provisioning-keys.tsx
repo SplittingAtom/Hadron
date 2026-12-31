@@ -12,31 +12,49 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useCreateProvisioningKey, useProvisioningKeys, useRevokeProvisioningKey } from "@/hooks/use-provisioning-keys";
-import { expiryFromDateInput, formatDate, isKeyExpired, todayDateInput } from "@/lib/api-keys";
+import {
+  expiryFromDateInput,
+  formatDate,
+  isKeyExpired,
+  lastKeyExpiry,
+  todayDateInput,
+  usualExpiry,
+} from "@/lib/api-keys";
 import type { ProvisioningKeyWithSecret } from "@/lib/types";
 
 // The keys for scripts that set up projects. Only a Hadron Admin has them.
+
+/** What is wrong with a day to expire on, as the server would judge it, or nothing. */
+function expiryProblem(day: string): string | null {
+  if (!day) return "Choose the day the key expires.";
+  if (day < todayDateInput()) return "The key cannot expire in the past.";
+  if (day > lastKeyExpiry()) return "The key can last a year at most. Choose an earlier day.";
+  return null;
+}
 
 function ProvisioningKeys() {
   const { data: keys, error } = useProvisioningKeys();
   const create = useCreateProvisioningKey();
   const revoke = useRevokeProvisioningKey();
   const [name, setName] = useState("");
-  const [expiry, setExpiry] = useState("");
+  const [expiry, setExpiry] = useState(() => usualExpiry());
   const [asked, setAsked] = useState<string | null>(null);
   // The key that was just made, whose secret is shown this once.
   const [made, setMade] = useState<ProvisioningKeyWithSecret | null>(null);
   const failed = error ?? create.error ?? revoke.error;
 
+  const problem = expiryProblem(expiry);
+  const expires = expiryFromDateInput(expiry);
+
   function submit() {
-    if (name.trim() === "" || create.isPending) return;
+    if (name.trim() === "" || problem || !expires || create.isPending) return;
     create.mutate(
-      { name: name.trim(), expires_at: expiryFromDateInput(expiry) },
+      { name: name.trim(), expires_at: expires },
       {
         onSuccess: (key) => {
           setMade(key);
           setName("");
-          setExpiry("");
+          setExpiry(usualExpiry());
         },
       },
     );
@@ -74,7 +92,7 @@ function ProvisioningKeys() {
                     {" · "}
                     {k.last_used_at ? `last used ${formatDate(k.last_used_at)}` : "never used"}
                     {" · "}
-                    {k.expires_at ? `${expired ? "expired" : "expires"} ${formatDate(k.expires_at)}` : "no expiry"}
+                    {expired ? "expired" : "expires"} {formatDate(k.expires_at)}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
@@ -140,17 +158,27 @@ function ProvisioningKeys() {
           className="w-40"
           type="date"
           aria-label="Expires on"
-          title="Expires on (optional)"
+          title="Expires on"
+          required
+          aria-invalid={problem !== null}
+          aria-describedby="provisioning-key-expiry"
           value={expiry}
           min={todayDateInput()}
+          max={lastKeyExpiry()}
           onChange={(e) => setExpiry(e.target.value)}
         />
-        <Button type="submit" disabled={name.trim() === "" || create.isPending}>
+        <Button type="submit" disabled={name.trim() === "" || problem !== null || create.isPending}>
           <Plus className="mr-1 h-4 w-4" />
           {create.isPending ? "Creating…" : "Create Key"}
         </Button>
       </form>
-      <p className="text-xs text-muted-foreground">Without a date the key works until it is revoked.</p>
+      <p
+        id="provisioning-key-expiry"
+        aria-live="polite"
+        className={problem ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
+      >
+        {problem ?? "The key works through the day it expires, a year from today at most."}
+      </p>
       {failed && (
         <p role="alert" className="text-sm text-destructive">
           {failed.message}

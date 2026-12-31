@@ -620,7 +620,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /api/v1/projects/{slug}/archive | — | The project becomes read-only (a write is 409 PROJECT_ARCHIVED) and leaves the lists. Where people sign in, for a Hadron Admin who is signed in: 403 SIGN_IN_REQUIRED with a key |
 | POST /api/v1/projects/{slug}/restore | — | Undoes it: everything is as it was. For the same people |
 | GET /api/v1/provisioning-keys | — | The provisioning keys, by prefix, with who made each, its expiry and when it was last used. This and the two below are for a Hadron Admin signed in to the web UI |
-| POST /api/v1/provisioning-keys | {name*, expires_at} | Make one. The secret is in provisioning_key, once. 409 DUPLICATE_KEY_NAME for a name there is |
+| POST /api/v1/provisioning-keys | {name*, expires_at*} | Make one. expires_at is an RFC 3339 time in the future, 365 days from now at most. The secret is in provisioning_key, once. 409 DUPLICATE_KEY_NAME for a name there is |
 | DELETE /api/v1/provisioning-keys/{uuid} | — | Revoke one. The projects it created and their keys stay |
 | DELETE /api/v1/provisioned-keys/{uuid} | — | With a provisioning key only: revoke a project's key that it made, by the key_id that creating the project returned. 404 for any other key |
 | GET /members | — | Who has which role in the project: people and Catalyst groups. This and the four below are for a Project Admin signed in to the web UI; with an API key, an owner's too, each is 403 SIGN_IN_REQUIRED |

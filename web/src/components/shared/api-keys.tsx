@@ -23,7 +23,7 @@ import {
   formatDate,
   isKeyExpired,
   keyRoleTone,
-  lastPersonalExpiry,
+  lastKeyExpiry,
   ownerKeyCommand,
   todayDateInput,
 } from "@/lib/api-keys";
@@ -362,7 +362,7 @@ function CreateKey({ slug, personal, readOnly, onReveal }: CreateKeyProps) {
           title="Expires on (optional)"
           value={expiry}
           min={todayDateInput()}
-          max={personal ? lastPersonalExpiry() : undefined}
+          max={personal ? lastKeyExpiry() : undefined}
           onChange={(e) => setExpiry(e.target.value)}
         />
         <Button type="submit" disabled={name.trim() === "" || create.isPending}>

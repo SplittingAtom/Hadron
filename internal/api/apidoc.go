@@ -306,7 +306,7 @@ var routeDocs = map[string]routeDoc{
 	"POST " + apiPrefix + "/provisioning-keys": {
 		Summary: "Create a provisioning key",
 		Description: "For a signed-in Hadron Admin. Such a key creates projects, each with its first API key, and revokes the keys it made. It does nothing else: any other request with it, a read or one to /mcp included, is 403 PROVISIONING_KEY_REFUSED. " +
-			"The secret is in provisioning_key and is shown this once. Without expires_at the key works until it is revoked.",
+			"The secret is in provisioning_key and is shown this once. expires_at is required, 365 days from now at most; make a new key before then.",
 		Body: typeOf[models.CreateProvisioningKeyRequest](),
 		Data: typeOf[models.ProvisioningKeyWithSecret](), Status: http.StatusCreated,
 		Errors: []int{http.StatusConflict},

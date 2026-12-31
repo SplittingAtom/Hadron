@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/splittingatom/hadron/internal/openapi"
 	"github.com/splittingatom/hadron/internal/signin/signintest"
@@ -75,7 +76,7 @@ func bodySamples() map[string]bodySample {
 			return "/api/v1/projects", map[string]any{"name": s, "slug": s, "code": uniqueCode(), "description": "d"}
 		},
 		"POST /api/v1/provisioning-keys": func(ts *testServer, p testProject) (string, map[string]any) {
-			return "/api/v1/provisioning-keys", map[string]any{"name": unique("sample")}
+			return "/api/v1/provisioning-keys", map[string]any{"name": unique("sample"), "expires_at": time.Now().Add(time.Hour)}
 		},
 		"PATCH /api/v1/projects/{slug}": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p), map[string]any{"description": "changed"}

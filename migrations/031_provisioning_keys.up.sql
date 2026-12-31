@@ -7,7 +7,7 @@ CREATE TABLE provisioning_keys (
     key_prefix   TEXT NOT NULL,
     key_hash     TEXT NOT NULL,
     created_by   UUID REFERENCES users(id) ON DELETE SET NULL,
-    expires_at   TIMESTAMPTZ,
+    expires_at   TIMESTAMPTZ NOT NULL,
     last_used_at TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT provisioning_keys_name_key UNIQUE (name),

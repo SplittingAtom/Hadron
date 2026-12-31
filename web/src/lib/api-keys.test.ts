@@ -3,7 +3,7 @@ import {
   expiryFromDateInput,
   isKeyExpired,
   keyRoleTone,
-  lastPersonalExpiry,
+  lastKeyExpiry,
   ownerKeyCommand,
   todayDateInput,
 } from "./api-keys";
@@ -53,10 +53,10 @@ describe("todayDateInput", () => {
   });
 });
 
-describe("lastPersonalExpiry", () => {
+describe("lastKeyExpiry", () => {
   it("is a day whose end is within 365 days, at any time of today", () => {
     for (const now of [new Date(2030, 0, 1, 0, 0, 1), new Date(2030, 5, 15, 12), new Date(2031, 11, 31, 23, 59, 58)]) {
-      const end = new Date(expiryFromDateInput(lastPersonalExpiry(now))!);
+      const end = new Date(expiryFromDateInput(lastKeyExpiry(now))!);
       const days = (end.getTime() - now.getTime()) / 86_400_000;
       expect(days).toBeLessThanOrEqual(365);
       expect(days).toBeGreaterThan(363);

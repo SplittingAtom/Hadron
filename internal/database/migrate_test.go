@@ -791,7 +791,7 @@ func TestDown031KeepsTheKeysThatWereMade(t *testing.T) {
 	ctx := context.Background()
 	pool, _ := migratedDatabase(t)
 	if _, err := pool.Exec(ctx, `WITH p AS (INSERT INTO projects (name, slug, code) VALUES ('Keys', 'keys', 'KEY') RETURNING id),
-		v AS (INSERT INTO provisioning_keys (name, key_prefix, key_hash) VALUES ('workspaces', 'hdn_prov_a', 'x') RETURNING id)
+		v AS (INSERT INTO provisioning_keys (name, key_prefix, key_hash, expires_at) VALUES ('workspaces', 'hdn_prov_a', 'x', NOW() + INTERVAL '1 day') RETURNING id)
 		INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, provisioned_by) SELECT p.id, 'default', 'made', 'x', v.id FROM p, v`); err != nil {
 		t.Fatal(err)
 	}
