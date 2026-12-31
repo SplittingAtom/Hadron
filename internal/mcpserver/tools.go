@@ -89,7 +89,7 @@ func (t *tools) take(ctx context.Context, c *caller, a takeArgs) (string, error)
 		if len(agent) > models.MaxKeyAgentIDLength {
 			return "", fmt.Errorf("agent: must be %d characters or fewer", models.MaxKeyAgentIDLength)
 		}
-		claim.AgentID = agent
+		claim.AgentID = c.key.ActorFor(agent)
 	}
 	var id *uuid.UUID
 	if strings.TrimSpace(a.Task) != "" {

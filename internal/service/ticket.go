@@ -804,12 +804,30 @@ func (s *TicketService) Delete(ctx context.Context, projectID, ticketID uuid.UUI
 }
 
 func (s *TicketService) AppendLog(ctx context.Context, projectID, ticketID uuid.UUID, req models.AppendLogRequest) (*models.ExecutionLogEntry, error) {
+	return s.AppendLogAs(ctx, projectID, ticketID, req, func(sent string) string { return sent })
+}
+
+// AppendLogAs is AppendLog for an entry a caller wrote. author is given the
+// name in the entry's metadata.agent, empty for none, and says what to keep.
+func (s *TicketService) AppendLogAs(ctx context.Context, projectID, ticketID uuid.UUID, req models.AppendLogRequest, author func(string) string) (*models.ExecutionLogEntry, error) {
 	kind, err := models.ParseLogKind(req.Kind)
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(req.Message) == "" && emptyMetadata(req.Metadata) {
 		return nil, ErrEmptyLogEntry
+	}
+
+	fields, isObject := req.Metadata.(map[string]any)
+	if isObject || req.Metadata == nil {
+		sent, _ := fields["agent"].(string)
+		if name := author(sent); name != sent {
+			if fields == nil {
+				fields = map[string]any{}
+			}
+			fields["agent"] = name
+			req.Metadata = fields
+		}
 	}
 
 	t, err := s.live(ctx, projectID, ticketID)

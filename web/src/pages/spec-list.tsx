@@ -85,7 +85,7 @@ export function SpecListPage() {
           goals: [],
           architecture: "",
           acceptance_criteria: [],
-          author: author.trim() || myName || "unknown",
+          author: myName || author.trim() || "unknown",
         },
       },
       {
@@ -142,12 +142,10 @@ export function SpecListPage() {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
-                <Input
-                  aria-label="Author"
-                  placeholder={myName ? `Author: ${myName}` : "Author"}
-                  value={author}
-                  onChange={(e) => setAuthor(e.target.value)}
-                />
+                {/* Somebody signed in is the author. */}
+                {!myName && (
+                  <Input aria-label="Author" placeholder="Author" value={author} onChange={(e) => setAuthor(e.target.value)} />
+                )}
                 {createMutation.isError && (
                   <p role="alert" className="text-sm text-destructive">
                     {createMutation.error.message}

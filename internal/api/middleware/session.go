@@ -91,7 +91,7 @@ func Session(svc *signin.Service, anonymous ...string) func(http.Handler) http.H
 			session, err := svc.Current(r.Context(), cookie)
 			switch {
 			case err == nil:
-				r = r.WithContext(context.WithValue(r.Context(), sessionContextKey, session))
+				r = r.WithContext(context.WithValue(models.WithPerson(r.Context(), session.User.ID), sessionContextKey, session))
 			case errors.Is(err, signin.ErrNoSession):
 				SetCookie(w, cfg, SessionCookie, "", 0)
 				for _, path := range anonymous {

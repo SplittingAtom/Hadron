@@ -393,10 +393,10 @@ func (r *LaneLogRepo) Append(ctx context.Context, e *models.LaneLogEntry) error 
 		metadata = encoded
 	}
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO lane_log (lane_id, wave_id, kind, message, reason, decision_id, metadata)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO lane_log (lane_id, wave_id, kind, message, reason, decision_id, metadata, person_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING id, at`,
-		e.LaneID, e.WaveID, string(e.Kind), e.Message, e.Reason, e.DecisionID, metadata,
+		e.LaneID, e.WaveID, string(e.Kind), e.Message, e.Reason, e.DecisionID, metadata, models.PersonID(ctx),
 	).Scan(&e.ID, &e.At)
 }
 
@@ -474,10 +474,10 @@ func appendLaneLogTx(ctx context.Context, tx pgx.Tx, e *models.LaneLogEntry) err
 		metadata = encoded
 	}
 	return tx.QueryRow(ctx,
-		`INSERT INTO lane_log (lane_id, wave_id, kind, message, reason, decision_id, metadata)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO lane_log (lane_id, wave_id, kind, message, reason, decision_id, metadata, person_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING id, at`,
-		e.LaneID, e.WaveID, string(e.Kind), e.Message, e.Reason, e.DecisionID, metadata,
+		e.LaneID, e.WaveID, string(e.Kind), e.Message, e.Reason, e.DecisionID, metadata, models.PersonID(ctx),
 	).Scan(&e.ID, &e.At)
 }
 

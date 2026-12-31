@@ -86,9 +86,9 @@ func mirrorTicketEventTx(ctx context.Context, tx pgx.Tx, e *models.TicketEvent, 
 		return fmt.Errorf("marshal log metadata: %w", err)
 	}
 	_, err = tx.Exec(ctx,
-		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
-		e.TicketID, entry.Attempt, entry.EventType, string(entry.Kind), entry.Message, metadataJSON)
+		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata, person_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		e.TicketID, entry.Attempt, entry.EventType, string(entry.Kind), entry.Message, metadataJSON, models.PersonID(ctx))
 	return err
 }
 

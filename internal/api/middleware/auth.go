@@ -61,6 +61,13 @@ func GetAPIKey(ctx context.Context) *models.APIKey {
 func WithKey(ctx context.Context, project *models.Project, key *models.APIKey) context.Context {
 	ctx = context.WithValue(ctx, ProjectContextKey, project)
 	ctx = context.WithValue(ctx, authMethodContextKey, AuthMethodAPIKey)
+	return withKeyAlone(ctx, key)
+}
+
+func withKeyAlone(ctx context.Context, key *models.APIKey) context.Context {
+	if key.Personal() {
+		ctx = models.WithPerson(ctx, *key.OwnerID)
+	}
 	return context.WithValue(ctx, apiKeyContextKey, key)
 }
 
@@ -400,7 +407,7 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, actionOf ActionO
 						return
 					}
 				}
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), apiKeyContextKey, key)))
+				next.ServeHTTP(w, r.WithContext(withKeyAlone(r.Context(), key)))
 				return
 			}
 			if origins.fromBrowser(r) {

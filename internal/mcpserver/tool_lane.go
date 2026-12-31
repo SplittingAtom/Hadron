@@ -57,6 +57,12 @@ func (t *tools) lane(ctx context.Context, c *caller, a laneArgs) (string, error)
 	} else if plan.Coordinator == nil {
 		plan.Coordinator = &c.agent
 	}
+	if plan.Coordinator != nil {
+		if name := strings.TrimSpace(*plan.Coordinator); name != "" && (lane == nil || name != lane.Coordinator) {
+			name = c.key.ActorFor(name)
+			plan.Coordinator = &name
+		}
+	}
 	saved, err := t.LaneWork.Save(ctx, c.project, lane, plan, c.lane())
 	if err != nil {
 		return "", err

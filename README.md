@@ -691,7 +691,8 @@ Other clients need the same address and header; the onboarding guide
 - **A request with an `Origin`**, which a browser sends, passes only from one of `CORS_ORIGINS`;
   any other gets 403.
 - **Who did the work** is recorded as the key's agent label (`agent_id`), or the client's name
-  when the key has none, or the key's name when the client sends none.
+  when the key has none, or the key's name when the client sends none. With a personal key the
+  person follows: `claude-code for Ada`.
 
 - **The tools an agent sees follow its key**, never the connection. A key has one of four sets:
   `reader` to look and change nothing, `core` to work a task as well, `planner` to file and shape
@@ -877,6 +878,12 @@ access the key is suspended (403 `KEY_SUSPENDED`), and it works again when they 
 Project Admin sees and revokes every key of the project, and makes the ones that belong to the project
 and not to a person. Personal keys need `HADRON_CATALYST_DIRECTORY_KEY`, stop working while sign-in is
 `off`, and do not move with `hadron project export`.
+
+**Records name the person.** What somebody signed in does is recorded under their name, whatever name the
+request sends. Work done with a personal key is recorded as the agent's for them, `claude-code for Ada`,
+and with a key of the project as the agent's or the key's name, as before. Beside each name the database
+keeps the person's user id. Records from before that keep their names and have no id. Both move with
+`hadron project export`, and the names read the same on an instance that does not know the people.
 
 **Archiving and deleting a project** is for Hadron Admins. An archived project is read-only over REST
 and MCP, for its own keys too (409 `PROJECT_ARCHIVED`), and is left out of the project list, the

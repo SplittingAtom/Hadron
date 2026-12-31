@@ -106,11 +106,11 @@ func (r *GateRepo) AddAcceptanceItem(ctx context.Context, projectID, gateID uuid
 	var id uuid.UUID
 	err := r.editGate(ctx, projectID, gateID, func(tx pgx.Tx, _ *lockedGate) error {
 		err := tx.QueryRow(ctx,
-			`INSERT INTO gate_acceptance_items (gate_id, step, expect, url, source_ticket_id, created_by)
-			 SELECT $1, $2, $3, $4, $5, $6
+			`INSERT INTO gate_acceptance_items (gate_id, step, expect, url, source_ticket_id, created_by, created_by_id)
+			 SELECT $1, $2, $3, $4, $5, $6, $8::uuid
 			  WHERE $5::uuid IS NULL OR EXISTS (SELECT 1 FROM tickets WHERE id = $5 AND project_id = $7)
 			 RETURNING id`,
-			gateID, item.Step, item.Expect, item.URL, item.SourceTicketID, item.CreatedBy, projectID,
+			gateID, item.Step, item.Expect, item.URL, item.SourceTicketID, item.CreatedBy, projectID, models.PersonID(ctx),
 		).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrGateItemSourceTicket
@@ -185,10 +185,10 @@ func (r *GateRepo) MarkAcceptance(ctx context.Context, projectID uuid.UUID, item
 		// The item may have gone while this waited: a withdrawal, a removal
 		// and a new submission. That changes the submission, checked above.
 		_, err = tx.Exec(ctx,
-			`INSERT INTO gate_acceptance_marks (item_id, submission, result, note, marked_by) VALUES ($1, $2, $3, $4, $5)
+			`INSERT INTO gate_acceptance_marks (item_id, submission, result, note, marked_by, marked_by_id) VALUES ($1, $2, $3, $4, $5, $6)
 			 ON CONFLICT (item_id, submission) DO UPDATE
-			    SET result = EXCLUDED.result, note = EXCLUDED.note, marked_by = EXCLUDED.marked_by, marked_at = NOW()`,
-			item.ID, submission, string(mark.Result), mark.Note, mark.MarkedBy)
+			    SET result = EXCLUDED.result, note = EXCLUDED.note, marked_by = EXCLUDED.marked_by, marked_by_id = EXCLUDED.marked_by_id, marked_at = NOW()`,
+			item.ID, submission, string(mark.Result), mark.Note, mark.MarkedBy, models.PersonID(ctx))
 		return err
 	})
 	if err != nil {

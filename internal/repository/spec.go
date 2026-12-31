@@ -54,10 +54,10 @@ func (r *SpecRepo) Create(ctx context.Context, projectID uuid.UUID, s *models.Sp
 	reviewersJSON, _ := json.Marshal(s.Reviewers)
 
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO specs (project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
+		`INSERT INTO specs (project_id, sub_project_id, title, description, goals, architecture, constraints, acceptance_criteria, status, author, reviewers, author_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10, $11)
 		 RETURNING id, `+specRef+`, created_at, updated_at`,
-		projectID, s.SubProjectID, s.Title, s.Description, goalsJSON, s.Architecture, constraintsJSON, acJSON, s.Author, reviewersJSON,
+		projectID, s.SubProjectID, s.Title, s.Description, goalsJSON, s.Architecture, constraintsJSON, acJSON, s.Author, reviewersJSON, models.PersonID(ctx),
 	).Scan(&s.ID, &s.DisplayID, &s.CreatedAt, &s.UpdatedAt)
 }
 
@@ -206,8 +206,8 @@ func (r *SpecRepo) update(ctx context.Context, projectID, specID uuid.UUID, req 
 func (r *SpecRepo) UpdateStatus(ctx context.Context, projectID, specID uuid.UUID, status models.SpecStatus, approvedBy string) error {
 	if status == models.SpecStatusApproved && approvedBy != "" {
 		_, err := r.pool.Exec(ctx,
-			`UPDATE specs SET status=$1, approved_by=$2, approved_at=NOW() WHERE id=$3 AND project_id=$4`,
-			string(status), approvedBy, specID, projectID,
+			`UPDATE specs SET status=$1, approved_by=$2, approved_by_id=$5, approved_at=NOW() WHERE id=$3 AND project_id=$4`,
+			string(status), approvedBy, specID, projectID, models.PersonID(ctx),
 		)
 		return err
 	}
@@ -224,9 +224,9 @@ func (r *SpecRepo) UpdateStatus(ctx context.Context, projectID, specID uuid.UUID
 // nothing.
 func (r *SpecRepo) Delete(ctx context.Context, projectID, specID uuid.UUID, deletedBy string) error {
 	ct, err := r.pool.Exec(ctx,
-		`UPDATE specs SET deleted_at = NOW(), deleted_by = NULLIF($3, '')
+		`UPDATE specs SET deleted_at = NOW(), deleted_by = NULLIF($3, ''), deleted_by_id = $4
 		 WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL`,
-		specID, projectID, deletedBy,
+		specID, projectID, deletedBy, models.PersonID(ctx),
 	)
 	if err != nil {
 		return err

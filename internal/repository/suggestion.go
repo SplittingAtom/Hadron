@@ -18,10 +18,10 @@ func NewSuggestionRepo(pool *pgxpool.Pool) *SuggestionRepo {
 
 func (r *SuggestionRepo) Create(ctx context.Context, s *models.Suggestion) error {
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO suggestions (project_id, body, author)
-		 VALUES ($1, $2, $3)
+		`INSERT INTO suggestions (project_id, body, author, author_id)
+		 VALUES ($1, $2, $3, $4)
 		 RETURNING id, status, created_at, updated_at`,
-		s.ProjectID, s.Body, s.Author,
+		s.ProjectID, s.Body, s.Author, models.PersonID(ctx),
 	).Scan(&s.ID, &s.Status, &s.CreatedAt, &s.UpdatedAt)
 }
 

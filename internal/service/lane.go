@@ -501,12 +501,13 @@ func (s *LaneService) AppendLog(ctx context.Context, lane *models.Lane, req mode
 	entry.DecisionID = decisionID
 
 	// The log has no column for who wrote an entry, so it goes in the
-	// metadata, unless the caller's metadata is not an object or says it.
+	// metadata, unless the caller's metadata is not an object or says it. What
+	// it says does not count when a person is known to be behind it.
 	switch metadata := entry.Metadata.(type) {
 	case nil:
 		entry.Metadata = withActor(actor, nil)
 	case map[string]any:
-		if _, said := metadata["actor"]; !said {
+		if _, said := metadata["actor"]; !said || models.PersonID(ctx) != nil {
 			entry.Metadata = withActor(actor, metadata)
 		}
 	}

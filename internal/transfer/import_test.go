@@ -558,3 +558,29 @@ func TestExportLeavesPersonalKeysOutAndSaysSo(t *testing.T) {
 		t.Errorf("%d of the project's keys and %d personal ones arrived, %v", own, personal, err)
 	}
 }
+
+// ac-4 of HDN-150: a project that moves keeps the names in its records, and the
+// target need not know the people.
+func TestMovedRecordsKeepTheirPeople(t *testing.T) {
+	ctx := context.Background()
+	source, target := newDatabase(t, true), newDatabase(t, true)
+	seed(t, newInstance(t, source), "mine", "MNE")
+	if _, err := source.Exec(ctx, `INSERT INTO project_memories (project_id, body, author, author_id)
+		SELECT id, 'named', 'scout for Ada', '11111111-2222-4333-8444-555555555555' FROM projects WHERE slug = 'mine'`); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Export(ctx, source, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(ctx, target, doc, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var author, id string
+	if err := target.QueryRow(ctx, `SELECT author, author_id::text FROM project_memories WHERE body = 'named'`).Scan(&author, &id); err != nil {
+		t.Fatal(err)
+	}
+	if author != "scout for Ada" || !strings.HasPrefix(id, "11111111") {
+		t.Errorf("arrived as %q, %s", author, id)
+	}
+}

@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -56,6 +57,9 @@ func (h *DecisionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req models.CreateDecisionRequest
 	if !decodeBody(w, r, &req) {
 		return
+	}
+	if who := signedIn(r); who != nil && strings.TrimSpace(req.Chosen) != "" {
+		req.DecidedBy = who.RecordName()
 	}
 	decision, err := h.svc.Create(r.Context(), project.ID, req, requestActor(r, req.AgentID))
 	if err != nil {
@@ -129,6 +133,9 @@ func (h *DecisionHandler) Answer(w http.ResponseWriter, r *http.Request) {
 	var req models.AnswerDecisionRequest
 	if !decodeBody(w, r, &req) {
 		return
+	}
+	if who := signedIn(r); who != nil {
+		req.DecidedBy = who.RecordName()
 	}
 	decision, created, err := h.svc.Answer(r.Context(), project.ID, chi.URLParam(r, "decisionID"), req, requestActor(r, req.AgentID))
 	if err != nil {

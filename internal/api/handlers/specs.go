@@ -32,6 +32,7 @@ func (h *SpecHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Author = knownAuthor(r, req.Author)
 	spec, err := h.svc.Create(r.Context(), project.ID, req)
 	if err != nil {
 		writeRefusal(w, r, err)

@@ -25,12 +25,19 @@ func logRow(e *models.ExecutionLogEntry, now time.Time) string {
 	if kind == string(models.LogKindInfo) && e.EventType != "" {
 		kind = e.EventType
 	}
-	return fmt.Sprintf("%s [%s] %s", age(now, e.Timestamp), kind, logText(e.Message, 400))
+	return fmt.Sprintf("%s [%s] %s", joined(", ", age(now, e.Timestamp), saidBy(e.Metadata, "agent")), kind, logText(e.Message, 400))
+}
+
+// saidBy is who wrote a log entry, when its metadata says so under key.
+func saidBy(metadata any, key string) string {
+	fields, _ := metadata.(map[string]any)
+	name, _ := fields[key].(string)
+	return line(name, 120)
 }
 
 // laneLogRow is one entry of a lane's log.
 func laneLogRow(e *models.LaneLogEntry, now time.Time) string {
-	row := fmt.Sprintf("%s [%s] %s", age(now, e.At), e.Kind, logText(e.Message, 300))
+	row := fmt.Sprintf("%s [%s] %s", joined(", ", age(now, e.At), saidBy(e.Metadata, "actor")), e.Kind, logText(e.Message, 300))
 	if e.Reason != "" {
 		row += ". Reason: " + logText(e.Reason, 200)
 	}

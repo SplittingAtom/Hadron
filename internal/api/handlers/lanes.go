@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,16 @@ func NewLaneHandler(svc *service.LaneService) *LaneHandler {
 // or as a signed-in Project Admin.
 func laneCaller(r *http.Request) service.LaneCaller {
 	return service.LaneCaller{Actor: requestActor(r, ""), Owner: middleware.IsOwner(r.Context())}
+}
+
+// coordinatorName is the coordinator a request names, as records name that
+// agent: one that works for the key's person, unless it was there already.
+func coordinatorName(r *http.Request, sent, now string) string {
+	key := middleware.GetAPIKey(r.Context())
+	if name := strings.TrimSpace(sent); key != nil && name != "" && name != now {
+		return key.ActorFor(name)
+	}
+	return sent
 }
 
 // writeLaneError answers for an error of the lane service: 404 for a lane,
@@ -81,6 +92,7 @@ func (h *LaneHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	req.Coordinator = coordinatorName(r, req.Coordinator, "")
 	lane, err := h.svc.CreateLane(r.Context(), project, req, laneCaller(r))
 	if err != nil {
 		writeLaneError(w, r, err, "lane not found")
@@ -165,6 +177,10 @@ func (h *LaneHandler) Update(w http.ResponseWriter, r *http.Request) {
 	lane := h.lane(w, r, project)
 	if lane == nil {
 		return
+	}
+	if req.Coordinator != nil {
+		name := coordinatorName(r, *req.Coordinator, lane.Coordinator)
+		req.Coordinator = &name
 	}
 	updated, err := h.svc.UpdateLane(r.Context(), lane, req, laneCaller(r))
 	if err != nil {

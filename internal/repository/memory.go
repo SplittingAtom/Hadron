@@ -26,10 +26,10 @@ func (r *MemoryRepo) Create(ctx context.Context, projectID uuid.UUID, m *models.
 	}
 
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO project_memories (project_id, body, author)
-		 VALUES ($1, $2, $3)
+		`INSERT INTO project_memories (project_id, body, author, author_id)
+		 VALUES ($1, $2, $3, $4)
 		 RETURNING id, created_at`,
-		projectID, m.Body, author,
+		projectID, m.Body, author, models.PersonID(ctx),
 	).Scan(&m.ID, &m.CreatedAt)
 }
 

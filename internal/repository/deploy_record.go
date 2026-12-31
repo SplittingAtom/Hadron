@@ -55,12 +55,12 @@ func (r *DeployRepo) create(ctx context.Context, projectID, waveID uuid.UUID, d 
 		}
 		var id uuid.UUID
 		err := tx.QueryRow(ctx,
-			`INSERT INTO deploys (project_id, wave_id, environment, version, commit_sha, notes, started_by, started_at)
-			 SELECT l.project_id, w.id, $3, $4, $5, $6, $7, COALESCE($8, NOW())
+			`INSERT INTO deploys (project_id, wave_id, environment, version, commit_sha, notes, started_by, started_at, started_by_id)
+			 SELECT l.project_id, w.id, $3, $4, $5, $6, $7, COALESCE($8, NOW()), $9::uuid
 			   FROM waves w JOIN lanes l ON l.id = w.lane_id
 			  WHERE w.id = $2 AND l.project_id = $1
 			 RETURNING id`,
-			projectID, waveID, d.Environment, d.Version, d.CommitSHA, d.Notes, d.StartedBy, startedAt,
+			projectID, waveID, d.Environment, d.Version, d.CommitSHA, d.Notes, d.StartedBy, startedAt, models.PersonID(ctx),
 		).Scan(&id)
 		if isUniqueViolation(err, "idx_deploys_one_running") {
 			return ErrDeployRunning

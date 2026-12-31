@@ -166,7 +166,8 @@ type caller struct {
 	project *models.Project
 	key     *models.APIKey
 	// agent names the caller in every record of who did something: the key's
-	// agent label, else the client's own name, else the key's name.
+	// agent label, else the client's own name, else the key's name; and with a
+	// personal key, whose agent it is.
 	agent string
 	// client is the name the MCP client gives itself, empty without one.
 	client string
@@ -181,6 +182,7 @@ func callerOf(ctx context.Context, req *mcp.CallToolRequest) *caller {
 	if (c.key.AgentID == nil || *c.key.AgentID == "") && c.client != "" {
 		c.agent = c.client
 	}
+	c.agent = c.key.ActorFor(c.agent)
 	return c
 }
 

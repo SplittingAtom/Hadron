@@ -42,6 +42,8 @@ An agent or a tool works in one project, with an API key. There are two kinds:
 
 If you sign in, choose the **key button** in the project's header to create, rotate and revoke your keys. A key is shown once, when it is created or rotated. Only you see your keys, apart from Project Admins: they see every key of the project, with its owner and when it was last used, and can revoke any of them, but cannot rotate or change yours. No key of your own can approve a spec or a gate, delete anything or change settings, whatever your role.
 
+What you do signed in is recorded under your name. Work an agent does with a key of your own is recorded as its name and yours, such as "claude for Ada"; with a key of the project, as the agent's name or the key's.
+
 Where nobody signs in there are only the project's keys, in **Project Settings**.
 
 ## 2. The Project Code

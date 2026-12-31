@@ -69,6 +69,7 @@ func (r *GateRepo) Withdraw(ctx context.Context, projectID, id uuid.UUID, withdr
 			    SET status = CASE WHEN decided_at IS NULL THEN 'open' ELSE 'rejected' END,
 			        round = round - 1,
 			        submitted_by = CASE WHEN decided_at IS NULL THEN NULL ELSE submitted_by END,
+			        submitted_by_id = CASE WHEN decided_at IS NULL THEN NULL ELSE submitted_by_id END,
 			        submitted_at = CASE WHEN decided_at IS NULL THEN NULL ELSE submitted_at END
 			  WHERE id = $1 AND status = 'submitted'`, id); err != nil {
 			return err

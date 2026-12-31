@@ -409,9 +409,6 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, ticket)
 }
 
-// maxActorBytes keeps a person's name within what the records hold.
-const maxActorBytes = 200
-
 // signedIn returns the person who made the request, or nil.
 func signedIn(r *http.Request) *models.User {
 	if s := middleware.GetSession(r.Context()); s != nil {
@@ -424,19 +421,31 @@ func signedIn(r *http.Request) *models.User {
 // Somebody signed in is who they are, whatever the body says.
 // An agent names itself in the body, as it does when it claims a ticket.
 // Otherwise a keyed request is named by its key (the key's agent label, or
-// its name when it has none), and a keyless one is the web UI.
+// its name when it has none), and a keyless one is the web UI. With a personal
+// key the name says whose agent it is.
 func requestActor(r *http.Request, agentID string) string {
 	if who := signedIn(r); who != nil {
-		name := who.Name()
-		return strings.ToValidUTF8(name[:min(len(name), maxActorBytes)], "")
+		return who.RecordName()
 	}
-	if id := strings.TrimSpace(agentID); id != "" {
+	id, key := strings.TrimSpace(agentID), middleware.GetAPIKey(r.Context())
+	switch {
+	case key != nil && id != "":
+		return key.ActorFor(id)
+	case key != nil:
+		return key.ActorFor(key.Actor())
+	case id != "":
 		return id
 	}
-	if key := middleware.GetAPIKey(r.Context()); key != nil {
-		return key.Actor()
-	}
 	return "web_ui"
+}
+
+// knownAuthor is who wrote something whose author is free text: the person
+// behind the request, whatever it says. Without one it is what was sent.
+func knownAuthor(r *http.Request, sent string) string {
+	if models.PersonID(r.Context()) == nil {
+		return sent
+	}
+	return requestActor(r, sent)
 }
 
 func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -700,7 +709,7 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.svc.AppendLog(r.Context(), project.ID, ticketID, req)
+	entry, err := h.svc.AppendLogAs(r.Context(), project.ID, ticketID, req, func(sent string) string { return knownAuthor(r, sent) })
 	if err != nil {
 		var invalidKind *models.InvalidLogKindError
 		if errors.As(err, &invalidKind) || errors.Is(err, service.ErrEmptyLogEntry) {

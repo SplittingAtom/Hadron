@@ -28,10 +28,10 @@ func (r *ExecutionLogRepo) Append(ctx context.Context, entry *models.ExecutionLo
 	}
 
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata, person_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 RETURNING id, timestamp`,
-		entry.TicketID, entry.Attempt, entry.EventType, entry.Kind, entry.Message, metadataJSON,
+		entry.TicketID, entry.Attempt, entry.EventType, entry.Kind, entry.Message, metadataJSON, models.PersonID(ctx),
 	).Scan(&entry.ID, &entry.Timestamp)
 }
 
@@ -48,11 +48,11 @@ func (r *ExecutionLogRepo) AppendOnce(ctx context.Context, entry *models.Executi
 		entry.Kind = models.LogKindInfo
 	}
 	err = r.pool.QueryRow(ctx,
-		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
-		 SELECT $1, $2, $3, $4, $5, $6
+		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata, person_id)
+		 SELECT $1, $2, $3, $4, $5, $6, $9::uuid
 		  WHERE NOT EXISTS (SELECT 1 FROM execution_log WHERE ticket_id = $1 AND metadata->>($7::text) = $8::text)
 		 RETURNING id, timestamp`,
-		entry.TicketID, entry.Attempt, entry.EventType, entry.Kind, entry.Message, metadataJSON, key, value,
+		entry.TicketID, entry.Attempt, entry.EventType, entry.Kind, entry.Message, metadataJSON, key, value, models.PersonID(ctx),
 	).Scan(&entry.ID, &entry.Timestamp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
