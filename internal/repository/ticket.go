@@ -1261,10 +1261,7 @@ func (r *TicketRepo) AddLink(ctx context.Context, sourceID, targetID uuid.UUID, 
 		`INSERT INTO ticket_links (source_id, target_id, link_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
 		sourceID, targetID, string(linkType),
 	)
-	if err != nil {
-		return false, err
-	}
-	return ct.RowsAffected() > 0, nil
+	return ct.RowsAffected() > 0, err
 }
 
 func (r *TicketRepo) RemoveLink(ctx context.Context, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
