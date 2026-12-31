@@ -1254,12 +1254,17 @@ func (r *TicketRepo) getDependencies(ctx context.Context, ticketID uuid.UUID) ([
 
 // Typed links (duplicates, supersedes, related)
 
-func (r *TicketRepo) AddLink(ctx context.Context, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
-	_, err := r.pool.Exec(ctx,
+// AddLink writes a link and reports whether it is new: false when the source
+// already had it, which changes nothing.
+func (r *TicketRepo) AddLink(ctx context.Context, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) (bool, error) {
+	ct, err := r.pool.Exec(ctx,
 		`INSERT INTO ticket_links (source_id, target_id, link_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
 		sourceID, targetID, string(linkType),
 	)
-	return err
+	if err != nil {
+		return false, err
+	}
+	return ct.RowsAffected() > 0, nil
 }
 
 func (r *TicketRepo) RemoveLink(ctx context.Context, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {

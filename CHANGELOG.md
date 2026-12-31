@@ -38,6 +38,11 @@ cannot hold to their limits.
 - With sign-in on, `GET /keys` answers every member with their own keys, where it was 403 below Project
   Admin (HDN-147). Existing keys belong to the project and work as before.
 
+### Fixed
+
+- Adding a link a ticket already has no longer writes a second line in its log (HDN-131). The request succeeds
+  as before.
+
 ## v0.5.0 (2026-12-29)
 
 A lane's gate can carry a list of things for people to try in the running application, and is approved

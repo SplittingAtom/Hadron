@@ -322,7 +322,8 @@ func (s *TicketService) Summary(ctx context.Context, projectID uuid.UUID, filter
 }
 
 // Link creates a typed link (duplicates/supersedes/related) between two
-// tickets in the same project.
+// tickets in the same project. A link the source already has succeeds and
+// changes nothing, so only a new one is logged.
 func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID uuid.UUID, linkType models.TicketLinkType) error {
 	if !linkType.Valid() {
 		return fmt.Errorf("invalid link_type %q: must be duplicates, supersedes, or related", linkType)
@@ -339,7 +340,8 @@ func (s *TicketService) Link(ctx context.Context, projectID, sourceID, targetID 
 		return err
 	}
 
-	if err := s.repo.AddLink(ctx, sourceID, targetID, linkType); err != nil {
+	added, err := s.repo.AddLink(ctx, sourceID, targetID, linkType)
+	if err != nil || !added {
 		return err
 	}
 

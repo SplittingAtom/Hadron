@@ -549,7 +549,7 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/{id}/complete | {summary*, branch, pr_url, commit_sha, verification, evidence} | in_progress -> in_review. evidence: a list of at most 20 texts, each a URL or Markdown, for what else shows the work was done |
 | POST /tickets/{id}/cost | {tokens_in, tokens_out, dollars, model, estimated} | Numbers, not strings, zero or more; one left out counts as zero. Each report ADDS to the ticket's total: send what was spent since your last report, and do not resend one that succeeded. estimated: false says the figures are measured usage; a report without it counts as an estimate (default true). Returns the new total in cost, split into measured and estimated |
 | POST /tickets/{id}/reopen | {reason*, agent_id} | Owner key only. done/cancelled -> ready. 403 OWNER_KEY_REQUIRED for an agent key or no key |
-| POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related |
+| POST /tickets/{id}/links | {ticket_id*, link_type*} | link_type: duplicates, supersedes, related. Repeating a link succeeds and changes nothing |
 | DELETE /tickets/{id}/links/{type}/{target} | — | Remove a link |
 | POST /tickets/bulk/transition | {tickets*, status*, reason, agent_id} | See "Bulk operations" below |
 | POST /tickets/bulk/label | {tickets*, add, remove} | Adds and removes labels; the other labels stay |
