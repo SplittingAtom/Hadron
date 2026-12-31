@@ -137,7 +137,9 @@ func checkProjectSettings(settings *models.ProjectSettings, now ownerSettings) e
 	return nil
 }
 
-func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectRequest) (*models.ProjectWithKey, error) {
+// Create makes a project and its first key. by is the provisioning key that
+// asks for it, which may then revoke that key, or nil.
+func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectRequest, by *models.ProvisioningKey) (*models.ProjectWithKey, error) {
 	if req.Name == "" {
 		return nil, invalidProject("name", "name is required")
 	}
@@ -165,7 +167,7 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 		return nil, err
 	}
 
-	apiKey, prefix, hash, err := generateAPIKey()
+	apiKey, prefix, hash, err := generateKey(models.ProjectKeyPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("generate API key: %w", err)
 	}
@@ -186,6 +188,9 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 
 	// Every project starts with one key named "default".
 	k := &models.APIKey{Name: "default", KeyPrefix: prefix, KeyHash: hash}
+	if by != nil {
+		k.ProvisionedBy = &by.ID
+	}
 	if err := s.keyRepo.Create(ctx, p.ID, k); err != nil {
 		return nil, fmt.Errorf("create default API key: %w", err)
 	}
@@ -193,6 +198,7 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	return &models.ProjectWithKey{
 		Project: *p,
 		APIKey:  apiKey,
+		KeyID:   k.ID,
 	}, nil
 }
 
@@ -273,8 +279,9 @@ func (s *ProjectService) Delete(ctx context.Context, slug string) error {
 	return s.repo.Delete(ctx, slug)
 }
 
-// generateAPIKey creates a new API key with format: hdn_proj_{random}_{checksum}
-func generateAPIKey() (plaintext, prefix, hash string, err error) {
+// generateKey creates a new key with the format {kind}{random}_{checksum}, where
+// kind is one of the prefixes in models.
+func generateKey(kind string) (plaintext, prefix, hash string, err error) {
 	randomBytes := make([]byte, 24)
 	if _, err := rand.Read(randomBytes); err != nil {
 		return "", "", "", err
@@ -285,8 +292,8 @@ func generateAPIKey() (plaintext, prefix, hash string, err error) {
 	crc := crc32.ChecksumIEEE([]byte(randomPart))
 	checksum := fmt.Sprintf("%02x", byte(crc))
 
-	plaintext = fmt.Sprintf("hdn_proj_%s_%s", randomPart, checksum)
-	prefix = plaintext[:17] // "hdn_proj_" + first 8 chars
+	plaintext = fmt.Sprintf("%s%s_%s", kind, randomPart, checksum)
+	prefix = plaintext[:17] // the kind + first 8 chars
 
 	hashBytes, err := bcrypt.GenerateFromPassword([]byte(plaintext), bcrypt.DefaultCost)
 	if err != nil {

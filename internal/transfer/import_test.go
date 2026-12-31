@@ -584,3 +584,27 @@ func TestMovedRecordsKeepTheirPeople(t *testing.T) {
 		t.Errorf("arrived as %q, %s", author, id)
 	}
 }
+
+// A key that a provisioning key made moves with its project, as the project's
+// own: the provisioning key is the instance's and stays.
+func TestAProvisionedKeyMovesWithoutItsMaker(t *testing.T) {
+	ctx := context.Background()
+	source, target := newDatabase(t, true), newDatabase(t, true)
+	seed(t, newInstance(t, source), "mine", "MNE")
+	if _, err := source.Exec(ctx, `WITH v AS (INSERT INTO provisioning_keys (name, key_prefix, key_hash) VALUES ('workspaces', 'hdn_prov_a', 'x') RETURNING id)
+		INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, provisioned_by)
+		SELECT p.id, 'provisioned', 'hdn_proj_made', 'x', v.id FROM projects p, v WHERE p.slug = 'mine'`); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Export(ctx, source, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(ctx, target, doc, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var arrived int
+	if err := target.QueryRow(ctx, `SELECT COUNT(*) FROM project_api_keys WHERE key_prefix = 'hdn_proj_made' AND provisioned_by IS NULL`).Scan(&arrived); err != nil || arrived != 1 {
+		t.Errorf("%d arrived, %v", arrived, err)
+	}
+}

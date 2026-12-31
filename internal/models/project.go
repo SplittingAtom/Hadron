@@ -106,4 +106,6 @@ type UpdateSubProjectRequest struct {
 type ProjectWithKey struct {
 	Project
 	APIKey string `json:"api_key"`
+	// KeyID is the id of that key, which is what revokes it.
+	KeyID uuid.UUID `json:"key_id"`
 }

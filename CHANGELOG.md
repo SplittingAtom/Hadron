@@ -5,7 +5,7 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028, 029 and 030 are additive. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028 to 031 are additive. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
@@ -23,6 +23,11 @@ cannot hold to their limits.
   key button in a project's header; a Project Admin also finds the project's keys and everybody else's.
   With nobody signed in, the project's keys stay in Project Settings, which no longer stops at 10.
 
+- **Provisioning keys** (HDN-151): with sign-in on, a Hadron Admin makes a key (`hdn_prov_...`) for a script that
+  sets up projects, on the home page or with `POST /provisioning-keys`. It creates projects and revokes the
+  keys it made (`DELETE /provisioned-keys/{id}`), and is refused everywhere else with 403
+  `PROVISIONING_KEY_REFUSED`. It can expire and be revoked, and its uses are in the audit log. The README has a script.
+- **`key_id`** in the answer of `POST /projects` (HDN-151): the id of the project's first key.
 - **The person behind a record** (HDN-150): records keep the user id of the person who was signed in, or
   whose personal key was used, beside the name. It is in the database and in a project export, not in API
   answers. A ticket's log entry says who wrote it in the web UI and over MCP.

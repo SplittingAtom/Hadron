@@ -30,6 +30,7 @@ const (
 type signInServer struct {
 	*testServer
 	catalyst *signintest.Catalyst
+	service  *signin.Service
 }
 
 func newSignInServer(t *testing.T) *signInServer { return newSignInServerIn(t, signin.ModeOptional) }
@@ -60,7 +61,7 @@ func newSignInServerIn(t *testing.T, mode signin.Mode) *signInServer {
 		t.Fatal(err)
 	}
 	router = api.BuildRouter(testPool, nil, svc)
-	return &signInServer{&testServer{t: t, URL: srv.URL, client: srv.Client()}, catalyst}
+	return &signInServer{&testServer{t: t, URL: srv.URL, client: srv.Client()}, catalyst, svc}
 }
 
 // browser is a person's browser: it keeps cookies and follows redirects until

@@ -35,6 +35,8 @@
     }
   },
   "DELETE /projects/{slug}/tickets/{ticketID}/links/{linkType}/{targetID}": {},
+  "DELETE /provisioned-keys/{keyID}": {},
+  "DELETE /provisioning-keys/{keyID}": {},
   "GET /activity": {
     "query": {
       "limit": [
@@ -565,6 +567,7 @@
       "status": true
     }
   },
+  "GET /provisioning-keys": {},
   "GET /suggestions": {
     "query": {
       "page": [
@@ -1113,6 +1116,12 @@
       "agent_id": true,
       "reason": true,
       "status": true
+    }
+  },
+  "POST /provisioning-keys": {
+    "body": {
+      "expires_at": true,
+      "name": true
     }
   },
   "POST /suggestions": {

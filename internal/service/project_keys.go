@@ -260,7 +260,7 @@ func (s *ProjectService) createKey(ctx context.Context, slug string, req models.
 	}
 
 	var secret string
-	if secret, k.KeyPrefix, k.KeyHash, err = generateAPIKey(); err != nil {
+	if secret, k.KeyPrefix, k.KeyHash, err = generateKey(models.ProjectKeyPrefix); err != nil {
 		return nil, fmt.Errorf("generate API key: %w", err)
 	}
 	if err := s.keyRepo.Create(ctx, p.ID, k); err != nil {
@@ -333,7 +333,7 @@ func (s *ProjectService) RotateKey(ctx context.Context, slug string, keyID uuid.
 	if err != nil {
 		return nil, err
 	}
-	secret, prefix, hash, err := generateAPIKey()
+	secret, prefix, hash, err := generateKey(models.ProjectKeyPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("generate API key: %w", err)
 	}

@@ -61,7 +61,7 @@ func Export(ctx context.Context, pool *pgxpool.Pool, slug string) (*Document, er
 
 		ident := pgx.Identifier{t.Name}.Sanitize()
 		rows, _ := tx.Query(ctx,
-			`SELECT to_jsonb(t) FROM `+ident+` t WHERE `+t.Where+` ORDER BY `+t.OrderBy, doc.Project.ID)
+			`SELECT to_jsonb(t) - $2::text[] FROM `+ident+` t WHERE `+t.Where+` ORDER BY `+t.OrderBy, doc.Project.ID, append([]string{}, t.Leave...))
 		raw, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", t.Name, err)

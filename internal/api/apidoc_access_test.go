@@ -78,6 +78,13 @@ func TestOpenAPIAccessIsWhatTheServerDoes(t *testing.T) {
 					t.Errorf("%s is for people in the document and a request with none got %d", rt.Key(), resp.Status)
 				}
 			}
+		case openapi.AccessProvisioning:
+			if keyless.Status != http.StatusUnauthorized {
+				t.Errorf("%s: a keyless request got %d, want 401", rt.Key(), keyless.Status)
+			}
+			if resp := ts.do(rt.Method, path, project.APIKey, body); resp.Status != http.StatusForbidden || resp.errorCode(t) != "PROVISIONING_KEY_REQUIRED" {
+				t.Errorf("%s takes a provisioning key in the document and a project's key got %d", rt.Key(), resp.Status)
+			}
 		default:
 			t.Errorf("%s has the unknown access %q", rt.Key(), access)
 		}

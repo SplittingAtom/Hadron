@@ -95,14 +95,16 @@ type APIKey struct {
 	KeyHash   string      `json:"-"`
 	Role      string      `json:"role"`
 	// OwnerID is nil for a key of the project.
-	OwnerID    *uuid.UUID `json:"owner_id,omitempty" doc:"Whose personal key it is. Absent for a key of the project."`
-	OwnerName  string     `json:"owner_name,omitempty"`
-	Access     KeyAccess  `json:"access" doc:"The most the key may do: viewer (read) or contributor. A personal key never does more than its owner may."`
-	AgentID    *string    `json:"agent_id,omitempty"`
-	ToolSet    ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: reader (read only), core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
+	OwnerID   *uuid.UUID `json:"owner_id,omitempty" doc:"Whose personal key it is. Absent for a key of the project."`
+	OwnerName string     `json:"owner_name,omitempty"`
+	// ProvisionedBy is the provisioning key that makes the key, for Create.
+	ProvisionedBy *uuid.UUID `json:"-"`
+	Access        KeyAccess  `json:"access" doc:"The most the key may do: viewer (read) or contributor. A personal key never does more than its owner may."`
+	AgentID       *string    `json:"agent_id,omitempty"`
+	ToolSet       ToolSet    `json:"tool_set" doc:"The MCP tools the key sees: reader (read only), core (work a task), planner (and file and shape work) or coordinator (and run a lane)."`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
 }
 
 // APIKeyWithSecret is returned only when a key is created or rotated, exposing

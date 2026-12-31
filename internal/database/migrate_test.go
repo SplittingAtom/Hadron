@@ -785,3 +785,22 @@ func TestReaderToolSetMigration(t *testing.T) {
 	down()
 	expect("after down", "lead contributor coordinator, looker viewer core")
 }
+
+// Going back past 031 ends provisioning keys and keeps what they made.
+func TestDown031KeepsTheKeysThatWereMade(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := migratedDatabase(t)
+	if _, err := pool.Exec(ctx, `WITH p AS (INSERT INTO projects (name, slug, code) VALUES ('Keys', 'keys', 'KEY') RETURNING id),
+		v AS (INSERT INTO provisioning_keys (name, key_prefix, key_hash) VALUES ('workspaces', 'hdn_prov_a', 'x') RETURNING id)
+		INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, provisioned_by) SELECT p.id, 'default', 'made', 'x', v.id FROM p, v`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Down(ctx, pool, DownOptions{To: "030_record_people"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	migrateUp(t, pool)
+	var made, of int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*), COUNT(provisioned_by) FROM project_api_keys WHERE key_prefix = 'made'`).Scan(&made, &of); err != nil || made != 1 || of != 0 {
+		t.Errorf("%d keys, %d of them a provisioning key's, %v", made, of, err)
+	}
+}

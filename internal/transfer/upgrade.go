@@ -43,6 +43,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"027_gate_acceptance":            numberSubmissions, // and two new tables
 	"028_key_owners":                 nil,               // new columns; an older key is the project's and may contribute
 	"030_record_people":              nil,               // new columns; an older record names nobody by id
+	"031_provisioning_keys":          nil,               // a table of the instance, and a column that stays behind
 	"029_reader_tool_set":            nil,               // one more value; a read-only key sees the reader tools whatever it has
 }
 

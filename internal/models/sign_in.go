@@ -104,6 +104,9 @@ const (
 	AuditKeyChanged      AuditAction = "key_changed"
 	AuditKeyRotated      AuditAction = "key_rotated"
 	AuditKeyRevoked      AuditAction = "key_revoked"
+
+	AuditProvisioningKeyCreated AuditAction = "provisioning_key_created"
+	AuditProvisioningKeyRevoked AuditAction = "provisioning_key_revoked"
 )
 
 // AuditEntry is one thing that was done, by whom. Detail holds ids, names and

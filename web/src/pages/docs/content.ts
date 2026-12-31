@@ -22,7 +22,7 @@ Where people sign in with their Catalyst account, each has a role in a project:
 | **Viewer** | Reads everything in the project |
 | **Contributor** | Also creates and edits tickets, specs, decisions and sub-projects |
 | **Project Admin** | Also deletes, approves specs and gates, reopens tickets, and manages settings, API keys and members |
-| **Hadron Admin** | Is a Project Admin everywhere, and creates, archives and deletes projects |
+| **Hadron Admin** | Is a Project Admin everywhere, creates, archives and deletes projects, and makes provisioning keys |
 
 A Project Admin adds people in **Project Settings**, under **Members**: search for a name, an email or a Catalyst group, choose the role and choose **Add**. Everybody in a group gets its role, and somebody with several roles has the highest. You see the projects you are a member of, and pages offer what your role allows. Giving up your own Project Admin role asks first, because you cannot take it back yourself.
 
@@ -45,6 +45,10 @@ If you sign in, choose the **key button** in the project's header to create, rot
 What you do signed in is recorded under your name. Work an agent does with a key of your own is recorded as its name and yours, such as "claude for Ada"; with a key of the project, as the agent's name or the key's.
 
 Where nobody signs in there are only the project's keys, in **Project Settings**.
+
+### Provisioning Keys
+
+A script that sets up projects by itself needs a key that belongs to no project. A Hadron Admin makes one on the home screen, under **Provisioning Keys**. It creates projects, each with its first API key, and can revoke the keys it made. It cannot open, read or change any project, not even one it created, and agents cannot work with it. Give it an expiry if the script is needed for a while only, and revoke it when the script is retired: the projects and their keys stay.
 
 ## 2. The Project Code
 

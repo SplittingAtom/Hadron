@@ -7,6 +7,11 @@ export const keyRoleTone: Record<ApiKeyRole, Tone> = {
   owner: "violet",
 };
 
+/** The day of a moment, as the reader writes it. */
+export function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
 /** Whether the key's expiry has passed. A key with no expiry never expires. */
 export function isKeyExpired(key: Pick<ApiKey, "expires_at">, now: Date = new Date()): boolean {
   return !!key.expires_at && new Date(key.expires_at).getTime() <= now.getTime();

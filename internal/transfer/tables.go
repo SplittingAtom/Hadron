@@ -11,6 +11,8 @@ type table struct {
 	// CrossProject, when set, counts rows that touch this project but cannot
 	// be moved with it because their other end is in another project.
 	CrossProject string
+	// Leave names columns that stay behind, because what they point to does.
+	Leave []string
 }
 
 const projectTickets = `(SELECT id FROM tickets WHERE project_id = $1)`
@@ -51,7 +53,9 @@ var tables = []table{
 	{Name: "project_memories", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	// A personal key stays behind with its person. Read through jsonb, because a
 	// source before migration 028 has no such column.
-	{Name: "project_api_keys", Where: `t.project_id = $1 AND to_jsonb(t)->>'owner_id' IS NULL`, OrderBy: `t.id`},
+	{Name: "project_api_keys", Where: `t.project_id = $1 AND to_jsonb(t)->>'owner_id' IS NULL`, OrderBy: `t.id`,
+		// Provisioning keys are the instance's.
+		Leave: []string{"provisioned_by"}},
 	{Name: "suggestions", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	// Lanes and what hangs off them (migration 015). An export from a schema
 	// before 015 has none of these tables, and the project arrives with no

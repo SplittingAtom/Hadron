@@ -254,7 +254,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"POST " + apiPrefix + "/projects": {
 		Summary: "Create a project",
-		Description: "The answer carries the project's first API key in api_key. It is shown this once; it is an agent key. " +
+		Description: "The answer carries the project's first API key in api_key, and its id in key_id. The key is shown this once; it is an agent key, and it belongs to the project. A provisioning key may create a project too, and later revoke that key by its id. " +
 			"settings takes what PATCH takes, but settings.default_agent_cap only as the default, 3: a new project has no owner key yet, so another number is 403 OWNER_KEY_REQUIRED and the owner sets it afterwards.",
 		Body: typeOf[models.CreateProjectRequest](),
 		Data: typeOf[models.ProjectWithKey](), Status: http.StatusCreated,
@@ -294,6 +294,30 @@ var routeDocs = map[string]routeDoc{
 		Description: "Everything is as it was when it was archived. For whoever may archive it.",
 		Data:        typeOf[models.Project](),
 		Errors:      []int{http.StatusForbidden, http.StatusConflict},
+	},
+
+	// Provisioning keys.
+	"GET " + apiPrefix + "/provisioning-keys": {
+		Summary:     "List provisioning keys, by prefix; secrets are never returned",
+		Description: "For a signed-in Hadron Admin.",
+		Data:        typeOf[[]models.ProvisioningKey](),
+		Errors:      []int{http.StatusForbidden},
+	},
+	"POST " + apiPrefix + "/provisioning-keys": {
+		Summary: "Create a provisioning key",
+		Description: "For a signed-in Hadron Admin. Such a key creates projects, each with its first API key, and revokes the keys it made. It does nothing else: any other request with it, a read or one to /mcp included, is 403 PROVISIONING_KEY_REFUSED. " +
+			"The secret is in provisioning_key and is shown this once. Without expires_at the key works until it is revoked.",
+		Body: typeOf[models.CreateProvisioningKeyRequest](),
+		Data: typeOf[models.ProvisioningKeyWithSecret](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"DELETE " + apiPrefix + "/provisioning-keys/{keyID}": {
+		Summary:     "Revoke a provisioning key",
+		Description: "For a signed-in Hadron Admin. The projects it created and their keys stay.",
+	},
+	"DELETE " + apiPrefix + "/provisioned-keys/{keyID}": {
+		Summary:     "Revoke a project's API key with the provisioning key that made it",
+		Description: "keyID is the key_id that creating the project returned. Any other key is 404. It may be the project's only key, and the project may be archived; a Project Admin makes the project another. Only a provisioning key may call this (403 PROVISIONING_KEY_REQUIRED).",
 	},
 
 	// API keys.
@@ -1076,6 +1100,8 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "SESSION_ENDED", Status: http.StatusUnauthorized, Meaning: "The web UI's session has ended; the person signs in again. An API key never gets it."},
 	{Code: "CROSS_SITE_REQUEST", Status: http.StatusForbidden, Meaning: "A change made with a session did not come from Hadron's own pages. An API key never gets it."},
 	{Code: "SIGN_IN_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "Catalyst cannot be reached to check who is signed in, or whose personal API key this is."},
+	{Code: middleware.ProvisioningRefusedCode, Status: http.StatusForbidden, Meaning: "A provisioning key was sent where it has no business: it creates projects and revokes the keys it made."},
+	{Code: middleware.ProvisioningRequiredCode, Status: http.StatusForbidden, Meaning: "Only a provisioning key revokes a key here. Others revoke a key in its project."},
 	{Code: "FORBIDDEN", Status: http.StatusForbidden, Meaning: "The key belongs to another project."},
 	{Code: middleware.OwnerKeyRequiredCode, Status: http.StatusForbidden, Meaning: "The action takes an owner key of the project."},
 	{Code: "NOT_FOUND", Status: http.StatusNotFound, Meaning: "No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket."},
@@ -1168,6 +1194,7 @@ func handlerName(handler http.Handler) string {
 //   - a route behind middleware.RequireOwnerKey or RequireTester takes an
 //     owner key;
 //   - a route behind middleware.RequirePerson takes somebody signed in;
+//   - a route behind middleware.RequireProvisioningKey takes such a key;
 //   - every other write takes a key or the web UI (RequireKeyOrBrowser and
 //     RequireAnyKeyOrBrowser let reads pass and guard the rest);
 //   - a read under a project is keyless unless REQUIRE_API_KEY is set
@@ -1181,7 +1208,11 @@ func handlerName(handler http.Handler) string {
 func accessOf(method, pattern string, mws []func(http.Handler) http.Handler) openapi.Access {
 	ownerGuard, personGuard := reflect.ValueOf(middleware.RequireOwnerKey).Pointer(), reflect.ValueOf(middleware.RequirePerson).Pointer()
 	testerGuard := reflect.ValueOf(middleware.RequireTester).Pointer()
+	provisioningGuard := reflect.ValueOf(middleware.RequireProvisioningKey).Pointer()
 	for _, mw := range mws {
+		if reflect.ValueOf(mw).Pointer() == provisioningGuard {
+			return openapi.AccessProvisioning
+		}
 		if reflect.ValueOf(mw).Pointer() == personGuard {
 			return openapi.AccessPerson
 		}
@@ -1238,7 +1269,7 @@ func tagOf(pattern string) string {
 // and a write there meets an archived project (409).
 func errorStatuses(rt Route, doc routeDoc) []int {
 	statuses := map[int]bool{http.StatusUnauthorized: true, http.StatusBadRequest: true, http.StatusServiceUnavailable: true}
-	if rt.Access == openapi.AccessWrite || rt.Access == openapi.AccessOwner {
+	if rt.Access != openapi.AccessPublic && rt.Access != openapi.AccessRead {
 		statuses[http.StatusForbidden] = true
 	}
 	if strings.Contains(rt.Pattern, "{") {
@@ -1323,7 +1354,7 @@ func Document(router chi.Routes) (*openapi.Document, []string) {
 			"Every error is `{\"error\": {\"code\", \"message\"}, \"meta\": {...}}`.\n\n" +
 			"Each operation says who may call it in `" + openapi.AccessExtension + "`: " +
 			"`public` (anyone), `read` (no key needed unless the server runs with REQUIRE_API_KEY=true), " +
-			"`write` (a key in X-API-Key, or the web UI in a browser: a request whose Origin is the server's own host or one listed in CORS_ORIGINS) `owner` (an owner key of the project) or `person` (somebody signed in to the web UI, and no key).\n\n" +
+			"`write` (a key in X-API-Key, or the web UI in a browser: a request whose Origin is the server's own host or one listed in CORS_ORIGINS), `owner` (an owner key of the project), `person` (somebody signed in to the web UI, and no key) or `provisioning` (a provisioning key).\n\n" +
 			"GET /api/v1/agent-api is the same API as a Markdown reference with curl examples.",
 		Version:    build.Version,
 		Commit:     build.Commit,

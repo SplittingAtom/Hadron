@@ -613,12 +613,16 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/activity | ?limit= ?projects= | Recent events, tickets and active agents across projects, and the feed: ` + "`" + `timeline` + "`" + ` and ` + "`" + `attention` + "`" + ` (below) |
 | GET /api/v1/metrics | — | Every project's figures for a Prometheus scrape, as text and not JSON: no data envelope. See "Prometheus metrics" under "Telemetry" |
 | GET /api/v1/projects | ?page= ?per_page= | List projects |
-| POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once. 409 if the slug or code is taken |
+| POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once, and its id in key_id. 409 if the slug or code is taken. A provisioning key may call this too |
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
 | PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409). Within settings only the settings sent change; see Project settings |
 | DELETE /api/v1/projects/{slug} | ?confirm= | Deletes the project and everything in it, for good. confirm is the project's name: optional with a key, and it must match when sent |
 | POST /api/v1/projects/{slug}/archive | — | The project becomes read-only (a write is 409 PROJECT_ARCHIVED) and leaves the lists. Where people sign in, for a Hadron Admin who is signed in: 403 SIGN_IN_REQUIRED with a key |
 | POST /api/v1/projects/{slug}/restore | — | Undoes it: everything is as it was. For the same people |
+| GET /api/v1/provisioning-keys | — | The provisioning keys, by prefix, with who made each, its expiry and when it was last used. This and the two below are for a Hadron Admin signed in to the web UI |
+| POST /api/v1/provisioning-keys | {name*, expires_at} | Make one. The secret is in provisioning_key, once. 409 DUPLICATE_KEY_NAME for a name there is |
+| DELETE /api/v1/provisioning-keys/{uuid} | — | Revoke one. The projects it created and their keys stay |
+| DELETE /api/v1/provisioned-keys/{uuid} | — | With a provisioning key only: revoke a project's key that it made, by the key_id that creating the project returned. 404 for any other key |
 | GET /members | — | Who has which role in the project: people and Catalyst groups. This and the four below are for a Project Admin signed in to the web UI; with an API key, an owner's too, each is 403 SIGN_IN_REQUIRED |
 | GET /members/search | ?q= | People and groups in Catalyst by a part of a name or an email, 2 to 100 characters |
 | POST /members | {kind*, principal_id*, role*} | kind: person or group; role: viewer, contributor or admin. 409 DUPLICATE_MEMBER for one there is |
@@ -1055,6 +1059,7 @@ A project has up to 50 API keys of its own, each with a name, a role (` + "`" + 
 | A personal key | While its person has a role in the project; else 403 ` + "`" + `KEY_SUSPENDED` + "`" + ` | From the role Contributor up; 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` for a read-only key or a Viewer's | No: 403 ` + "`" + `SIGN_IN_REQUIRED` + "`" + `, nor settings, keys, deletes or new projects |
 | A read-only key (` + "`" + `"access": "viewer"` + "`" + `) | Yes | No: 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` | No |
 | An owner key | Yes | Yes | Yes |
+| A provisioning key (` + "`" + `hdn_prov_...` + "`" + `) | No: 403 ` + "`" + `PROVISIONING_KEY_REFUSED` + "`" + ` | Creates projects and revokes the keys it made, and nothing else | No |
 | The web UI in a browser, with no key | Yes | Yes, recorded as ` + "`" + `web_ui` + "`" + ` | No: 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `, until the owner enters an owner key in the page |
 | Somebody signed in to the web UI | In the projects they have a role in; others are 404, and left out of lists that span projects | From the role Contributor up; 403 ` + "`" + `ROLE_REQUIRED` + "`" + ` below it | From the role Project Admin, with no key |
 | Any other request with no key | Yes, unless the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + ` | No: 401 ` + "`" + `UNAUTHORIZED` + "`" + ` | No |
@@ -1070,6 +1075,8 @@ A project has up to 50 API keys of its own, each with a name, a role (` + "`" + 
 Everything else takes any key of the project, the planning, the runs, the events, the deploys, the gate up to its submission, the decisions and the other settings included.
 
 **Personal keys.** Somebody signed in to the web UI can make keys of their own, for their agents. Such a key never does more than its person may at that moment: a change to their role counts at the key's next request, and one in Catalyst within 60 seconds. It is suspended while they have no access and works again when they do. It expires after 90 days unless another time is given, 365 at most.
+
+**Provisioning keys.** A script that sets up projects has a key of no project, which a Hadron Admin makes in the web UI. It takes two requests: ` + "`" + `POST /api/v1/projects` + "`" + `, whose answer has the new project's first key and that key's ` + "`" + `key_id` + "`" + `, and ` + "`" + `DELETE /api/v1/provisioned-keys/{key_id}` + "`" + `. Every other request with it is 403 ` + "`" + `PROVISIONING_KEY_REFUSED` + "`" + `, reads, ` + "`" + `/mcp` + "`" + ` and the project it has just created included: work in the project with the project's key. An agent has no use for one.
 
 **How an owner key is made.** The API never gives an owner key to a caller that does not hold one, so a project's first is created on the server, by a command that writes to the database directly: ` + "`" + `hadron keys create --project <slug> --name owner --role owner` + "`" + `, run where ` + "`" + `DATABASE_URL` + "`" + ` is set (in a cluster, ` + "`" + `kubectl exec` + "`" + ` into the Hadron deployment). It prints the secret once, alone on standard output. After that an owner key creates further ones with ` + "`" + `POST /keys` + "`" + ` and ` + "`" + `"role": "owner"` + "`" + `.
 
@@ -1237,6 +1244,8 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | ROLE_REQUIRED | 403 | Somebody signed in to the web UI needs a higher role for this, or the API key may only read; the message names the role |
 | CROSS_SITE_REQUEST | 403 | A change made with a web UI session came from another site. Never with an API key |
 | SIGN_IN_UNAVAILABLE | 503 | Catalyst cannot be reached to check a web UI session, or whose personal key this is. Try again shortly |
+| PROVISIONING_KEY_REFUSED | 403 | A provisioning key only creates projects and revokes the keys it made. Use the project's key |
+| PROVISIONING_KEY_REQUIRED | 403 | Only a provisioning key revokes a key at that address. Others use DELETE /keys/{uuid} |
 | FORBIDDEN | 403 | The key belongs to another project |
 | OWNER_KEY_REQUIRED | 403 | The action takes an owner key of the project. See "Keys and who may do what" |
 | NOT_FOUND | 404 | No such project, ticket, spec or other record; or, for /tickets/next, no ready ticket |

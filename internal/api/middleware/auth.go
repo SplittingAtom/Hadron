@@ -174,7 +174,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 
 			if apiKey != "" {
 				// API key auth path (agents, CLI)
-				if !strings.HasPrefix(apiKey, "hdn_proj_") {
+				if !strings.HasPrefix(apiKey, models.ProjectKeyPrefix) {
 					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key format")
 					return
 				}
@@ -386,7 +386,8 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, actionOf ActionO
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isSafeMethod(r.Method) || GetSession(r.Context()) != nil {
+			// A provisioning key gets here on the routes it is for and no others.
+			if isSafeMethod(r.Method) || GetSession(r.Context()) != nil || GetProvisioningKey(r.Context()) != nil {
 				next.ServeHTTP(w, r)
 				return
 			}
