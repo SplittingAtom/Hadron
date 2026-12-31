@@ -58,6 +58,9 @@ type Decision struct {
 	DecidedAt  *time.Time `json:"decided_at,omitempty"`
 	AskedBy    string     `json:"asked_by"`
 	RecordedBy string     `json:"recorded_by,omitempty"`
+	// KeepsAsker says, of a record about to be stored, that AskedBy is who
+	// asked the one it supersedes and not who is storing it.
+	KeepsAsker bool `json:"-"`
 
 	// The target: exactly one of the three ids is set.
 	TicketID        *uuid.UUID `json:"ticket_id,omitempty"`

@@ -57,9 +57,7 @@ func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteArchived(w)
 		return
 	}
-	if signedIn(r) != nil {
-		req.Author = requestActor(r, "")
-	}
+	req.Author = knownAuthor(r, req.Author)
 
 	s := &models.Suggestion{
 		ProjectID: project.ID,

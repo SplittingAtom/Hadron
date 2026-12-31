@@ -619,6 +619,9 @@ export function TicketDetailPage() {
                         text={entry.message}
                         references={entry.references}
                       />
+                      {typeof entry.metadata?.agent === "string" && (
+                        <span className="text-xs text-muted-foreground"> by {entry.metadata.agent}</span>
+                      )}
                     </span>
                   </div>
                 ))}

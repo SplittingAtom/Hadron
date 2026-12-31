@@ -383,6 +383,7 @@ func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref s
 		Key:       d.Key, Question: d.Question, Options: d.Options,
 		TicketID: d.TicketID, SpecID: d.SpecID, LaneID: d.LaneID,
 		AskedBy:      d.AskedBy,
+		KeepsAsker:   true,
 		SupersedesID: &d.ID,
 		Chosen:       answer.Chosen, Note: answer.Note, DecidedBy: answer.DecidedBy, DecidedAt: &answer.DecidedAt,
 		RecordedBy: actor,

@@ -122,10 +122,10 @@ func (r *GateRepo) Create(ctx context.Context, projectID, laneID uuid.UUID, g *m
 		// The lane's row is locked, so no other gate of the lane is being
 		// numbered at the same time.
 		err := tx.QueryRow(ctx,
-			`INSERT INTO gates (project_id, lane_id, seq, title, created_by)
-			 VALUES ($1, $2, (SELECT COALESCE(MAX(seq), 0) + 1 FROM gates WHERE lane_id = $2), $3, $4)
+			`INSERT INTO gates (project_id, lane_id, seq, title, created_by, created_by_id)
+			 VALUES ($1, $2, (SELECT COALESCE(MAX(seq), 0) + 1 FROM gates WHERE lane_id = $2), $3, $4, $5)
 			 RETURNING id`,
-			projectID, laneID, g.Title, g.CreatedBy,
+			projectID, laneID, g.Title, g.CreatedBy, models.PersonID(ctx),
 		).Scan(&id)
 		if isUniqueViolation(err, "idx_gates_one_unapproved_per_lane") {
 			return ErrLaneHasGate
@@ -305,9 +305,9 @@ func (r *GateRepo) Submit(ctx context.Context, projectID, id uuid.UUID, evidence
 			return ErrGateItemsOpen
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE gates SET status = 'submitted', evidence = $2, submitted_by = $3, submitted_at = NOW(), round = round + 1, submission = submission + 1
+			`UPDATE gates SET status = 'submitted', evidence = $2, submitted_by = $3, submitted_by_id = $4, submitted_at = NOW(), round = round + 1, submission = submission + 1
 			  WHERE id = $1 AND status IN ('open', 'rejected')`,
-			id, evidence, submittedBy); err != nil {
+			id, evidence, submittedBy, models.PersonID(ctx)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE lanes SET status = 'at_gate' WHERE id = $1`, g.laneID); err != nil {
@@ -361,9 +361,9 @@ func (r *GateRepo) Decide(ctx context.Context, projectID, id uuid.UUID, approve 
 			return &AcceptanceIncompleteError{Acceptance: acceptance}
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE gates SET status = $2, decided_by = $3, decided_at = NOW(), decision_notes = $4
+			`UPDATE gates SET status = $2, decided_by = $3, decided_by_id = $5, decided_at = NOW(), decision_notes = $4
 			  WHERE id = $1 AND status = 'submitted'`,
-			id, string(status), decidedBy, notes); err != nil {
+			id, string(status), decidedBy, notes, models.PersonID(ctx)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,
@@ -418,11 +418,11 @@ func (r *GateRepo) AddItem(ctx context.Context, projectID, gateID uuid.UUID, ite
 			return ErrGateNotEditable
 		}
 		err = tx.QueryRow(ctx,
-			`INSERT INTO gate_items (gate_id, text, source_ticket_id, kind, created_by)
-			 SELECT $1, $2, $3, $4, $5
+			`INSERT INTO gate_items (gate_id, text, source_ticket_id, kind, created_by, created_by_id)
+			 SELECT $1, $2, $3, $4, $5, $7::uuid
 			  WHERE $3::uuid IS NULL OR EXISTS (SELECT 1 FROM tickets WHERE id = $3 AND project_id = $6)
 			 RETURNING id`,
-			gateID, item.Text, item.SourceTicketID, string(kind), item.CreatedBy, projectID,
+			gateID, item.Text, item.SourceTicketID, string(kind), item.CreatedBy, projectID, models.PersonID(ctx),
 		).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrGateItemSourceTicket
@@ -548,9 +548,10 @@ func (r *GateRepo) UpdateItem(ctx context.Context, projectID, itemID uuid.UUID, 
 			        state = COALESCE($4, state),
 			        waive_note = CASE WHEN $4::text IS NULL THEN waive_note WHEN $4::text = 'waived' THEN $5 ELSE '' END,
 			        resolved_by = CASE WHEN $4::text IS NULL THEN resolved_by WHEN $4::text = 'open' THEN NULL ELSE $6 END,
+			        resolved_by_id = CASE WHEN $4::text IS NULL THEN resolved_by_id WHEN $4::text = 'open' THEN NULL ELSE $8::uuid END,
 			        resolved_at = CASE WHEN $4::text IS NULL THEN resolved_at WHEN $4::text = 'open' THEN NULL ELSE NOW() END
 			  WHERE id = $1 AND ($7::text IS NULL OR state = $7::text)`,
-			itemID, u.Text, kind, state, u.WaiveNote, u.ResolvedBy, ifState)
+			itemID, u.Text, kind, state, u.WaiveNote, u.ResolvedBy, ifState, models.PersonID(ctx))
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.ConstraintName == "gate_items_waive_note_check" {
 			return ErrWaiveNoteRequired

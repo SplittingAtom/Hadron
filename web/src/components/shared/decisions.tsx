@@ -104,10 +104,12 @@ function AnswerForm({
   const [other, setOther] = useState("");
   const [note, setNote] = useState("");
   const { data: me } = useMe();
-  const [decidedBy, setDecidedBy] = useState(() => me?.user?.display_name || me?.user?.email || readDecidedBy());
+  // Somebody signed in decides as themselves: the server names them.
+  const myName = me?.user?.display_name || me?.user?.email;
+  const [decidedBy, setDecidedBy] = useState(readDecidedBy);
 
   const chosen = (picked === OTHER ? other : picked).trim();
-  const by = decidedBy.trim();
+  const by = myName || decidedBy.trim();
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -150,13 +152,17 @@ function AnswerForm({
         rows={2}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          aria-label="Decided by"
-          placeholder="Who decided: a name"
-          value={decidedBy}
-          onChange={(e) => setDecidedBy(e.target.value)}
-          className="max-w-xs"
-        />
+        {myName ? (
+          <span className="text-xs text-muted-foreground">Decided by {myName}</span>
+        ) : (
+          <Input
+            aria-label="Decided by"
+            placeholder="Who decided: a name"
+            value={decidedBy}
+            onChange={(e) => setDecidedBy(e.target.value)}
+            className="max-w-xs"
+          />
+        )}
         <Button type="submit" size="sm" disabled={!chosen || !by || pending}>
           Record answer
         </Button>

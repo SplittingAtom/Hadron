@@ -146,13 +146,17 @@ func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision, laneEntry
 	}
 
 	var id uuid.UUID
+	who := models.PersonID(ctx)
+	recorder, decider := answeredBy(ctx, d.DecidedBy, d.RecordedBy)
 	err = tx.QueryRow(ctx,
 		`INSERT INTO decisions (project_id, key, question, options, chosen, note, decided_by, decided_at,
-		                        asked_by, recorded_by, ticket_id, spec_id, lane_id, supersedes_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		                        asked_by, recorded_by, ticket_id, spec_id, lane_id, supersedes_id,
+		                        asked_by_id, recorded_by_id, decided_by_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+		         CASE WHEN $16 THEN (SELECT asked_by_id FROM decisions WHERE id = $14) ELSE $15::uuid END, $17, $18)
 		 RETURNING id`,
 		d.ProjectID, d.Key, d.Question, options, nullable(d.Chosen), nullable(d.Note), nullable(d.DecidedBy), d.DecidedAt,
-		d.AskedBy, nullable(d.RecordedBy), d.TicketID, d.SpecID, d.LaneID, d.SupersedesID,
+		d.AskedBy, nullable(d.RecordedBy), d.TicketID, d.SpecID, d.LaneID, d.SupersedesID, who, d.KeepsAsker, recorder, decider,
 	).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -171,6 +175,18 @@ func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision, laneEntry
 		return nil, err
 	}
 	return r.GetByID(ctx, d.ProjectID, id)
+}
+
+// answeredBy is the ids that go with an answer's names. Who decided is known by
+// id only when they recorded it themselves; otherwise it is a name somebody gave.
+func answeredBy(ctx context.Context, decidedBy, recordedBy string) (recorder, decider *uuid.UUID) {
+	if recordedBy != "" {
+		recorder = models.PersonID(ctx)
+	}
+	if decidedBy == recordedBy {
+		decider = recorder
+	}
+	return recorder, decider
 }
 
 func nullable(s string) *string {
@@ -199,6 +215,7 @@ func logDecisionTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, entry *models.L
 // is written only when the answer is.
 func (r *DecisionRepo) Answer(ctx context.Context, projectID, id uuid.UUID, chosen, note, decidedBy string, decidedAt time.Time, recordedBy string, laneEntry *models.LaneLogEntry) (bool, error) {
 	answered := false
+	recorder, decider := answeredBy(ctx, decidedBy, recordedBy)
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		// The lane before the decision: the order Create takes them in.
 		if laneEntry != nil {
@@ -208,9 +225,10 @@ func (r *DecisionRepo) Answer(ctx context.Context, projectID, id uuid.UUID, chos
 		}
 		tag, err := tx.Exec(ctx,
 			`UPDATE decisions
-			 SET chosen = $3, note = $4, decided_by = $5, decided_at = $6, recorded_by = $7
+			 SET chosen = $3, note = $4, decided_by = $5, decided_at = $6, recorded_by = $7,
+			     recorded_by_id = $8, decided_by_id = $9
 			 WHERE id = $1 AND project_id = $2 AND chosen IS NULL AND superseded_at IS NULL`,
-			id, projectID, chosen, nullable(note), decidedBy, decidedAt, recordedBy)
+			id, projectID, chosen, nullable(note), decidedBy, decidedAt, recordedBy, recorder, decider)
 		if err != nil {
 			return err
 		}

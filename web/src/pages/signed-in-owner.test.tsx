@@ -11,6 +11,7 @@ import type { LaneDetail, Project, ProjectRole, Ticket } from "@/lib/types";
 import { LaneDetailPage } from "./lane-detail";
 import { LanesPage } from "./lanes";
 import { ProjectLayout } from "./project-layout";
+import { SpecListPage } from "./spec-list";
 import { TicketDetailPage } from "./ticket-detail";
 
 // What is the owner's, for somebody signed in: a Project Admin does it with no
@@ -40,6 +41,10 @@ function open(role: ProjectRole, path: string) {
     id: "t1", project_id: "p", display_id: "HDN-1", title: "Closed early", description: "d", ticket_type: "task", priority: "medium",
     status: "done", created_at: minutesAgo(9), updated_at: minutesAgo(9), closed_at: minutesAgo(8),
   } as unknown as Ticket;
+  const question = {
+    id: "d1", project_id: "p", ticket_id: "t1", key: "CR-4", question: "Keep it?", options: ["keep", "drop"], status: "open",
+    asked_by: "scout for Ada", created_at: minutesAgo(9), updated_at: minutesAgo(9),
+  };
   server = strictServer({
     "GET /me": { sign_in: "optional", user: { id: "u", email: "ada@example.com", display_name: "Ada", site_role: "user" } },
     "GET /projects/{slug}": project,
@@ -50,6 +55,15 @@ function open(role: ProjectRole, path: string) {
     "POST /projects/{slug}/gates/{gateID}/decide": () => submitted,
     "GET /projects/{slug}/tickets/{ticketID}": ticket,
     "POST /projects/{slug}/tickets/{ticketID}/reopen": { ...ticket, status: "ready" },
+    "GET /projects/{slug}/tickets/{ticketID}/log": ({ query }: Call) => paginate([
+      { id: "e1", ticket_id: "t1", attempt: 1, timestamp: minutesAgo(8), event_type: "progress", kind: "info", message: "Half-way", metadata: { agent: "scout for Ada" } },
+      { id: "e2", ticket_id: "t1", attempt: 1, timestamp: minutesAgo(9), event_type: "progress", kind: "info", message: "From before" },
+    ], query),
+    "GET /projects/{slug}/decisions": ({ query }: Call) => paginate([question], query),
+    "POST /projects/{slug}/decisions/{decisionID}/answer": () => ({ ...question, status: "decided" }),
+    "GET /projects/{slug}/specs": ({ query }: Call) => paginate([], query),
+    "GET /projects/{slug}/tickets": ({ query }: Call) => paginate([], query),
+    "POST /projects/{slug}/specs": { id: "s1" },
   });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -58,6 +72,7 @@ function open(role: ProjectRole, path: string) {
           <Route path="/projects/:slug" element={<ProjectLayout />}>
             <Route path="lanes" element={<LanesPage />} />
             <Route path="lanes/:laneId" element={<LaneDetailPage />} />
+            <Route path="specs" element={<SpecListPage />} />
             <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
           </Route>
         </Routes>
@@ -110,4 +125,31 @@ it("does not speak of an owner on the Lanes page", async () => {
   open("viewer", "/projects/p/lanes");
   expect(await screen.findByRole("region", { name: /Awaiting a Project Admin/ })).toBeTruthy();
   expect(screen.queryByText(/owner key/)).toBeNull();
+});
+
+it("names somebody signed in without asking who they are", async () => {
+  open("contributor", "/projects/p/tickets/HDN-1");
+  const form = await screen.findByRole("form", { name: "Answer CR-4" });
+  expect(await within(form).findByText("Decided by Ada")).toBeTruthy();
+  expect(within(form).queryByLabelText("Decided by")).toBeNull();
+  fireEvent.click(within(form).getByRole("radio", { name: "keep" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Record answer" }));
+  await waitFor(() => expect(sent("/answer")).toHaveLength(1));
+  expect(sent("/answer")[0].body).toMatchObject({ decided_by: "Ada" });
+
+  cleanup();
+  open("contributor", "/projects/p/specs");
+  fireEvent.click(await screen.findByRole("button", { name: /New Spec/ }));
+  await waitFor(() => expect(screen.queryByLabelText("Author")).toBeNull());
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Lanes" } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "d" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(sent("/specs")).toHaveLength(1));
+  expect(sent("/specs")[0].body).toMatchObject({ author: "Ada" });
+});
+
+it("says who wrote a log entry, when the entry says", async () => {
+  open("contributor", "/projects/p/tickets/HDN-1");
+  expect(await screen.findByText("by scout for Ada")).toBeTruthy();
+  expect(screen.getByText("From before").parentElement!.textContent).not.toContain(" by ");
 });

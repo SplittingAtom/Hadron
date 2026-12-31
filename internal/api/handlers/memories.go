@@ -33,6 +33,7 @@ func (h *MemoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	req.Author = knownAuthor(r, req.Author)
 	m, err := h.svc.Create(r.Context(), project.ID, req)
 	if err != nil {
 		var invalid *service.InvalidMemoryError

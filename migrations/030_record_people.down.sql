@@ -1,0 +1,34 @@
+-- The names stay as they were written.
+ALTER TABLE specs
+    DROP COLUMN author_id,
+    DROP COLUMN approved_by_id,
+    DROP COLUMN deleted_by_id;
+ALTER TABLE tickets
+    DROP COLUMN assigned_to_id,
+    DROP COLUMN closed_by_id,
+    DROP COLUMN deleted_by_id;
+ALTER TABLE project_memories
+    DROP COLUMN author_id;
+ALTER TABLE suggestions
+    DROP COLUMN author_id;
+ALTER TABLE decisions
+    DROP COLUMN asked_by_id,
+    DROP COLUMN recorded_by_id,
+    DROP COLUMN decided_by_id;
+ALTER TABLE gates
+    DROP COLUMN created_by_id,
+    DROP COLUMN submitted_by_id,
+    DROP COLUMN decided_by_id;
+ALTER TABLE gate_items
+    DROP COLUMN created_by_id,
+    DROP COLUMN resolved_by_id;
+ALTER TABLE gate_acceptance_items
+    DROP COLUMN created_by_id;
+ALTER TABLE gate_acceptance_marks
+    DROP COLUMN marked_by_id;
+ALTER TABLE deploys
+    DROP COLUMN started_by_id;
+ALTER TABLE execution_log
+    DROP COLUMN person_id;
+ALTER TABLE lane_log
+    DROP COLUMN person_id;

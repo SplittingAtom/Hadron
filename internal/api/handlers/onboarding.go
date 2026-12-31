@@ -312,7 +312,9 @@ project makes personal keys for their own agents, under the key button in the pr
 personal key does what its person may at that moment and never a Project Admin's work, is suspended
 (403 ` + "`" + `KEY_SUSPENDED` + "`" + `) while they have no access, and expires after 90 days unless another date is
 chosen, 365 at most. A key of the project belongs to nobody in particular, such as a build job's: a
-Project Admin makes it, and it keeps working when they leave. Either kind can be read-only. Where
+Project Admin makes it, and it keeps working when they leave. Either kind can be read-only. Records name
+an agent with a personal key as its person's, "claude for Ada", and one with a key of the project by its
+own name. Where
 nobody signs in there are only the project's keys, under Project Settings.
 
 **Owner keys.** A key is an agent key unless it was created as an owner key. Deciding a gate,

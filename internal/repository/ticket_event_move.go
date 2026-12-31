@@ -95,10 +95,11 @@ func (r *TicketEventRepo) RecordAndMove(ctx context.Context, projectID uuid.UUID
 				branch             = COALESCE(NULLIF($4, ''), branch),
 				pull_request_url   = COALESCE(NULLIF($5, ''), pull_request_url),
 				closed_at          = CASE WHEN $6 THEN NOW() ELSE closed_at END,
-				closed_by          = CASE WHEN $6 THEN NULLIF($7, '') ELSE closed_by END
+				closed_by          = CASE WHEN $6 THEN NULLIF($7, '') ELSE closed_by END,
+				closed_by_id       = CASE WHEN $6 THEN $10::uuid ELSE closed_by_id END
 			  WHERE id = $8 AND project_id = $9`,
 			string(move.To), move.Summary, move.CommitSHA, move.Branch, move.PullRequestURL,
-			move.To.IsClosed(), closedBy, e.TicketID, projectID); err != nil {
+			move.To.IsClosed(), closedBy, e.TicketID, projectID, models.PersonID(ctx)); err != nil {
 			return false, nil, err
 		}
 		if move.Log != nil {
@@ -122,8 +123,8 @@ func insertLogEntry(ctx context.Context, tx pgx.Tx, ticketID uuid.UUID, entry *m
 		kind = models.LogKindInfo
 	}
 	_, err = tx.Exec(ctx,
-		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
-		ticketID, entry.Attempt, entry.EventType, string(kind), entry.Message, metadataJSON)
+		`INSERT INTO execution_log (ticket_id, attempt, event_type, kind, message, metadata, person_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		ticketID, entry.Attempt, entry.EventType, string(kind), entry.Message, metadataJSON, models.PersonID(ctx))
 	return err
 }

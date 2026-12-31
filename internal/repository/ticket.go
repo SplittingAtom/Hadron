@@ -301,9 +301,9 @@ func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.
 				continue
 			}
 			if _, err := tx.Exec(ctx,
-				`INSERT INTO execution_log (ticket_id, attempt, event_type, message, metadata)
-				 VALUES ($1, 0, 'progress', $2, 'null')`,
-				t.ID, link.LogMessage,
+				`INSERT INTO execution_log (ticket_id, attempt, event_type, message, metadata, person_id)
+				 VALUES ($1, 0, 'progress', $2, 'null', $3)`,
+				t.ID, link.LogMessage, models.PersonID(ctx),
 			); err != nil {
 				return err
 			}
@@ -405,7 +405,9 @@ func ticketWhere(projectID uuid.UUID, filter models.TicketFilter) (string, []any
 		where = append(where, "sub_project_id = "+arg(*filter.SubProjectID))
 	}
 	if filter.AssignedTo != nil {
-		where = append(where, "assigned_to = "+arg(*filter.AssignedTo))
+		// An agent is found by its own name, whoever it worked for.
+		name := arg(*filter.AssignedTo)
+		where = append(where, "(assigned_to = "+name+" OR (assigned_to_id IS NOT NULL AND starts_with(assigned_to, "+name+" || ' for ')))")
 	}
 	if len(filter.Labels) > 0 {
 		// labels is a JSONB array; @> holds when it contains every label asked for.
@@ -793,9 +795,9 @@ func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.
 	query := `UPDATE tickets SET status=$1 WHERE id=$2 AND project_id=$3 AND status=$4`
 	args := []any{string(to), ticketID, projectID, string(from)}
 	if to.IsClosed() {
-		query = `UPDATE tickets SET status=$1, closed_at=NOW(), closed_by=NULLIF($5, '')
+		query = `UPDATE tickets SET status=$1, closed_at=NOW(), closed_by=NULLIF($5, ''), closed_by_id=$6
 			 WHERE id=$2 AND project_id=$3 AND status=$4`
-		args = append(args, closedBy)
+		args = append(args, closedBy, models.PersonID(ctx))
 	}
 	tag, err := r.pool.Exec(ctx, query, args...)
 	if err != nil {
@@ -812,8 +814,8 @@ func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.
 // results, the cost, the notes and the attempt count are kept.
 func (r *TicketRepo) Reopen(ctx context.Context, projectID, ticketID uuid.UUID, from models.TicketStatus) (bool, error) {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET status='ready', closed_at=NULL, closed_by=NULL, completed_at=NULL,
-			assigned_to=NULL, agent_provider=NULL
+		`UPDATE tickets SET status='ready', closed_at=NULL, closed_by=NULL, closed_by_id=NULL, completed_at=NULL,
+			assigned_to=NULL, assigned_to_id=NULL, agent_provider=NULL
 		 WHERE id=$1 AND project_id=$2 AND status=$3 AND status IN ('done', 'cancelled') AND deleted_at IS NULL`,
 		ticketID, projectID, string(from),
 	)
@@ -829,9 +831,9 @@ func (r *TicketRepo) Reopen(ctx context.Context, projectID, ticketID uuid.UUID, 
 func (r *TicketRepo) Claim(ctx context.Context, projectID, ticketID uuid.UUID, assignedTo, agentProvider string) (bool, error) {
 	now := time.Now()
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET status='in_progress', assigned_to=$1, agent_provider=$2, started_at=$3, attempts=attempts+1
+		`UPDATE tickets SET status='in_progress', assigned_to=$1, assigned_to_id=$6, agent_provider=$2, started_at=$3, attempts=attempts+1
 		 WHERE id=$4 AND project_id=$5 AND status IN ('ready', 'assigned', 'changes_requested')`,
-		assignedTo, agentProvider, now, ticketID, projectID,
+		assignedTo, agentProvider, now, ticketID, projectID, models.PersonID(ctx),
 	)
 	if err != nil {
 		return false, err
@@ -1022,9 +1024,9 @@ func (r *TicketRepo) ListBySpec(ctx context.Context, projectID, specID uuid.UUID
 // ticket that is already deleted changes nothing and reports false.
 func (r *TicketRepo) Delete(ctx context.Context, projectID, ticketID uuid.UUID, deletedBy string) (bool, error) {
 	ct, err := r.pool.Exec(ctx,
-		`UPDATE tickets SET deleted_at = NOW(), deleted_by = NULLIF($3, '')
+		`UPDATE tickets SET deleted_at = NOW(), deleted_by = NULLIF($3, ''), deleted_by_id = $4
 		 WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL`,
-		ticketID, projectID, deletedBy,
+		ticketID, projectID, deletedBy, models.PersonID(ctx),
 	)
 	if err != nil {
 		return false, err
@@ -1117,12 +1119,12 @@ func (e *DependencyCycleError) Error() string {
 // logDependencyChange records a change in the log of both tickets.
 func logDependencyChange(ctx context.Context, tx pgx.Tx, c DependencyChange) error {
 	metadata, _ := json.Marshal(c.Metadata)
-	const insert = `INSERT INTO execution_log (ticket_id, attempt, event_type, message, metadata)
-		 VALUES ($1, (SELECT attempts FROM tickets WHERE id = $1), 'progress', $2, $3)`
-	if _, err := tx.Exec(ctx, insert, c.BlockerID, c.BlockerLog, metadata); err != nil {
+	const insert = `INSERT INTO execution_log (ticket_id, attempt, event_type, message, metadata, person_id)
+		 VALUES ($1, (SELECT attempts FROM tickets WHERE id = $1), 'progress', $2, $3, $4)`
+	if _, err := tx.Exec(ctx, insert, c.BlockerID, c.BlockerLog, metadata, models.PersonID(ctx)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, insert, c.BlockedID, c.BlockedLog, metadata)
+	_, err := tx.Exec(ctx, insert, c.BlockedID, c.BlockedLog, metadata, models.PersonID(ctx))
 	return err
 }
 

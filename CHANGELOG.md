@@ -5,7 +5,7 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028 and 029 are additive. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028, 029 and 030 are additive. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
@@ -23,8 +23,17 @@ cannot hold to their limits.
   key button in a project's header; a Project Admin also finds the project's keys and everybody else's.
   With nobody signed in, the project's keys stay in Project Settings, which no longer stops at 10.
 
+- **The person behind a record** (HDN-150): records keep the user id of the person who was signed in, or
+  whose personal key was used, beside the name. It is in the database and in a project export, not in API
+  answers. A ticket's log entry says who wrote it in the web UI and over MCP.
+
 ### Changed
 
+- **Work done with a personal key is recorded as `agent for Ada`** (HDN-150) wherever a record names the
+  agent: assignee, author, coordinator, who asked, closed or submitted. `?assigned_to=agent` and
+  `ignite?agent=agent` still find it. Keys of the project record what they did before.
+- **Somebody signed in is always named as themselves** (HDN-150): the `author` of a spec, note or suggestion,
+  and `decided_by` of an answer, are theirs whatever the request sends.
 - A project may have 50 API keys of its own, where the limit was 10 (HDN-147).
 - With sign-in on, `GET /keys` answers every member with their own keys, where it was 403 below Project
   Admin (HDN-147). Existing keys belong to the project and work as before.
