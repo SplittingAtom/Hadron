@@ -1,0 +1,7 @@
+{
+  "title": "Read-only keys show agents three tools",
+  "summary": "An agent that connects over MCP with a read-only key now sees only the tools that find and read. You can also choose Reader for a key that may write. The other tool sets are unchanged.",
+  "area": "Projects",
+  "link": "/docs/onboarding",
+  "icon": "sparkles"
+}

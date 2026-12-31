@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -16,6 +17,7 @@ import (
 type tools struct{ Services }
 
 const (
+	reader      = models.ToolSetReader
 	core        = models.ToolSetCore
 	planner     = models.ToolSetPlanner
 	coordinator = models.ToolSetCoordinator
@@ -24,35 +26,35 @@ const (
 // all lists the tools in the order a client is shown them.
 func (t *tools) all() []tool {
 	return []tool{
-		define(core, "hadron_brief", "Where the project or a lane stands. Start here.",
+		define(reader, policy.Read, "hadron_brief", "Where the project or a lane stands. Start here.",
 			hints(true, false, true), t.brief),
-		define(core, "hadron_take", "Claim the next ready task, or a named one, with all you need to start.",
+		define(core, policy.Work, "hadron_take", "Claim the next ready task, or a named one, with all you need to start.",
 			hints(false, false, false), t.take),
-		define(core, "hadron_report", "Report on your task: any of these in one call.",
+		define(core, policy.Work, "hadron_report", "Report on your task: any of these in one call.",
 			hints(false, false, false), t.report),
-		define(core, "hadron_complete", "Finish your task, with evidence. It moves to review.",
+		define(core, policy.Work, "hadron_complete", "Finish your task, with evidence. It moves to review.",
 			hints(false, false, false), t.complete),
-		define(core, "hadron_read", "Read a record, or a part of it.",
+		define(reader, policy.Read, "hadron_read", "Read a record, or a part of it.",
 			hints(true, false, true), t.read),
-		define(core, "hadron_find", "Search or list tasks, or other records.",
+		define(reader, policy.Read, "hadron_find", "Search or list tasks, or other records.",
 			hints(true, false, true), t.find),
-		define(core, "hadron_decision", "Ask the owner a question, or record the answer.",
+		define(core, policy.Work, "hadron_decision", "Ask the owner a question, or record the answer.",
 			hints(false, false, false), t.decision),
-		define(core, "hadron_remember", "Store a fact later sessions need.",
+		define(core, policy.Work, "hadron_remember", "Store a fact later sessions need.",
 			hints(false, false, false), t.remember),
-		define(planner, "hadron_file", "File a task unless one like it exists.",
+		define(planner, policy.Work, "hadron_file", "File a task unless one like it exists.",
 			hints(false, false, true), t.file),
-		define(planner, "hadron_update", "Change tasks, or close merged ones with evidence.",
+		define(planner, policy.Work, "hadron_update", "Change tasks, or close merged ones with evidence.",
 			hints(false, false, false), t.update),
-		define(planner, "hadron_spec", "Write a spec, revise it, or move it.",
+		define(planner, policy.Work, "hadron_spec", "Write a spec, revise it, or move it.",
 			hints(false, false, false), t.spec),
-		define(coordinator, "hadron_lane", "Plan a lane, change its plan, or move it.",
+		define(coordinator, policy.Work, "hadron_lane", "Plan a lane, change its plan, or move it.",
 			hints(false, false, false), t.lane),
-		define(coordinator, "hadron_wave", "Move a wave, or record its deploy.",
+		define(coordinator, policy.Work, "hadron_wave", "Move a wave, or record its deploy.",
 			hints(false, false, false), t.wave),
-		define(coordinator, "hadron_run", "Record a sub-agent: launch, usage, end.",
+		define(coordinator, policy.Work, "hadron_run", "Record a sub-agent: launch, usage, end.",
 			hints(false, false, false), t.agentRun),
-		define(coordinator, "hadron_gate", "Bring a lane to the owner's gate. Only the owner decides it.",
+		define(coordinator, policy.Work, "hadron_gate", "Bring a lane to the owner's gate. Only the owner decides it.",
 			hints(false, false, false), t.gate),
 	}
 }

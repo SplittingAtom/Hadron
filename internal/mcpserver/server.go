@@ -26,6 +26,7 @@ import (
 	"github.com/splittingatom/hadron/internal/api/handlers"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/service"
 	"github.com/splittingatom/hadron/internal/version"
 )
@@ -70,7 +71,7 @@ func newHandler(all []tool) http.Handler {
 		servers[set] = newServer(all, set)
 	}
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return servers[middleware.GetAPIKey(r.Context()).ToolSet]
+		return servers[middleware.GetAPIKey(r.Context()).Tools()]
 	}, &mcp.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
@@ -136,16 +137,28 @@ func namesTheSetOf(all []tool, set models.ToolSet) mcp.Middleware {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if call, ok := req.(*mcp.CallToolRequest); ok {
 				for _, def := range all {
-					if def.name == call.Params.Name && !set.Has(def.set) {
-						return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
-							"%s is in the %s tool set and this key has %s. A person changes a key's set in Project Settings, or with "+
-								"hadron keys set.", def.name, def.set, set)}}}, nil
+					if def.name != call.Params.Name || set.Has(def.set) {
+						continue
 					}
+					if middleware.GetAPIKey(ctx).ReadsOnly() {
+						return refused(readsOnly(def.name)), nil
+					}
+					return refused(fmt.Sprintf("%s is in the %s tool set and this key has %s. A person changes a key's set where "+
+						"the web UI lists the keys, or with hadron keys set.", def.name, def.set, set)), nil
 				}
 			}
 			return next(ctx, method, req)
 		}
 	}
+}
+
+// refused is a tool's answer that it did not do what was asked.
+func refused(why string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: why}}}
+}
+
+func readsOnly(tool string) string {
+	return tool + " changes the project, and this key may only read it."
 }
 
 // caller is who a tool call acts for, read off its key.
@@ -174,6 +187,7 @@ func callerOf(ctx context.Context, req *mcp.CallToolRequest) *caller {
 // tool is one tool: how it is described to a client, and what runs it.
 type tool struct {
 	set         models.ToolSet // the smallest set that has it
+	action      policy.Action  // what it does, as roles tell actions apart
 	name        string
 	description string
 	hints       *mcp.ToolAnnotations
@@ -184,9 +198,12 @@ type tool struct {
 // define builds a tool from the function that runs it. The tool's input
 // schema is read off the function's argument struct, and the arguments of a
 // call are checked against the same struct, so the two cannot disagree.
-func define[A any](set models.ToolSet, name, description string, hints *mcp.ToolAnnotations, run func(context.Context, *caller, A) (string, error)) tool {
+//
+// action is what the policy is asked about before the tool runs, as it is about
+// a REST route. A tool whose rule depends on its arguments asks again.
+func define[A any](set models.ToolSet, action policy.Action, name, description string, hints *mcp.ToolAnnotations, run func(context.Context, *caller, A) (string, error)) tool {
 	return tool{
-		set: set, name: name, description: description, hints: hints, schema: schemaOf[A](),
+		set: set, action: action, name: name, description: description, hints: hints, schema: schemaOf[A](),
 		run: func(ctx context.Context, c *caller, arguments json.RawMessage) (string, error) {
 			var args A
 			if err := handlers.DecodeArguments(arguments, &args); err != nil {
@@ -200,17 +217,23 @@ func define[A any](set models.ToolSet, name, description string, hints *mcp.Tool
 func (d tool) handler() mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		c := callerOf(ctx, req)
-		if c.project.ArchivedAt != nil && !d.hints.ReadOnlyHint {
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: service.ErrProjectArchived.Error()}}}, nil
+		if c.project.ArchivedAt != nil && d.action != policy.Read {
+			return refused(service.ErrProjectArchived.Error()), nil
 		}
-		if c.key.Held() && !d.hints.ReadOnlyHint && c.key.Rights.Rank() < models.RoleContributor.Rank() {
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: d.name + " changes the project, and this key may only read it."}}}, nil
+		// The set decided what the agent was shown. This is the control.
+		if c.key.Held() {
+			if err := policy.CheckKey(c.key.Rights, d.action); err != nil {
+				if c.key.ReadsOnly() {
+					return refused(readsOnly(d.name)), nil
+				}
+				return refused(d.name + ": " + err.Error()), nil
+			}
 		}
 		text, err := d.run(ctx, c, req.Params.Arguments)
 		if err == nil {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 		}
-		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: told(d.name, err)}}}, nil
+		return refused(told(d.name, err)), nil
 	}
 }
 

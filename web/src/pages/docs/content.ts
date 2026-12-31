@@ -348,7 +348,8 @@ session-start hook or CLAUDE.md to orient agents automatically.
 ### MCP Tools
 
 An agent that connects over MCP sees the tools of its key's tool set, chosen where
-the key is made: **core** to work a ticket, **planner** to file and shape work as well, and
+the key is made: **reader** to look and change nothing, which every read-only key has,
+**core** to work a ticket as well, **planner** to file and shape work as well, and
 **coordinator** to run a lane of agents as well. The core tools:
 
 - \`hadron_brief\`: where the project stands, for the start of a session

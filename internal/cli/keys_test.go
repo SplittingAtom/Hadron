@@ -13,7 +13,7 @@ func TestKeysListAndSet(t *testing.T) {
 	contains(t, in.ok(cmdKeys, "ls"), "default  agent, core tools\n")
 	want(t, in.ok(cmdKeys, "set", "default", "--tools=coordinator"), "key default has the coordinator tools\n")
 	contains(t, in.ok(cmdKeys, "ls"), "default  agent, coordinator tools\n")
-	contains(t, in.refused(cmdKeys, "set", "default", "--tools=everything"), "valid values are core, planner, coordinator")
+	contains(t, in.refused(cmdKeys, "set", "default", "--tools=everything"), "valid values are reader, core, planner, coordinator")
 	contains(t, in.refused(cmdKeys, "set", "nobody", "--tools=core"), `no key "nobody"`)
 	contains(t, in.refused(cmdKeys, "set", "default"), "usage: hadron keys")
 	if err := cmdKeys(nil, "/p", nil, nil); err == nil || !strings.Contains(err.Error(), "usage: hadron keys") {

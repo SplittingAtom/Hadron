@@ -338,7 +338,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"PATCH " + projectPath + "/keys/{keyID}": {
 		Summary:     "Change the MCP tools a key sees",
-		Description: "The secret, role, label and expiry stay. An owner key is changed only with an owner key, and a personal key only by its owner.",
+		Description: "The secret, role, label and expiry stay. A read-only key has the reader tools and takes no others. An owner key is changed only with an owner key, and a personal key only by its owner.",
 		Body:        typeOf[models.UpdateAPIKeyRequest](),
 		Data:        typeOf[models.APIKey](),
 	},

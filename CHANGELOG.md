@@ -5,7 +5,7 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migration 028 is additive. Reversing it revokes personal and read-only keys, which the older schema
+Migrations 028 and 029 are additive. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
@@ -15,6 +15,9 @@ cannot hold to their limits.
   never a Project Admin's work. It is suspended while they have no access (403 `KEY_SUSPENDED`) and expires
   after 90 days, or up to 365. Keys gain `owner_id`, `owner_name` and `access`.
 - **Read-only keys** (HDN-147): `"access": "viewer"` on `POST /keys`, and `hadron keys create --access viewer`.
+- **The `reader` MCP tool set** (HDN-149): `hadron_brief`, `hadron_read` and `hadron_find`. Every read-only key
+  has it and takes no other; so does a personal key while its owner is a Viewer. A key that may write can
+  have it too. `core`, `planner` and `coordinator` keep their tools.
 - **`HADRON_PERSONAL_KEY_LIMIT` and `HADRON_PROJECT_KEY_LIMIT`** (HDN-147), `apiKeys` in the chart.
 - **Keys in the web UI** (HDN-148): somebody signed in finds their keys, and the agent setup text, under the
   key button in a project's header; a Project Admin also finds the project's keys and everybody else's.

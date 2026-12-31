@@ -751,3 +751,37 @@ func TestDown028RevokesKeysWithLimits(t *testing.T) {
 		t.Errorf("left after up: %s", got)
 	}
 }
+
+// A read-only key takes the set that reads, and going back leaves its access.
+func TestReaderToolSetMigration(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := migratedDatabase(t)
+	down := func() {
+		t.Helper()
+		if err := Down(ctx, pool, DownOptions{To: "028_key_owners"}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	down()
+	if _, err := pool.Exec(ctx, `WITH p AS (INSERT INTO projects (name, slug, code) VALUES ('Keys', 'keys', 'KEY') RETURNING id)
+		INSERT INTO project_api_keys (project_id, name, key_prefix, key_hash, access, tool_set)
+		SELECT p.id, v.name, v.name, 'x', v.access, v.tools FROM p,
+			(VALUES ('lead', 'contributor', 'coordinator'), ('looker', 'viewer', 'core')) v(name, access, tools)`); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(when, want string) {
+		t.Helper()
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT string_agg(k.name || ' ' || k.access || ' ' || k.tool_set, ', ' ORDER BY k.name)
+			FROM project_api_keys k JOIN projects p ON p.id = k.project_id WHERE p.slug = 'keys'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: %s, want %s", when, got, want)
+		}
+	}
+	migrateUp(t, pool)
+	expect("after up", "lead contributor coordinator, looker viewer reader")
+	down()
+	expect("after down", "lead contributor coordinator, looker viewer core")
+}

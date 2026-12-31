@@ -214,8 +214,10 @@ func (s *ProjectService) createKey(ctx context.Context, slug string, req models.
 		return nil, &InvalidFieldError{Field: "access", Message: "an owner key cannot be read-only"}
 	}
 
-	if err := checkToolSet(req.ToolSet); req.ToolSet != "" && err != nil {
-		return nil, err
+	if req.ToolSet != "" {
+		if err := checkToolSet(req.ToolSet); err != nil {
+			return nil, err
+		}
 	}
 
 	var agentID *string
@@ -236,6 +238,13 @@ func (s *ProjectService) createKey(ctx context.Context, slug string, req models.
 	}
 	k := &models.APIKey{Name: name, Role: role, Access: req.Access, AgentID: agentID, ToolSet: req.ToolSet, ExpiresAt: req.ExpiresAt}
 	if err := allow(p, k); err != nil {
+		return nil, err
+	}
+	// After allow, which says what access a personal key has when nobody does.
+	if k.Access == models.AccessViewer && k.ToolSet == "" {
+		k.ToolSet = models.ToolSetReader
+	}
+	if err := checkToolSetFor(k, k.ToolSet); err != nil {
 		return nil, err
 	}
 
@@ -292,6 +301,14 @@ func checkToolSet(set models.ToolSet) error {
 	return nil
 }
 
+// checkToolSetFor refuses a read-only key a set with tools that write.
+func checkToolSetFor(k *models.APIKey, set models.ToolSet) error {
+	if k.Access == models.AccessViewer && set != models.ToolSetReader {
+		return &InvalidFieldError{Field: "tool_set", Message: "a read-only key has the reader tools and no others"}
+	}
+	return nil
+}
+
 // UpdateKey changes the MCP tools a key sees.
 func (s *ProjectService) UpdateKey(ctx context.Context, slug string, keyID uuid.UUID, req models.UpdateAPIKeyRequest, by KeyCaller) (*models.APIKey, error) {
 	if err := checkToolSet(req.ToolSet); err != nil {
@@ -299,6 +316,9 @@ func (s *ProjectService) UpdateKey(ctx context.Context, slug string, keyID uuid.
 	}
 	k, err := s.keyFor(ctx, slug, keyID, by, false)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkToolSetFor(k, req.ToolSet); err != nil {
 		return nil, err
 	}
 	return s.keyRepo.UpdateToolSet(ctx, k.ProjectID, k.ID, req.ToolSet)

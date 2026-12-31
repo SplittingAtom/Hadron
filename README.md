@@ -211,7 +211,7 @@ Hadron assumes a trusted network. These rules govern the REST API; the
   the key list shows them. An expired key gets 401 with code `KEY_EXPIRED` and a
   message saying when it expired. Rotating a key keeps its role, label, tool set and expiry.
 - **A key can be read-only.** `"access": "viewer"` makes one that reads and changes nothing, over REST and
-  MCP. The default is `contributor`.
+  MCP, where it sees the three [`reader` tools](#mcp-server). The default is `contributor`.
 - **Owner-only actions need an owner key.** The role is `agent` unless the request
   asks for `owner`. Deciding a gate, reopening a closed ticket, setting an agent cap
   and creating, rotating or revoking an owner key take an owner key of the project. An
@@ -693,22 +693,31 @@ Other clients need the same address and header; the onboarding guide
 - **Who did the work** is recorded as the key's agent label (`agent_id`), or the client's name
   when the key has none, or the key's name when the client sends none.
 
-- **The tools an agent sees follow its key**, never the connection. A key has one of three
-  sets: `core` to work a task, `planner` to file and shape work as well, and `coordinator` to run
-  a lane of agents as well. It is chosen when the key is created and changed where the web UI lists the key,
-  with `hadron keys set <name> --tools=<set>` or with `PATCH /projects/{slug}/keys/{id}`. A tool
-  outside the set is refused with the name of the set that has it.
+- **The tools an agent sees follow its key**, never the connection. A key has one of four sets:
+  `reader` to look and change nothing, `core` to work a task as well, `planner` to file and shape
+  work as well, and `coordinator` to run a lane of agents as well. It is chosen when the key is
+  created and changed where the web UI lists the key, with `hadron keys set <name> --tools=<set>` or
+  with `PATCH /projects/{slug}/keys/{id}`. A tool outside the set is refused with the name of the set
+  that has it.
+- **A read-only key has the `reader` set** and takes no other. So has a personal key while its owner is a
+  Viewer. The set is only what an agent is shown: each call is checked against what the key may do, as
+  over REST.
 
-The `core` set:
+The `reader` set:
 
 | Tool | What it does |
 |---|---|
 | `hadron_brief` | Where the project stands, for the start of a session: notes, lanes, gates waiting for the owner, open decisions, work in progress, ready and blocked tasks. With `lane`, what it takes to resume that lane |
+| `hadron_read` | Reads a task, spec, lane, wave, gate, run or decision by its reference, or one `part` of it. A long spec answers with its outline |
+| `hadron_find` | Searches or lists tasks, or decisions, lanes, specs and notes. Text and filters combine; 20 rows a page, one line each |
+
+What the `core` set adds:
+
+| Tool | What it does |
+|---|---|
 | `hadron_take` | Claims the next ready task, or the one named, and returns all that is needed to start on it. Agents that call at the same time never get the same task |
 | `hadron_report` | Records a message, results of acceptance criteria, cost, one milestone event, and that a task is blocked or no longer is: any of them in one call, stored together or not at all |
 | `hadron_complete` | Finishes a task with a summary and evidence, and moves it to review |
-| `hadron_read` | Reads a task, spec, lane, wave, gate, run or decision by its reference, or one `part` of it. A long spec answers with its outline |
-| `hadron_find` | Searches or lists tasks, or decisions, lanes, specs and notes. Text and filters combine; 20 rows a page, one line each |
 | `hadron_decision` | Asks a question about a task, spec or lane, records the answer with who decided, or replaces an answer |
 | `hadron_remember` | Stores a project note |
 

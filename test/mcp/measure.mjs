@@ -5,10 +5,10 @@
 //
 // It lists the tools a worker key sees and works one task through /mcp: brief, take, three
 // reports, complete. With --seed it first fills the project over REST, with a task of ordinary
-// size and enough around it that nothing is short for want of content, and afterwards asks for
-// the largest results it can, and runs a lane of two tasks with a coordinator's key from its plan
-// to its gate, counting the calls of the coordinator and of the agents. Without --seed it takes the next ready task of the project it is
-// given and completes it.
+// size and enough around it that nothing is short for want of content. Afterwards it lists the
+// tools of a read-only key, asks for the largest results it can, and runs a lane of two tasks with
+// a coordinator's key from its plan to its gate, counting the calls of the coordinator and of the
+// agents. Without --seed it takes the next ready task of the project it is given and completes it.
 //
 // Tokens are counted with the o200k_base encoding, as the targets were.
 import { createRequire } from "node:module";
@@ -16,7 +16,7 @@ const { encode } = createRequire(process.env.TOKENIZER_DIR + "/")("gpt-tokenizer
 
 const { TARGET, HADRON_API_KEY: KEY, SLUG } = process.env;
 const REVISION = "2026-07-28";
-const TARGETS = { definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25 };
+const TARGETS = { reader: 350, definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25 };
 const tokens = (text) => encode(text).length;
 
 async function rest(method, path, body) {
@@ -158,11 +158,21 @@ async function runLane() {
   return { all, calls, resume: Math.max(halfway, await resume(big)) };
 }
 
+// What the tools of a read-only key cost, and that they are the three that read.
+async function readOnlyKey() {
+  const key = (await rest("POST", "/keys", { name: "reader", access: "viewer" })).api_key;
+  const { tools } = await mcp("tools/list", {}, key);
+  const names = tools.map((t) => t.name).sort().join(" ");
+  if (names !== "hadron_brief hadron_find hadron_read") throw new Error(`a read-only key sees ${names}`);
+  return tokens(JSON.stringify(tools));
+}
+
 const rows = [];
 const record = (name, text) => rows.push([name, tokens(text)]) && text;
 
 const seeded = process.argv.includes("--seed") ? await seed() : null;
 const definitions = tokens(JSON.stringify((await mcp("tools/list")).tools));
+const reader = seeded && (await readOnlyKey());
 
 record("hadron_brief", await call("hadron_brief"));
 const taken = record("hadron_take", await call("hadron_take"));
@@ -216,6 +226,7 @@ for (const [name, measured, target] of [
   ["Work loop responses", responses, TARGETS.responses],
   ["Work loop in total", definitions + responses, TARGETS.loop],
   ["Largest response", largest, TARGETS.response],
+  ...(seeded ? [["Tool definitions, reader key", reader, TARGETS.reader]] : []),
   ...(lane
     ? [
         ["Tool definitions, coordinator key", lane.all, TARGETS.all],

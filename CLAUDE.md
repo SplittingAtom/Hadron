@@ -73,8 +73,8 @@ git-ignored.
   fix the document, not the test.
 - **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
   stale and overdue states are computed when read.
-- **The MCP server follows `Specs/Hadron-MCP-server.md`**: its 15 tools, its token targets and its
-  decisions. The handlers call the service layer and hold no rule of their own and no state
+- **The MCP server follows `Specs/Hadron-MCP-server.md`**: its 15 tools in four sets, its token targets
+  and its decisions. The handlers call the service layer and hold no rule of their own and no state
   between requests. A new tool, or an owner-only action in one, needs the spec changed first.
 - Existing endpoints, statuses and tickets keep working for projects that do not use lanes.
 - **Style.** Thin handlers, a service layer, repositories with plain SQL, and the
