@@ -388,7 +388,7 @@ func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query s
 	}
 	// Long pasted descriptions are legitimate dup-checks; just bound the cost.
 	if len(query) > 500 {
-		query = query[:500]
+		query = strings.ToValidUTF8(query[:500], "")
 	}
 	if limit <= 0 {
 		limit = 10

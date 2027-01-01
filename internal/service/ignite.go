@@ -94,18 +94,17 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 	writeOpenDecisions(&b, lanes.base, openDecisions, now)
 
 	// In-progress work, the agent's own first.
-	inProgress, _, err := s.ticketRepo.List(ctx, project.ID,
-		models.TicketFilter{Status: []models.TicketStatus{models.TicketStatusAssigned, models.TicketStatusInProgress}},
-		models.PaginationParams{Page: 1, PerPage: igniteListLimit},
-	)
+	mine, others, _, err := s.inProgress(ctx, project.ID, agent, igniteListLimit)
 	if err != nil {
-		return "", fmt.Errorf("list in-progress: %w", err)
+		return "", err
 	}
+	inProgress := append(mine, others...)
+	inProgress = inProgress[:min(len(inProgress), igniteListLimit)]
 	if len(inProgress) > 0 {
 		b.WriteString("\n## In progress\n")
-		for _, t := range inProgress {
+		for i, t := range inProgress {
 			you := ""
-			if agent != "" && t.AssignedTo == agent {
+			if i < len(mine) {
 				you = " (you)"
 			}
 			line := fmt.Sprintf("%s [%s] %s — %s%s", ticketRef(&t), t.Status, t.Title, t.AssignedTo, you)
@@ -360,10 +359,11 @@ func ago(now, then time.Time) string {
 	}
 }
 
+// truncate shortens s to n bytes, and does not cut inside a character.
 func truncate(s string, n int) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "..."
+	return strings.ToValidUTF8(s[:n], "") + "..."
 }
