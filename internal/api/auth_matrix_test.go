@@ -346,10 +346,15 @@ func TestAuthMatrix(t *testing.T) {
 		ts.do(http.MethodPost, base+"/gates/"+gate.DisplayID+"/submit", project.APIKey, map[string]any{"evidence": "see the matrix"}).
 			expectStatus(t, http.StatusOK)
 
+		var memory struct{ ID string }
+		ts.do(http.MethodPost, base+"/memories", project.APIKey, map[string]any{"body": "to erase"}).
+			expectStatus(t, http.StatusCreated).decodeData(t, &memory)
+
 		ownerOnly := []struct {
 			method, path string
 			body         map[string]any
 		}{
+			{http.MethodPost, base + "/memories/" + memory.ID + "/erase", nil},
 			{http.MethodPost, base + "/tickets/" + closed + "/reopen", map[string]any{"reason": "reopened by the auth matrix"}},
 			{http.MethodPost, base + "/gates/" + gate.DisplayID + "/decide", map[string]any{"decision": "approve"}},
 		}

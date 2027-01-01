@@ -49,10 +49,11 @@ func refusal(t *testing.T, what string, resp *apiResponse) string {
 // POST and PATCH route must refuse a body it cannot accept; a new route that
 // takes none is added here.
 var bodylessWrites = map[string]bool{
-	"POST /api/v1/projects/{slug}/keys/{keyID}/rotate":      true,
-	"POST /api/v1/projects/{slug}/archive":                  true,
-	"POST /api/v1/projects/{slug}/restore":                  true,
-	"POST /api/v1/projects/{slug}/lanes/{laneID}/heartbeat": true,
+	"POST /api/v1/projects/{slug}/keys/{keyID}/rotate":       true,
+	"POST /api/v1/projects/{slug}/memories/{memoryID}/erase": true,
+	"POST /api/v1/projects/{slug}/archive":                   true,
+	"POST /api/v1/projects/{slug}/restore":                   true,
+	"POST /api/v1/projects/{slug}/lanes/{laneID}/heartbeat":  true,
 }
 
 // routeQuery is the query string a route needs before it looks at its body.

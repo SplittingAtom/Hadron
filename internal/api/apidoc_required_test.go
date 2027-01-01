@@ -68,6 +68,20 @@ func bodySamples() map[string]bodySample {
 		}
 		return path
 	}
+	// note makes one in a project that uses them, and returns its path.
+	note := func(ts *testServer, p testProject) string {
+		ts.setNotes(p, true)
+		return base(p) + "/memories/" + created(ts, p, "/memories", map[string]any{"body": "a fact"}, "id")
+	}
+	noteAction := func(action string) bodySample {
+		return func(ts *testServer, p testProject) (string, map[string]any) {
+			path := note(ts, p)
+			if action != "accept" {
+				ts.do(http.MethodPost, path+"/accept", p.APIKey, map[string]any{"as_coordinator": true}).expectStatus(ts.t, http.StatusOK)
+			}
+			return path + "/" + action, map[string]any{"as_coordinator": true, "agent_id": "sampler"}
+		}
+	}
 	specBody := map[string]any{"title": "A spec", "description": "d", "author": "sampler", "goals": []string{"g"}}
 
 	return map[string]bodySample{
@@ -187,8 +201,16 @@ func bodySamples() map[string]bodySample {
 			return gate(ts, p, "submitted") + "/decide", map[string]any{"decision": "approve", "notes": "good"}
 		},
 		"POST /api/v1/projects/{slug}/memories": func(ts *testServer, p testProject) (string, map[string]any) {
-			return base(p) + "/memories", map[string]any{"body": "a fact", "author": "sampler"}
+			ts.setNotes(p, true)
+			return base(p) + "/memories", map[string]any{"body": "a fact", "author": "sampler", "title": "t", "type": "howto", "review_on": "2031-01-31"}
 		},
+		"PATCH /api/v1/projects/{slug}/memories/{memoryID}": func(ts *testServer, p testProject) (string, map[string]any) {
+			return note(ts, p), map[string]any{"version": 1, "title": "t", "as_coordinator": true}
+		},
+		"POST /api/v1/projects/{slug}/memories/{memoryID}/accept":  noteAction("accept"),
+		"POST /api/v1/projects/{slug}/memories/{memoryID}/pin":     noteAction("pin"),
+		"POST /api/v1/projects/{slug}/memories/{memoryID}/unpin":   noteAction("unpin"),
+		"POST /api/v1/projects/{slug}/memories/{memoryID}/restore": noteAction("restore"),
 		"POST /api/v1/projects/{slug}/decisions": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/decisions", map[string]any{
 				"key": unique("D"), "question": "Which?", "options": []string{"a", "b"}, "ticket_id": ts.newTicket(p, "A ticket with a decision"),
@@ -324,6 +346,7 @@ var oneOfThese = map[string][]string{
 	"POST /api/v1/projects/{slug}/tickets/{ticketID}/log":            {"message", "metadata"},
 	"PATCH /api/v1/projects/{slug}/gate-items/{itemID}":              {"state", "text", "kind"},
 	"PATCH /api/v1/projects/{slug}/gate-acceptance/{acceptanceID}":   {"step", "expect", "url"},
+	"PATCH /api/v1/projects/{slug}/memories/{memoryID}":              {"title", "body", "type", "review_on"},
 	// Exactly one of them, which the server checks and the description says.
 	"POST /api/v1/projects/{slug}/decisions": {"ticket_id", "spec_id", "lane_id"},
 }
@@ -412,6 +435,9 @@ func TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires(t *testing.T) {
 				for field := range required {
 					smallest[field] = true
 				}
+				// A key's claim to be the coordinator's: a person needs none, so
+				// the document does not call it required, and this is a key.
+				smallest["as_coordinator"] = schema.Properties["as_coordinator"] != nil
 				if alternatives := oneOfThese[key]; len(alternatives) > 0 {
 					if !strings.Contains(op.Description, "at least one") {
 						t.Errorf("the operation needs one of %v and its description does not say so", alternatives)

@@ -12,7 +12,17 @@
   },
   "DELETE /projects/{slug}/keys/{keyID}": {},
   "DELETE /projects/{slug}/members/{memberID}": {},
-  "DELETE /projects/{slug}/memories/{memoryID}": {},
+  "DELETE /projects/{slug}/memories/{memoryID}": {
+    "query": {
+      "agent_id": true,
+      "reason": [
+        "wrong",
+        "out_of_date",
+        "duplicate",
+        "other"
+      ]
+    }
+  },
   "DELETE /projects/{slug}/specs/{specID}": {
     "query": {
       "agent_id": true
@@ -62,6 +72,7 @@
         "admin_visit",
         "gate_decided",
         "ticket_reopened",
+        "note_erased",
         "settings_changed",
         "project_created",
         "project_archived",
@@ -102,6 +113,7 @@
         "admin_visit",
         "gate_decided",
         "ticket_reopened",
+        "note_erased",
         "settings_changed",
         "project_created",
         "project_archived",
@@ -168,6 +180,7 @@
         "admin_visit",
         "gate_decided",
         "ticket_reopened",
+        "note_erased",
         "settings_changed",
         "project_created",
         "project_archived",
@@ -207,6 +220,7 @@
         "admin_visit",
         "gate_decided",
         "ticket_reopened",
+        "note_erased",
         "settings_changed",
         "project_created",
         "project_archived",
@@ -325,9 +339,25 @@
       "limit": [
         1,
         200
+      ],
+      "out_of_date": [
+        "true",
+        "false"
+      ],
+      "page": [
+        1,
+        10000000
+      ],
+      "status": [
+        "unreviewed",
+        "accepted",
+        "removed"
       ]
     }
   },
+  "GET /projects/{slug}/memories/counts": {},
+  "GET /projects/{slug}/memories/{memoryID}": {},
+  "GET /projects/{slug}/memories/{memoryID}/history": {},
   "GET /projects/{slug}/runs": {
     "query": {
       "lane": true,
@@ -742,6 +772,7 @@
           "provider": true,
           "timeout_minutes": true
         },
+        "coordinator_notes": true,
         "default_agent_cap": true,
         "default_branch": true,
         "github_sync": true,
@@ -791,6 +822,17 @@
   "PATCH /projects/{slug}/members/{memberID}": {
     "body": {
       "role": true
+    }
+  },
+  "PATCH /projects/{slug}/memories/{memoryID}": {
+    "body": {
+      "agent_id": true,
+      "as_coordinator": true,
+      "body": true,
+      "review_on": true,
+      "title": true,
+      "type": true,
+      "version": true
     }
   },
   "PATCH /projects/{slug}/runs/{runID}": {
@@ -878,6 +920,7 @@
           "provider": true,
           "timeout_minutes": true
         },
+        "coordinator_notes": true,
         "default_agent_cap": true,
         "default_branch": true,
         "github_sync": true,
@@ -1036,7 +1079,39 @@
   "POST /projects/{slug}/memories": {
     "body": {
       "author": true,
-      "body": true
+      "body": true,
+      "review_on": true,
+      "title": true,
+      "type": true
+    }
+  },
+  "POST /projects/{slug}/memories/{memoryID}/accept": {
+    "body": {
+      "agent_id": true,
+      "as_coordinator": true,
+      "version": true
+    }
+  },
+  "POST /projects/{slug}/memories/{memoryID}/erase": {},
+  "POST /projects/{slug}/memories/{memoryID}/pin": {
+    "body": {
+      "agent_id": true,
+      "as_coordinator": true,
+      "version": true
+    }
+  },
+  "POST /projects/{slug}/memories/{memoryID}/restore": {
+    "body": {
+      "agent_id": true,
+      "as_coordinator": true,
+      "version": true
+    }
+  },
+  "POST /projects/{slug}/memories/{memoryID}/unpin": {
+    "body": {
+      "agent_id": true,
+      "as_coordinator": true,
+      "version": true
     }
   },
   "POST /projects/{slug}/restore": {},

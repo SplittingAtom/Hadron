@@ -68,6 +68,7 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 	_, isWave := models.ParseWaveRef(upper)
 	_, isGate := models.ParseGateRef(upper)
 	kind, _, _, isShort := models.ParseShortRef(ref)
+	isShort = isShort && kind != models.ShortRefNote // notes are not found here
 
 	var err error
 	switch {

@@ -32,6 +32,8 @@ type ProjectSettings struct {
 	// GitHubSync lets the GitHub sync job report this project's pull
 	// requests: see SyncsGitHub. Only an owner key changes it.
 	GitHubSync *bool `json:"github_sync,omitempty" doc:"When true, and the deployment runs the GitHub sync job, the job reads the pull requests of the project's repository and records pr_opened, ci, merge_queued, merge_dropped and merged events on the tickets they name, with source github_sync. With merged_means_done also on, a merge then closes its ticket with no agent call. False by default. Only an owner key may change it."`
+	// CoordinatorNotes makes the project's memories notes: see KeepsNotes.
+	CoordinatorNotes *bool `json:"coordinator_notes,omitempty" doc:"When true, the project's memories are coordinator's notes: each has a reference, a title, a type, a status, a version and a history, and a coordinator accepts, edits and pins them. False by default: memories then work as they do without it. Switching it off loses nothing."`
 }
 
 type AgentDefaults struct {
@@ -100,6 +102,12 @@ func (s *ProjectSettings) SyncsGitHub() bool {
 	return s != nil && s.GitHubSync != nil && *s.GitHubSync
 }
 
+// KeepsNotes reports whether coordinator_notes is on: the project's memories
+// are then coordinator's notes. It is off unless the project set it.
+func (s *ProjectSettings) KeepsNotes() bool {
+	return s != nil && s.CoordinatorNotes != nil && *s.CoordinatorNotes
+}
+
 // LaneStaleAfter is how long after a lane's last heartbeat the lane is stale
 // and its coordinator no longer counts as live: the project's
 // lane_stale_minutes, or the default.
@@ -155,6 +163,8 @@ func (s *ProjectSettings) WithDefaults() *ProjectSettings {
 	out.MergedMeansDone = &on
 	sync := out.SyncsGitHub()
 	out.GitHubSync = &sync
+	notes := out.KeepsNotes()
+	out.CoordinatorNotes = &notes
 	agentCap := out.NewLaneAgentCap()
 	out.DefaultAgentCap = &agentCap
 	stale := int(out.LaneStaleAfter() / time.Minute)

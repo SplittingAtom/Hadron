@@ -272,11 +272,21 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 			// Agent session briefing
 			r.Get("/ignite", cfg.IgniteHandler.Get)
 
-			// Project memories
+			// Project memories, which are notes where settings.coordinator_notes is
+			// on. Erasing one takes a Project Admin, or an owner key.
 			r.Route("/memories", func(r chi.Router) {
 				r.Post("/", cfg.MemoryHandler.Create)
 				r.Get("/", cfg.MemoryHandler.List)
+				r.Get("/counts", cfg.MemoryHandler.Counts)
+				r.Get("/{memoryID}", cfg.MemoryHandler.Get)
+				r.Patch("/{memoryID}", cfg.MemoryHandler.Update)
 				r.Delete("/{memoryID}", cfg.MemoryHandler.Delete)
+				r.Get("/{memoryID}/history", cfg.MemoryHandler.History)
+				r.Post("/{memoryID}/accept", cfg.MemoryHandler.Accept)
+				r.Post("/{memoryID}/pin", cfg.MemoryHandler.Pin)
+				r.Post("/{memoryID}/unpin", cfg.MemoryHandler.Unpin)
+				r.Post("/{memoryID}/restore", cfg.MemoryHandler.Restore)
+				r.With(middleware.RequireOwnerKey).Post("/{memoryID}/erase", cfg.MemoryHandler.Erase)
 			})
 
 			// Decision records: questions for the owner and their answers.

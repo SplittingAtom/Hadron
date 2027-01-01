@@ -48,7 +48,7 @@ var (
 	// Everyone with a role has keys of their own; whose they may change is in
 	// personal_keys_test.go. An API key manages none.
 	keyRoutes   = regexp.MustCompile(`/\{slug\}/keys(/|$)`)
-	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/members(/|$)|/\{slug\}/audit(/export)?$|/decide$|/reopen$|` +
+	adminRoutes = regexp.MustCompile(`^PATCH /api/v1/projects/\{slug\}/?$|/\{slug\}/members(/|$)|/\{slug\}/audit(/export)?$|/decide$|/reopen$|/erase$|` +
 		`^DELETE .*/(tickets/\{ticketID\}|specs/\{specID\}|sub-projects/\{subSlug\})$`)
 	siteRoutes = regexp.MustCompile(`^([A-Z]+ /api/v1/provision(ing|ed)-keys(/\{keyID\})?|GET /api/v1/(unsigned-callers|audit(/export)?)|POST /api/v1/projects|DELETE /api/v1/projects/\{slug\}/?|POST /api/v1/projects/\{slug\}/(archive|restore))$`)
 )

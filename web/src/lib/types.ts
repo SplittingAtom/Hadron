@@ -55,6 +55,8 @@ export interface ProjectSettings {
   default_agent_cap?: number;
   /** The GitHub sync job records this project's pull requests as events. Only an owner key changes it. */
   github_sync?: boolean;
+  /** The project's memories are coordinator's notes. */
+  coordinator_notes?: boolean;
 }
 
 export interface RunOverdueMinutes {
@@ -922,6 +924,7 @@ export type AuditAction =
   | "admin_visit"
   | "gate_decided"
   | "ticket_reopened"
+  | "note_erased"
   | "settings_changed"
   | "project_created"
   | "project_archived"

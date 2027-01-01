@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/splittingatom/hadron/internal/openapi"
 )
 
@@ -212,14 +214,15 @@ func TestWebStrictServerRefusesOnlyWhatTheServerRefuses(t *testing.T) {
 		"{ticketID}": ts.newTicket(project, "A ticket to read the log of"),
 		"{laneID}":   laneID,
 		"{waveID}":   waveID,
+		// No such memory: the value is checked before it is looked for.
+		"{memoryID}": uuid.NewString(),
 	}
 
 	// ask sends one value of one parameter and returns the status, and
 	// whether a refusal is about that parameter ("limit: expected ...") and
-	// not about something else the request lacks. These are reads, which need
-	// no key.
-	ask := func(path, name, value string) (status int, aboutIt bool) {
-		resp := ts.do(http.MethodGet, "/api/v1"+path+"?"+url.Values{name: {value}}.Encode(), "", nil)
+	// not about something else the request lacks.
+	ask := func(method, path, name, value string) (status int, aboutIt bool) {
+		resp := ts.do(method, "/api/v1"+path+"?"+url.Values{name: {value}}.Encode(), project.APIKey, nil)
 		var body struct {
 			Error struct {
 				Message string `json:"message"`
@@ -247,17 +250,17 @@ func TestWebStrictServerRefusesOnlyWhatTheServerRefuses(t *testing.T) {
 			default:
 				continue
 			}
-			if method != http.MethodGet || strings.Contains(path, "{") {
+			if method != http.MethodGet && !strings.Contains(path, "/memories/") || strings.Contains(path, "{") {
 				t.Errorf("%s: the value of %s is checked and this test does not know how to ask the server about it", route, name)
 				continue
 			}
 			for _, value := range inside {
-				if got, aboutIt := ask(path, name, value); got == http.StatusBadRequest && aboutIt {
+				if got, aboutIt := ask(method, path, name, value); got == http.StatusBadRequest && aboutIt {
 					t.Errorf("%s: the stand-in takes %s=%s and the server refuses it", route, name, value)
 				}
 			}
 			for _, value := range outside {
-				if got, aboutIt := ask(path, name, value); got != http.StatusBadRequest || !aboutIt {
+				if got, aboutIt := ask(method, path, name, value); got != http.StatusBadRequest || !aboutIt {
 					t.Errorf("%s: the stand-in refuses %s=%s and the server answers %d, or refuses something else", route, name, value, got)
 				}
 			}
@@ -276,7 +279,7 @@ func TestWebStrictServerRefusesOnlyWhatTheServerRefuses(t *testing.T) {
 			if !webOpenQuery[name] || method != http.MethodGet {
 				continue
 			}
-			if got, _ := ask(strings.ReplaceAll(path, "{slug}", project.Slug), name, "not-a-value"); got == http.StatusBadRequest {
+			if got, _ := ask(method, strings.ReplaceAll(path, "{slug}", project.Slug), name, "not-a-value"); got == http.StatusBadRequest {
 				t.Errorf("%s: %s is in webOpenQuery and the server refuses a value of it", route, name)
 			}
 		}

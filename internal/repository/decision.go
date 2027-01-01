@@ -189,11 +189,12 @@ func answeredBy(ctx context.Context, decidedBy, recordedBy string) (recorder, de
 	return recorder, decider
 }
 
-func nullable(s string) *string {
+func nullable[S ~string](s S) *string {
 	if s == "" {
 		return nil
 	}
-	return &s
+	text := string(s)
+	return &text
 }
 
 // logDecisionTx writes a lane log entry about the decision with the given id

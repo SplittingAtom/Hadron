@@ -92,6 +92,7 @@ const (
 	AuditAdminVisit      AuditAction = "admin_visit"
 	AuditGateDecided     AuditAction = "gate_decided"
 	AuditTicketReopened  AuditAction = "ticket_reopened"
+	AuditNoteErased      AuditAction = "note_erased"
 	AuditSettings        AuditAction = "settings_changed"
 	AuditProjectCreated  AuditAction = "project_created"
 	AuditProjectArchived AuditAction = "project_archived"

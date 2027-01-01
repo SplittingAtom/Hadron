@@ -1,0 +1,7 @@
+{
+  "title": "The audit log shows erased notes",
+  "summary": "When a signed-in Project Admin erases a project memory for good, the audit log says who did it and when, and never what the memory said. Filter by Note erased to find these entries.",
+  "area": "Hadron",
+  "link": "/docs/onboarding",
+  "icon": "wrench"
+}

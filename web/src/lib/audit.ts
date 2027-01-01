@@ -10,6 +10,7 @@ export const AUDIT_ACTIONS: Record<AuditAction, string> = {
   admin_visit: "Hadron Admin visit",
   gate_decided: "Gate decided",
   ticket_reopened: "Ticket reopened",
+  note_erased: "Note erased",
   settings_changed: "Settings changed",
   project_created: "Project created",
   project_archived: "Project archived",

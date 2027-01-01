@@ -77,17 +77,17 @@ func TestOpenAPIQueryParametersAreTheOnesTheServerAccepts(t *testing.T) {
 }
 
 func TestQueryOfReportsADisagreement(t *testing.T) {
-	const memories = "GET /api/v1/projects/{slug}/memories"
+	const analytics = "GET /api/v1/projects/{slug}/analytics"
 
-	params, problems := queryOf(memories, nil)
-	if len(params) != 1 || params[0].Name != "limit" || params[0].Max != 200 {
+	params, problems := queryOf(analytics, nil)
+	if len(params) != 1 || params[0].Name != "days" || params[0].Max != 365 {
 		t.Errorf("an accepted parameter without a description is left out or unbounded: %+v", params)
 	}
-	if len(problems) != 1 || !strings.Contains(problems[0], "accepts the query parameter limit") {
+	if len(problems) != 1 || !strings.Contains(problems[0], "accepts the query parameter days") {
 		t.Errorf("problems = %v", problems)
 	}
 
-	params, problems = queryOf(memories, []openapi.Param{{Name: "limit"}, {Name: "since"}})
+	params, problems = queryOf(analytics, []openapi.Param{{Name: "days"}, {Name: "since"}})
 	if len(params) != 1 {
 		t.Errorf("a parameter the server refuses is in the document: %+v", params)
 	}
@@ -95,7 +95,7 @@ func TestQueryOfReportsADisagreement(t *testing.T) {
 		t.Errorf("problems = %v", problems)
 	}
 
-	if _, problems := queryOf(memories, []openapi.Param{{Name: "limit"}}); len(problems) != 0 {
+	if _, problems := queryOf(analytics, []openapi.Param{{Name: "days"}}); len(problems) != 0 {
 		t.Errorf("an agreeing entry was reported: %v", problems)
 	}
 }

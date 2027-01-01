@@ -51,6 +51,12 @@ var tables = []table{
 		CrossProject: `(t.source_id IN ` + projectTickets + `) <> (t.target_id IN ` + projectTickets + `)`,
 	},
 	{Name: "project_memories", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	// The earlier versions of notes (migration 034).
+	{
+		Name:    "project_memory_versions",
+		Where:   `t.memory_id IN (SELECT id FROM project_memories WHERE project_id = $1)`,
+		OrderBy: `t.memory_id, t.version`,
+	},
 	// A personal key stays behind with its person. Read through jsonb, because a
 	// source before migration 028 has no such column.
 	{Name: "project_api_keys", Where: `t.project_id = $1 AND to_jsonb(t)->>'owner_id' IS NULL`, OrderBy: `t.id`,
