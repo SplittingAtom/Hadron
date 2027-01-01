@@ -44,7 +44,7 @@ const REFRESH_OPTIONS = [
 
 export function AgentActivityPage() {
   usePageTitle("Live");
-  const [refresh, setRefresh] = useState("5000");
+  const [refresh, setRefresh] = useState("15000");
   const interval = refresh === "off" ? false : Number(refresh);
 
   // Project filter — a set of project slugs the user has toggled OFF. Empty
