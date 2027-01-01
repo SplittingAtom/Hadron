@@ -334,7 +334,7 @@ describe("a refresh that fails", () => {
     const read = screen.getByText(/^Updated /).textContent!.replace("Updated ", "");
 
     down = true;
-    await pass(5100);
+    await pass(15_100);
     expect(screen.getByText("ci fail")).toBeTruthy();
     const note = () => screen.getByText(/could not be refreshed/).textContent;
     expect(note()).toBe(`The feed could not be refreshed: the database cannot be reached. Below is what was read at ${read}.`);
@@ -342,25 +342,36 @@ describe("a refresh that fails", () => {
     expect(screen.getByText("Not up to date")).toBeTruthy();
     // It goes on trying, and the message does not come and go.
     const before = server.calls.length;
-    await pass(5000);
+    await pass(15_000);
     expect(server.calls.length).toBeGreaterThan(before);
     expect(note()).toContain(read);
 
     down = false;
-    await pass(5100);
+    await pass(15_100);
     expect(screen.queryByText(/could not be refreshed/)).toBeNull();
     expect(screen.getByText("Live")).toBeTruthy();
+  });
+
+  it("reads every 15 seconds until another interval is chosen", async () => {
+    const server = show({});
+    const reads = () => server.calls.filter((c) => c.path === "/activity").length;
+    await pass(100);
+    expect(screen.getByRole("combobox", { name: "Refresh" }).textContent).toBe("Every 15s");
+    await pass(14_000);
+    expect(reads()).toBe(1);
+    await pass(1_000);
+    expect(reads()).toBe(2);
   });
 
   it("says so without a network", async () => {
     show({});
     await pass(100);
     act(() => onlineManager.setOnline(false));
-    await pass(5100);
+    await pass(15_100);
     expect(screen.getByText(/could not be refreshed: there is no network connection/)).toBeTruthy();
     expect(screen.queryByText("Live")).toBeNull();
     act(() => onlineManager.setOnline(true));
-    await pass(5100);
+    await pass(15_100);
     expect(screen.getByText("Live")).toBeTruthy();
   });
 

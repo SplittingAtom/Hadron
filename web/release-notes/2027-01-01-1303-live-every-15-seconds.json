@@ -1,0 +1,5 @@
+{
+  "title": "Live refreshes every 15 seconds",
+  "summary": "The Live page reads new activity every 15 seconds unless you choose another interval at the top of the page. Every 5 seconds is still there.",
+  "area": "Hadron"
+}

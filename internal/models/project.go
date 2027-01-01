@@ -2,7 +2,9 @@ package models
 
 import (
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -51,6 +53,21 @@ const ProjectCodeRule = "use 2 to 10 capital letters and digits, starting with a
 // its tickets' display ids, such as HDN in HDN-12.
 func ValidProjectCode(code string) bool {
 	return projectCodePattern.MatchString(code)
+}
+
+// ProjectSlugRule says what a project's slug may hold, for error messages.
+const ProjectSlugRule = "it is the project's address, so leave out spaces and / \\ ? # %"
+
+// ValidProjectSlug reports whether slug can be a new project's slug: one whose
+// address, /projects/{slug}, opens. It refuses no other, since capitals and dots
+// have always been taken. The web UI's form is stricter.
+func ValidProjectSlug(slug string) bool {
+	if slug == "." || slug == ".." {
+		return false
+	}
+	return !strings.ContainsFunc(slug, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune(`/\?#%`, r)
+	})
 }
 
 // subProjectSlugPattern is the one definition of a valid sub-project slug.

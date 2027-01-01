@@ -86,6 +86,9 @@ cannot hold to their limits.
   `POST /tickets` one of spaces only.
 - A blank spec title is refused with 400 (HDN-167): `PATCH /specs/{id}` took an empty one, and `POST /specs`
   one of spaces only.
+- **A project slug that makes an address that does not open is refused with 400** (HDN-195): `POST /projects` took
+  spaces and `/`, `\`, `?`, `#` and `%`. Projects that exist, and imports, are not checked.
+- The Live page reads the feed every 15 seconds unless another interval is chosen, where it was 5 (HDN-194).
 - **A text that is too long is refused with 400, the field and the limit** (HDN-191), on every route, in bulk and
   over MCP: `title: must be 500 characters or fewer, got 600`. A `PATCH` of a ticket, and a claim, a work log
   entry or a spec change, answered 500, and creating a ticket or a run did not name the field. The refusals of
