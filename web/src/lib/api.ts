@@ -46,6 +46,7 @@ import type {
   TicketDependencyRequest,
   TicketFilterParams,
   TicketListParams,
+  TicketLogParams,
   TicketStatus,
   TicketSummary,
   TicketTransitionRequest,
@@ -589,8 +590,9 @@ export const tickets = {
         body: json<CriterionReportRequest>({ passed, notes }),
       },
     ),
-  getLog: (slug: string, ticketId: string) =>
-    requestList<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`),
+  // One page of the ticket's log, newest first.
+  log: (slug: string, ticketId: string, params?: TicketLogParams) =>
+    requestPaginated<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log${queryString(params)}`),
   appendLog: (slug: string, ticketId: string, entry: LogAppendRequest) =>
     request<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`, {
       method: "POST",

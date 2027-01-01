@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   useChangeTags,
+  isLive,
   useTicket,
-  useTicketLog,
   useUpdateTicket,
   useTransitionTicket,
   useDeleteTicket,
@@ -15,7 +15,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { TagInput } from "@/components/shared/tag-input";
 import { TypeBadge } from "@/components/shared/type-badge";
@@ -23,7 +22,7 @@ import { ErrorMessage } from "@/components/shared/error-message";
 import { StageBadge } from "@/components/shared/stage-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { CostDisplay } from "@/components/shared/cost-display";
-import { LogKindBadge } from "@/components/shared/log-kind-badge";
+import { TicketLog } from "@/components/shared/ticket-log";
 import {
   Select,
   SelectContent,
@@ -92,7 +91,6 @@ export function TicketDetailPage() {
 function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
   const navigate = useNavigate();
   const { data: ticket, isLoading, error, refetch } = useTicket(slug, ticketId);
-  const { data: logEntries } = useTicketLog(slug, ticketId);
   const may = useMay(slug);
   const updateMutation = useUpdateTicket();
   const transitionMutation = useTransitionTicket();
@@ -624,45 +622,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
         </Card>
       )}
 
-      {/* Execution Log */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            Execution Log ({logEntries?.length ?? 0})
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {!logEntries?.length ? (
-            <p className="text-sm text-muted-foreground">No log entries yet.</p>
-          ) : (
-            <ScrollArea className="h-64">
-              <div className="space-y-2">
-                {logEntries.map((entry) => (
-                  <div key={entry.id} className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                      {new Date(entry.timestamp).toLocaleTimeString()}
-                    </span>
-                    <Badge variant="secondary" className="shrink-0 text-xs">
-                      {entry.event_type}
-                    </Badge>
-                    <LogKindBadge kind={entry.kind} />
-                    <span className="min-w-0 flex-1 basis-60">
-                      <TextWithReferences
-                        slug={slug}
-                        text={entry.message}
-                        references={entry.references}
-                      />
-                      {typeof entry.metadata?.agent === "string" && (
-                        <span className="text-xs text-muted-foreground"> by {entry.metadata.agent}</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </ScrollArea>
-          )}
-        </CardContent>
-      </Card>
+      <TicketLog slug={slug} ticketId={ticketId} live={isLive(ticket)} />
 
       {/* Completion Evidence */}
       {(ticket.completion_summary || ticket.commit_sha || ticket.verification || !!ticket.evidence?.length) && (

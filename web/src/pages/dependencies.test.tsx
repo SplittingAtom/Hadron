@@ -53,7 +53,7 @@ function serve(routes: Record<string, unknown>): Call[] {
       const method = init?.method ?? "GET";
       calls.push({ method, url, body: init?.body ? JSON.parse(init.body as string) : undefined });
       // An answer may be a function of the request's URL, query included.
-      const routed = routes[`${method} ${url.replace(/\?.*$/, "")}`] ?? { items: [] };
+      const routed = routes[`${method} ${url.replace(/\?.*$/, "")}`] ?? { items: [], pagination: { total: 0, page: 1, per_page: 50, pages: 0 } };
       const answer = typeof routed === "function" ? routed(url) : routed;
       const refusal = (answer as Refusal).refuse;
       if (refusal) {

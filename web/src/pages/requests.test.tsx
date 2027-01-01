@@ -246,7 +246,7 @@ describe("what each page asks the server for", () => {
         `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
         "GET /projects/p/tickets/HDN-1",
-        "GET /projects/p/tickets/HDN-1/log",
+        "GET /projects/p/tickets/HDN-1/log?page=1&per_page=50",
       ],
     ],
     [

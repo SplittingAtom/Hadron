@@ -63,7 +63,7 @@ describe("ticket page references", () => {
   it("links each resolved reference to its ticket and leaves the rest as text", async () => {
     const routes: Record<string, unknown> = {
       "/projects/p/tickets/HDN-1": ticket,
-      "/projects/p/tickets/HDN-1/log": { items: log },
+      "/projects/p/tickets/HDN-1/log": { items: log, pagination: { total: 2, page: 1, per_page: 50, pages: 1 } },
     };
     vi.stubGlobal(
       "fetch",

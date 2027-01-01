@@ -25,7 +25,7 @@ function show(ticket: Partial<Ticket>) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
-      const body = url.endsWith("/log") ? { items: [] } : data;
+      const body = url.includes("/log") ? { items: [], pagination: { total: 0, page: 1, per_page: 50, pages: 0 } } : data;
       return new Response(JSON.stringify({ data: body }), { status: 200 });
     }),
   );

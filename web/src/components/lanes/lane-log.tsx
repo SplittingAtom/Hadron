@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { LaneLogKindBadge } from "@/components/lanes/badges";
 import { LaneNext } from "@/components/lanes/lane-facts";
+import { LogPages } from "@/components/shared/log-pages";
 import { useLaneLog } from "@/hooks/use-lanes";
 import { ago, exact, logActor } from "@/lib/lanes";
 import type { LaneDetail } from "@/lib/types";
@@ -34,19 +34,7 @@ export function LaneLog({ slug, lane }: { slug: string; lane: LaneDetail }) {
           <h3 id="lane-log-title" className="text-base font-semibold">
             Log <span className="tabular-nums text-muted-foreground">({total})</span>
           </h3>
-          {pages > 1 && (
-            <nav aria-label="Log pages" className="flex items-center gap-2 text-sm tabular-nums">
-              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                Newer
-              </Button>
-              <span aria-live="polite">
-                Page {page} of {pages}
-              </span>
-              <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-                Older
-              </Button>
-            </nav>
-          )}
+          <LogPages page={page} pages={pages} onPage={setPage} />
         </CardHeader>
         <CardContent>
           {log.error ? (

@@ -47,7 +47,6 @@ import type {
   CostBreakdown,
   StatusCount,
   DailyCostPoint,
-  Ticket,
   TicketFilterParams,
 } from "@/lib/types";
 
@@ -135,12 +134,6 @@ export function DashboardPage() {
       setter(v);
       setPage(1);
     };
-  }
-
-  function handleCreated(ticket: Ticket) {
-    refetchTickets();
-    refetchAnalytics();
-    navigate(`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`);
   }
 
   if (analyticsLoading) return <Loading message="Loading dashboard..." />;
@@ -253,7 +246,12 @@ export function DashboardPage() {
             <CardTitle className="text-base">
               Tickets {total !== undefined ? `(${total})` : ""}
             </CardTitle>
-            {may.work && <NewTicketDialog slug={slug!} onCreated={handleCreated} />}
+            {may.work && (
+              <NewTicketDialog
+                slug={slug!}
+                onCreated={(ticket) => navigate(`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`)}
+              />
+            )}
           </div>
 
           {/* Search and filters */}

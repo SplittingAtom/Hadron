@@ -1,6 +1,7 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { tickets } from "@/lib/api";
 import type { PaginatedData } from "@/lib/api";
+import { isClosed } from "@/lib/ticket-status";
 import type {
   Ticket,
   TicketCreateRequest,
@@ -50,41 +51,67 @@ export function useTicketSummary(slug: string, params?: TicketFilterParams, enab
 
 export function useTicketsPaginated(slug: string, params?: TicketListParams, enabled = true) {
   return useQuery<PaginatedData<Ticket>>({
-    queryKey: ["tickets-paginated", slug, params],
+    queryKey: ["tickets", slug, "paginated", params],
     queryFn: () => tickets.listPaginated(slug, params),
     enabled: !!slug && enabled,
   });
 }
 
+// How often an open ticket and its log are read again.
+export const TICKET_REFRESH_MS = 10_000;
+
+// An agent may still be at work on the ticket, so its page is kept fresh.
+export function isLive(ticket: Ticket): boolean {
+  return !isClosed(ticket.status) && !ticket.deleted_at;
+}
+
+// The ticket is read as often as its log, so that the two do not disagree.
 export function useTicket(slug: string, ticketId: string) {
   return useQuery({
     queryKey: ["tickets", slug, ticketId],
     queryFn: () => tickets.get(slug, ticketId),
     enabled: !!slug && !!ticketId,
+    refetchInterval: ({ state }) => (state.data && isLive(state.data) ? TICKET_REFRESH_MS : false),
   });
 }
 
-export function useTicketLog(slug: string, ticketId: string) {
+// One page of a ticket's log, newest first. The page shown stays up while the
+// next one loads. `live` is part of the key: when the ticket closes, the log is
+// read once more, with the entry that says so, and then left alone.
+export function useTicketLog(slug: string, ticketId: string, page: number, perPage: number, live: boolean) {
   return useQuery({
-    queryKey: ["tickets", slug, ticketId, "log"],
-    queryFn: () => tickets.getLog(slug, ticketId),
+    queryKey: ["tickets", slug, ticketId, "log", { page, perPage, live }],
+    queryFn: () => tickets.log(slug, ticketId, { page: String(page), per_page: String(perPage) }),
     enabled: !!slug && !!ticketId,
-    refetchInterval: 10000,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    refetchInterval: live ? TICKET_REFRESH_MS : false,
   });
+}
+
+// What a change to a ticket puts out of date: everything read about the
+// project's tickets, its figures, and the tickets listed on a spec's page, but
+// not the specs themselves. The change is settled once the tickets are read again.
+function useTicketRefresh() {
+  const qc = useQueryClient();
+  return (slug: string) => {
+    void qc.invalidateQueries({ queryKey: ["analytics", slug] });
+    void qc.invalidateQueries({ queryKey: ["specs", slug], predicate: (q) => q.queryKey[3] === "tickets" });
+    return qc.invalidateQueries({ queryKey: ["tickets", slug] });
+  };
 }
 
 export function useCreateTicket() {
-  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   return useMutation({
     mutationFn: ({ slug, data }: { slug: string; data: TicketCreateRequest }) =>
       tickets.create(slug, data),
-    onSuccess: (_d, vars) =>
-      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+    onSuccess: (_d, vars) => refresh(vars.slug),
   });
 }
 
 export function useUpdateTicket() {
-  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   return useMutation({
     mutationFn: ({
       slug,
@@ -95,28 +122,23 @@ export function useUpdateTicket() {
       ticketId: string;
       data: TicketUpdateRequest;
     }) => tickets.update(slug, ticketId, data),
-    onSuccess: (_d, vars) =>
-      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+    onSuccess: (_d, vars) => refresh(vars.slug),
   });
 }
 
 // Adds tags to a ticket and takes others off. Only the change is sent, so tags
 // an agent put on the ticket meanwhile stay.
 export function useChangeTags(slug: string, ticketId: string) {
-  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   return useMutation({
     mutationFn: (change: { add?: string[]; remove?: string[] }) =>
       tickets.changeLabels(slug, ticketId, change),
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: ["tickets", slug] }),
-        qc.invalidateQueries({ queryKey: ["tickets-paginated", slug] }),
-      ]),
+    onSuccess: () => refresh(slug),
   });
 }
 
 export function useTransitionTicket() {
-  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   return useMutation({
     mutationFn: ({
       slug,
@@ -129,25 +151,23 @@ export function useTransitionTicket() {
       status: TicketStatus;
       reason?: string;
     }) => tickets.transition(slug, ticketId, status, reason),
-    onSuccess: (_d, vars) =>
-      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+    onSuccess: (_d, vars) => refresh(vars.slug),
   });
 }
 
 export function useDeleteTicket() {
-  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   return useMutation({
     mutationFn: ({ slug, ticketId }: { slug: string; ticketId: string }) =>
       tickets.delete(slug, ticketId),
-    onSuccess: (_d, vars) =>
-      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+    onSuccess: (_d, vars) => refresh(vars.slug),
   });
 }
 
 // Adds (add: true) or removes a dependency between ticketId and other, which
 // is a display id or a UUID.
 export function useChangeDependency() {
-  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   return useMutation({
     mutationFn: ({
       slug,
@@ -165,18 +185,17 @@ export function useChangeDependency() {
       add
         ? tickets.addDependency(slug, ticketId, direction, other)
         : tickets.removeDependency(slug, ticketId, direction, other),
-    onSuccess: (_d, vars) =>
-      qc.invalidateQueries({ queryKey: ["tickets", vars.slug] }),
+    onSuccess: (_d, vars) => refresh(vars.slug),
   });
 }
 
 // The owner's reopen of a done or cancelled ticket, sent with the owner key
 // the tab holds. The ticket returns to ready.
 export function useReopenTicket(slug: string) {
-  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   return useMutation({
     mutationFn: ({ ticketId, reason }: { ticketId: string; reason: string }) =>
       tickets.reopen(slug, ticketId, reason),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["tickets", slug] }),
+    onSuccess: () => refresh(slug),
   });
 }

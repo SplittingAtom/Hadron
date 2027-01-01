@@ -37,7 +37,7 @@ function serve(routes: Record<string, unknown>): Call[] {
       const path = url.replace(/^.*\/api\/v1/, "").replace(/\?.*$/, "");
       const method = init?.method ?? "GET";
       calls.push({ method, path, body: init?.body ? JSON.parse(init.body as string) : undefined });
-      const data = routes[`${method} ${path}`] ?? { items: [] };
+      const data = routes[`${method} ${path}`] ?? { items: [], pagination: { total: 0, page: 1, per_page: 50, pages: 0 } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }),
   );

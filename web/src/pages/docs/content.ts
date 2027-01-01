@@ -306,7 +306,7 @@ Click any ticket to see full details including:
 - Description with markdown rendering and syntax highlighting
 - Acceptance criteria with pass/fail indicators
 - Agent notes (what the agent did and why)
-- Execution log (timestamped events)
+- Execution log (timestamped events, newest first, 50 to a page). While the ticket is open, its status and its log are read again every 10 seconds
 - Completion evidence (summary, verification statement, commit SHA, and any links, tables or statements added as evidence)
 - Dependencies: the tickets it waits on and the tickets that wait on it
 - Decisions: the questions asked about the ticket or its spec, and their answers
