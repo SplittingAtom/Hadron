@@ -111,7 +111,7 @@ func (s *TicketService) AddDependencies(ctx context.Context, projectID, ticketID
 		return nil, err
 	}
 
-	if err := s.repo.AddDependencies(ctx, changes); err != nil {
+	if err := s.repo.AddDependencies(ctx, projectID, changes); err != nil {
 		var cycle *repository.DependencyCycleError
 		if errors.As(err, &cycle) {
 			e := edges[cycle.Index]

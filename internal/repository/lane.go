@@ -522,25 +522,29 @@ type LaneUpdate struct {
 	ClearSpec   bool
 	AgentCap    *int
 	Coordinator *string
-	// Entry and CoordinatorEntry, when set, are written to the lane's log
-	// with the change, all or nothing: the first records a new agent cap, the
-	// second a new coordinator.
-	Entry            *models.LaneLogEntry
-	CoordinatorEntry *models.LaneLogEntry
+	// Entries, when set, is given the lane as it was, under its row lock, and
+	// returns the entries written to the lane's log with the change, all or
+	// nothing.
+	Entries func(before *models.Lane) []*models.LaneLogEntry
 }
 
 // Update changes a lane's fields and sets its heartbeat. An unknown lane
 // gives pgx.ErrNoRows.
 func (r *LaneRepo) Update(ctx context.Context, projectID, id uuid.UUID, u LaneUpdate) (*models.Lane, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := updateLaneTx(ctx, tx, projectID, id, u); err != nil {
+		before, err := scanLane(tx.QueryRow(ctx, laneSelect+`WHERE l.project_id = $1 AND l.id = $2 FOR NO KEY UPDATE OF l`, projectID, id))
+		if err != nil {
 			return err
 		}
-		// appendLaneLogTx writes nothing for a nil entry.
-		if err := appendLaneLogTx(ctx, tx, u.Entry); err != nil {
+		if err := updateLaneTx(ctx, tx, projectID, id, u); err != nil || u.Entries == nil {
 			return err
 		}
-		return appendLaneLogTx(ctx, tx, u.CoordinatorEntry)
+		for _, entry := range u.Entries(before) {
+			if err := appendLaneLogTx(ctx, tx, entry); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -565,14 +569,14 @@ func updateLaneTx(ctx context.Context, tx pgx.Tx, projectID, id uuid.UUID, u Lan
 }
 
 // SetNext replaces a lane's next, stamps next_updated_at and the heartbeat,
-// and writes entry to the lane's log, all or nothing. An unknown lane gives
-// pgx.ErrNoRows.
+// and writes entry to the lane's log, all or nothing. An unknown lane, or one
+// that is closed or abandoned, gives pgx.ErrNoRows.
 func (r *LaneRepo) SetNext(ctx context.Context, projectID, id uuid.UUID, next string, entry *models.LaneLogEntry) (*models.Lane, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		var updated uuid.UUID
 		if err := tx.QueryRow(ctx,
 			`UPDATE lanes SET next = $3, next_updated_at = NOW(), last_heartbeat_at = NOW()
-			  WHERE project_id = $1 AND id = $2 RETURNING id`,
+			  WHERE project_id = $1 AND id = $2 AND status NOT IN ('closed', 'abandoned') RETURNING id`,
 			projectID, id, next,
 		).Scan(&updated); err != nil {
 			return err

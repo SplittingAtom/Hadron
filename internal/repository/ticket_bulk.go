@@ -30,7 +30,7 @@ func (r *TicketRepo) EditLabels(ctx context.Context, projectID, ticketID uuid.UU
 			SELECT id, CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END AS old
 			FROM tickets
 			WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL
-			FOR UPDATE
+			FOR NO KEY UPDATE
 		), next AS (
 			SELECT cur.id, cur.old, (
 				SELECT COALESCE(jsonb_agg(label ORDER BY pos), '[]'::jsonb)

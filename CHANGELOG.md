@@ -91,6 +91,9 @@ cannot hold to their limits.
 - The web UI no longer reports an error after a deletion that worked: it read an answer without a body as one.
 - Adding a link a ticket already has no longer writes a second line in its log (HDN-131). The request succeeds
   as before.
+- Changes that arrive at the same moment (HDN-171): `PATCH`es of different fields of a ticket are all kept, two
+  requests cannot make tickets wait on each other, and a claim, a completion, a move, an event or a lane's
+  next that arrives after another change, or after the ticket was deleted, is refused with what it is now.
 
 ## v0.5.0 (2026-12-29)
 

@@ -151,6 +151,11 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 		if errors.Is(err, repository.ErrWaveClosed) {
 			return nil, false, &InvalidFieldError{Field: "wave", Message: "the wave was closed or cancelled while this request was being handled, and takes no new ticket"}
 		}
+		// As createRelations refuses it, for a dependency added since.
+		var cycle *repository.DependencyCycleError
+		if errors.As(err, &cycle) {
+			return nil, false, &InvalidFieldError{Field: fmt.Sprintf("blocks[%d]", cycle.Index), Message: "it was made to block a ticket in blocked_by while this request was being handled: the new ticket would wait on itself"}
+		}
 		return nil, false, err
 	}
 
@@ -399,23 +404,19 @@ func (s *TicketService) Search(ctx context.Context, projectID uuid.UUID, query s
 // spec; either is recorded in the ticket's log with the old and the new spec.
 // A ticket always has a title, so a blank one is refused.
 func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {
-	t, err := s.live(ctx, projectID, ticketID)
-	if err != nil {
-		return nil, err
-	}
-
-	if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
-		return nil, &InvalidFieldError{Field: "title", Message: "cannot be empty"}
-	}
-
 	var specChange *models.ExecutionLogEntry
-	if req.SpecID != nil || req.DetachSpec {
-		if specChange, err = s.specChange(ctx, t, req.SpecID); err != nil {
-			return nil, err
+	updated, err := s.repo.Update(ctx, projectID, ticketID, req, func(ctx context.Context, t *models.Ticket) (err error) {
+		if t.DeletedAt != nil {
+			return deletedTicket(t)
 		}
-	}
-
-	updated, err := s.repo.Update(ctx, projectID, ticketID, req)
+		if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
+			return &InvalidFieldError{Field: "title", Message: "cannot be empty"}
+		}
+		if req.SpecID != nil || req.DetachSpec {
+			specChange, err = s.specChange(ctx, t, req.SpecID)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -534,6 +535,9 @@ func (s *TicketService) transition(ctx context.Context, projectID, ticketID uuid
 		return err
 	}
 	if !moved {
+		if _, err := s.live(ctx, projectID, ticketID); err != nil {
+			return err
+		}
 		return fmt.Errorf("ticket is no longer %s: another request changed it; read it again and retry", t.Status)
 	}
 
@@ -624,7 +628,7 @@ func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID
 	if !claimed {
 		// Another request changed the ticket between the check above and the
 		// UPDATE. Report what it is now.
-		current, err := s.repo.GetByID(ctx, projectID, ticketID)
+		current, err := s.live(ctx, projectID, ticketID)
 		if err != nil {
 			return nil, err
 		}
@@ -672,7 +676,7 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 		return s.updateEvidence(ctx, t, req)
 	}
 	if t.Status != models.TicketStatusInProgress {
-		return nil, fmt.Errorf("ticket must be in_progress to complete, or in_review to update its evidence (current: %s)", t.Status)
+		return nil, notCompletable(t)
 	}
 
 	// Completing a ticket is an explicit claim: it must say what was done.
@@ -680,8 +684,17 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 		return nil, fmt.Errorf("summary is required: describe what was done and how it was verified")
 	}
 
-	if err := s.repo.Complete(ctx, projectID, ticketID, req); err != nil {
+	completed, err := s.repo.Complete(ctx, projectID, ticketID, req)
+	if err != nil {
 		return nil, err
+	}
+	if !completed {
+		// The ticket left in_progress between the read and the update.
+		current, err := s.live(ctx, projectID, ticketID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, notCompletable(current)
 	}
 
 	msg := "Agent completed ticket: " + req.Summary
@@ -705,6 +718,11 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 	return s.repo.GetByID(ctx, projectID, ticketID)
 }
 
+// notCompletable refuses a completion because of the status the ticket is in.
+func notCompletable(t *models.Ticket) error {
+	return fmt.Errorf("ticket must be in_progress to complete, or in_review to update its evidence (current: %s)", t.Status)
+}
+
 // updateEvidence replaces the completion evidence of a ticket in review with
 // the fields of req that are set.
 func (s *TicketService) updateEvidence(ctx context.Context, t *models.Ticket, req models.CompleteTicketRequest) (*models.Ticket, error) {
@@ -718,11 +736,11 @@ func (s *TicketService) updateEvidence(ctx context.Context, t *models.Ticket, re
 	}
 	if !updated {
 		// The ticket left in_review between the read and the update.
-		current, err := s.repo.GetByID(ctx, t.ProjectID, t.ID)
+		current, err := s.live(ctx, t.ProjectID, t.ID)
 		if err != nil {
 			return nil, err
 		}
-		return nil, fmt.Errorf("ticket must be in_progress to complete, or in_review to update its evidence (current: %s)", current.Status)
+		return nil, notCompletable(current)
 	}
 
 	msg := "Completion evidence updated"

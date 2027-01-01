@@ -41,6 +41,9 @@ func (s *TicketService) Reopen(ctx context.Context, projectID, ticketID uuid.UUI
 		return nil, err
 	}
 	if !moved {
+		if _, err := s.live(ctx, projectID, ticketID); err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("ticket is no longer %s: another request changed it; read it again and retry", t.Status)
 	}
 

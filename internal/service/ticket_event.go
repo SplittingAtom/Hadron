@@ -120,6 +120,12 @@ func (s *TicketEventService) record(ctx context.Context, projectID, ticketID uui
 	} else {
 		var move *repository.TicketMove
 		created, move, err = s.events.RecordAndMove(ctx, projectID, event, mirror, mover.decide)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Deleted between the read and the write: say so.
+			if _, err := s.tickets.live(ctx, projectID, ticketID); err != nil {
+				return nil, false, err
+			}
+		}
 		if move != nil {
 			event.Transition = &models.EventTransition{From: move.From, To: move.To}
 		}
