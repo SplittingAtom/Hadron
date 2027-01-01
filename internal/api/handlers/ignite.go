@@ -30,7 +30,7 @@ func (h *IgniteHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	content, err := h.svc.Ignite(r.Context(), project, agent)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to build briefing")
+		writeInternal(w, r, err, "failed to build briefing")
 		return
 	}
 	// format=text (or markdown) is the briefing alone, as the reference

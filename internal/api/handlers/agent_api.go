@@ -625,7 +625,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | DELETE /api/v1/projects/{slug} | ?confirm= | Deletes the project and everything in it, for good. confirm is the project's name: optional with a key, and it must match when sent |
 | POST /api/v1/projects/{slug}/archive | — | The project becomes read-only (a write is 409 PROJECT_ARCHIVED) and leaves the lists. Where people sign in, for a Hadron Admin who is signed in: 403 SIGN_IN_REQUIRED with a key |
 | POST /api/v1/projects/{slug}/restore | — | Undoes it: everything is as it was. For the same people |
-| GET /api/v1/provisioning-keys | — | The provisioning keys, by prefix, with who made each, its expiry and when it was last used. This and the two below are for a Hadron Admin signed in to the web UI |
+| GET /api/v1/provisioning-keys | — | The provisioning keys, by prefix, with who made each, its expiry and when it was last used, to within a minute. This and the two below are for a Hadron Admin signed in to the web UI |
 | POST /api/v1/provisioning-keys | {name*, expires_at*} | Make one. expires_at is an RFC 3339 time in the future, 365 days from now at most. The secret is in provisioning_key, once. 409 DUPLICATE_KEY_NAME for a name there is |
 | DELETE /api/v1/provisioning-keys/{uuid} | — | Revoke one. The projects it created and their keys stay |
 | DELETE /api/v1/provisioned-keys/{uuid} | — | With a provisioning key only: revoke a project's key that it made, by the key_id that creating the project returned. 404 for any other key |
@@ -634,7 +634,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /members | {kind*, principal_id*, role*} | kind: person or group; role: viewer, contributor or admin. 409 DUPLICATE_MEMBER for one there is |
 | PATCH /members/{uuid} | {role*} | |
 | DELETE /members/{uuid} | — | |
-| GET /keys | — | Keys by prefix, each with its name, role, access, agent_id, tool_set and expires_at; secrets are never returned. People signed in to the web UI also have personal keys, with owner_id, which an API key does not see |
+| GET /keys | — | Keys by prefix, each with its name, role, access, agent_id, tool_set, expires_at and last_used_at (to within a minute); secrets are never returned. People signed in to the web UI also have personal keys, with owner_id, which an API key does not see |
 | POST /keys | {name*, role, access, personal, agent_id, tool_set, expires_at} | access: contributor (default) or viewer, a key that only reads. personal: a key of their own, for somebody signed in to the web UI (403 SIGN_IN_REQUIRED with a key). role: agent (default) or owner, which takes an owner key (403 OWNER_KEY_REQUIRED otherwise). agent_id labels what the key writes; tool_set is the MCP tools the key sees: reader, core (default), planner or coordinator, and always reader for a viewer key; expires_at is an RFC 3339 time in the future. The secret is in api_key, once. A project holds 50 keys of its own and 10 personal ones a person, unless the server sets other limits: 409 KEY_LIMIT_REACHED, and 409 DUPLICATE_KEY_NAME for a name it has |
 | PATCH /keys/{uuid} | {tool_set*} | Change the MCP tools the key sees, at once and with the same secret. A viewer key keeps reader. Changing an owner key takes an owner key |
 | POST /keys/{uuid}/rotate | — | New secret in api_key, once; the name, role, label, tool set and expiry stay. Rotating an owner key takes an owner key |
@@ -838,7 +838,7 @@ The answer is 200 with one result per ticket, in the order of the request, even 
 ]}}
 ` + "```" + `
 
-` + "`" + `ref` + "`" + ` is the ticket as you sent it. ` + "`" + `error` + "`" + ` holds the code and message the single-ticket endpoint gives: ` + "`" + `NOT_FOUND` + "`" + ` for a ticket this project does not have, ` + "`" + `DELETED` + "`" + ` for a deleted one, ` + "`" + `BAD_REQUEST` + "`" + ` for anything the rules refuse. A ticket listed twice (by display id, UUID or both) is handled once and has one result. A request that is wrong as a whole is 400 and changes nothing: no tickets, more than 100, an unknown field, or a value no ticket could accept.
+` + "`" + `ref` + "`" + ` is the ticket as you sent it. ` + "`" + `error` + "`" + ` holds the code and message the single-ticket endpoint gives: ` + "`" + `NOT_FOUND` + "`" + ` for a ticket this project does not have, ` + "`" + `DELETED` + "`" + ` for a deleted one, ` + "`" + `BAD_REQUEST` + "`" + ` for anything the rules refuse, and ` + "`" + `INTERNAL_ERROR` + "`" + ` when the server failed on that one. A ticket listed twice (by display id, UUID or both) is handled once and has one result. A request that is wrong as a whole is 400 and changes nothing: no tickets, more than 100, an unknown field, or a value no ticket could accept.
 
 | Endpoint | What it does to each ticket |
 |---|---|
@@ -1275,6 +1275,7 @@ An error is ` + "`" + `{"error": {"code", "message"}}` + "`" + `. A request the 
 - A body field or query parameter the endpoint does not take is refused, not ignored, and the message lists the ones it takes: ` + "`" + `colour: unknown field; accepted fields are ...` + "`" + `. Names are case-sensitive.
 - ` + "`" + `per_page` + "`" + ` is 1 to 200 and ` + "`" + `page` + "`" + ` starts at 1; a value outside a range is refused, not replaced by a default.
 - A body that is empty, not JSON (the message gives the line and column) or more than one JSON value is refused. ` + "`" + `null` + "`" + ` for a field is the same as leaving it out, except ` + "`" + `spec_id` + "`" + ` in a PATCH.
+- A body over 2 MiB, with more than 50,000 JSON values or nested more than 100 levels deep is refused with 413 ` + "`" + `REQUEST_TOO_LARGE` + "`" + `.
 
 Fix what the message names and send the request again; nothing was written.
 
@@ -1284,6 +1285,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 |---|---|---|
 | BAD_REQUEST | 400 | The body, a field or a parameter cannot be used, or the rules refuse the change. The message names it and says what is expected |
 | BLOCKED | 400 | The ticket cannot start: it has unfinished blockers, named in the message |
+| REQUEST_TOO_LARGE | 413 | The request body is larger than 2 MiB, holds more than 50,000 JSON values or is nested more than 100 levels deep. Nothing of it was used: send less in one request |
 | UNAUTHORIZED | 401 | No valid key where one is needed, which is everywhere on a server that requires sign-in, or a credential in a header other than X-API-Key |
 | KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
 | SESSION_ENDED | 401 | The web UI's session has ended. Never with an API key |
@@ -1312,6 +1314,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | WAVE_NOT_MERGED, DEPLOY_RUNNING, DEPLOY_NOT_RUNNING, DEPLOY_FINISHED | 409 | Deploys: see "What a refusal means, and the way out" |
 | LANE_HAS_GATE, GATE_NOT_EDITABLE, GATE_SUBMITTED, GATE_NOT_SUBMITTED, SUBMISSION_CHANGED, ACCEPTANCE_INCOMPLETE | 409 | Gates: see the same table |
 | DUPLICATE_DECISION_KEY, DECISION_ANSWERED, DECISION_SUPERSEDED | 409 | Decisions: see "Decisions" |
+| UNAVAILABLE | 503 | Your key, the project or the ticket could not be looked up because of a fault on the server. Your key is not refused: keep it, and try again shortly |
 | INTERNAL_ERROR | 500 | The server failed. The cause is in its log with the request id, not in the message |
 | COORDINATOR_REQUIRED | 403 | The note is not your own unreviewed suggestion, and the request did not say ` + "`" + `as_coordinator` + "`" + `. See "Coordinator's notes" |
 | NOTES_OFF | 409 | The project does not use coordinator's notes |

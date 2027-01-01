@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/policy"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // The settings of how many keys there may be.
@@ -67,6 +66,8 @@ var (
 	// must not be able to mint one, take one over or remove one.
 	ErrOwnerKeyRequired = errors.New("an owner key of this project is required to create, change, rotate or revoke an owner key; " +
 		"the first owner key is created on the server with `hadron keys create --role owner`")
+	// ErrInvalidKey refuses a key that is not known, or was revoked.
+	ErrInvalidKey = errors.New("invalid API key")
 	// ErrKeyExpired is returned by AuthenticateKey for a key whose expiry has
 	// passed. The secret was correct, so the caller may be told why.
 	ErrKeyExpired = errors.New("API key expired")
@@ -362,25 +363,36 @@ func (s *ProjectService) DeleteKey(ctx context.Context, slug string, keyID uuid.
 	return k, s.keyRepo.Delete(ctx, k.ProjectID, k.ID)
 }
 
+// KeyRefused says whether an error of AuthenticateKey is an answer about the
+// key. Any other is a fault, which says nothing about it.
+func KeyRefused(err error) bool {
+	return errors.Is(err, ErrInvalidKey) || errors.Is(err, ErrKeyExpired) || errors.Is(err, ErrKeySuspended)
+}
+
 // AuthenticateKey validates an API key and returns its project and the key
 // itself, with what it may do now. Callers so know the role and agent label the
-// request acts under. A correct key that has expired gets an error wrapping
+// request acts under. A key that is not known, or was revoked, gets
+// ErrInvalidKey. A correct key that has expired gets an error wrapping
 // ErrKeyExpired, whose text says when it expired. For a personal key the error
 // may also be ErrKeySuspended, or signin.ErrUnavailable when its owner could
-// not be checked for too long.
+// not be checked for too long. Any other error is a fault: see KeyRefused.
 func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*models.Project, *models.APIKey, error) {
 	prefix := extractPrefix(apiKey)
 	if prefix == "" {
-		return nil, nil, fmt.Errorf("invalid API key format")
+		return nil, nil, ErrInvalidKey
 	}
 
 	k, err := s.keyRepo.GetByPrefix(ctx, prefix)
 	if err != nil {
-		return nil, nil, fmt.Errorf("invalid API key")
+		return nil, nil, invalidOrFault(err, "find an API key")
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(k.KeyHash), []byte(apiKey)); err != nil {
-		return nil, nil, fmt.Errorf("invalid API key")
+	same, err := s.checks.matches(ctx, k.KeyHash, apiKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !same {
+		return nil, nil, ErrInvalidKey
 	}
 
 	// Checked after the hash, so only a caller holding the secret learns that
@@ -389,7 +401,7 @@ func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*m
 		return nil, nil, fmt.Errorf("%w on %s", ErrKeyExpired, k.ExpiresAt.UTC().Format(time.RFC3339))
 	}
 	if k.Rights, err = s.rightsOf(ctx, k); err != nil {
-		return nil, nil, err
+		return nil, nil, invalidOrFault(err, "find what an API key may do")
 	}
 
 	// Best-effort usage timestamp; never fail auth on this.
@@ -397,12 +409,20 @@ func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*m
 
 	p, err := s.repo.GetByID(ctx, k.ProjectID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, invalidOrFault(err, "find the project of an API key")
 	}
 	if s.peopleDecide {
 		k.PeopleDecide, k.Role = true, models.KeyRoleAgent
 	}
 	return p, k, nil
+}
+
+// invalidOrFault is the error for a record of a key that was not found.
+func invalidOrFault(err error, doing string) error {
+	if NamesNothing(err) {
+		return ErrInvalidKey
+	}
+	return fmt.Errorf("%s: %w", doing, err)
 }
 
 // rightsOf works out what a key may do now: its access, and for a personal key

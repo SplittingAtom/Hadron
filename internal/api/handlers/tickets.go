@@ -119,7 +119,7 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	tickets, total, err := h.svc.List(r.Context(), project.ID, filter, params)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list tickets")
+		writeInternal(w, r, err, "failed to list tickets")
 		return
 	}
 	if tickets == nil {
@@ -144,7 +144,7 @@ func (h *TicketHandler) Count(w http.ResponseWriter, r *http.Request) {
 
 	count, err := h.svc.Count(r.Context(), project.ID, filter)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to count tickets")
+		writeInternal(w, r, err, "failed to count tickets")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, models.TicketCount{Count: count})
@@ -167,7 +167,7 @@ func (h *TicketHandler) Summary(w http.ResponseWriter, r *http.Request) {
 
 	summary, err := h.svc.Summary(r.Context(), project.ID, filter)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to summarise tickets")
+		writeInternal(w, r, err, "failed to summarise tickets")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, summary)
@@ -192,7 +192,7 @@ func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
 
 	sourceID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -207,7 +207,7 @@ func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
 
 	targetID, err := h.resolveTicketRef(r, project.ID, req.TicketID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown target ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown target ticket ID")
 		return
 	}
 
@@ -241,13 +241,13 @@ func (h *TicketHandler) RemoveLink(w http.ResponseWriter, r *http.Request) {
 
 	sourceID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
 	targetID, err := h.resolveTicketRef(r, project.ID, chi.URLParam(r, "targetID"))
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown target ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown target ticket ID")
 		return
 	}
 
@@ -289,7 +289,7 @@ func (h *TicketHandler) Search(w http.ResponseWriter, r *http.Request) {
 
 	results, err := h.svc.Search(r.Context(), project.ID, q, limit)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to search tickets")
+		writeInternal(w, r, err, "failed to search tickets")
 		return
 	}
 	if results == nil {
@@ -307,7 +307,7 @@ func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -342,7 +342,7 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -387,7 +387,7 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -461,7 +461,7 @@ func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -525,7 +525,7 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -569,7 +569,7 @@ func (h *TicketHandler) Complete(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -598,7 +598,7 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -638,7 +638,7 @@ func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) 
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -672,7 +672,7 @@ func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -704,7 +704,7 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -742,7 +742,7 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 

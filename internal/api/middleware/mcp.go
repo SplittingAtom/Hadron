@@ -29,14 +29,14 @@ func MCPAuth(projectSvc *service.ProjectService, allowedOrigins []string) func(h
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if origin := r.Header.Get("Origin"); origin != "" && !origins[originHost(origin)] {
-				writeMCPError(w, http.StatusForbidden, "this Origin is not allowed; an operator adds it to CORS_ORIGINS")
+				WriteMCPError(w, http.StatusForbidden, "this Origin is not allowed; an operator adds it to CORS_ORIGINS")
 				return
 			}
 			// The endpoint takes POST only, whoever asks: it holds no session
 			// to open a stream on (GET) or to end (DELETE).
 			if r.Method != http.MethodPost {
 				w.Header().Set("Allow", http.MethodPost)
-				writeMCPError(w, http.StatusMethodNotAllowed, "the MCP endpoint takes POST only")
+				WriteMCPError(w, http.StatusMethodNotAllowed, "the MCP endpoint takes POST only")
 				return
 			}
 
@@ -47,17 +47,16 @@ func MCPAuth(projectSvc *service.ProjectService, allowedOrigins []string) func(h
 			}
 			project, key, err := projectSvc.AuthenticateKey(r.Context(), secret)
 			if err != nil {
-				message := "invalid API key"
-				if errors.Is(err, service.ErrKeyExpired) {
-					message = err.Error()
-				}
 				switch {
 				case errors.Is(err, service.ErrKeySuspended):
-					writeMCPError(w, http.StatusForbidden, err.Error())
+					WriteMCPError(w, http.StatusForbidden, err.Error())
 				case errors.Is(err, signin.ErrUnavailable):
-					writeMCPError(w, http.StatusServiceUnavailable, keyOwnerUnknown)
+					WriteMCPError(w, http.StatusServiceUnavailable, keyOwnerUnknown)
+				case service.KeyRefused(err):
+					writeMCPUnauthorized(w, err.Error())
 				default:
-					writeMCPUnauthorized(w, message)
+					logFault(w, r, err)
+					WriteMCPError(w, http.StatusServiceUnavailable, unavailable)
 				}
 				return
 			}
@@ -89,10 +88,11 @@ func mcpKey(h http.Header) (secret, problem string) {
 
 func writeMCPUnauthorized(w http.ResponseWriter, message string) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="hadron"`)
-	writeMCPError(w, http.StatusUnauthorized, message)
+	WriteMCPError(w, http.StatusUnauthorized, message)
 }
 
-func writeMCPError(w http.ResponseWriter, status int, message string) {
+// WriteMCPError refuses a request to /mcp that reaches no tool.
+func WriteMCPError(w http.ResponseWriter, status int, message string) {
 	const invalidRequest = -32600
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

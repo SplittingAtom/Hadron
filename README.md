@@ -208,7 +208,7 @@ Hadron assumes a trusted network. These rules govern the REST API; the
   /api/v1/projects/{slug}/keys` takes `name` and, optionally, `role`, `agent_id` (a
   label naming the agent the key is for), `tool_set` (the [MCP tools](#mcp-server) it sees)
   and `expires_at` (RFC 3339, in the future);
-  the key list shows them. An expired key gets 401 with code `KEY_EXPIRED` and a
+  the key list shows them, and when each was last used, to within a minute. An expired key gets 401 with code `KEY_EXPIRED` and a
   message saying when it expired. Rotating a key keeps its role, label, tool set and expiry.
 - **A key can be read-only.** `"access": "viewer"` makes one that reads and changes nothing, over REST and
   MCP, where it sees the three [`reader` tools](#mcp-server). The default is `contributor`.
@@ -717,7 +717,7 @@ Other clients need the same address and header; the onboarding guide
 (`GET /api/v1/onboarding`) shows them.
 
 - **Every request needs a project API key**, reads included, as `Authorization: Bearer <key>`
-  or `X-API-Key`. The key fixes the project. An unknown, wrong or expired key gets 401.
+  or `X-API-Key`. The key fixes the project. An unknown, wrong or expired key gets 401; 503 says that the key could not be checked.
 - **POST only.** The server keeps no session, so GET and DELETE answer 405.
 - **A request with an `Origin`**, which a browser sends, passes only from one of `CORS_ORIGINS`;
   any other gets 403.
@@ -866,6 +866,7 @@ Environment variables for the API server:
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
 | `LOG_LEVEL` | info | `debug` logs at debug level; any other value logs at info |
 | `HADRON_METRICS_TOKEN` | — | Bearer token that `GET /api/v1/metrics` requires. Unset or empty: the endpoint is open. The chart sets it from the Secret named in `metrics.token.existingSecret` |
+| `HADRON_MEMORY_LIMIT` | — | The memory the process may use, in bytes. `serve` collects garbage more often when it nears three quarters of it. The chart sets it to the container's memory limit (`resources.limits.memory`). `GOMEMLIMIT`, when set, is used instead |
 | `SHUTDOWN_DRAIN` | `0` | How long `serve` keeps serving after SIGTERM or an interrupt before it shuts down, as a duration (`5s`). During it `/ready` answers 503 and responses ask clients to close their connections. The chart sets it from `config.shutdownDrainSeconds` (default 5) |
 | `SHUTDOWN_TIMEOUT` | `10s` | How long requests in flight get to finish once the server has stopped listening; after that they are cut off. The chart sets `10s` and a termination grace period of drain + 15 seconds |
 
@@ -1338,7 +1339,8 @@ was reached or nearly so, or because it had made `maxRequestsPerRun` requests: i
 the next run carries on. It exits 1, and the Job shows as failed, for what a person must look
 at: a token GitHub refuses, a missing permission, a repository GitHub does not know or the
 project's `repository` not being one, a GitHub server error, the database not answering, or
-the run taking longer than its deadline. A project with the setting on and no repository is
+the run taking longer than its deadline. One pull request or project that fails does not keep the
+others from being read; every error is printed at the end. A project with the setting on and no repository is
 passed over with a line saying so.
 
 To switch it off for one project: `hadron settings set github-sync off` (owner key). For the

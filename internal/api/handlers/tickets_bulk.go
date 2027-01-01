@@ -23,14 +23,14 @@ import (
 // "remove" does not read as a request that worked. It returns the refusal
 // rather than writing it, because a bulk handler has more to check before it
 // answers.
-func decodeBulk(r *http.Request, v any) error {
-	_, err := parseBody(r, v, nil)
+func decodeBulk(w http.ResponseWriter, r *http.Request, v any) error {
+	_, err := parseBody(w, r, v, nil)
 	return err
 }
 
 // bulkError is the code and message the single-ticket endpoint answers with
-// for the same refusal.
-func bulkError(err error) *models.APIError {
+// for the same refusal. What is no refusal is logged and answered in fixed words.
+func bulkError(w http.ResponseWriter, r *http.Request, err error) *models.APIError {
 	var deleted *service.DeletedError
 	switch {
 	case errors.As(err, &deleted):
@@ -39,9 +39,14 @@ func bulkError(err error) *models.APIError {
 		return &models.APIError{Code: "NOT_FOUND", Message: err.Error()}
 	case errors.Is(err, pgx.ErrNoRows):
 		return &models.APIError{Code: "NOT_FOUND", Message: "ticket not found"}
-	default:
-		return &models.APIError{Code: "BAD_REQUEST", Message: err.Error()}
 	}
+	message, refused := RefusalText(err)
+	if !refused {
+		logInternal(w, r, err, notCarriedOut)
+		return &models.APIError{Code: "INTERNAL_ERROR", Message: notCarriedOut}
+	}
+	logDatabaseRefusal(r, err)
+	return &models.APIError{Code: "BAD_REQUEST", Message: message}
 }
 
 func writeBulk(w http.ResponseWriter, r *http.Request, outcomes []service.BulkOutcome) {
@@ -53,7 +58,7 @@ func writeBulk(w http.ResponseWriter, r *http.Request, outcomes []service.BulkOu
 			result.DisplayID = out.Ticket.DisplayID
 		}
 		if out.Err != nil {
-			result.Error = bulkError(out.Err)
+			result.Error = bulkError(w, r, out.Err)
 			resp.Failed++
 		} else {
 			result.Status = out.Status
@@ -87,7 +92,7 @@ func (h *TicketHandler) BulkTransition(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkTransitionRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -99,7 +104,7 @@ func (h *TicketHandler) BulkTransition(w http.ResponseWriter, r *http.Request) {
 		actor, err = bulkActor(r, req.AgentID)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 
@@ -132,7 +137,7 @@ func (h *TicketHandler) BulkLabel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkLabelRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -141,7 +146,7 @@ func (h *TicketHandler) BulkLabel(w http.ResponseWriter, r *http.Request) {
 		add, remove, err = service.CheckBulkLabels(req.Add, req.Remove)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 
@@ -157,7 +162,7 @@ func (h *TicketHandler) BulkLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkLinkRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -168,7 +173,7 @@ func (h *TicketHandler) BulkLink(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("link_type: expected duplicates, supersedes or related, got %q", req.LinkType)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 
@@ -199,7 +204,7 @@ func (h *TicketHandler) BulkClose(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkCloseRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -208,7 +213,7 @@ func (h *TicketHandler) BulkClose(w http.ResponseWriter, r *http.Request) {
 		actor, err = bulkActor(r, req.AgentID)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 

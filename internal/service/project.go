@@ -24,6 +24,8 @@ type ProjectService struct {
 	people KeyOwners
 	// peopleDecide: see LeaveDecisionsToPeople.
 	peopleDecide bool
+	// checks tells the secrets of keys, provisioning keys included.
+	checks *keyChecks
 }
 
 // LeaveDecisionsToPeople ends what a key may do beyond a Contributor: deciding
@@ -33,7 +35,7 @@ type ProjectService struct {
 func (s *ProjectService) LeaveDecisionsToPeople() { s.peopleDecide = true }
 
 func NewProjectService(repo *repository.ProjectRepo, subRepo *repository.SubProjectRepo, keyRepo *repository.APIKeyRepo) *ProjectService {
-	return &ProjectService{repo: repo, subRepo: subRepo, keyRepo: keyRepo, limits: models.DefaultKeyLimits}
+	return &ProjectService{repo: repo, subRepo: subRepo, keyRepo: keyRepo, limits: models.DefaultKeyLimits, checks: newKeyChecks()}
 }
 
 // ProjectValidationError says that a field of a project create or update

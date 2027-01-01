@@ -86,6 +86,12 @@ spec:
               value: {{ $keys.projectLimit | default 50 | quote }}
             - name: HADRON_PERSONAL_KEY_LIMIT
               value: {{ $keys.personalLimit | default 10 | quote }}
+            # The server keeps its memory below this. Without a limit it is the node's memory.
+            - name: HADRON_MEMORY_LIMIT
+              valueFrom:
+                resourceFieldRef:
+                  containerName: hadron
+                  resource: limits.memory
             - name: SHUTDOWN_DRAIN
               value: "{{ int .Values.config.shutdownDrainSeconds }}s"
             - name: SHUTDOWN_TIMEOUT

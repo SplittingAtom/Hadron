@@ -71,7 +71,7 @@ func (h *SubProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	subs, total, err := h.repo.List(r.Context(), project.ID, params)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list sub-projects")
+		writeInternal(w, r, err, "failed to list sub-projects")
 		return
 	}
 	if subs == nil {

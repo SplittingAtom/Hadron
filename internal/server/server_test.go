@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -404,5 +405,30 @@ func TestConfigFromEnv(t *testing.T) {
 				t.Errorf("error = %v, want one naming %s", err, tc.name)
 			}
 		})
+	}
+}
+
+func TestLimitMemory(t *testing.T) {
+	before := debug.SetMemoryLimit(-1)
+	defer debug.SetMemoryLimit(before)
+	env := func(limit, goLimit string) func(string) string {
+		return func(name string) string { return map[string]string{EnvMemoryLimit: limit, "GOMEMLIMIT": goLimit}[name] }
+	}
+	for _, tc := range []struct {
+		limit, goLimit string
+		want           int64
+	}{
+		{"", "", before},
+		{"268435456", "100MiB", before},
+		{"268435456", "", 192 << 20},
+	} {
+		if err := LimitMemory(env(tc.limit, tc.goLimit)); err != nil || debug.SetMemoryLimit(-1) != tc.want {
+			t.Errorf("limit %q, GOMEMLIMIT %q: %d, %v; want %d", tc.limit, tc.goLimit, debug.SetMemoryLimit(-1), err, tc.want)
+		}
+	}
+	for _, bad := range []string{"256Mi", "0", "-1"} {
+		if err := LimitMemory(env(bad, "")); err == nil || !strings.Contains(err.Error(), EnvMemoryLimit) {
+			t.Errorf("%q: %v", bad, err)
+		}
 	}
 }

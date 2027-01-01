@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -70,7 +69,7 @@ func RequireCaller(mode signin.Mode, projects *service.ProjectService, unsigned 
 				}
 				project, key, err := projects.AuthenticateKey(r.Context(), secret)
 				if err != nil {
-					writeKeyError(w, err)
+					writeKeyError(w, r, err)
 					return
 				}
 				next.ServeHTTP(w, r.WithContext(WithKey(r.Context(), project, key)))
@@ -99,11 +98,11 @@ func RequireCaller(mode signin.Mode, projects *service.ProjectService, unsigned 
 	}
 }
 
-// keyRefused says whether a key would be refused, and not only because its
-// owner cannot be asked about now.
+// keyRefused says whether a key would be refused, and not only because it, or
+// its owner, cannot be asked about now.
 func keyRefused(r *http.Request, projects *service.ProjectService, secret string) bool {
 	_, _, err := projects.AuthenticateKey(context.WithoutCancel(r.Context()), secret)
-	return err != nil && !errors.Is(err, signin.ErrUnavailable)
+	return service.KeyRefused(err)
 }
 
 // authenticateKey finds the project and the key of a secret, unless

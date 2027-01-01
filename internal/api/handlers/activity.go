@@ -58,25 +58,25 @@ func (h *ActivityHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	events, err := h.repo.RecentEvents(r.Context(), limit, only.On, only.Slugs)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load activity events")
+		writeInternal(w, r, err, "failed to load activity events")
 		return
 	}
 
 	tickets, err := h.repo.RecentTickets(r.Context(), limit, only.On, only.Slugs)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load recent tickets")
+		writeInternal(w, r, err, "failed to load recent tickets")
 		return
 	}
 
 	agents, err := h.repo.ActiveAgents(r.Context(), only.On, only.Slugs)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load active agents")
+		writeInternal(w, r, err, "failed to load active agents")
 		return
 	}
 
 	timeline, attention, err := h.svc.Timeline(r.Context(), limit, only)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load the activity timeline")
+		writeInternal(w, r, err, "failed to load the activity timeline")
 		return
 	}
 

@@ -104,11 +104,25 @@ cannot hold to their limits.
   requests cannot make tickets wait on each other, and a claim, a completion, a move, an event or a lane's
   next that arrives after another change, or after the ticket was deleted, is refused with what it is now.
 - **A database fault is a 500** (HDN-172). Some reads answered 200 with a ticket without its dependencies or links,
-  or with a short or empty list, or 404 for a ticket's display id. Retry a 500; a 404 means there is no such ticket.
+  or with a short or empty list; they now fail. Retry a 500 or a 503; a 404 means there is no such ticket.
 - The activity feed no longer reads the whole log and every milestone event for its newest entries (HDN-173).
 - `GET /ignite` lists the agent's own tickets first under In progress, and marks with `(you)` those it works on for
   a person too (HDN-174). Before, it showed the five newest, whoever had them. A search of over 500 bytes no
   longer fails when the limit falls inside a character, and a summary is not cut inside one.
+- **A request body may be 2 MiB at most, with 50,000 JSON values, nested 100 levels deep** (HDN-175). One over a
+  limit is refused with 413 and the new code `REQUEST_TOO_LARGE`, where there was no limit. `/mcp` has the same
+  limits. Large requests are worked on one at a time, and the chart tells the server its memory limit
+  (`HADRON_MEMORY_LIMIT`), so that it collects garbage in time.
+- **A key that is in use is checked quickly** (HDN-176). The slow hash is worked out once for each key and process
+  and no longer for every request, and `last_used_at` is written once a minute at most. A key's row is still read on
+  every request: a revoked, rotated or expired key, other rights and a disabled owner count on the next one.
+- **A fault of the database is no longer told as a wrong key or a missing record** (HDN-177). A request whose key,
+  project or ticket cannot be looked up gets 503 with the new code `UNAVAILABLE`, over MCP too, where it was 401 or
+  404. A write that fails because the database does not answer is 500 `INTERNAL_ERROR`, where it was 400, and so
+  is its result in a bulk request; neither carries the database's own text. Every 500 has its cause in the log.
+- The GitHub sync goes on to the next pull request after one that fails, and reports every error at the end
+  (HDN-179). It used to leave out the rest of the project. A long title is no longer cut inside a character.
+- `HADRON_API_URL` may end in a slash (HDN-179).
 
 ## v0.5.0 (2026-12-29)
 

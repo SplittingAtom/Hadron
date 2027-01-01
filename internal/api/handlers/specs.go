@@ -58,7 +58,7 @@ func (h *SpecHandler) List(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	specs, total, err := h.svc.List(r.Context(), project.ID, filter, params)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list specs")
+		writeInternal(w, r, err, "failed to list specs")
 		return
 	}
 	if specs == nil {

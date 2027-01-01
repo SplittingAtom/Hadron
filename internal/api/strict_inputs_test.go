@@ -8,6 +8,7 @@ import (
 
 	"github.com/splittingatom/hadron/internal/api/handlers"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/reqbody"
 )
 
 // doRaw sends a body exactly as written, so a test can send what is not JSON.
@@ -65,7 +66,8 @@ var routeQuery = map[string]string{
 //
 //   - a query parameter the route does not take is 400, naming the parameter
 //   - on a route that takes a body, a field it does not know is 400, naming
-//     the field, and a body that is not JSON is 400, saying so
+//     the field, a body that is not JSON is 400, saying so, and one over
+//     reqbody.MaxBytes is 413
 //
 // The walk is over the real router, so a route added later is held to the
 // same rules without being listed here. One that decodes its body some other
@@ -126,6 +128,7 @@ func TestStrictInputs(t *testing.T) {
 			return ts.doRaw(method, path, key, raw)
 		}
 		checked := 0
+		tooLarge := paddedBody(`{"zz_unknown": 1}`, reqbody.MaxBytes+1)
 		for _, rt := range routes {
 			what := rt.method + " " + rt.pattern
 			if rt.method != http.MethodPost && rt.method != http.MethodPatch {
@@ -150,6 +153,10 @@ func TestStrictInputs(t *testing.T) {
 			msg = refusal(t, what+" with an empty body", send(rt.method, path, ""))
 			if !strings.Contains(msg, "the request body is empty: expected a JSON object {") {
 				t.Errorf("%s with an empty body: message = %q", what, msg)
+			}
+
+			if resp := send(rt.method, path, tooLarge); resp.Status != http.StatusRequestEntityTooLarge || resp.errorCode(t) != "REQUEST_TOO_LARGE" {
+				t.Errorf("%s with a body over the limit: %d %s", what, resp.Status, resp.Body)
 			}
 		}
 		if checked < 20 {

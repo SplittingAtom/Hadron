@@ -11,8 +11,9 @@ import (
 	"github.com/splittingatom/hadron/internal/api"
 )
 
-// A database that does not answer is a 500: not a record without its
-// relations, an empty list or a reference that names nothing.
+// A database that does not answer is a 500, or a 503 while a reference is looked
+// up: not a record without its relations, an empty list or a reference that
+// names nothing.
 func TestDatabaseFaultIsNotAnAnswer(t *testing.T) {
 	f := newLaneFixture(t)
 	ctx := context.Background()
@@ -62,8 +63,12 @@ func TestDatabaseFaultIsNotAnAnswer(t *testing.T) {
 			if _, err := tx.Exec(ctx, `LOCK TABLE `+tc.table+` IN ACCESS EXCLUSIVE MODE`); err != nil {
 				t.Fatal(err)
 			}
-			if r := slow.do(tc.method, f.base+tc.path, f.project.APIKey, tc.body); r.Status != http.StatusInternalServerError {
-				t.Errorf("status %d, want 500; body %s", r.Status, r.Body)
+			want, code := http.StatusInternalServerError, "INTERNAL_ERROR"
+			if strings.HasPrefix(tc.name, "a display id") {
+				want, code = http.StatusServiceUnavailable, "UNAVAILABLE"
+			}
+			if r := slow.do(tc.method, f.base+tc.path, f.project.APIKey, tc.body); r.Status != want || r.errorCode(t) != code {
+				t.Errorf("status %d, want %d %s; body %s", r.Status, want, code, r.Body)
 			}
 		})
 	}

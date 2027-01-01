@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -145,7 +144,7 @@ func (h *ProjectHandler) Get(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")
 			return
 		}
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to get project")
+		writeInternal(w, r, err, "failed to get project")
 		return
 	}
 	project.Settings = project.Settings.WithDefaults()
@@ -197,8 +196,7 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallba
 	case errors.As(err, &codeInUse):
 		writeError(w, r, http.StatusConflict, "PROJECT_CODE_IN_USE", err.Error())
 	default:
-		slog.Error(fallback, "error", err)
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", fallback)
+		writeInternal(w, r, err, fallback)
 	}
 }
 

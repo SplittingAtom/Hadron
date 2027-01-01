@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -26,18 +27,14 @@ func NewClient() (*Client, error) {
 		return nil, fmt.Errorf("HADRON_API_KEY environment variable is required")
 	}
 
-	return &Client{
-		baseURL: baseURL,
-		apiKey:  apiKey,
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
-	}, nil
+	return NewClientWithConfig(baseURL, apiKey), nil
 }
 
+// NewClientWithConfig returns a client for the server at baseURL, with or
+// without a slash at its end.
 func NewClientWithConfig(baseURL, apiKey string) *Client {
 	return &Client{
-		baseURL: baseURL,
+		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,

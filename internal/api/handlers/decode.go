@@ -16,6 +16,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/reqbody"
+	"github.com/splittingatom/hadron/internal/service"
 )
 
 // Every handler that takes a JSON body reads it with decodeBody. The body is
@@ -51,8 +53,27 @@ func (e *fieldError) Error() string {
 	return e.Field + ": " + e.Message
 }
 
+// writeBadBody answers a request whose body was refused: 413 for one that is
+// over a limit of reqbody, 500 for a fault, and 400 with message otherwise.
+func writeBadBody(w http.ResponseWriter, r *http.Request, err error, message string) {
+	if isOverLimit(err) {
+		writeError(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", err.Error())
+		return
+	}
+	if service.IsFault(err) {
+		writeInternal(w, r, err, "failed to read the request")
+		return
+	}
+	writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", message)
+}
+
+func isOverLimit(err error) bool {
+	var over *reqbody.LimitError
+	return errors.As(err, &over)
+}
+
 // decodeBody reads the request's JSON body into dst, a pointer to a struct.
-// When the body cannot be accepted it answers 400 and returns false.
+// When the body cannot be accepted it answers 400, or 413, and returns false.
 func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	_, ok := decodeBodyFields(w, r, dst, nil)
 	return ok
@@ -64,27 +85,33 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 // with the reason; one of them is answered with that reason instead of being
 // called unknown.
 func decodeBodyFields(w http.ResponseWriter, r *http.Request, dst any, refused map[string]string) (map[string]json.RawMessage, bool) {
-	sent, err := parseBody(r, dst, refused)
+	sent, err := parseBody(w, r, dst, refused)
 	if err != nil {
 		var refusal *fieldError
-		if !errors.As(err, &refusal) {
+		if !errors.As(err, &refusal) && !isOverLimit(err) {
 			writeInternal(w, r, err, "failed to read the request")
 			return nil, false
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return nil, false
 	}
 	return sent, true
 }
 
-func parseBody(r *http.Request, dst any, refused map[string]string) (map[string]json.RawMessage, error) {
+func parseBody(w http.ResponseWriter, r *http.Request, dst any, refused map[string]string) (map[string]json.RawMessage, error) {
 	defer r.Body.Close()
-	data, err := io.ReadAll(r.Body)
+	data, err := reqbody.Read(w, r)
+	if isOverLimit(err) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, &fieldError{Message: "the request body could not be read"}
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, &fieldError{EmptyBody: true, Message: "the request body is empty: expected a JSON object " + describeType(reflect.TypeOf(dst).Elem())}
+	}
+	if err := reqbody.Take(r.Context(), data); err != nil {
+		return nil, err
 	}
 	if data, err = expandShortRefs(r, data, reflect.TypeOf(dst).Elem()); err != nil {
 		return nil, err
@@ -99,6 +126,9 @@ func parseBody(r *http.Request, dst any, refused map[string]string) (map[string]
 func DecodeArguments(data []byte, dst any) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		data = []byte("{}")
+	}
+	if err := reqbody.Check(data); err != nil {
+		return err
 	}
 	sent, err := decodeObject(data, dst, nil)
 	if err != nil {

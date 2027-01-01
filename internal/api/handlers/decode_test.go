@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -60,7 +61,7 @@ type sample struct {
 func parse(t *testing.T, body string, dst any, refused map[string]string) (map[string]json.RawMessage, error) {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-	return parseBody(r, dst, refused)
+	return parseBody(httptest.NewRecorder(), r, dst, refused)
 }
 
 func TestParseBodyAccepts(t *testing.T) {
@@ -134,7 +135,7 @@ func TestParseBodyRefuses(t *testing.T) {
 func TestParseBodyThatCannotBeRead(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", iotest.ErrReader(errors.New("connection reset")))
 	var s sample
-	if _, err := parseBody(r, &s, nil); err == nil || err.Error() != "the request body could not be read" {
+	if _, err := parseBody(httptest.NewRecorder(), r, &s, nil); err == nil || err.Error() != "the request body could not be read" {
 		t.Errorf("error = %v", err)
 	}
 }
@@ -249,6 +250,7 @@ func TestWriteRefusalAndInternal(t *testing.T) {
 		{&pgconn.PgError{Code: "23503", Message: "violates foreign key constraint"}, http.StatusBadRequest, "refers to a record that does not exist"},
 		{fmt.Errorf("create: %w", &pgconn.PgError{Code: "23505", Message: "duplicate key value"}), http.StatusBadRequest, "already exists"},
 		{&pgconn.PgError{Code: "22P02", Message: "invalid input value for enum"}, http.StatusBadRequest, "cannot store"},
+		{fmt.Errorf("create: %w", &net.OpError{Op: "dial", Err: errors.New("connection refused")}), http.StatusInternalServerError, "the request could not be carried out"},
 		{&pgconn.PgError{Code: "57014", Message: "canceling statement"}, http.StatusInternalServerError, "the request could not be carried out"},
 	}
 	for _, tc := range cases {

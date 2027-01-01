@@ -130,7 +130,7 @@ All of these must hold before any agent is repointed.
    ```
 
    Do this before anything uses a key against the target: using a key updates its
-   `last_used_at`, which then shows as the one difference. The two files are identical only
+   `last_used_at` (once a minute at most), which then shows as the one difference. The two files are identical only
    when source and target are on the same schema version. After an upgrade across versions,
    compare the counts instead: `jq .counts` of each file.
 

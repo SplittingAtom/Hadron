@@ -158,7 +158,7 @@ func (h *MemoryHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	memories, err := h.svc.List(r.Context(), project, filter, page)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list memories")
+		writeInternal(w, r, err, "failed to list memories")
 		return
 	}
 	if memories == nil {
