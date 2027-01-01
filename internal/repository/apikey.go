@@ -137,11 +137,12 @@ func (r *APIKeyRepo) UpdateToolSet(ctx context.Context, projectID, keyID uuid.UU
 		`UPDATE project_api_keys SET tool_set = $1 WHERE id = $2 AND project_id = $3 RETURNING `+apiKeyColumns, set, keyID, projectID))
 }
 
-// TouchLastUsed records that a key was just used to authenticate. Best-effort:
-// callers may ignore the error.
+// TouchLastUsed records that a key was just used to authenticate, once a minute
+// at most. Best-effort: callers may ignore the error.
 func (r *APIKeyRepo) TouchLastUsed(ctx context.Context, keyID uuid.UUID) error {
 	_, err := r.pool.Exec(ctx,
-		`UPDATE project_api_keys SET last_used_at = NOW() WHERE id = $1`, keyID,
+		`UPDATE project_api_keys SET last_used_at = NOW()
+		 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL '1 minute')`, keyID,
 	)
 	return err
 }

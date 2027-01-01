@@ -61,9 +61,10 @@ func (r *ProvisioningKeyRepo) GetByPrefix(ctx context.Context, prefix string) (*
 		`SELECT `+provisioningKeyColumns+` FROM provisioning_keys WHERE key_prefix = $1`, prefix))
 }
 
-// TouchLastUsed records that a key was just used.
+// TouchLastUsed records that a key was just used, once a minute at most.
 func (r *ProvisioningKeyRepo) TouchLastUsed(ctx context.Context, id uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `UPDATE provisioning_keys SET last_used_at = NOW() WHERE id = $1`, id)
+	_, err := r.pool.Exec(ctx, `UPDATE provisioning_keys SET last_used_at = NOW()
+		 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL '1 minute')`, id)
 	return err
 }
 

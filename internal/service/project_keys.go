@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/policy"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // The settings of how many keys there may be.
@@ -379,7 +378,11 @@ func (s *ProjectService) AuthenticateKey(ctx context.Context, apiKey string) (*m
 		return nil, nil, fmt.Errorf("invalid API key")
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(k.KeyHash), []byte(apiKey)); err != nil {
+	same, err := s.checks.matches(ctx, k.KeyHash, apiKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !same {
 		return nil, nil, fmt.Errorf("invalid API key")
 	}
 

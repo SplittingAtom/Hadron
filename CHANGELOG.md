@@ -111,6 +111,9 @@ cannot hold to their limits.
   longer fails when the limit falls inside a character, and a summary is not cut inside one.
 - **A request body may be 8 MiB at most** (HDN-175). A larger one is refused with 413 and the new code
   `REQUEST_TOO_LARGE`; it used to be read whole, whatever its size. `/mcp` keeps its own limit of 2 MiB.
+- **A key that is in use is checked quickly** (HDN-176). The slow hash is worked out once for each key and process
+  and no longer for every request, and `last_used_at` is written once a minute at most. A key's row is still read on
+  every request: a revoked, rotated or expired key, other rights and a disabled owner count on the next one.
 
 ## v0.5.0 (2026-12-29)
 

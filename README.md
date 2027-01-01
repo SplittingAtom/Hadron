@@ -208,7 +208,7 @@ Hadron assumes a trusted network. These rules govern the REST API; the
   /api/v1/projects/{slug}/keys` takes `name` and, optionally, `role`, `agent_id` (a
   label naming the agent the key is for), `tool_set` (the [MCP tools](#mcp-server) it sees)
   and `expires_at` (RFC 3339, in the future);
-  the key list shows them. An expired key gets 401 with code `KEY_EXPIRED` and a
+  the key list shows them, and when each was last used, to within a minute. An expired key gets 401 with code `KEY_EXPIRED` and a
   message saying when it expired. Rotating a key keeps its role, label, tool set and expiry.
 - **A key can be read-only.** `"access": "viewer"` makes one that reads and changes nothing, over REST and
   MCP, where it sees the three [`reader` tools](#mcp-server). The default is `contributor`.

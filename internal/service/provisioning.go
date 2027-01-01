@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // ErrProvisioningKey refuses a provisioning key that is not known, or was
@@ -82,7 +81,11 @@ func (s *ProvisioningService) Authenticate(ctx context.Context, secret string) (
 	if err != nil {
 		return nil, ErrProvisioningKey
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(k.KeyHash), []byte(secret)); err != nil {
+	same, err := s.projects.checks.matches(ctx, k.KeyHash, secret)
+	if err != nil {
+		return nil, err
+	}
+	if !same {
 		return nil, ErrProvisioningKey
 	}
 	if k.Expired(time.Now()) {
