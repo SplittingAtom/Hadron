@@ -46,6 +46,8 @@ func (t *tools) read(ctx context.Context, c *caller, a readArgs) (string, error)
 	case found.Run != nil:
 		found.Run.SetHealth(c.project.Settings, r.now)
 		return r.whole("run", runText(found.Run))
+	case found.Note != nil:
+		return r.whole("note", noteText(found.Note))
 	}
 	return r.whole("decision", decisionText(found.Decision, r.now))
 }

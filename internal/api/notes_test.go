@@ -242,6 +242,13 @@ func TestMemoriesWithoutNotes(t *testing.T) {
 			"list": string(off.send(http.MethodGet, "", nil).Body), "ignite": string(ignite.Body), "MCP find": found, "MCP brief": brief,
 		}
 	}
+	rest, mcp := ts.briefings(p)
+	if want := "\n\n## Project notes (remembered)\n- nobody's\n- walrus deploys on Friday " + secretText + "\n\n## Ready now"; !strings.Contains(rest, want) {
+		t.Errorf("the briefing lacks %q:\n%s", want, rest)
+	}
+	if want := "\n\nNotes (newest first)\n- nobody's\n- walrus deploys on Friday " + secretText + "\n\nNothing is ready"; !strings.Contains(mcp, want) {
+		t.Errorf("the MCP brief lacks %q:\n%s", want, mcp)
+	}
 	for place, text := range places() {
 		if !strings.Contains(text, "walrus") {
 			t.Errorf("%s does not have the memory: %s", place, text)

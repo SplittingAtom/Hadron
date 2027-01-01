@@ -22,11 +22,12 @@ type LookupService struct {
 	lanes     *LaneService
 	decisions *DecisionService
 	short     *ShortReferenceService
+	notes     *MemoryService
 }
 
 func NewLookupService(tickets *repository.TicketRepo, specs *repository.SpecRepo, runs *AgentRunService,
-	lanes *LaneService, decisions *DecisionService, short *ShortReferenceService) *LookupService {
-	return &LookupService{tickets: tickets, specs: specs, runs: runs, lanes: lanes, decisions: decisions, short: short}
+	lanes *LaneService, decisions *DecisionService, short *ShortReferenceService, notes *MemoryService) *LookupService {
+	return &LookupService{tickets: tickets, specs: specs, runs: runs, lanes: lanes, decisions: decisions, short: short, notes: notes}
 }
 
 // Found is the record a reference names: one of its fields is set.
@@ -38,6 +39,7 @@ type Found struct {
 	Wave     *models.Wave
 	Gate     *models.Gate
 	Decision *models.DecisionDetail
+	Note     *models.ProjectMemory
 }
 
 // NoSuchRecordError says that a reference names nothing in the project.
@@ -45,14 +47,20 @@ type Found struct {
 type NoSuchRecordError struct {
 	Ref   string
 	Alike []string
+	// Notes says that the project has notes, which have references too.
+	Notes bool
 }
 
 func (e *NoSuchRecordError) Error() string {
 	if len(e.Alike) > 0 {
 		return fmt.Sprintf("no record %q in this project; by that name there is %s", e.Ref, strings.Join(e.Alike, ", "))
 	}
+	note := ""
+	if e.Notes {
+		note = ", HDN-N12 (note)"
+	}
 	return fmt.Sprintf("no record %q in this project: a reference looks like HDN-12 (task), HDN-S3 (spec), HDN-L1 (lane), "+
-		"HDN-L1-W2 (wave), HDN-L1-G1 (gate), HDN-R7 (run) or is a decision's key", e.Ref)
+		"HDN-L1-W2 (wave), HDN-L1-G1 (gate), HDN-R7 (run)%s or is a decision's key", e.Ref, note)
 }
 
 // Find returns the record ref names, in any case. A decision's key can look
@@ -68,7 +76,8 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 	_, isWave := models.ParseWaveRef(upper)
 	_, isGate := models.ParseGateRef(upper)
 	kind, _, _, isShort := models.ParseShortRef(ref)
-	isShort = isShort && kind != models.ShortRefNote // notes are not found here
+	// A memory has a reference only where the project keeps notes.
+	isShort = isShort && (kind != models.ShortRefNote || project.Settings.KeepsNotes())
 
 	var err error
 	switch {
@@ -86,9 +95,12 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 		if id, err = s.short.Resolve(ctx, project, kind, ref); err != nil {
 			break
 		}
-		if kind == models.ShortRefSpec {
+		switch kind {
+		case models.ShortRefSpec:
 			out.Spec, err = s.specs.GetByID(ctx, project.ID, id)
-		} else {
+		case models.ShortRefNote:
+			out.Note, err = s.notes.Get(ctx, project, id)
+		default:
 			out.Run, err = s.runs.Get(ctx, project.ID, id)
 		}
 	default:
@@ -117,7 +129,7 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 // byName finds the lane or spec called name, in any case. With none or more
 // than one of that name the refusal lists those that come near.
 func (s *LookupService) byName(ctx context.Context, project *models.Project, name string) (*Found, error) {
-	refused := &NoSuchRecordError{Ref: name}
+	refused := &NoSuchRecordError{Ref: name, Notes: project.Settings.KeepsNotes()}
 	words := strings.Fields(name)
 	if len(words) == 0 {
 		return nil, refused
@@ -193,6 +205,8 @@ func (f *Found) kind() string {
 		return "gate"
 	case f.Decision != nil:
 		return "decision"
+	case f.Note != nil:
+		return "note"
 	}
 	return "task"
 }

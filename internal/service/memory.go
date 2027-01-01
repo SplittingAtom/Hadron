@@ -152,8 +152,10 @@ func (s *MemoryService) List(ctx context.Context, project *models.Project, f mod
 	return memories, err
 }
 
-// Page is List with how many the filter selects in all.
+// Page is List with how many the filter selects in all. Words are looked for in
+// the titles too, where the project shows them.
 func (s *MemoryService) Page(ctx context.Context, project *models.Project, f models.NoteFilter, page models.PaginationParams) ([]models.ProjectMemory, int, error) {
+	f.InTitle = project.Settings.KeepsNotes()
 	total, err := s.repo.Count(ctx, project.ID, f)
 	if err != nil {
 		return nil, 0, err

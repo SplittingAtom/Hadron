@@ -341,9 +341,10 @@ describe("ProjectSettingsDialog workflow settings", () => {
     expect(screen.queryByRole("switch", { name: /GitHub sync/ })).toBeNull();
   });
 
-  it("saves the switch and every threshold, and nothing else", async () => {
+  it("saves the switches and every threshold, and nothing else", async () => {
     openDialog();
     fireEvent.click(closeOnMerge());
+    fireEvent.click(screen.getByRole("switch", { name: "Keep coordinator's notes" }));
     fireEvent.change(minutes("Lane is stale after (minutes)"), { target: { value: "20" } });
     fireEvent.change(minutes("Reviewer"), { target: { value: "90" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Workflow" }));
@@ -353,6 +354,7 @@ describe("ProjectSettingsDialog workflow settings", () => {
       {
         settings: {
           merged_means_done: true,
+          coordinator_notes: true,
           lane_stale_minutes: 20,
           run_overdue_minutes: { implementer: 120, reviewer: 90, chore: 30, other: 60 },
         },

@@ -53,16 +53,11 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 
 	// Durable project memories come first: they shape how the work below
 	// should be approached.
-	memories, err := s.memoryRepo.List(ctx, project.ID, models.NoteFilter{}, models.PaginationParams{Page: 1, PerPage: 10})
+	notes, err := s.briefNotes(ctx, project, 10)
 	if err != nil {
-		return "", fmt.Errorf("list memories: %w", err)
+		return "", err
 	}
-	if len(memories) > 0 {
-		b.WriteString("\n## Project notes (remembered)\n")
-		for _, m := range memories {
-			fmt.Fprintf(&b, "- %s\n", strings.ReplaceAll(m.Body, "\n", " "))
-		}
-	}
+	writeNotes(&b, notes)
 
 	// Open questions are read once: the Lanes section names each lane's, and
 	// the Open decisions section lists them all.

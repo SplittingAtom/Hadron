@@ -16,6 +16,13 @@ cannot hold to their limits.
   `/restore` and `/erase`. The list takes `status`, `out_of_date` and `page`, and a create `title`, `type` and
   `review_on`. An agent says that it coordinates with `"as_coordinator": true`. Off by default, and a project
   without it gets the memories it got. In the CLI, `hadron memory` and flags on `remember`, `memories` and `forget`.
+- **Coordinator's notes in the briefing, over MCP and in the web UI** (HDN-169), with `coordinator_notes` on.
+  `GET /ignite`, `hadron ignite` and `hadron_brief` show the pinned notes that are not past their review date, with
+  the start of each, and how many notes are unreviewed or past review; until one is pinned, the newest. They ask
+  agents to name in the ticket's work log each note they used and each that was wrong. `hadron_find` gives each
+  note's reference, status and whether it may be out of date, and takes `status` for notes; `hadron_read` reads a
+  note by its reference; `hadron_remember` answers with it. The web UI has a Notes page, and the setting is in
+  Project settings. With the setting off, nothing of this changes.
 - **Personal API keys** (HDN-147): with sign-in on, somebody signed in makes keys of their own with
   `POST /keys` and `"personal": true`. Such a key never does more than its person may at that moment, and
   never a Project Admin's work. It is suspended while they have no access (403 `KEY_SUSPENDED`) and expires
@@ -75,6 +82,7 @@ cannot hold to their limits.
 
 ### Fixed
 
+- The web UI no longer reports an error after a deletion that worked: it read an answer without a body as one.
 - Adding a link a ticket already has no longer writes a second line in its log (HDN-131). The request succeeds
   as before.
 

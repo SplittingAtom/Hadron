@@ -13,6 +13,7 @@ import { AnalyticsPage } from "@/pages/analytics";
 import { DecisionsPage } from "@/pages/decisions";
 import { LanesPage } from "@/pages/lanes";
 import { LaneDetailPage } from "@/pages/lane-detail";
+import { NotesPage } from "@/pages/notes";
 import { OnboardingPage } from "@/pages/onboarding";
 import { SuggestionsPage } from "@/pages/suggestions";
 import { DocsLayout } from "@/pages/docs/docs-layout";
@@ -53,6 +54,7 @@ export function App() {
             <Route path="lanes" element={<LanesPage />} />
             <Route path="lanes/:laneId" element={<LaneDetailPage />} />
             <Route path="decisions" element={<DecisionsPage />} />
+            <Route path="notes" element={<NotesPage />} />
           </Route>
         </Route>
       </Routes>

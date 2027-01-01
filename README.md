@@ -584,6 +584,11 @@ somebody keeps in order:
   each other's notes by mistake: nobody checks it, and the history keeps it.
 - A note can have a date after which it may be out of date. A plan gets one, 14 days on.
 - An edit that started from an older version is refused with 409 `NOTE_CHANGED`.
+- The briefing starts with the pinned notes, each with its title and the start of its text, and
+  says how many notes are unreviewed or past their date. Until one is pinned, or when every
+  pinned one is past its date, it has the newest notes that are not.
+- Agents name in the ticket's work log each note they used and each that was wrong.
+- People sort the notes on the project's **Notes** page; the switch is in Project settings.
 
 A note is information and not the owner's approval. **The code, the spec and the ticket always
 win over a note**, and **no secret belongs in one**: Hadron takes its own API keys out of the
@@ -735,8 +740,8 @@ The `reader` set:
 | Tool | What it does |
 |---|---|
 | `hadron_brief` | Where the project stands, for the start of a session: notes, lanes, gates waiting for the owner, open decisions, work in progress, ready and blocked tasks. With `lane`, what it takes to resume that lane |
-| `hadron_read` | Reads a task, spec, lane, wave, gate, run or decision by its reference, or one `part` of it. A long spec answers with its outline |
-| `hadron_find` | Searches or lists tasks, or decisions, lanes, specs and notes. Text and filters combine; 20 rows a page, one line each |
+| `hadron_read` | Reads a task, spec, lane, wave, gate, run, decision or coordinator's note by its reference, or one `part` of it. A long spec answers with its outline |
+| `hadron_find` | Searches or lists tasks, or decisions, lanes, specs and notes. Text and filters combine; 20 rows a page, one line each. [Coordinator's notes](#coordinators-notes) come with their reference and status |
 
 What the `core` set adds:
 
@@ -822,6 +827,7 @@ oversight surface:
 - **Board** — drag-and-drop kanban by status
 - **Lanes** — every lane with its status, coordinator, running agents against the cap, gate and waves, the gates awaiting the owner first, and the project's telemetry; a lane's own page has tabs for its plan, runs, log, gate, decisions and telemetry
 - **Decisions** — the open questions for the owner, answered in the page, and the decisions already made
+- **Notes** — in a project with [coordinator's notes](#coordinators-notes) only: filter them by status and by what may be out of date, accept, edit, pin, remove with a reason, restore, read the history, and erase one for good (a Project Admin, or with an owner key)
 - **Activity** — a project's most recently changed tickets; **Live**, in the header, is the feed across projects: log entries, milestones, runs and lane events on one timeline, with stale lanes and overdue runs called out
 - **Analytics** — velocity, cost breakdowns, per-agent success rates, spec progress, CSV export
 - **Ticket detail** — markdown rendering with syntax highlighting, acceptance criteria indicators, completion evidence, dependencies, decisions, linked tickets, execution log
@@ -829,7 +835,7 @@ oversight surface:
 - **Suggestions** — lightweight feedback inbox across projects
 - **Project settings** (gear icon) — edit project fields and the workflow settings, and, where nobody signs in, create, rotate and revoke agent keys and copy a ready-made agent onboarding snippet (a key just created or rotated is embedded in the snippet)
 - **API keys** (key icon, for people signed in) — create, rotate and revoke your own keys and copy the agent onboarding snippet; a Project Admin also manages the project's keys, and sees and revokes everybody's
-- **Owner actions** — approving or rejecting a gate, reopening a closed ticket and changing an agent cap ask for an owner key, which the page holds in memory only (see [Owner keys](#owner-keys))
+- **Owner actions** — approving or rejecting a gate, reopening a closed ticket, erasing a note and changing an agent cap ask for an owner key, which the page holds in memory only (see [Owner keys](#owner-keys))
 - A notice when a new version has been deployed, and a **What's new** dialog after the reload
 - Three themes (Light, Dark, Tokyo Night) on a toggle; the choice is remembered, and the first visit follows the system preference
 

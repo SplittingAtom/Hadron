@@ -667,7 +667,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 
 ## The briefing
 
-` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. It comes in the envelope, as ` + "`" + `data.content` + "`" + ` (` + "`" + `jq -r .data.content` + "`" + `); ` + "`" + `?format=text` + "`" + ` (or ` + "`" + `markdown` + "`" + `) returns it alone, as a ` + "`" + `text/markdown` + "`" + ` body, the way ` + "`" + `/agent-api` + "`" + ` and ` + "`" + `/onboarding` + "`" + ` answer by default; any other value gets the envelope. Sections with nothing in them are left out. In order: project notes; Lanes; Gates awaiting the owner; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
+` + "`" + `GET /ignite` + "`" + ` is Markdown for an agent that knows nothing else about the project. It comes in the envelope, as ` + "`" + `data.content` + "`" + ` (` + "`" + `jq -r .data.content` + "`" + `); ` + "`" + `?format=text` + "`" + ` (or ` + "`" + `markdown` + "`" + `) returns it alone, as a ` + "`" + `text/markdown` + "`" + ` body, the way ` + "`" + `/agent-api` + "`" + ` and ` + "`" + `/onboarding` + "`" + ` answer by default; any other value gets the envelope. Sections with nothing in them are left out. In order: project notes (the ten newest, or the pinned ones in a project with coordinator's notes); Lanes; Gates awaiting the owner; Open decisions; In progress; Ready now; Blocked; Recently closed; In review; Active specs; Workflow reminders.
 
 **Lanes** is there when the project has a lane that is active or at its gate, and a coordinator can resume a lane from it. Its heading counts them and what needs a look: ` + "`" + `## Lanes (2 active, 1 at the gate; 1 STALE, 2 runs OVERDUE)` + "`" + `; a project with nothing stale or overdue has only the counts of lanes. For each active lane, in number order:
 
@@ -917,6 +917,10 @@ curl -s -H "$AUTH" "$BASE/memories?status=unreviewed"
 - **An edit** sends the ` + "`" + `version` + "`" + ` it started from. When somebody changed the note since, the answer is 409 ` + "`" + `NOTE_CHANGED` + "`" + `: read the note and decide again. Accept, pin, unpin and restore take a ` + "`" + `version` + "`" + ` too, and do not need one.
 - **Deleting** takes no such claim. A removed note leaves the briefing, lists and search; ` + "`" + `?reason=` + "`" + ` is wrong, out_of_date, duplicate or other. ` + "`" + `GET /memories?status=removed` + "`" + ` lists what was removed. A restored note has the status it had, without its pin.
 - **Erasing** removes a note and its history for good, such as one that held a secret. It is the owner's.
+
+**In the briefing**, over REST, the CLI and MCP, are the pinned notes, each with its reference, its title and the start of its text, and how many notes are unreviewed or past their review date. Until one is pinned it has the newest notes, and so it has when every pinned one is past its date. A note past its date is not in the briefing. Read one in full with ` + "`" + `GET /memories/{id}` + "`" + `, ` + "`" + `hadron memory show CAT-N12` + "`" + ` or ` + "`" + `hadron_read` + "`" + `; ` + "`" + `hadron_find` + "`" + ` in notes gives each note's reference and status, and whether it may be out of date.
+
+**In your ticket's work log, name each note you used and each that was wrong**, by its reference: ` + "`" + `POST /tickets/{id}/log` + "`" + `, ` + "`" + `hadron log` + "`" + ` or ` + "`" + `hadron_report` + "`" + `. It shows which notes are worth keeping.
 
 With the setting off, a memory is its text, author and date, and the requests that need notes are 409 ` + "`" + `NOTES_OFF` + "`" + `. Deleting, listing what was deleted (` + "`" + `?status=removed` + "`" + `), restoring and erasing work in every project, by the memory's UUID.
 

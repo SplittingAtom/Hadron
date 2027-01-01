@@ -137,11 +137,11 @@ Names keep the `hadron_` prefix so they stay distinct beside other servers' tool
 
 | Set | Tool | What one call does | Returns |
 |---|---|---|---|
-| Reader | `hadron_brief` | The project's briefing: in progress, ready, blocked, open decisions, gates waiting on the owner, active lanes. With a lane named, that lane's resume brief instead: status, what is next, waves and their tasks by stage, running agents against the cap, open decisions. Notes are capped to the newest few with a count of the rest. | Compact Markdown, 600 to 800 tokens |
+| Reader | `hadron_brief` | The project's briefing: in progress, ready, blocked, open decisions, gates waiting on the owner, active lanes. With a lane named, that lane's resume brief instead: status, what is next, waves and their tasks by stage, running agents against the cap, open decisions. Notes are capped to the newest few with a count of the rest; with coordinator's notes, see below. | Compact Markdown, 600 to 800 tokens |
 | Core | `hadron_take` | Picks the next ready task, or takes the one named, and claims it in one transaction. | A working brief: reference, title, description, criteria, blockers, stage, its wave, the decisions that bear on it, the spec's title and reference |
 | Core | `hadron_report` | On one task, any of: a message and its kind, criteria results, cost, blocked with a reason, one milestone event with its fields, the run it belongs to. | One line, with the task's stage when an event changed it |
 | Core | `hadron_complete` | Summary, evidence items, criteria results and cost; the task moves to review. | One line |
-| Reader | `hadron_read` | Reads a task, spec, lane, wave, gate or decision by reference. A `part` argument asks for one piece: a spec section, a log, runs, telemetry. A spec answers with its outline first. | Compact text |
+| Reader | `hadron_read` | Reads a task, spec, lane, wave, gate, decision or coordinator's note by reference. A `part` argument asks for one piece: a spec section, a log, runs, telemetry. A spec answers with its outline first. | Compact text |
 | Reader | `hadron_find` | Free text and filters together, over tasks by default, or decisions, lanes, specs, notes. 20 rows by default, with a cursor. | One line a row |
 | Core | `hadron_decision` | Asks a question about a task, spec or lane; records the answer with who decided; supersedes an answer. | One line with the decision's key |
 | Core | `hadron_remember` | Stores a project note. | One line |
@@ -160,6 +160,18 @@ in all, a planner key 11, a coordinator key all 15.
 other. So does a personal key while its owner is a Viewer, whatever set it was given: it sees the
 tools of its own set again when the owner may contribute again. A key that may write can be given the
 set too, for an agent that has no use for the rest. Its instructions name its three tools only.
+
+**Coordinator's notes** (HDN-169) change results only, in a project whose setting `coordinator_notes` is
+on. There is no new tool and no new argument, so the definitions cost what they did.
+
+| Tool | With the setting on |
+|---|---|
+| `hadron_brief` | Every pinned note that is not past its review date: reference, title, the start of its text. Ten of them share the room that the newest three have, with at least 70 characters each. Until one is pinned, or when all are past their date, the newest three, each with its reference and status. Then one line with how many notes are unreviewed and past review. It says that the code, the spec and the ticket win over a note, and asks the agent to name in the task's log each note it used and each that was wrong. The whole brief keeps its limit. |
+| `hadron_find` in notes | Each note starts with its reference, its status, and whether it is pinned and may be out of date. A long text is cut, with the `hadron_read` that gives the rest. The words are looked for in the title too, and `status` takes unreviewed, accepted or removed. |
+| `hadron_read` | Takes a note's reference (`HDN-N12`) and gives its status, type, author, dates and text. A removed note can be read and says that it is removed. |
+| `hadron_remember` | Answers with the new note's reference, and that it is unreviewed. |
+
+With the setting off all four answer as before.
 
 **A tool set is not the control.** Every tool names its action, and the policy that answers for a REST
 route is asked about it before the tool runs, whatever set the tool is in.
@@ -188,7 +200,7 @@ agent's `hadron_report` calls for those are only needed without it.
   definitions.
 - **References, not UUIDs.** Tasks are `HDN-110`, lanes `HDN-L1`, waves `HDN-L1-W1`, gates
   `HDN-L1-G1`, decisions their key. Specs and runs were addressed by UUID only and get short
-  references.
+  references. Coordinator's notes have them too, `HDN-N12`.
 - **A cap on every response**, 2,000 tokens by default, with a cursor or a `part` argument to get
   the rest. Nothing returns an unbounded list.
 - **One call where the reference has several.** Planning a lane is one call instead of one per wave

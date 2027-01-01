@@ -8,7 +8,7 @@
 // size and enough around it that nothing is short for want of content. Afterwards it lists the
 // tools of a read-only key, asks for the largest results it can, and runs a lane of two tasks with
 // a coordinator's key from its plan to its gate, counting the calls of the coordinator and of the
-// agents. Without --seed it takes the next ready task of the project it is given and completes it.
+// agents. Last it turns on coordinator's notes and pins ten. Without --seed it takes the next ready task of the project it is given and completes it.
 //
 // Tokens are counted with the o200k_base encoding, as the targets were.
 import { createRequire } from "node:module";
@@ -16,7 +16,7 @@ const { encode } = createRequire(process.env.TOKENIZER_DIR + "/")("gpt-tokenizer
 
 const { TARGET, HADRON_API_KEY: KEY, SLUG } = process.env;
 const REVISION = "2026-07-28";
-const TARGETS = { reader: 350, definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25 };
+const TARGETS = { reader: 350, definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25, brief: 800 };
 const tokens = (text) => encode(text).length;
 
 async function rest(method, path, body) {
@@ -167,6 +167,20 @@ async function readOnlyKey() {
   return tokens(JSON.stringify(tools));
 }
 
+// What the brief and the notes cost in a project with coordinator's notes, ten of them pinned.
+async function notesOn() {
+  await rest("PATCH", "", { settings: { coordinator_notes: true } });
+  const list = await rest("GET", "/memories?limit=10");
+  for (const [i, { display_id: id }] of list.entries()) {
+    await rest("PATCH", `/memories/${id}`, { version: 1, as_coordinator: true, title: `How the retry queue treats a message that fails, part ${i + 1}` });
+    await rest("POST", `/memories/${id}/pin`, { as_coordinator: true });
+  }
+  const text = await call("hadron_brief");
+  for (const { display_id: id } of list) if (!text.includes(id)) throw new Error(`the brief lacks the pinned note ${id}`);
+  const others = [await call("hadron_find", { in: "notes" }), await call("hadron_read", { ref: list[0].display_id })];
+  return { brief: tokens(text), largest: Math.max(...others.map(tokens)) };
+}
+
 const rows = [];
 const record = (name, text) => rows.push([name, tokens(text)]) && text;
 
@@ -219,6 +233,8 @@ if (seeded) {
 }
 
 const lane = seeded && (await runLane());
+const noted = seeded && (await notesOn());
+if (noted) largest = Math.max(largest, noted.largest);
 for (const [name, n] of rows) console.log(`  ${name}: ${n}`);
 let failed = false;
 for (const [name, measured, target] of [
@@ -232,6 +248,7 @@ for (const [name, measured, target] of [
         ["Tool definitions, coordinator key", lane.all, TARGETS.all],
         ["Resuming a lane", lane.resume, TARGETS.resume],
         ["Calls to run a lane of two tasks", lane.calls, TARGETS.calls],
+        ["The brief with ten pinned notes", noted.brief, TARGETS.brief],
       ]
     : []),
 ]) {

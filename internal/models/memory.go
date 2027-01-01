@@ -138,8 +138,12 @@ type NoteCounts struct {
 type NoteFilter struct {
 	Status    NoteStatus
 	OutOfDate *bool
-	// Words must all be in the text.
-	Words []string
+	// Pinned selects only pinned notes.
+	Pinned bool
+	// Words must all be in the text or, with InTitle, in it and the title
+	// together.
+	Words   []string
+	InTitle bool
 }
 
 // CreateMemoryRequest stores a memory. The fields after author are for a
