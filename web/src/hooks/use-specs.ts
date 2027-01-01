@@ -3,12 +3,13 @@ import { specs } from "@/lib/api";
 import type { SpecCreateRequest, SpecListParams, SpecStatus, SpecUpdateRequest } from "@/lib/types";
 
 // Every spec the filter selects, however many pages that takes: the pages
-// that list specs or offer one to choose need the whole set.
-export function useSpecs(slug: string, params?: SpecListParams) {
+// that list specs or offer one to choose need the whole set. The list carries
+// every spec's text, so a page asks for it only while it shows it.
+export function useSpecs(slug: string, params?: SpecListParams, enabled = true) {
   return useQuery({
     queryKey: ["specs", slug, "all", params],
     queryFn: () => specs.listAll(slug, params),
-    enabled: !!slug,
+    enabled: !!slug && enabled,
   });
 }
 

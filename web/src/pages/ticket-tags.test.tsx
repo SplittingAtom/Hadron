@@ -131,6 +131,7 @@ describe("tags on a new ticket", () => {
     show(path, pattern, page);
     fireEvent.click(await screen.findByRole("button", { name: /New Ticket/ }));
     fireEvent.change(await screen.findByPlaceholderText("Ticket title"), { target: { value: "T" } });
+    fireEvent.change(screen.getByPlaceholderText("Describe the work..."), { target: { value: "D" } });
     type("web,");
     type("mistake", "Enter");
     type("customer x");

@@ -10,11 +10,13 @@ import { SpecStatusBadge, TicketStatusBadge } from "@/components/shared/status-b
 import { TypeBadge } from "@/components/shared/type-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { Markdown } from "@/components/shared/markdown";
+import { ErrorMessage } from "@/components/shared/error-message";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { TargetDecisions } from "@/components/shared/decisions";
+import { ApiError } from "@/lib/api";
 import { useMay } from "@/hooks/use-role";
 import { Save, ArrowRight } from "lucide-react";
-import type { SpecStatus } from "@/lib/types";
+import type { Spec, SpecStatus, SpecUpdateRequest } from "@/lib/types";
 
 const transitions: Record<SpecStatus, SpecStatus[]> = {
   draft: ["review"],
@@ -24,15 +26,23 @@ const transitions: Record<SpecStatus, SpecStatus[]> = {
   complete: [],
 };
 
+// Each spec has a page of its own: the key keeps what is typed about one spec
+// from being saved onto the next.
 export function SpecDetailPage() {
   const { slug, specId } = useParams<{ slug: string; specId: string }>();
-  const { data: spec, isLoading } = useSpec(slug!, specId!);
-  const { data: linkedTickets } = useSpecTickets(slug!, specId!);
-  const may = useMay(slug!);
+  return <SpecBody key={`${slug}/${specId}`} slug={slug!} specId={specId!} />;
+}
+
+function SpecBody({ slug, specId }: { slug: string; specId: string }) {
+  const { data: spec, isLoading, error, refetch } = useSpec(slug, specId);
+  const { data: linkedTickets, error: linkedError } = useSpecTickets(slug, specId);
+  const may = useMay(slug);
   const updateMutation = useUpdateSpec();
   const transitionMutation = useTransitionSpec();
 
-  const [editing, setEditing] = useState(false);
+  // The spec as it was when the form opened, which a save is compared with.
+  const [opened, setOpened] = useState<Spec | null>(null);
+  const editing = opened !== null;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [architecture, setArchitecture] = useState("");
@@ -45,15 +55,25 @@ export function SpecDetailPage() {
     if (!spec) return;
     setTitle(spec.title);
     setDescription(spec.description);
-    setArchitecture(spec.architecture);
-    setEditing(true);
+    setArchitecture(spec.architecture ?? "");
+    // A refusal from an earlier save does not belong to a reopened form.
+    updateMutation.reset();
+    setOpened(spec);
   }
 
+  // Only what the person changed is sent.
   function handleSave() {
-    updateMutation.mutate(
-      { slug: slug!, specId: specId!, data: { title, description, architecture } },
-      { onSuccess: () => setEditing(false) },
-    );
+    if (!opened) return;
+    const data: SpecUpdateRequest = {};
+    if (title !== opened.title) data.title = title;
+    if (description !== opened.description) data.description = description;
+    if (architecture !== (opened.architecture ?? "")) data.architecture = architecture;
+
+    if (Object.keys(data).length === 0) {
+      setOpened(null);
+      return;
+    }
+    updateMutation.mutate({ slug, specId, data }, { onSuccess: () => setOpened(null) });
   }
 
   function handleTransition(status: SpecStatus) {
@@ -62,7 +82,7 @@ export function SpecDetailPage() {
       return;
     }
     setApproving(false);
-    transitionMutation.mutate({ slug: slug!, specId: specId!, status });
+    transitionMutation.mutate({ slug, specId, status });
   }
 
   function handleApprove(e: FormEvent) {
@@ -70,13 +90,19 @@ export function SpecDetailPage() {
     const approvedBy = approver.trim();
     if (!approvedBy) return;
     transitionMutation.mutate(
-      { slug: slug!, specId: specId!, status: "approved", approvedBy },
+      { slug, specId, status: "approved", approvedBy },
       { onSuccess: () => setApproving(false) },
     );
   }
 
   if (isLoading) return <p className="text-muted-foreground">Loading spec...</p>;
-  if (!spec) return <p className="text-muted-foreground">Spec not found.</p>;
+  if (!spec) {
+    return error instanceof ApiError && error.status === 404 ? (
+      <p className="text-muted-foreground">Spec not found.</p>
+    ) : (
+      <ErrorMessage message={error?.message ?? "The spec could not be read."} onRetry={() => refetch()} />
+    );
+  }
 
   // A deleted spec is shown as it was and offers nothing that would change it.
   const deleted = Boolean(spec.deleted_at);
@@ -118,10 +144,15 @@ export function SpecDetailPage() {
             </Button>
           ))}
           {deleted || !may.work ? null : editing ? (
-            <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
-              <Save className="mr-1 h-4 w-4" />
-              Save
-            </Button>
+            <>
+              <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
+                <Save className="mr-1 h-4 w-4" />
+                Save
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setOpened(null)}>
+                Cancel
+              </Button>
+            </>
           ) : (
             <Button size="sm" variant="outline" onClick={startEditing}>
               Edit
@@ -147,6 +178,11 @@ export function SpecDetailPage() {
             Cancel
           </Button>
         </form>
+      )}
+      {editing && updateMutation.error && (
+        <p role="alert" className="text-sm text-status-error">
+          {updateMutation.error.message}
+        </p>
       )}
       {transitionMutation.isError && (
         <p role="alert" className="text-sm text-destructive">
@@ -236,7 +272,7 @@ export function SpecDetailPage() {
         </Card>
       )}
 
-      <TargetDecisions slug={slug!} specId={spec.id} readOnly={deleted} />
+      <TargetDecisions slug={slug} specId={spec.id} readOnly={deleted} />
 
       <Separator />
 
@@ -244,11 +280,17 @@ export function SpecDetailPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            Linked Tickets ({linkedTickets?.length ?? 0})
+            Linked Tickets{linkedTickets && ` (${linkedTickets.length})`}
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {!linkedTickets?.length ? (
+          {linkedError && !linkedTickets ? (
+            <p role="alert" className="text-sm text-status-error">
+              The tickets could not be read: {linkedError.message}
+            </p>
+          ) : !linkedTickets ? (
+            <p className="text-sm text-muted-foreground">Loading tickets...</p>
+          ) : linkedTickets.length === 0 ? (
             <p className="text-sm text-muted-foreground">No tickets linked to this spec.</p>
           ) : (
             <div className="space-y-2">

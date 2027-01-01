@@ -40,6 +40,7 @@ export const ActivityPage = page(() => import("./activity").then((m) => m.Activi
 export const AnalyticsPage = page(() => import("./analytics").then((m) => m.AnalyticsPage));
 export const AgentActivityPage = page(() => import("./agent-activity").then((m) => m.AgentActivityPage));
 export const SuggestionsPage = page(() => import("./suggestions").then((m) => m.SuggestionsPage));
+export const NotFoundPage = page(() => import("./not-found").then((m) => m.NotFoundPage));
 export const DocsPage = page(() => withMarkdown(import("./docs/docs-page").then((m) => m.DocsPage)));
 export const OnboardingPage = page(() => withMarkdown(import("./onboarding").then((m) => m.OnboardingPage)));
 

@@ -38,13 +38,16 @@ const statusOptions: Array<{ value: SpecStatus | "all"; label: string }> = [
   { value: "complete", label: "Complete" },
 ];
 
+// One list for every spec without tickets: a new one each time would render its strip again.
+const noTickets: Ticket[] = [];
+
 export function SpecListPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState<SpecStatus | "all">("all");
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data: specList, isLoading, error, refetch } = useSpecs(slug!, params);
-  const { data: allTickets } = useAllTickets(slug!);
+  const { data: allTickets, error: ticketsError } = useAllTickets(slug!);
   const createMutation = useCreateSpec();
   const may = useMay(slug!);
   const { data: me } = useMe();
@@ -161,6 +164,11 @@ export function SpecListPage() {
         </div>
       </div>
 
+      {ticketsError && !allTickets && (
+        <p role="alert" className="text-sm text-status-error">
+          The tickets of the specs could not be read: {ticketsError.message}
+        </p>
+      )}
       {isLoading ? (
         <Loading message="Loading specs..." />
       ) : error ? (
@@ -188,7 +196,7 @@ export function SpecListPage() {
                       {new Date(spec.updated_at).toLocaleDateString()}
                     </p>
                     <TicketStatusStrip
-                      tickets={ticketsBySpec.get(spec.id) ?? []}
+                      tickets={ticketsBySpec.get(spec.id) ?? noTickets}
                       slug={slug!}
                     />
                   </div>

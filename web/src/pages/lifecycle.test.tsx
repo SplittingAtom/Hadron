@@ -37,7 +37,7 @@ function serve(routes: Record<string, unknown>): Call[] {
       const path = url.replace(/^.*\/api\/v1/, "").replace(/\?.*$/, "");
       const method = init?.method ?? "GET";
       calls.push({ method, path, body: init?.body ? JSON.parse(init.body as string) : undefined });
-      const data = routes[`${method} ${path}`] ?? { items: [] };
+      const data = routes[`${method} ${path}`] ?? { items: [], pagination: { total: 0, page: 1, per_page: 50, pages: 0 } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }),
   );
@@ -197,6 +197,7 @@ describe("ticket spec", () => {
     expect((await screen.findByRole("combobox", { name: "Spec" })).textContent).toContain(
       "Current spec",
     );
+    fireEvent.change(screen.getByPlaceholderText("Describe the ticket..."), { target: { value: "New text" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("spec_id");
@@ -208,7 +209,7 @@ describe("ticket spec", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     await screen.findByRole("button", { name: "Save" });
-    expect(screen.queryByRole("combobox", { name: "Spec" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Spec" })).toBeNull());
   });
 });
 

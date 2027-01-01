@@ -2,26 +2,18 @@ import { useMay } from "@/hooks/use-role";
 import { useState, useMemo } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAnalytics } from "@/hooks/use-analytics";
-import { useAllTickets, useTicketsPaginated, useCreateTicket } from "@/hooks/use-tickets";
+import { useAllTickets, useTicketsPaginated } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
 import { useSpecs } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { SpecStatusBadge } from "@/components/shared/status-badge";
-import { TagInput } from "@/components/shared/tag-input";
+import { NewTicketDialog } from "@/components/shared/new-ticket-dialog";
 import { GroupedTicketTable, TicketTable } from "@/components/shared/ticket-table";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -47,33 +39,25 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Plus,
 } from "lucide-react";
-import { allTicketStatuses, openTicketStatuses } from "@/lib/ticket-status";
+import { allTicketStatuses, allTicketTypes, openTicketStatuses } from "@/lib/ticket-status";
 import { formatCost } from "@/lib/cost";
 import { groupByPriority, groupByTag, parseGrouping } from "@/lib/tags";
 import type {
-  TicketType,
-  PriorityLevel,
   CostBreakdown,
   StatusCount,
   DailyCostPoint,
-  TicketCreateRequest,
   TicketFilterParams,
 } from "@/lib/types";
 
 const PER_PAGE = 25;
 
 const allStatuses = allTicketStatuses;
-const allTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
-const allPriorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
-
 export function DashboardPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { data: summary, isLoading: analyticsLoading, error: analyticsError, refetch: refetchAnalytics } = useAnalytics(slug!);
   const { data: subProjectList } = useSubProjects(slug!);
-  const { data: specList } = useSpecs(slug!);
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -91,17 +75,8 @@ export function DashboardPage() {
   const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
   const [hideDone, setHideDone] = useState(true);
   const [activePanel, setActivePanel] = useState<"tickets" | "specs">("tickets");
+  const { data: specList, error: specsError, refetch: refetchSpecs } = useSpecs(slug!, undefined, activePanel === "specs");
 
-  // Create ticket dialog state
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newDescription, setNewDescription] = useState("");
-  const [newType, setNewType] = useState<TicketType>("feature");
-  const [newPriority, setNewPriority] = useState<PriorityLevel>("medium");
-  const [newSpecId, setNewSpecId] = useState<string>("none");
-  const [newSubProjectId, setNewSubProjectId] = useState<string>("none");
-  const [newTagList, setNewTagList] = useState<string[]>([]);
-  const createMutation = useCreateTicket();
   const may = useMay(slug!);
 
   const filters = useMemo(() => {
@@ -161,39 +136,12 @@ export function DashboardPage() {
     };
   }
 
-  function handleCreateTicket() {
-    const data: TicketCreateRequest = {
-      title: newTitle,
-      description: newDescription,
-      ticket_type: newType,
-      priority: newPriority,
-    };
-    if (newTagList.length > 0) data.labels = newTagList;
-    if (newSpecId !== "none") data.spec_id = newSpecId;
-    if (newSubProjectId !== "none") data.sub_project_id = newSubProjectId;
-
-    createMutation.mutate(
-      { slug: slug!, data },
-      {
-        onSuccess: (ticket) => {
-          setCreateOpen(false);
-          setNewTitle("");
-          setNewDescription("");
-          setNewType("feature");
-          setNewPriority("medium");
-          setNewSpecId("none");
-          setNewSubProjectId("none");
-          setNewTagList([]);
-          refetchTickets();
-          refetchAnalytics();
-          navigate(`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`);
-        },
-      },
-    );
-  }
-
   if (analyticsLoading) return <Loading message="Loading dashboard..." />;
-  if (analyticsError) return <ErrorMessage message={analyticsError.message} onRetry={() => refetchAnalytics()} />;
+  const problem = analyticsError && (
+    <ErrorMessage message={analyticsError.message} onRetry={() => refetchAnalytics()} />
+  );
+  // Figures that were read stay, with the form somebody may be filling in.
+  if (problem && !summary) return problem;
   if (!summary) return null;
 
   const { overview } = summary;
@@ -204,6 +152,7 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {problem}
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {/* Specs card — selects the specs list panel */}
@@ -290,123 +239,18 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* Tickets table */}
-      {activePanel === "tickets" && (
-      <Card>
+      {/* Tickets table. Hidden and not removed, so that a new ticket half typed stays. */}
+      <Card hidden={activePanel !== "tickets"}>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <CardTitle className="text-base">
               Tickets {total !== undefined ? `(${total})` : ""}
             </CardTitle>
             {may.work && (
-            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm">
-                  <Plus className="mr-2 h-4 w-4" />
-                  New Ticket
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Create Ticket</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div>
-                    <p className="mb-1 text-sm font-medium">Title</p>
-                    <Input
-                      value={newTitle}
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      placeholder="Ticket title"
-                    />
-                  </div>
-                  <div>
-                    <p className="mb-1 text-sm font-medium">Description</p>
-                    <Textarea
-                      value={newDescription}
-                      onChange={(e) => setNewDescription(e.target.value)}
-                      placeholder="Describe the work..."
-                      rows={4}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <p className="mb-1 text-sm font-medium">Type</p>
-                      <Select value={newType} onValueChange={(v) => setNewType(v as TicketType)}>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {allTypes.map((t) => (
-                            <SelectItem key={t} value={t}>{t}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <p className="mb-1 text-sm font-medium">Priority</p>
-                      <Select value={newPriority} onValueChange={(v) => setNewPriority(v as PriorityLevel)}>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {allPriorities.map((p) => (
-                            <SelectItem key={p} value={p}>{p}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  {specList && specList.length > 0 && (
-                    <div>
-                      <p className="mb-1 text-sm font-medium">Spec (optional)</p>
-                      <Select value={newSpecId} onValueChange={setNewSpecId}>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">No spec</SelectItem>
-                          {specList.map((s) => (
-                            <SelectItem key={s.id} value={s.id}>{s.title}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                  {subProjectList && subProjectList.length > 0 && (
-                    <div>
-                      <p className="mb-1 text-sm font-medium">Sub-project (optional)</p>
-                      <Select value={newSubProjectId} onValueChange={setNewSubProjectId}>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">No sub-project</SelectItem>
-                          {subProjectList.map((sp) => (
-                            <SelectItem key={sp.id} value={sp.id}>{sp.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                  <div>
-                    <p className="mb-1 text-sm font-medium">Tags (optional)</p>
-                    <TagInput
-                      slug={slug!}
-                      tags={newTagList}
-                      onAdd={(added) => setNewTagList((tags) => [...tags, ...added])}
-                      onRemove={(tag) => setNewTagList((tags) => tags.filter((t) => t !== tag))}
-                    />
-                  </div>
-                  <Button
-                    onClick={handleCreateTicket}
-                    disabled={!newTitle || createMutation.isPending}
-                    className="w-full"
-                  >
-                    {createMutation.isPending ? "Creating..." : "Create Ticket"}
-                  </Button>
-                </div>
-              </DialogContent>
-            </Dialog>
+              <NewTicketDialog
+                slug={slug!}
+                onCreated={(ticket) => navigate(`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`)}
+              />
             )}
           </div>
 
@@ -454,7 +298,7 @@ export function DashboardPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All types</SelectItem>
-                  {allTypes.map((t) => (
+                  {allTicketTypes.map((t) => (
                     <SelectItem key={t} value={t}>{t}</SelectItem>
                   ))}
                 </SelectContent>
@@ -572,7 +416,6 @@ export function DashboardPage() {
           )}
         </CardContent>
       </Card>
-      )}
 
       {/* Specs list */}
       {activePanel === "specs" && (
@@ -591,7 +434,9 @@ export function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent>
-            {!specList ? (
+            {specsError && !specList ? (
+              <ErrorMessage message={specsError.message} onRetry={() => refetchSpecs()} />
+            ) : !specList ? (
               <Loading message="Loading specs..." />
             ) : specList.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No specs yet.</p>

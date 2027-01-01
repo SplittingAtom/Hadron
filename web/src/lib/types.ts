@@ -1342,6 +1342,13 @@ export interface LaneListParams {
   status?: string;
 }
 
+// The query of GET /tickets/{id}/log. Entries come newest first.
+export interface TicketLogParams {
+  kind?: string;
+  page?: string;
+  per_page?: string;
+}
+
 // The query of GET /lanes/{id}/log. Entries come newest first.
 export interface LaneLogParams {
   kind?: string;

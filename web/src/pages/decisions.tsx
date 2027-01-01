@@ -48,7 +48,6 @@ export function DecisionsPage() {
   const [q, setQ] = useState("");
   const open = useDecisions(slug!, { status: "open" });
   const decided = useDecisions(slug!, q ? { status: "decided", q } : { status: "decided" });
-  const { data: specs } = useSpecs(slug!);
 
   function search(e: FormEvent) {
     e.preventDefault();
@@ -57,6 +56,8 @@ export function DecisionsPage() {
 
   const questions = openFirst(open.data ?? []);
   const made = decided.data ?? [];
+  // The specs are read for their titles alone.
+  const { data: specs } = useSpecs(slug!, undefined, [...questions, ...made].some((d) => d.spec_id));
   const list = (items: Decision[]) =>
     items.map((d) => (
       <DecisionCard

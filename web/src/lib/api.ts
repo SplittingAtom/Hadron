@@ -46,6 +46,7 @@ import type {
   TicketDependencyRequest,
   TicketFilterParams,
   TicketListParams,
+  TicketLogParams,
   TicketStatus,
   TicketSummary,
   TicketTransitionRequest,
@@ -116,7 +117,22 @@ class ApiError extends Error {
   }
 }
 
-async function rawRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+// fetch, which says "Failed to fetch" when no answer came at all.
+async function reach(url: string, options?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch {
+    throw new Error("The server cannot be reached. Check your connection and try again.");
+  }
+}
+
+// An answer that is not Hadron's, such as the error page of a proxy before it.
+function notOurs(status: number): ApiError {
+  return new ApiError(status, "UNKNOWN", `The server did not answer properly (${status}).`);
+}
+
+// Sends a request and returns an answer that is a success. Anything else is thrown.
+async function send(path: string, options: RequestInit = {}): Promise<Response> {
   const isRead = (options.method ?? "GET") === "GET";
   if (session.hasEnded()) {
     if (!isRead) throw new SessionEndedError();
@@ -128,31 +144,28 @@ async function rawRequest<T>(path: string, options: RequestInit = {}): Promise<T
     ...(options.headers as Record<string, string>),
   };
 
-  const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+  const res = await reach(`${BASE_URL}${path}`, { ...options, headers });
 
   if (!res.ok) {
-    const body = await res.text();
-    let code = "UNKNOWN";
-    let message = body;
-    try {
-      const json = JSON.parse(body);
-      if (json.error) {
-        code = json.error.code ?? "UNKNOWN";
-        message = json.error.message ?? body;
-      }
-    } catch {
-      // use raw body
-    }
-    if (code === "SESSION_ENDED") {
+    const answer = (await res.json().catch(() => undefined)) as Partial<ApiResponse<unknown>> | undefined;
+    const error = answer?.error;
+    if (!error?.message) throw notOurs(res.status);
+    if (error.code === "SESSION_ENDED") {
       session.markEnded();
       if (!isRead) throw new SessionEndedError();
-      return rawRequest<T>(path, options);
+      return send(path, options);
     }
-    throw new ApiError(res.status, code, message);
+    throw new ApiError(res.status, error.code ?? "UNKNOWN", error.message);
   }
+  return res;
+}
 
+async function rawRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await send(path, options);
   if (res.status === 204) return undefined as T;
-  return res.json();
+  return res.json().catch(() => {
+    throw notOurs(res.status);
+  });
 }
 
 // Unwrap { data: T } envelope
@@ -166,12 +179,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 // for the very thing they find out.
 export const account = {
   me: async (): Promise<Me> => {
-    const res = await fetch(`${BASE_URL}/me`, { headers: SESSION_HEADERS });
+    const res = await reach(`${BASE_URL}/me`, { headers: SESSION_HEADERS });
     if (!res.ok) throw new ApiError(res.status, "UNKNOWN", "The server did not say who is signed in.");
     return session.learn(((await res.json()) as ApiResponse<Me>).data);
   },
   signOut: async (): Promise<void> => {
-    const res = await fetch("/auth/sign-out", { method: "POST", headers: SESSION_HEADERS });
+    const res = await reach("/auth/sign-out", { method: "POST", headers: SESSION_HEADERS });
     if (!res.ok) throw new ApiError(res.status, "UNKNOWN", "Signing out failed.");
   },
 };
@@ -577,8 +590,9 @@ export const tickets = {
         body: json<CriterionReportRequest>({ passed, notes }),
       },
     ),
-  getLog: (slug: string, ticketId: string) =>
-    requestList<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`),
+  // One page of the ticket's log, newest first.
+  log: (slug: string, ticketId: string, params?: TicketLogParams) =>
+    requestPaginated<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log${queryString(params)}`),
   appendLog: (slug: string, ticketId: string, entry: LogAppendRequest) =>
     request<ExecutionLogEntry>(`/projects/${slug}/tickets/${ticketId}/log`, {
       method: "POST",
@@ -712,7 +726,8 @@ export const analytics = {
     const qs = days ? `?days=${days}` : "";
     return request<AnalyticsSummary>(`/projects/${slug}/analytics${qs}`);
   },
-  exportUrl: (slug: string) => `${BASE_URL}/projects/${slug}/analytics/export`,
+  // The project's tickets as a CSV file.
+  exportCsv: (slug: string) => send(`/projects/${slug}/analytics/export`).then((res) => res.blob()),
 };
 
 // Cross-project agent activity

@@ -2,27 +2,27 @@ import { useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   useChangeTags,
+  isLive,
   useTicket,
-  useTicketLog,
   useUpdateTicket,
   useTransitionTicket,
   useDeleteTicket,
 } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
-import { useSpecs } from "@/hooks/use-specs";
+import { useSpec, useSpecs } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { TagInput } from "@/components/shared/tag-input";
 import { TypeBadge } from "@/components/shared/type-badge";
+import { ErrorMessage } from "@/components/shared/error-message";
 import { StageBadge } from "@/components/shared/stage-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { CostDisplay } from "@/components/shared/cost-display";
-import { LogKindBadge } from "@/components/shared/log-kind-badge";
+import { TicketLog } from "@/components/shared/ticket-log";
 import {
   Select,
   SelectContent,
@@ -42,9 +42,11 @@ import { TextWithReferences } from "@/components/shared/ticket-references";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
 import { ReopenTicket } from "@/components/shared/reopen-ticket";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
+import { RecordSelect } from "@/components/shared/record-select";
 import { TicketDependencies } from "@/components/shared/ticket-dependencies";
 import { TargetDecisions } from "@/components/shared/decisions";
-import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
+import { ApiError } from "@/lib/api";
+import { allPriorities, allTicketTypes, statusLabel, ticketTransitions } from "@/lib/ticket-status";
 import {
   CheckCircle2,
   Circle,
@@ -67,7 +69,9 @@ import type {
   PriorityLevel,
   EffortLevel,
   AcceptanceCriterion,
+  Ticket,
   TicketLink,
+  TicketUpdateRequest,
 } from "@/lib/types";
 
 const linkLabels: Record<TicketLink["type"], { out: string; in: string }> = {
@@ -76,24 +80,33 @@ const linkLabels: Record<TicketLink["type"], { out: string; in: string }> = {
   related: { out: "Related to", in: "Related to" },
 };
 
-const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
-const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 const efforts: EffortLevel[] = ["trivial", "small", "medium", "large", "epic"];
 
+// Each ticket has a page of its own: the key keeps what is typed about one
+// ticket from being saved onto the next.
 export function TicketDetailPage() {
   const { slug, ticketId } = useParams<{ slug: string; ticketId: string }>();
+  return <TicketBody key={`${slug}/${ticketId}`} slug={slug!} ticketId={ticketId!} />;
+}
+
+function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
   const navigate = useNavigate();
-  const { data: ticket, isLoading } = useTicket(slug!, ticketId!);
-  const { data: logEntries } = useTicketLog(slug!, ticketId!);
-  const may = useMay(slug!);
+  const { data: ticket, isLoading, error, refetch } = useTicket(slug, ticketId);
+  const may = useMay(slug);
   const updateMutation = useUpdateTicket();
   const transitionMutation = useTransitionTicket();
   const deleteMutation = useDeleteTicket();
-  const tagsMutation = useChangeTags(slug!, ticketId!);
-  const { data: subProjectList } = useSubProjects(slug!);
-  const { data: specList } = useSpecs(slug!);
+  const tagsMutation = useChangeTags(slug, ticketId);
+  const subProjects = useSubProjects(slug);
 
-  const [editing, setEditing] = useState(false);
+  // The ticket as it was when the form opened. The page's own copy is refreshed
+  // while somebody types, so a save is compared with this one.
+  const [opened, setOpened] = useState<Ticket | null>(null);
+  const editing = opened !== null;
+  // The specs to choose from, and the title of the one the ticket is in, which
+  // may be there first and is not in the list when it was deleted.
+  const specs = useSpecs(slug, undefined, editing);
+  const { data: currentSpec } = useSpec(slug, opened?.spec_id ?? "");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [ticketType, setTicketType] = useState<TicketType>("feature");
@@ -117,33 +130,33 @@ export function TicketDetailPage() {
     setSpecId(ticket.spec_id ?? "none");
     // A refusal from an earlier save does not belong to a reopened form.
     updateMutation.reset();
-    setEditing(true);
+    setOpened(ticket);
   }
 
+  // Only what the person changed is sent: an agent may have changed the rest
+  // since the form opened.
   function handleSave() {
-    updateMutation.mutate(
-      {
-        slug: slug!,
-        ticketId: ticketId!,
-        data: {
-          title,
-          description,
-          ticket_type: ticketType,
-          priority,
-          ...(effort ? { effort } : {}),
-          acceptance_criteria: criteria,
-          // The sub-project and the spec are each sent only when changed;
-          // null takes the ticket out of the one it is in.
-          ...(subProjectId !== (ticket?.sub_project_id ?? "none")
-            ? { sub_project_id: subProjectId === "none" ? null : subProjectId }
-            : {}),
-          ...(specId !== (ticket?.spec_id ?? "none")
-            ? { spec_id: specId === "none" ? null : specId }
-            : {}),
-        },
-      },
-      { onSuccess: () => setEditing(false) },
-    );
+    if (!opened) return;
+    const data: TicketUpdateRequest = {};
+    if (title !== opened.title) data.title = title;
+    if (description !== opened.description) data.description = description;
+    if (ticketType !== opened.ticket_type) data.ticket_type = ticketType;
+    if (priority !== opened.priority) data.priority = priority;
+    if (effort && effort !== opened.effort) data.effort = effort;
+    if (JSON.stringify(criteria) !== JSON.stringify(opened.acceptance_criteria ?? [])) {
+      data.acceptance_criteria = criteria;
+    }
+    // null takes the ticket out of the sub-project or the spec it is in.
+    if (subProjectId !== (opened.sub_project_id ?? "none")) {
+      data.sub_project_id = subProjectId === "none" ? null : subProjectId;
+    }
+    if (specId !== (opened.spec_id ?? "none")) data.spec_id = specId === "none" ? null : specId;
+
+    if (Object.keys(data).length === 0) {
+      setOpened(null);
+      return;
+    }
+    updateMutation.mutate({ slug, ticketId, data }, { onSuccess: () => setOpened(null) });
   }
 
   function handleTransition(status: TicketStatus) {
@@ -152,26 +165,30 @@ export function TicketDetailPage() {
       setCancelOpen(true);
       return;
     }
-    transitionMutation.mutate({ slug: slug!, ticketId: ticketId!, status });
+    transitionMutation.mutate({ slug, ticketId, status });
   }
 
   function handleCancel(reason: string) {
     transitionMutation.mutate(
-      { slug: slug!, ticketId: ticketId!, status: "cancelled", reason },
+      { slug, ticketId, status: "cancelled", reason },
       { onSuccess: () => setCancelOpen(false) },
     );
   }
 
   function handleDelete() {
     deleteMutation.mutate(
-      { slug: slug!, ticketId: ticketId! },
+      { slug, ticketId },
       { onSuccess: () => navigate(`/projects/${slug}/board`) },
     );
   }
 
   function addCriterion() {
-    const nextId = `ac-${criteria.length + 1}`;
-    setCriteria([...criteria, { id: nextId, description: "" }]);
+    // One more than the highest number, counting the criteria just removed: an
+    // agent's result is kept by id, and a new criterion must not inherit one.
+    const used = [...criteria, ...(opened?.acceptance_criteria ?? [])].map((c) =>
+      Number(/^ac-(\d+)$/i.exec(c.id)?.[1] ?? 0),
+    );
+    setCriteria([...criteria, { id: `ac-${Math.max(0, ...used) + 1}`, description: "" }]);
   }
 
   function updateCriterion(index: number, field: keyof AcceptanceCriterion, value: string) {
@@ -183,7 +200,13 @@ export function TicketDetailPage() {
   }
 
   if (isLoading) return <p className="text-muted-foreground">Loading ticket...</p>;
-  if (!ticket) return <p className="text-muted-foreground">Ticket not found.</p>;
+  if (!ticket) {
+    return error instanceof ApiError && error.status === 404 ? (
+      <p className="text-muted-foreground">Ticket not found.</p>
+    ) : (
+      <ErrorMessage message={error?.message ?? "The ticket could not be read."} onRetry={() => refetch()} />
+    );
+  }
 
   // A deleted ticket is shown as it was and offers nothing that would change it.
   const deleted = Boolean(ticket.deleted_at);
@@ -206,7 +229,7 @@ export function TicketDetailPage() {
       )}
       {/* Reopening is the owner's: the notice asks for the owner key. */}
       {!deleted && (ticket.status === "done" || ticket.status === "cancelled") && (
-        <ReopenTicket slug={slug!} ticket={ticket} />
+        <ReopenTicket slug={slug} ticket={ticket} />
       )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -279,7 +302,7 @@ export function TicketDetailPage() {
                 <Save className="mr-1 h-4 w-4" />
                 Save
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              <Button size="sm" variant="ghost" onClick={() => setOpened(null)}>
                 Cancel
               </Button>
             </>
@@ -290,7 +313,13 @@ export function TicketDetailPage() {
                 Edit
               </Button>
               {may.admin && (
-              <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+              <Dialog
+                open={deleteOpen}
+                onOpenChange={(next) => {
+                  setDeleteOpen(next);
+                  if (next) deleteMutation.reset();
+                }}
+              >
                 <DialogTrigger asChild>
                   <Button size="sm" variant="destructive">
                     <Trash2 className="mr-1 h-4 w-4" />
@@ -306,6 +335,11 @@ export function TicketDetailPage() {
                     every list, and this cannot be undone.
                     {ticket.display_id && ` ${ticket.display_id} is not used again.`}
                   </p>
+                  {deleteMutation.error && (
+                    <p role="alert" className="text-sm text-status-error">
+                      {deleteMutation.error.message}
+                    </p>
+                  )}
                   <div className="flex justify-end gap-2 pt-4">
                     <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
                       Cancel
@@ -355,7 +389,7 @@ export function TicketDetailPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ticketTypes.map((t) => (
+                {allTicketTypes.map((t) => (
                   <SelectItem key={t} value={t}>
                     {t.replace(/_/g, " ")}
                   </SelectItem>
@@ -370,7 +404,7 @@ export function TicketDetailPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {priorities.map((p) => (
+                {allPriorities.map((p) => (
                   <SelectItem key={p} value={p}>
                     {p}
                   </SelectItem>
@@ -401,54 +435,32 @@ export function TicketDetailPage() {
       {/* Sub-project and spec (edit mode) */}
       {editing && (
         <div className="grid grid-cols-2 gap-4">
-          {subProjectList && subProjectList.length > 0 && (
-            <div>
-              <label className="mb-1 block text-sm font-medium">Sub-Project</label>
-              <Select value={subProjectId} onValueChange={setSubProjectId}>
-                <SelectTrigger aria-label="Sub-project">
-                  <SelectValue placeholder="No sub-project" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No sub-project</SelectItem>
-                  {subProjectList.map((sp) => (
-                    <SelectItem key={sp.id} value={sp.id}>
-                      {sp.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {specList && specList.length > 0 && (
-            <div>
-              <label className="mb-1 block text-sm font-medium">Spec</label>
-              <Select value={specId} onValueChange={setSpecId}>
-                <SelectTrigger aria-label="Spec">
-                  <SelectValue placeholder="No spec" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No spec</SelectItem>
-                  {/* A spec that was deleted is not in the list. */}
-                  {ticket.spec_id && !specList.some((sp) => sp.id === ticket.spec_id) && (
-                    <SelectItem value={ticket.spec_id}>Current spec</SelectItem>
-                  )}
-                  {specList.map((sp) => (
-                    <SelectItem key={sp.id} value={sp.id}>
-                      {sp.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          <RecordSelect
+            what="sub-project"
+            choices={subProjects.data}
+            error={subProjects.error}
+            onRetry={() => subProjects.refetch()}
+            current={opened.sub_project_id ? { id: opened.sub_project_id, name: "Current sub-project" } : undefined}
+            value={subProjectId}
+            onChange={setSubProjectId}
+          />
+          <RecordSelect
+            what="spec"
+            choices={specs.data?.map((s) => ({ id: s.id, name: s.title }))}
+            error={specs.error}
+            onRetry={() => specs.refetch()}
+            current={opened.spec_id ? { id: opened.spec_id, name: currentSpec?.title ?? "Current spec" } : undefined}
+            value={specId}
+            onChange={setSpecId}
+          />
         </div>
       )}
 
       {/* Sub-project (read mode) and tags, which are changed here in both modes */}
       <div className="flex flex-wrap items-center gap-2">
-        {!editing && ticket.sub_project_id && subProjectList && (
+        {!editing && ticket.sub_project_id && subProjects.data && (
           <Badge variant="outline" className="inline-block max-w-full truncate">
-            {subProjectList.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
+            {subProjects.data.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
           </Badge>
         )}
         {deleted || !may.work ? (
@@ -459,7 +471,7 @@ export function TicketDetailPage() {
           ))
         ) : (
           <TagInput
-            slug={slug!}
+            slug={slug}
             tags={tags}
             onAdd={(add) => tagsMutation.mutate({ add })}
             onRemove={(tag) => tagsMutation.mutate({ remove: [tag] })}
@@ -592,45 +604,7 @@ export function TicketDetailPage() {
         </Card>
       )}
 
-      {/* Execution Log */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            Execution Log ({logEntries?.length ?? 0})
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {!logEntries?.length ? (
-            <p className="text-sm text-muted-foreground">No log entries yet.</p>
-          ) : (
-            <ScrollArea className="h-64">
-              <div className="space-y-2">
-                {logEntries.map((entry) => (
-                  <div key={entry.id} className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                      {new Date(entry.timestamp).toLocaleTimeString()}
-                    </span>
-                    <Badge variant="secondary" className="shrink-0 text-xs">
-                      {entry.event_type}
-                    </Badge>
-                    <LogKindBadge kind={entry.kind} />
-                    <span className="min-w-0 flex-1 basis-60">
-                      <TextWithReferences
-                        slug={slug!}
-                        text={entry.message}
-                        references={entry.references}
-                      />
-                      {typeof entry.metadata?.agent === "string" && (
-                        <span className="text-xs text-muted-foreground"> by {entry.metadata.agent}</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </ScrollArea>
-          )}
-        </CardContent>
-      </Card>
+      <TicketLog slug={slug} ticketId={ticketId} live={isLive(ticket)} />
 
       {/* Completion Evidence */}
       {(ticket.completion_summary || ticket.commit_sha || ticket.verification || !!ticket.evidence?.length) && (
@@ -648,7 +622,7 @@ export function TicketDetailPage() {
               <div className="text-sm">
                 <span className="text-muted-foreground">Verification: </span>
                 <TextWithReferences
-                  slug={slug!}
+                  slug={slug}
                   text={ticket.verification}
                   references={ticket.references}
                 />
@@ -675,8 +649,8 @@ export function TicketDetailPage() {
         </Card>
       )}
 
-      <TicketDependencies slug={slug!} ticket={ticket} readOnly={deleted} />
-      <TargetDecisions slug={slug!} ticketId={ticket.display_id ?? ticket.id} specId={ticket.spec_id} readOnly={deleted} />
+      <TicketDependencies slug={slug} ticket={ticket} readOnly={deleted} />
+      <TargetDecisions slug={slug} ticketId={ticket.display_id ?? ticket.id} specId={ticket.spec_id} readOnly={deleted} />
 
       {/* Linked Tickets */}
       {ticket.links && ticket.links.length > 0 && (

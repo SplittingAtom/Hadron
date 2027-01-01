@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
+import { useMutation } from "@tanstack/react-query";
 import { useAnalytics } from "@/hooks/use-analytics";
 import { analytics } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,23 +23,20 @@ export function AnalyticsPage() {
   const { slug } = useParams<{ slug: string }>();
   const [days, setDays] = useState(30);
   const { data: summary, isLoading, error, refetch } = useAnalytics(slug!, days);
+  const exporting = useMutation({
+    mutationFn: () => analytics.exportCsv(slug!),
+    onSuccess: (file) => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = `${slug}-tickets.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    },
+  });
 
   if (isLoading) return <Loading message="Loading analytics..." />;
   if (error) return <ErrorMessage message={error.message} onRetry={() => refetch()} />;
   if (!summary) return null;
-
-  function handleExport() {
-    const url = analytics.exportUrl(slug!);
-    const a = document.createElement("a");
-    fetch(url)
-      .then((res) => res.blob())
-      .then((blob) => {
-        a.href = URL.createObjectURL(blob);
-        a.download = `${slug}-tickets.csv`;
-        a.click();
-        URL.revokeObjectURL(a.href);
-      });
-  }
 
   return (
     <div className="space-y-6">
@@ -60,12 +58,18 @@ export function AnalyticsPage() {
               <SelectItem value="365">1 year</SelectItem>
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm" onClick={handleExport}>
+          <Button variant="outline" size="sm" onClick={() => exporting.mutate()} disabled={exporting.isPending}>
             <Download className="mr-2 h-4 w-4" />
             Export CSV
           </Button>
         </div>
       </div>
+
+      {exporting.error && (
+        <p role="alert" className="text-sm text-status-error">
+          The export failed: {exporting.error.message}
+        </p>
+      )}
 
       {/* Top row: overview numbers */}
       <div className="grid gap-4 sm:grid-cols-3">

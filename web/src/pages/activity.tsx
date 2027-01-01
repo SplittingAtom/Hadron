@@ -1,6 +1,7 @@
 import { useParams, Link } from "react-router-dom";
 import { useTickets } from "@/hooks/use-tickets";
 import { Card, CardContent } from "@/components/ui/card";
+import { ErrorMessage } from "@/components/shared/error-message";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
@@ -14,9 +15,10 @@ const feedParams: TicketListParams = { sort: "updated_at", order: "desc", per_pa
 
 export function ActivityPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { data: feedTickets, isLoading } = useTickets(slug!, feedParams);
+  const { data: feedTickets, isLoading, error, refetch } = useTickets(slug!, feedParams);
 
   if (isLoading) return <p className="text-muted-foreground">Loading activity...</p>;
+  if (error && !feedTickets) return <ErrorMessage message={error.message} onRetry={() => refetch()} />;
 
   const feed = feedTickets ?? [];
 

@@ -1,0 +1,7 @@
+{
+  "title": "Forms save the right ticket, and failures are shown",
+  "summary": "A save changes only the ticket or spec you edited and what you changed in it. Failed reads and refused changes say why and keep what you typed. Lists follow a change at once, and a ticket's log can be paged back to its start.",
+  "area": "Tickets",
+  "link": "/docs/specs-and-tickets",
+  "icon": "wrench"
+}

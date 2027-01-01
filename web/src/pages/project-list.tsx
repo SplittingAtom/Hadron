@@ -13,6 +13,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { isValidProjectCode, PROJECT_CODE_RULE } from "@/lib/project-code";
+import { ErrorMessage } from "@/components/shared/error-message";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { ProvisioningKeysDialog } from "@/components/shared/provisioning-keys";
 import { UnsignedCallersDialog } from "@/components/shared/unsigned-callers";
@@ -22,7 +23,7 @@ import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Atom, Plus, FolderOpen, BookOpen, Lightbulb, Radio } from "lucide-react";
 
 export function ProjectListPage() {
-  const { data: projectList, isLoading } = useProjects();
+  const { data: projectList, isLoading, error, refetch } = useProjects();
   const createMutation = useCreateProject();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -34,7 +35,7 @@ export function ProjectListPage() {
   const { data: me } = useMe();
   const siteAdmin = me?.user?.site_role === "admin";
   const mayCreate = !me?.user || siteAdmin;
-  const { data: archived } = useArchivedProjects(siteAdmin);
+  const { data: archived, error: archivedError } = useArchivedProjects(siteAdmin);
   const codeValid = isValidProjectCode(code);
 
   function handleCreate() {
@@ -166,6 +167,8 @@ export function ProjectListPage() {
 
       {isLoading ? (
         <p className="text-muted-foreground">Loading projects...</p>
+      ) : error && !projectList ? (
+        <ErrorMessage message={error.message} onRetry={() => refetch()} />
       ) : !projectList?.length ? (
         <Card>
           <CardContent className="flex flex-col items-center py-12">
@@ -203,6 +206,11 @@ export function ProjectListPage() {
         </div>
       )}
 
+      {archivedError && !archived && (
+        <p role="alert" className="mt-10 text-sm text-status-error">
+          The archived projects could not be read: {archivedError.message}
+        </p>
+      )}
       {siteAdmin && archived && archived.length > 0 && (
         <section aria-labelledby="archived-projects" className="mt-10">
           <h2 id="archived-projects" className="mb-2 text-lg font-semibold">

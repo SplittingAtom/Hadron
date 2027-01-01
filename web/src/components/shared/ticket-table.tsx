@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -96,8 +96,9 @@ export function TicketTable({ tickets, ...shared }: Shared & { tickets: Ticket[]
 }
 
 // The same table in groups, each under a heading that counts its tickets and
-// folds them away.
-export function GroupedTicketTable({ groups, ...shared }: Shared & { groups: TicketGroup[] }) {
+// folds them away. It can hold every ticket of a project, so typing in the
+// search beside it does not render it again.
+export const GroupedTicketTable = memo(function GroupedTicketTable({ groups, ...shared }: Shared & { groups: TicketGroup[] }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
   function toggle(key: string) {
@@ -135,4 +136,4 @@ export function GroupedTicketTable({ groups, ...shared }: Shared & { groups: Tic
       })}
     </Table>
   );
-}
+});

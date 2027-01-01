@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { loadMarkdown, markdownRenderer, type MarkdownProps } from "@/lib/markdown-part";
 
 // Markdown renders text. With a project slug and the references the server
 // resolved for the text, the ticket display ids in it become links. Until the
 // renderer is here the text is shown as it was written, in the same type, so
-// that little moves when it arrives.
-export function Markdown(props: MarkdownProps) {
+// that little moves when it arrives. Typing beside a text does not render it again.
+export const Markdown = memo(function Markdown(props: MarkdownProps) {
   const [Renderer, setRenderer] = useState(markdownRenderer);
   useEffect(() => {
     if (Renderer) return;
@@ -24,4 +24,4 @@ export function Markdown(props: MarkdownProps) {
       <p className="break-words whitespace-pre-wrap">{props.children}</p>
     </div>
   );
-}
+});

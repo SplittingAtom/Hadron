@@ -2,11 +2,11 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { subProjects } from "@/lib/api";
 import type { SubProjectCreateRequest, SubProjectUpdateRequest } from "@/lib/types";
 
-export function useSubProjects(slug: string) {
+export function useSubProjects(slug: string, enabled = true) {
   return useQuery({
     queryKey: ["sub-projects", slug],
     queryFn: () => subProjects.list(slug),
-    enabled: !!slug,
+    enabled: !!slug && enabled,
   });
 }
 

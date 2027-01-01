@@ -363,7 +363,7 @@ export function TargetDecisions({
   const total = mine.length + inherited.length;
 
   // A deleted ticket or spec with no decisions has nothing to show or to ask.
-  if (readOnly && total === 0) return null;
+  if (readOnly && total === 0 && !error) return null;
 
   return (
     <Card>

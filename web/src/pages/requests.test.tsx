@@ -175,7 +175,6 @@ describe("what each page asks the server for", () => {
       [
         ...role,
         "GET /projects/p/analytics",
-        `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
         // One page of open tickets; the page's controls change the filters.
         "GET /projects/p/tickets?page=1&per_page=25&sort=updated_at&order=desc&status=backlog%2Cready%2Cassigned%2Cin_progress%2Cin_review%2Cblocked%2Cchanges_requested",
@@ -188,7 +187,6 @@ describe("what each page asks the server for", () => {
       <BoardPage />,
       [
         ...role,
-        `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
         // Every open ticket that has a column.
         `GET /projects/p/tickets?status=backlog%2Cready%2Cassigned%2Cin_progress%2Cblocked%2Cin_review%2Cchanges_requested&${everyPage}`,
@@ -233,7 +231,6 @@ describe("what each page asks the server for", () => {
         `GET /projects/p/decisions?status=decided&${everyPage}`,
         `GET /projects/p/decisions?status=open&${everyPage}`,
         // The titles of the specs that decisions are about.
-        `GET /projects/p/specs?${everyPage}`,
       ],
     ],
     [
@@ -244,10 +241,9 @@ describe("what each page asks the server for", () => {
       [
         ...role,
         `GET /projects/p/decisions?ticket_id=HDN-1&${everyPage}`,
-        `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
         "GET /projects/p/tickets/HDN-1",
-        "GET /projects/p/tickets/HDN-1/log",
+        "GET /projects/p/tickets/HDN-1/log?page=1&per_page=50",
       ],
     ],
     [
@@ -376,12 +372,15 @@ describe("what the forms send is accepted", () => {
     await requests(server);
 
     fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.change(screen.getByDisplayValue("A spec"), { target: { value: "Another title" } });
+    fireEvent.change(screen.getByDisplayValue("What and why"), { target: { value: "Because" } });
+    fireEvent.change(screen.getByPlaceholderText(/^Architecture/), { target: { value: "Like so" } });
     fireEvent.click(await screen.findByRole("button", { name: /Save/ }));
     await waitFor(() =>
       expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({
-        title: "A spec",
-        description: "What and why",
-        architecture: "",
+        title: "Another title",
+        description: "Because",
+        architecture: "Like so",
       }),
     );
     await requests(server);
