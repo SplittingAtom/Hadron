@@ -11,6 +11,7 @@ import type { Spec } from "@/lib/types";
 // approval without approved_by is refused.
 let spec: Spec;
 let transitions: Record<string, unknown>[];
+let saves: Record<string, unknown>[];
 
 function reply(status: number, body: unknown) {
   return Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -28,6 +29,10 @@ function fakeServer(input: RequestInfo | URL, init?: RequestInit) {
     }
     spec = { ...spec, status: body.status, approved_by: body.approved_by };
     return reply(200, { data: spec });
+  }
+  if (init?.method === "PATCH") {
+    saves.push(JSON.parse(String(init.body)));
+    spec = { ...spec, ...saves[saves.length - 1] };
   }
   return reply(200, { data: spec });
 }
@@ -47,6 +52,7 @@ function renderPage() {
 
 beforeEach(() => {
   transitions = [];
+  saves = [];
   spec = {
     id: "s1",
     project_id: "p1",
@@ -137,5 +143,21 @@ describe("SpecDetailPage approval", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe("invalid transition");
     expect(screen.getByLabelText("Approved by")).toBeTruthy();
+  });
+});
+
+describe("SpecDetailPage form", () => {
+  it("sends only what was changed, a cleared text included, and nothing when nothing was", async () => {
+    spec = { ...spec, description: "Why", architecture: "How" };
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(saves).toEqual([]);
+
+    fireEvent.change(screen.getByDisplayValue("How"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("No architecture notes yet.");
+    expect(saves).toEqual([{ architecture: "" }]);
   });
 });

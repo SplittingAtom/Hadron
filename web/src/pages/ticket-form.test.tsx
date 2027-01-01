@@ -35,6 +35,7 @@ function show() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
@@ -109,7 +110,7 @@ describe("ticket sub-project", () => {
     );
   });
 
-  it("leaves the sub-project and the spec out of a save that changed neither", async () => {
+  it("closes a form that changed nothing, without a request", async () => {
     const server = serveTicket({ sub_project_id: "sp-web", spec_id: "s-1" });
     show();
 
@@ -117,20 +118,62 @@ describe("ticket sub-project", () => {
     await screen.findByRole("combobox", { name: "Sub-project" });
     save();
 
-    await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
-    // Everything the form sends, and nothing the server refuses.
-    expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({
-      title: "A ticket",
-      description: "What to do",
-      ticket_type: "feature",
-      priority: "medium",
-      acceptance_criteria: [],
-    });
-    expect(server.refusals).toEqual([]);
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(server.calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 });
 
 describe("ticket edit form", () => {
+  it("sends only what was changed since it opened, not what an agent changed meanwhile", async () => {
+    let now = ticket({ title: "Old", description: "Old text", priority: "low" });
+    const server = serveTicket({}, { "GET /projects/p/tickets/HDN-1": () => now });
+    const client = show();
+
+    await edit();
+    fireEvent.change(screen.getByDisplayValue("Old"), { target: { value: "Mine" } });
+    // An agent rewrites the ticket, and the page reads it again under the form.
+    now = { ...now, description: "An agent's text", priority: "critical", title: "An agent's title" };
+    await client.invalidateQueries({ queryKey: ["tickets", "p"] });
+    save();
+
+    await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({ title: "Mine" });
+  });
+
+  it("sends a description and criteria that were cleared", async () => {
+    const server = serveTicket({ acceptance_criteria: [{ id: "ac-1", description: "It works" }] });
+    show();
+
+    await edit();
+    fireEvent.change(screen.getByDisplayValue("What to do"), { target: { value: "" } });
+    fireEvent.click(screen.getByDisplayValue("It works").parentElement!.querySelector("button")!);
+    save();
+
+    await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      description: "",
+      acceptance_criteria: [],
+    });
+  });
+
+  it("numbers a new criterion after the highest, also when one was removed", async () => {
+    serveTicket({
+      acceptance_criteria: [
+        { id: "ac-1", description: "One" },
+        { id: "ac-4", description: "Four" },
+      ],
+    });
+    show();
+
+    await edit();
+    fireEvent.click(screen.getByDisplayValue("Four").parentElement!.querySelector("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getAllByPlaceholderText("ac-1").map((i) => (i as HTMLInputElement).value)).toEqual([
+      "ac-1", "ac-5", "ac-6",
+    ]);
+  });
+
   it("offers every spec of a project with more specs than one page holds", async () => {
     const specs = Array.from({ length: 230 }, (_, i) => ({
       id: `s-${i + 1}`,
@@ -158,7 +201,7 @@ describe("ticket edit form", () => {
     expect(server.refusals).toEqual([]);
   });
 
-  it("sends criteria and an effort the server accepts", async () => {
+  it("sends criteria and an effort the server accepts, and leaves the tags alone", async () => {
     const server = serveTicket({
       effort: "small",
       labels: ["ui"],
@@ -168,18 +211,18 @@ describe("ticket edit form", () => {
 
     await edit();
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.keyDown(screen.getByText("small").closest("button")!, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "large" }));
     save();
 
     await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(server.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
-      effort: "small",
+    expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      effort: "large",
       acceptance_criteria: [
         { id: "ac-1", description: "It works", passed: true },
         { id: "ac-2", description: "" },
       ],
     });
-    // Tags are changed by themselves: a save must not write over them.
-    expect(server.calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("labels");
     expect(server.refusals).toEqual([]);
   });
 
@@ -194,6 +237,7 @@ describe("ticket edit form", () => {
     show();
 
     await edit();
+    fireEvent.change(screen.getByDisplayValue("A ticket"), { target: { value: "" } });
     save();
     expect((await screen.findByRole("alert")).textContent).toBe("title: must not be empty");
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();

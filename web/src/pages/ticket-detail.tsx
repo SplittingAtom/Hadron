@@ -67,7 +67,9 @@ import type {
   PriorityLevel,
   EffortLevel,
   AcceptanceCriterion,
+  Ticket,
   TicketLink,
+  TicketUpdateRequest,
 } from "@/lib/types";
 
 const linkLabels: Record<TicketLink["type"], { out: string; in: string }> = {
@@ -80,20 +82,29 @@ const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bu
 const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 const efforts: EffortLevel[] = ["trivial", "small", "medium", "large", "epic"];
 
+// Each ticket has a page of its own: the key keeps what is typed about one
+// ticket from being saved onto the next.
 export function TicketDetailPage() {
   const { slug, ticketId } = useParams<{ slug: string; ticketId: string }>();
+  return <TicketBody key={`${slug}/${ticketId}`} slug={slug!} ticketId={ticketId!} />;
+}
+
+function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
   const navigate = useNavigate();
-  const { data: ticket, isLoading } = useTicket(slug!, ticketId!);
-  const { data: logEntries } = useTicketLog(slug!, ticketId!);
-  const may = useMay(slug!);
+  const { data: ticket, isLoading } = useTicket(slug, ticketId);
+  const { data: logEntries } = useTicketLog(slug, ticketId);
+  const may = useMay(slug);
   const updateMutation = useUpdateTicket();
   const transitionMutation = useTransitionTicket();
   const deleteMutation = useDeleteTicket();
-  const tagsMutation = useChangeTags(slug!, ticketId!);
-  const { data: subProjectList } = useSubProjects(slug!);
-  const { data: specList } = useSpecs(slug!);
+  const tagsMutation = useChangeTags(slug, ticketId);
+  const { data: subProjectList } = useSubProjects(slug);
+  const { data: specList } = useSpecs(slug);
 
-  const [editing, setEditing] = useState(false);
+  // The ticket as it was when the form opened. The page's own copy is refreshed
+  // while somebody types, so a save is compared with this one.
+  const [opened, setOpened] = useState<Ticket | null>(null);
+  const editing = opened !== null;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [ticketType, setTicketType] = useState<TicketType>("feature");
@@ -117,33 +128,33 @@ export function TicketDetailPage() {
     setSpecId(ticket.spec_id ?? "none");
     // A refusal from an earlier save does not belong to a reopened form.
     updateMutation.reset();
-    setEditing(true);
+    setOpened(ticket);
   }
 
+  // Only what the person changed is sent: an agent may have changed the rest
+  // since the form opened.
   function handleSave() {
-    updateMutation.mutate(
-      {
-        slug: slug!,
-        ticketId: ticketId!,
-        data: {
-          title,
-          description,
-          ticket_type: ticketType,
-          priority,
-          ...(effort ? { effort } : {}),
-          acceptance_criteria: criteria,
-          // The sub-project and the spec are each sent only when changed;
-          // null takes the ticket out of the one it is in.
-          ...(subProjectId !== (ticket?.sub_project_id ?? "none")
-            ? { sub_project_id: subProjectId === "none" ? null : subProjectId }
-            : {}),
-          ...(specId !== (ticket?.spec_id ?? "none")
-            ? { spec_id: specId === "none" ? null : specId }
-            : {}),
-        },
-      },
-      { onSuccess: () => setEditing(false) },
-    );
+    if (!opened) return;
+    const data: TicketUpdateRequest = {};
+    if (title !== opened.title) data.title = title;
+    if (description !== opened.description) data.description = description;
+    if (ticketType !== opened.ticket_type) data.ticket_type = ticketType;
+    if (priority !== opened.priority) data.priority = priority;
+    if (effort && effort !== opened.effort) data.effort = effort;
+    if (JSON.stringify(criteria) !== JSON.stringify(opened.acceptance_criteria ?? [])) {
+      data.acceptance_criteria = criteria;
+    }
+    // null takes the ticket out of the sub-project or the spec it is in.
+    if (subProjectId !== (opened.sub_project_id ?? "none")) {
+      data.sub_project_id = subProjectId === "none" ? null : subProjectId;
+    }
+    if (specId !== (opened.spec_id ?? "none")) data.spec_id = specId === "none" ? null : specId;
+
+    if (Object.keys(data).length === 0) {
+      setOpened(null);
+      return;
+    }
+    updateMutation.mutate({ slug, ticketId, data }, { onSuccess: () => setOpened(null) });
   }
 
   function handleTransition(status: TicketStatus) {
@@ -152,26 +163,30 @@ export function TicketDetailPage() {
       setCancelOpen(true);
       return;
     }
-    transitionMutation.mutate({ slug: slug!, ticketId: ticketId!, status });
+    transitionMutation.mutate({ slug, ticketId, status });
   }
 
   function handleCancel(reason: string) {
     transitionMutation.mutate(
-      { slug: slug!, ticketId: ticketId!, status: "cancelled", reason },
+      { slug, ticketId, status: "cancelled", reason },
       { onSuccess: () => setCancelOpen(false) },
     );
   }
 
   function handleDelete() {
     deleteMutation.mutate(
-      { slug: slug!, ticketId: ticketId! },
+      { slug, ticketId },
       { onSuccess: () => navigate(`/projects/${slug}/board`) },
     );
   }
 
   function addCriterion() {
-    const nextId = `ac-${criteria.length + 1}`;
-    setCriteria([...criteria, { id: nextId, description: "" }]);
+    // One more than the highest number, counting the criteria just removed: an
+    // agent's result is kept by id, and a new criterion must not inherit one.
+    const used = [...criteria, ...(opened?.acceptance_criteria ?? [])].map((c) =>
+      Number(/^ac-(\d+)$/i.exec(c.id)?.[1] ?? 0),
+    );
+    setCriteria([...criteria, { id: `ac-${Math.max(0, ...used) + 1}`, description: "" }]);
   }
 
   function updateCriterion(index: number, field: keyof AcceptanceCriterion, value: string) {
@@ -206,7 +221,7 @@ export function TicketDetailPage() {
       )}
       {/* Reopening is the owner's: the notice asks for the owner key. */}
       {!deleted && (ticket.status === "done" || ticket.status === "cancelled") && (
-        <ReopenTicket slug={slug!} ticket={ticket} />
+        <ReopenTicket slug={slug} ticket={ticket} />
       )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -279,7 +294,7 @@ export function TicketDetailPage() {
                 <Save className="mr-1 h-4 w-4" />
                 Save
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              <Button size="sm" variant="ghost" onClick={() => setOpened(null)}>
                 Cancel
               </Button>
             </>
@@ -459,7 +474,7 @@ export function TicketDetailPage() {
           ))
         ) : (
           <TagInput
-            slug={slug!}
+            slug={slug}
             tags={tags}
             onAdd={(add) => tagsMutation.mutate({ add })}
             onRemove={(tag) => tagsMutation.mutate({ remove: [tag] })}
@@ -616,7 +631,7 @@ export function TicketDetailPage() {
                     <LogKindBadge kind={entry.kind} />
                     <span className="min-w-0 flex-1 basis-60">
                       <TextWithReferences
-                        slug={slug!}
+                        slug={slug}
                         text={entry.message}
                         references={entry.references}
                       />
@@ -648,7 +663,7 @@ export function TicketDetailPage() {
               <div className="text-sm">
                 <span className="text-muted-foreground">Verification: </span>
                 <TextWithReferences
-                  slug={slug!}
+                  slug={slug}
                   text={ticket.verification}
                   references={ticket.references}
                 />
@@ -675,8 +690,8 @@ export function TicketDetailPage() {
         </Card>
       )}
 
-      <TicketDependencies slug={slug!} ticket={ticket} readOnly={deleted} />
-      <TargetDecisions slug={slug!} ticketId={ticket.display_id ?? ticket.id} specId={ticket.spec_id} readOnly={deleted} />
+      <TicketDependencies slug={slug} ticket={ticket} readOnly={deleted} />
+      <TargetDecisions slug={slug} ticketId={ticket.display_id ?? ticket.id} specId={ticket.spec_id} readOnly={deleted} />
 
       {/* Linked Tickets */}
       {ticket.links && ticket.links.length > 0 && (

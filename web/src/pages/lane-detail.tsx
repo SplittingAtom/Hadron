@@ -122,12 +122,17 @@ function LaneGates({ slug, lane }: { slug: string; lane: LaneDetail }) {
 // lane is coordinated through the API and the command line.
 export function LaneDetailPage() {
   const { slug, laneId } = useParams<{ slug: string; laneId: string }>();
+  // The key keeps what is open or typed about one lane from the next.
+  return <LaneBody key={`${slug}/${laneId}`} slug={slug!} laneId={laneId!} />;
+}
+
+function LaneBody({ slug, laneId }: { slug: string; laneId: string }) {
   const [search, setSearch] = useSearchParams();
-  const lane = useLane(slug!, laneId!);
+  const lane = useLane(slug, laneId);
   // A lane that could not be read has no runs to ask for.
-  const runs = useRuns(slug!, { lane: laneId! }, !lane.error);
-  const decisions = useLiveDecisions(slug!);
-  const capMutation = useSetLaneAgentCap(slug!);
+  const runs = useRuns(slug, { lane: laneId }, !lane.error);
+  const decisions = useLiveDecisions(slug);
+  const capMutation = useSetLaneAgentCap(slug);
   const back = (
     <Link
       to={`/projects/${slug}/lanes`}
@@ -163,7 +168,7 @@ export function LaneDetailPage() {
   const detail = lane.data;
   const about = decisions.data && laneDecisions(detail, decisions.data);
   const ctx: LaneTabContext = {
-    slug: slug!,
+    slug,
     lane: detail,
     runs: { data: runs.data, isLoading: runs.isLoading, error: runs.error },
     decisions: { data: about, isLoading: decisions.isLoading, error: decisions.error },
@@ -204,7 +209,7 @@ export function LaneDetailPage() {
             )}
           </div>
           <LaneFacts
-            slug={slug!}
+            slug={slug}
             lane={detail}
             detail={detail}
             running={runs.data?.filter((r) => r.status === "running")}
@@ -216,7 +221,7 @@ export function LaneDetailPage() {
               <span className="font-medium">Agent cap: </span>
               <span className="mr-2 tabular-nums">{detail.agent_cap}</span>
               <AgentCapEditor
-                slug={slug!}
+                slug={slug}
                 what={`lane ${detail.display_id}`}
                 current={detail.agent_cap}
                 save={(cap) => capMutation.mutateAsync({ laneId: detail.id, cap })}

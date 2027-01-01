@@ -14,7 +14,7 @@ import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { TargetDecisions } from "@/components/shared/decisions";
 import { useMay } from "@/hooks/use-role";
 import { Save, ArrowRight } from "lucide-react";
-import type { SpecStatus } from "@/lib/types";
+import type { Spec, SpecStatus, SpecUpdateRequest } from "@/lib/types";
 
 const transitions: Record<SpecStatus, SpecStatus[]> = {
   draft: ["review"],
@@ -24,15 +24,23 @@ const transitions: Record<SpecStatus, SpecStatus[]> = {
   complete: [],
 };
 
+// Each spec has a page of its own: the key keeps what is typed about one spec
+// from being saved onto the next.
 export function SpecDetailPage() {
   const { slug, specId } = useParams<{ slug: string; specId: string }>();
-  const { data: spec, isLoading } = useSpec(slug!, specId!);
-  const { data: linkedTickets } = useSpecTickets(slug!, specId!);
-  const may = useMay(slug!);
+  return <SpecBody key={`${slug}/${specId}`} slug={slug!} specId={specId!} />;
+}
+
+function SpecBody({ slug, specId }: { slug: string; specId: string }) {
+  const { data: spec, isLoading } = useSpec(slug, specId);
+  const { data: linkedTickets } = useSpecTickets(slug, specId);
+  const may = useMay(slug);
   const updateMutation = useUpdateSpec();
   const transitionMutation = useTransitionSpec();
 
-  const [editing, setEditing] = useState(false);
+  // The spec as it was when the form opened, which a save is compared with.
+  const [opened, setOpened] = useState<Spec | null>(null);
+  const editing = opened !== null;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [architecture, setArchitecture] = useState("");
@@ -45,15 +53,23 @@ export function SpecDetailPage() {
     if (!spec) return;
     setTitle(spec.title);
     setDescription(spec.description);
-    setArchitecture(spec.architecture);
-    setEditing(true);
+    setArchitecture(spec.architecture ?? "");
+    setOpened(spec);
   }
 
+  // Only what the person changed is sent.
   function handleSave() {
-    updateMutation.mutate(
-      { slug: slug!, specId: specId!, data: { title, description, architecture } },
-      { onSuccess: () => setEditing(false) },
-    );
+    if (!opened) return;
+    const data: SpecUpdateRequest = {};
+    if (title !== opened.title) data.title = title;
+    if (description !== opened.description) data.description = description;
+    if (architecture !== (opened.architecture ?? "")) data.architecture = architecture;
+
+    if (Object.keys(data).length === 0) {
+      setOpened(null);
+      return;
+    }
+    updateMutation.mutate({ slug, specId, data }, { onSuccess: () => setOpened(null) });
   }
 
   function handleTransition(status: SpecStatus) {
@@ -62,7 +78,7 @@ export function SpecDetailPage() {
       return;
     }
     setApproving(false);
-    transitionMutation.mutate({ slug: slug!, specId: specId!, status });
+    transitionMutation.mutate({ slug, specId, status });
   }
 
   function handleApprove(e: FormEvent) {
@@ -70,7 +86,7 @@ export function SpecDetailPage() {
     const approvedBy = approver.trim();
     if (!approvedBy) return;
     transitionMutation.mutate(
-      { slug: slug!, specId: specId!, status: "approved", approvedBy },
+      { slug, specId, status: "approved", approvedBy },
       { onSuccess: () => setApproving(false) },
     );
   }
@@ -236,7 +252,7 @@ export function SpecDetailPage() {
         </Card>
       )}
 
-      <TargetDecisions slug={slug!} specId={spec.id} readOnly={deleted} />
+      <TargetDecisions slug={slug} specId={spec.id} readOnly={deleted} />
 
       <Separator />
 

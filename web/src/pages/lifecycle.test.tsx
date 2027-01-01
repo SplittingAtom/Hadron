@@ -197,6 +197,7 @@ describe("ticket spec", () => {
     expect((await screen.findByRole("combobox", { name: "Spec" })).textContent).toContain(
       "Current spec",
     );
+    fireEvent.change(screen.getByPlaceholderText("Describe the ticket..."), { target: { value: "New text" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("spec_id");

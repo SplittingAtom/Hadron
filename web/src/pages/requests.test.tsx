@@ -376,12 +376,15 @@ describe("what the forms send is accepted", () => {
     await requests(server);
 
     fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.change(screen.getByDisplayValue("A spec"), { target: { value: "Another title" } });
+    fireEvent.change(screen.getByDisplayValue("What and why"), { target: { value: "Because" } });
+    fireEvent.change(screen.getByPlaceholderText(/^Architecture/), { target: { value: "Like so" } });
     fireEvent.click(await screen.findByRole("button", { name: /Save/ }));
     await waitFor(() =>
       expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({
-        title: "A spec",
-        description: "What and why",
-        architecture: "",
+        title: "Another title",
+        description: "Because",
+        architecture: "Like so",
       }),
     );
     await requests(server);
