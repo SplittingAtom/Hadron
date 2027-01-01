@@ -113,6 +113,10 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
   (`components/shared/page-area.tsx`) stands around the routes and around the `<Outlet />` of
   each layout, and shows a message with a Reload button in the page's place. What has to stay
   on screen, like the update notice, goes outside it.
+- **What a list shows is in its address.** The dashboard's ticket table reads its search,
+  filters, grouping and page from the query string and changes them in place
+  (`src/lib/ticket-view.ts`), so Back, a reload and a shared link find the same tickets. A
+  default is left out of the address, and a value it does not know is ignored.
 - **Pages that follow live work ask again by themselves.** The lanes pages and a
   lane's telemetry refetch every 15 seconds while the tab is visible, the project's telemetry
   every 60 (`LANE_REFRESH_MS` and `PROJECT_TELEMETRY_REFRESH_MS` in `src/lib/lanes.ts`).

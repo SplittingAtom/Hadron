@@ -636,6 +636,9 @@ The project **Dashboard** (home page) also shows key metrics:
 - **Group by priority** or **Group by tag**, which shows every ticket the
   filters select under headings that fold away. A ticket with several tags is
   under each of them, and tickets without a tag come last
+- The search, the filters, the grouping and the page are in the page's
+  address: going back from a ticket finds the list as you left it, and a link
+  to the page shows somebody else the same list
 - In-page ticket creation
 - Quick access to any ticket by clicking its display ID
 

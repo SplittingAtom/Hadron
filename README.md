@@ -832,7 +832,7 @@ final; both record `closed_at` and `closed_by`.
 The React app (embedded in the binary, served on :18881) is the human
 oversight surface:
 
-- **Dashboard** — metric tiles that switch the list panel between tickets and specs, full ticket table with similarity-backed search, filters, a hide-done toggle, and in-page ticket creation
+- **Dashboard** — metric tiles that switch the list panel between tickets and specs, full ticket table with similarity-backed search, filters and a hide-done toggle, all kept in the page's address, and in-page ticket creation
 - **Specs** — list, detail, and editor for planning documents; each spec card shows a color-coded strip of its tickets (one square per ticket, hover for details, click to jump to the ticket)
 - **Board** — drag-and-drop kanban by status
 - **Lanes** — every lane with its status, coordinator, running agents against the cap, gate and waves, the gates awaiting the owner first, and the project's telemetry; a lane's own page has tabs for its plan, runs, log, gate, decisions and telemetry

@@ -66,7 +66,7 @@ export interface Call {
 }
 
 // What a test answers a route with: the response's `data`, or a function of
-// the request that returns it. A function may return refuse(...) instead.
+// the request that returns it, now or later. A function may return refuse(...) instead.
 export type Answer = object | ((call: Call) => unknown);
 
 class Refusal {
@@ -255,7 +255,7 @@ export function strictServer(answers: Record<string, Answer> = {}) {
       (matched.route === "GET /me" ? { sign_in: "off" } : undefined);
     const data =
       typeof answer === "function"
-        ? answer(call)
+        ? await answer(call)
         : (answer ?? (method === "GET" ? paginate([], url.searchParams) : {}));
     if (data instanceof Refusal) {
       return respond(data.status, { error: { code: data.code, message: data.message } });
