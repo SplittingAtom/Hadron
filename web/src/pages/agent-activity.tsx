@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useGlobalActivity } from "@/hooks/use-global-activity";
 import { useProjects } from "@/hooks/use-projects";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,7 @@ const REFRESH_OPTIONS = [
 ];
 
 export function AgentActivityPage() {
+  usePageTitle("Live");
   const [refresh, setRefresh] = useState("5000");
   const interval = refresh === "off" ? false : Number(refresh);
 
@@ -120,7 +122,7 @@ export function AgentActivityPage() {
             </span>
           )}
           <Select value={refresh} onValueChange={setRefresh}>
-            <SelectTrigger className="w-32">
+            <SelectTrigger className="w-32" aria-label="Refresh">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -134,8 +136,11 @@ export function AgentActivityPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => refetch()}
-            disabled={isFetching}
+            title="Refresh now"
+            aria-label="Refresh now"
+            // Left enabled while it runs, so that the keyboard keeps its place.
+            aria-busy={isFetching}
+            onClick={() => isFetching || refetch()}
           >
             <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
           </Button>
@@ -207,7 +212,7 @@ export function AgentActivityPage() {
                       : "No activity yet. Log entries, milestones, agent runs and lane events appear here as agents work."}
                   </p>
                 ) : (
-                  <ScrollArea className="h-[620px]">
+                  <ScrollArea label="Activity feed" className="h-[620px]">
                     <div className="divide-y">
                       {timeline.map((item) => (
                         <TimelineRow key={item.id} item={item} />
@@ -259,7 +264,7 @@ export function AgentActivityPage() {
                         : "No ticket updates yet."}
                     </p>
                   ) : (
-                    <ScrollArea className="h-[400px]">
+                    <ScrollArea label="Recently updated tickets" className="h-[400px]">
                       <div className="divide-y">
                         {recentTickets.map((t) => (
                           <TicketRow key={t.id} ticket={t} />

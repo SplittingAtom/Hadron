@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { CopyButton, Pill } from "@/components/shared/api-keys";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -124,7 +125,7 @@ function ProvisioningKeys() {
               {made?.id === k.id && (
                 <div className="mt-3 space-y-1">
                   <div className="flex items-center gap-2">
-                    <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
+                    <code ref={keyboardScroll} className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
                       {made.provisioning_key}
                     </code>
                     <CopyButton text={made.provisioning_key} label="Copy the key" />

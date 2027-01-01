@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { StickyNote } from "lucide-react";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorMessage } from "@/components/shared/error-message";
@@ -20,6 +21,7 @@ const dialogs = { edit: EditNoteDialog, remove: RemoveNoteDialog, erase: EraseNo
 // agents suggested, and accept, edit, pin, remove and restore it. A project has
 // it only with the setting coordinator_notes on.
 export function NotesPage() {
+  usePageTitle("Notes");
   const { slug } = useParams<{ slug: string }>();
   const { data: project, error: projectError } = useProject(slug!);
   const on = keepsNotes(project?.settings);
@@ -38,18 +40,15 @@ export function NotesPage() {
   const [said, setSaid] = useState<{ id: string; text: string }>();
   const message = useRef<HTMLParagraphElement>(null);
 
-  // The keyboard goes on from the button that opened a dialog. What was pressed
-  // can be gone once it is done: then from the note or, when that left the
-  // list, from what the page says.
-  const opener = useRef<Element>(null);
+  // What was pressed can be gone once it is done. The keyboard then goes on from
+  // the note or, when that left the list, from what the page says.
   const inDialog = open !== undefined || owner.prompt.open;
   useEffect(() => {
     if (inDialog) return;
     const timer = setTimeout(() => {
-      if (document.activeElement !== document.body) return;
-      const button = opener.current?.isConnected ? opener.current : null;
-      const next = button ?? (said && (document.getElementById(`note-${said.id}`) ?? message.current));
-      if (next instanceof HTMLElement) next.focus({ preventScroll: true });
+      const at = document.activeElement;
+      if (!said || (at !== document.body && !at?.hasAttribute("data-focus-kept"))) return;
+      (document.getElementById(`note-${said.id}`) ?? message.current)?.focus({ preventScroll: true });
     }, 50);
     return () => clearTimeout(timer);
   }, [said, inDialog, list]);
@@ -81,7 +80,6 @@ export function NotesPage() {
   }
 
   function ask(what: NoteAsk, note: Note) {
-    opener.current = document.activeElement;
     if (what === "erase") owner.withKey(() => setOpen({ ask: what, note }));
     else setOpen({ ask: what, note });
   }

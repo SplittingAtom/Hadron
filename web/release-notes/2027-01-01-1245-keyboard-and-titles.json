@@ -1,0 +1,6 @@
+{
+  "title": "Use Hadron with the keyboard, and tell tabs apart",
+  "summary": "Every control has a name and can be reached with Tab, and closing a dialog brings you back to where you were. Each browser tab is named after its ticket, spec, lane or page. A spec's ticket squares are now a picture, not links.",
+  "area": "Hadron",
+  "icon": "sparkles"
+}

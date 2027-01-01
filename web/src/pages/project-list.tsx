@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useArchivedProjects, useCreateProject, useProjects } from "@/hooks/use-projects";
 import { useMe } from "@/hooks/use-session";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +25,7 @@ import { WhatsNewButton } from "@/components/shared/whats-new";
 import { Atom, Plus, FolderOpen, BookOpen, Lightbulb, Radio } from "lucide-react";
 
 export function ProjectListPage() {
+  usePageTitle("Projects");
   const { data: projectList, isLoading, error, refetch } = useProjects();
   const createMutation = useCreateProject();
   const [open, setOpen] = useState(false);

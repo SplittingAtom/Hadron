@@ -1,4 +1,5 @@
 import { useParams, Link } from "react-router-dom";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useTickets } from "@/hooks/use-tickets";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorMessage } from "@/components/shared/error-message";
@@ -14,6 +15,7 @@ import type { Ticket, TicketListParams } from "@/lib/types";
 const feedParams: TicketListParams = { sort: "updated_at", order: "desc", per_page: "50" };
 
 export function ActivityPage() {
+  usePageTitle("Activity");
   const { slug } = useParams<{ slug: string }>();
   const { data: feedTickets, isLoading, error, refetch } = useTickets(slug!, feedParams);
 
@@ -36,7 +38,7 @@ export function ActivityPage() {
               <p className="text-muted-foreground">No activity yet.</p>
             </div>
           ) : (
-            <ScrollArea className="h-[600px]">
+            <ScrollArea label="Activity" className="h-[600px]">
               <div className="divide-y">
                 {feed.map((ticket) => (
                   <ActivityRow key={ticket.id} ticket={ticket} slug={slug!} />

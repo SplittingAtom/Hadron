@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useAnalytics } from "@/hooks/use-analytics";
 import { analytics } from "@/lib/api";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +22,7 @@ import type { CostBreakdown } from "@/lib/types";
 import { BarChart3, Download } from "lucide-react";
 
 export function AnalyticsPage() {
+  usePageTitle("Analytics");
   const { slug } = useParams<{ slug: string }>();
   const [days, setDays] = useState(30);
   const { data: summary, isLoading, error, refetch } = useAnalytics(slug!, days);
@@ -47,7 +50,7 @@ export function AnalyticsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-            <SelectTrigger className="w-32">
+            <SelectTrigger className="w-32" aria-label="Range of days">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -200,7 +203,7 @@ export function AnalyticsPage() {
             {!summary.agents?.length ? (
               <p className="text-sm text-muted-foreground">No agent data.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div ref={keyboardScroll} role="group" aria-label="Agent performance" className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b text-left text-muted-foreground">

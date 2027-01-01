@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import { ThemeToggle } from "./theme-toggle";
 import { SpecStatusBadge, TicketStatusBadge } from "./status-badge";
 import { TypeBadge } from "./type-badge";
@@ -78,9 +77,7 @@ describe("badges and indicators", () => {
       { id: "2", title: "Blocked one", status: "blocked" },
     ] as Ticket[];
     const { container } = render(
-      <MemoryRouter>
-        <TicketStatusStrip tickets={tickets} slug="p" />
-      </MemoryRouter>,
+      <TicketStatusStrip tickets={tickets} />,
     );
     const html = container.innerHTML;
     expect(html).toContain("bg-status-success");
@@ -103,17 +100,13 @@ describe("cancelled tickets", () => {
       { id: "3", title: "Finished", status: "done" },
     ] as Ticket[];
     render(
-      <MemoryRouter>
-        <TicketStatusStrip tickets={tickets} slug="p" />
-      </MemoryRouter>,
+      <TicketStatusStrip tickets={tickets} />,
     );
     expect(screen.getByText("1/2 done")).toBeTruthy();
-    const squares = screen.getAllByRole("link");
-    expect(squares.map((s) => s.getAttribute("aria-label"))).toEqual([
-      "3: Finished (done)",
-      "2: Waiting (backlog)",
-      "1: Dropped (cancelled)",
-    ]);
+    const squares = [...screen.getByRole("img", { name: "Tickets: 1 done, 1 backlog, 1 cancelled" }).children];
+    expect(squares).toHaveLength(3);
+    // A picture: nothing in it takes the keyboard.
+    expect(squares.filter((s) => s.matches("a, button, [tabindex], [role=link]"))).toEqual([]);
     expect(squares[2].className).toContain("bg-muted-foreground/20");
   });
 });

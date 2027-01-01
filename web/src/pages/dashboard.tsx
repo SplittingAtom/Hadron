@@ -1,3 +1,4 @@
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useMay } from "@/hooks/use-role";
 import { useEffect, useState, useMemo } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -54,6 +55,7 @@ import type {
 const PER_PAGE = 25;
 
 export function DashboardPage() {
+  usePageTitle("Dashboard");
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { data: summary, isLoading: analyticsLoading, error: analyticsError, refetch: refetchAnalytics } = useAnalytics(slug!);
@@ -148,14 +150,11 @@ export function DashboardPage() {
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {/* Specs card — selects the specs list panel */}
-        <Card
-          onClick={() => setActivePanel("specs")}
-          className={`cursor-pointer ${activePanel === "specs" ? "glow-active" : ""}`}
-        >
+        <Card className={`relative ${activePanel === "specs" ? "glow-active" : ""}`}>
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Specs</p>
+                <PanelButton active={activePanel === "specs"} onClick={() => setActivePanel("specs")}>Specs</PanelButton>
                 <p className="mt-1 text-xl font-bold">{overview.specs_total}</p>
                 <p className="text-sm text-muted-foreground">
                   Active: {overview.specs_active} / Draft: {overview.specs_draft}
@@ -167,14 +166,11 @@ export function DashboardPage() {
         </Card>
 
         {/* Tickets card — selects the tickets list panel */}
-        <Card
-          onClick={() => setActivePanel("tickets")}
-          className={`cursor-pointer ${activePanel === "tickets" ? "glow-active" : ""}`}
-        >
+        <Card className={`relative ${activePanel === "tickets" ? "glow-active" : ""}`}>
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">
               <div className="min-w-0">
-                <p className="text-sm text-muted-foreground">Tickets</p>
+                <PanelButton active={activePanel === "tickets"} onClick={() => setActivePanel("tickets")}>Tickets</PanelButton>
                 <p className="mt-1 text-xl font-bold">{overview.tickets_total}</p>
               </div>
               <TicketIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
@@ -254,6 +250,7 @@ export function DashboardPage() {
                 <Input
                   value={typed.text}
                   onChange={(e) => setTyped({ text: e.target.value, after: search })}
+                  aria-label="Search tickets"
                   placeholder="Search tickets..."
                   className="pl-9"
                 />
@@ -273,7 +270,7 @@ export function DashboardPage() {
 
             <div className="flex flex-wrap items-center gap-2">
               <Select value={status} onValueChange={(v) => change({ status: v as TicketView["status"] })}>
-                <SelectTrigger className="w-40">
+                <SelectTrigger className="w-40" aria-label="Status">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
@@ -285,7 +282,7 @@ export function DashboardPage() {
               </Select>
 
               <Select value={type} onValueChange={(v) => change({ type: v as TicketView["type"] })}>
-                <SelectTrigger className="w-40">
+                <SelectTrigger className="w-40" aria-label="Type">
                   <SelectValue placeholder="Type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -298,7 +295,7 @@ export function DashboardPage() {
 
               {subProjectList && subProjectList.length > 0 && (
                 <Select value={subProject?.slug ?? "all"} onValueChange={(v) => change({ subProject: v })}>
-                  <SelectTrigger className="w-44">
+                  <SelectTrigger className="w-44" aria-label="Sub-project">
                     <SelectValue placeholder="Sub-project" />
                   </SelectTrigger>
                   <SelectContent>
@@ -378,6 +375,7 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
+                      aria-label="First page"
                       onClick={() => change({ page: 1 })}
                       disabled={page <= 1}
                     >
@@ -386,6 +384,7 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
+                      aria-label="Previous page"
                       onClick={() => change({ page: page - 1 })}
                       disabled={page <= 1}
                     >
@@ -394,6 +393,7 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
+                      aria-label="Next page"
                       onClick={() => change({ page: page + 1 })}
                       disabled={page >= totalPages}
                     >
@@ -402,6 +402,7 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
+                      aria-label="Last page"
                       onClick={() => change({ page: totalPages })}
                       disabled={page >= totalPages}
                     >
@@ -450,7 +451,7 @@ export function DashboardPage() {
                 </TableHeader>
                 <TableBody>
                   {specList.map((spec) => (
-                    <TableRow key={spec.id} className="cursor-pointer hover:bg-accent">
+                    <TableRow key={spec.id} className="hover:bg-accent">
                       <TableCell className="min-w-64 whitespace-normal [overflow-wrap:anywhere]">
                         <Link
                           to={`/projects/${slug}/specs/${spec.id}`}
@@ -475,6 +476,20 @@ export function DashboardPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+// Names a card that chooses the list below. The whole card is its target.
+function PanelButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className="block cursor-pointer text-sm text-muted-foreground outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50"
+    >
+      {children}
+    </button>
   );
 }
 

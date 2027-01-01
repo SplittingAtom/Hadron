@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { onboarding } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Markdown } from "@/components/shared/markdown";
@@ -7,6 +8,7 @@ import { ErrorMessage } from "@/components/shared/error-message";
 import { BookOpen } from "lucide-react";
 
 export function OnboardingPage() {
+  usePageTitle("Onboarding guide");
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["onboarding"],
     queryFn: onboarding.get,

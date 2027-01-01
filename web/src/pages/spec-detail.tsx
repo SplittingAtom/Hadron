@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useParams, Link } from "react-router-dom";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useSpec, useSpecTickets, useUpdateSpec, useTransitionSpec } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,8 @@ export function SpecDetailPage() {
 
 function SpecBody({ slug, specId }: { slug: string; specId: string }) {
   const { data: spec, isLoading, error, refetch } = useSpec(slug, specId);
+  const missing = error instanceof ApiError && error.status === 404;
+  usePageTitle(spec ? `${spec.display_id ?? "Spec"} ${spec.title}` : missing ? "Spec not found" : "Spec");
   const { data: linkedTickets, error: linkedError } = useSpecTickets(slug, specId);
   const may = useMay(slug);
   const updateMutation = useUpdateSpec();
@@ -100,7 +103,7 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
 
   if (isLoading) return <p className="text-muted-foreground">Loading spec...</p>;
   if (!spec) {
-    return error instanceof ApiError && error.status === 404 ? (
+    return missing ? (
       <p className="text-muted-foreground">Spec not found.</p>
     ) : (
       <ErrorMessage message={error?.message ?? "The spec could not be read."} onRetry={() => refetch()} />
@@ -210,6 +213,7 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
           <CardContent>
             {editing ? (
               <Textarea
+                aria-label="Description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={15}
@@ -232,6 +236,7 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
           <CardContent>
             {editing ? (
               <Textarea
+                aria-label="Architecture"
                 value={architecture}
                 onChange={(e) => setArchitecture(e.target.value)}
                 rows={15}

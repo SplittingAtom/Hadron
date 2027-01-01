@@ -1,5 +1,4 @@
 import { memo } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Tooltip,
   TooltipContent,
@@ -22,18 +21,21 @@ const statusOrder: Record<TicketStatus, number> = {
   cancelled: 8,
 };
 
-// TicketStatusStrip renders one colored square per ticket. Hover shows the
-// ticket; click navigates to it (works inside a parent Link — the click is
-// intercepted before the card's navigation fires). A page of specs has a
-// square for every ticket, so typing on it does not render them again.
-export const TicketStatusStrip = memo(function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: string }) {
-  const navigate = useNavigate();
-
+// TicketStatusStrip draws one colored square per ticket: a picture of how far
+// a spec is, with each ticket's name under the pointer. It is no control. The
+// card it stands in opens the spec, whose page lists the same tickets as links.
+// A page of specs has a square for every ticket, so typing on it does not
+// render them again.
+export const TicketStatusStrip = memo(function TicketStatusStrip({ tickets }: { tickets: Ticket[] }) {
   if (!tickets.length) return null;
 
   const sorted = [...tickets].sort(
     (a, b) => statusOrder[a.status] - statusOrder[b.status],
   );
+  const counts = Object.keys(statusOrder)
+    .map((status) => ({ status, n: tickets.filter((t) => t.status === status).length }))
+    .filter(({ n }) => n > 0)
+    .map(({ status, n }) => `${n} ${status.replace(/_/g, " ")}`);
   const done = tickets.filter((t) => t.status === "done").length;
   // A cancelled ticket is not work still to do, so it is not counted in the total.
   const planned = tickets.filter((t) => t.status !== "cancelled").length;
@@ -41,21 +43,11 @@ export const TicketStatusStrip = memo(function TicketStatusStrip({ tickets, slug
   return (
     <TooltipProvider delayDuration={150}>
       <div className="flex items-center gap-2">
-        <div className="flex max-w-md flex-wrap gap-0.5 pointer-coarse:gap-0">
+        <div role="img" aria-label={`Tickets: ${counts.join(", ")}`} className="flex max-w-md flex-wrap gap-0.5">
           {sorted.map((t) => (
             <Tooltip key={t.id}>
               <TooltipTrigger asChild>
-                <span
-                  role="link"
-                  tabIndex={0}
-                  aria-label={`${t.display_id ?? t.id.slice(0, 8)}: ${t.title} (${t.status})`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    navigate(`/projects/${slug}/tickets/${t.display_id ?? t.id}`);
-                  }}
-                  className={`h-3.5 w-3.5 cursor-pointer rounded-sm transition-shadow hover:ring-2 hover:ring-ring pointer-coarse:size-6 pointer-coarse:bg-clip-content pointer-coarse:p-[5px] ${swatch[ticketStatusTone[t.status]]}`}
-                />
+                <span className={`h-3.5 w-3.5 rounded-sm ${swatch[ticketStatusTone[t.status]]}`} />
               </TooltipTrigger>
               <TooltipContent>
                 <span className="font-mono">{t.display_id ?? t.id.slice(0, 8)}</span>

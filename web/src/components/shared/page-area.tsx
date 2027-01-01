@@ -25,6 +25,10 @@ class PageBoundary extends Component<BoundaryProps, { error: unknown; failed: bo
     }
   }
 
+  componentDidCatch() {
+    document.title = "Page not loaded · Hadron";
+  }
+
   render() {
     if (!this.state.failed) return this.props.children;
     return (

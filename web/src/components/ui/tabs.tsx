@@ -80,6 +80,8 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
+      // Radix makes the panel a tab stop. What is in it takes the focus itself.
+      tabIndex={-1}
       className={cn("flex-1 outline-none", className)}
       {...props}
     />

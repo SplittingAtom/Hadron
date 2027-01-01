@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEditNote, useNoteDeed, useNoteHistory, type NoteDeed } from "@/hooks/use-notes";
 import { useMay } from "@/hooks/use-role";
 import { ApiError, notes } from "@/lib/api";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import {
   MAX_NOTE_BYTES,
   MAX_NOTE_TITLE,
@@ -438,7 +439,7 @@ export function EditNoteDialog({ slug, note, onClose, onDone }: NoteDialogProps)
               {dirty ? "What you typed is still below." : "The form shows the note as it is now."}{" "}
               {removed && "Restore the note to save your text."}
             </p>
-            <div role="region" aria-label="The note now" tabIndex={0} className="max-h-40 overflow-y-auto rounded-md border p-2">
+            <div role="region" aria-label="The note now" ref={keyboardScroll} className="max-h-40 overflow-y-auto rounded-md border p-2">
               <p className="text-xs text-muted-foreground">
                 The note now: {NOTE_TYPES[from.type]}
                 {from.review_on && `, review after ${calendarDay(from.review_on)}`}

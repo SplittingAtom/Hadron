@@ -201,7 +201,7 @@ describe("what each page asks the server for", () => {
       "/projects/p/activity",
       "/projects/:slug/activity",
       <ActivityPage />,
-      ["GET /projects/p/tickets?sort=updated_at&order=desc&per_page=50"],
+      ["GET /projects/p", "GET /projects/p/tickets?sort=updated_at&order=desc&per_page=50"],
     ],
     [
       "spec list",
@@ -228,6 +228,7 @@ describe("what each page asks the server for", () => {
       "/projects/:slug/decisions",
       <DecisionsPage />,
       [
+        "GET /projects/p",
         `GET /projects/p/decisions?status=decided&${everyPage}`,
         `GET /projects/p/decisions?status=open&${everyPage}`,
         // The titles of the specs that decisions are about.
@@ -258,7 +259,7 @@ describe("what each page asks the server for", () => {
       "/projects/p/analytics",
       "/projects/:slug/analytics",
       <AnalyticsPage />,
-      ["GET /projects/p/analytics?days=30"],
+      ["GET /projects/p", "GET /projects/p/analytics?days=30"],
     ],
     [
       "agent activity",

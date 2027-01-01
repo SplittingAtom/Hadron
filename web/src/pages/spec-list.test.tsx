@@ -76,8 +76,7 @@ describe("SpecListPage ticket strips", () => {
   it("reads every page of tickets, never asking for more than the server allows", async () => {
     renderPage();
     // One ticket from each of the two pages, both under the spec.
-    await screen.findByLabelText("t1: Ticket 1 (done)");
-    await screen.findByLabelText("t2: Ticket 2 (ready)");
+    await screen.findByRole("img", { name: "Tickets: 1 done, 1 ready" });
     expect(ticketQueries).toEqual(["per_page=200&page=1", "per_page=200&page=2"]);
   });
 });

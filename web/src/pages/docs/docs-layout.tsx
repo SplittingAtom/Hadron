@@ -1,5 +1,6 @@
-import { Outlet, NavLink, Link } from "react-router-dom";
+import { Outlet, NavLink, Link, useLocation } from "react-router-dom";
 import { Atom, BookOpen, FileText, BarChart3, Rocket, Waves } from "lucide-react";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { PageArea } from "@/components/shared/page-area";
 
 const sidebarItems = [
@@ -11,6 +12,9 @@ const sidebarItems = [
 ];
 
 export function DocsLayout() {
+  const { pathname } = useLocation();
+  const page = sidebarItems.slice(1).find((item) => pathname.startsWith(item.to));
+  usePageTitle(page ? `${page.label} · Documentation` : "Documentation");
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b bg-card">

@@ -2,11 +2,13 @@
 
 import * as React from "react"
 
+import { keyboardScroll } from "@/lib/keyboard-scroll"
 import { cn } from "@/lib/utils"
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
+      ref={keyboardScroll}
       data-slot="table-container"
       className="relative w-full overflow-x-auto"
     >

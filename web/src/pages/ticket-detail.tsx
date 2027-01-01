@@ -8,6 +8,7 @@ import {
   useTransitionTicket,
   useDeleteTicket,
 } from "@/hooks/use-tickets";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useSubProjects } from "@/hooks/use-sub-projects";
 import { useSpec, useSpecs } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,6 +47,7 @@ import { RecordSelect } from "@/components/shared/record-select";
 import { TicketDependencies } from "@/components/shared/ticket-dependencies";
 import { TargetDecisions } from "@/components/shared/decisions";
 import { ApiError } from "@/lib/api";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { allPriorities, allTicketTypes, statusLabel, ticketTransitions } from "@/lib/ticket-status";
 import {
   CheckCircle2,
@@ -92,6 +94,10 @@ export function TicketDetailPage() {
 function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
   const navigate = useNavigate();
   const { data: ticket, isLoading, error, refetch } = useTicket(slug, ticketId);
+  const missing = error instanceof ApiError && error.status === 404;
+  usePageTitle(
+    ticket ? `${ticket.display_id ?? "Ticket"} ${ticket.title}` : missing ? "Ticket not found" : `Ticket ${ticketId}`,
+  );
   const may = useMay(slug);
   const updateMutation = useUpdateTicket();
   const transitionMutation = useTransitionTicket();
@@ -201,7 +207,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
 
   if (isLoading) return <p className="text-muted-foreground">Loading ticket...</p>;
   if (!ticket) {
-    return error instanceof ApiError && error.status === 404 ? (
+    return missing ? (
       <p className="text-muted-foreground">Ticket not found.</p>
     ) : (
       <ErrorMessage message={error?.message ?? "The ticket could not be read."} onRetry={() => refetch()} />
@@ -236,6 +242,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
         <div className="min-w-0 flex-1 basis-80">
           {editing ? (
             <Input
+              aria-label="Title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="text-xl font-semibold"
@@ -383,9 +390,9 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
       {editing ? (
         <div className="grid grid-cols-3 gap-4">
           <div>
-            <label className="mb-1 block text-sm font-medium">Type</label>
+            <p className="mb-1 text-sm font-medium">Type</p>
             <Select value={ticketType} onValueChange={(v) => setTicketType(v as TicketType)}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -398,9 +405,9 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
             </Select>
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium">Priority</label>
+            <p className="mb-1 text-sm font-medium">Priority</p>
             <Select value={priority} onValueChange={(v) => setPriority(v as PriorityLevel)}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Priority">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -413,9 +420,9 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
             </Select>
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium">Effort</label>
+            <p className="mb-1 text-sm font-medium">Effort</p>
             <Select value={effort} onValueChange={(v) => setEffort(v as EffortLevel)}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Effort">
                 <SelectValue placeholder="None" />
               </SelectTrigger>
               <SelectContent>
@@ -492,6 +499,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
         <CardContent>
           {editing ? (
             <Textarea
+              aria-label="Description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={10}
@@ -530,12 +538,14 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
                 {criteria.map((ac, i) => (
                   <div key={i} className="flex items-center gap-2">
                     <Input
+                      aria-label={`ID of criterion ${i + 1}`}
                       value={ac.id}
                       onChange={(e) => updateCriterion(i, "id", e.target.value)}
                       className="w-24 shrink-0 font-mono text-xs"
                       placeholder="ac-1"
                     />
                     <Input
+                      aria-label={`Description of criterion ${i + 1}`}
                       value={ac.description}
                       onChange={(e) => updateCriterion(i, "description", e.target.value)}
                       placeholder="Criterion description"
@@ -544,6 +554,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
                     <Button
                       size="sm"
                       variant="ghost"
+                      aria-label={`Remove criterion ${i + 1}`}
                       onClick={() => removeCriterion(i)}
                     >
                       <X className="h-4 w-4" />
@@ -637,7 +648,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
             {!!ticket.evidence?.length && (
               <ul className="space-y-3 border-t pt-3" aria-label="Evidence">
                 {ticket.evidence.map((item, i) => (
-                  <li key={i} className="min-w-0 overflow-x-auto break-words">
+                  <li key={i} ref={keyboardScroll} className="min-w-0 overflow-x-auto break-words">
                     <Markdown slug={slug} references={ticket.references}>
                       {item}
                     </Markdown>

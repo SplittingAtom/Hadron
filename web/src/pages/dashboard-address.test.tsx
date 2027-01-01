@@ -97,7 +97,7 @@ describe("the dashboard's address", () => {
     await screen.findByText("Ticket 1");
     for (const text of ["T", "Ti", "Ticket 7 "]) fireEvent.change(field(), { target: { value: text } });
     expect(entries).toEqual([]);
-    fireEvent.submit(field());
+    fireEvent.submit(field().form!);
     expect(at()).toBe("?search=Ticket+7");
     expect(field().value).toBe("Ticket 7");
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));

@@ -287,6 +287,11 @@
   }
 }
 
+/* The place the focus went back to when what opened a dialog is gone (ui/dialog.tsx). */
+[data-focus-kept] {
+  outline: none;
+}
+
 /* Panel glow: the top-level panel under the pointer, or holding keyboard focus, glows in
    the theme's accent. Defined outside the cascade layers so that it wins over the
    border-border utility. Use it on panels only: not on popups, rows or buttons, and not on

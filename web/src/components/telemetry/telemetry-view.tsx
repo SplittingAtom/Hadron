@@ -20,6 +20,7 @@ import {
   stageName,
 } from "@/lib/telemetry";
 import { swatch, ticketStatusTone } from "@/lib/tones";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { cn } from "@/lib/utils";
 import type { CostBreakdown, Telemetry } from "@/lib/types";
 
@@ -799,7 +800,7 @@ function HealthPanel({ data, slug }: { data: Telemetry; slug: string }) {
             its coordinator's last heartbeat and its runs.
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <div ref={keyboardScroll} role="group" aria-label="Lanes" className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Lanes that are open or closed in the range shown</caption>
               <thead className="text-xs text-muted-foreground">
@@ -853,7 +854,7 @@ function HealthPanel({ data, slug }: { data: Telemetry; slug: string }) {
           its ticket.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div ref={keyboardScroll} role="group" aria-label="Overdue runs" className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="pb-1 text-left text-sm font-medium">Overdue runs, the longest running first</caption>
             <thead className="text-xs text-muted-foreground">

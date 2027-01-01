@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useMay } from "@/hooks/use-role";
 import { useParams, Link } from "react-router-dom";
 import {
@@ -7,6 +8,7 @@ import {
   useTicketSummary,
   useTransitionTicket,
 } from "@/hooks/use-tickets";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { allTicketStatuses, statusLabel } from "@/lib/ticket-status";
 import { useSubProjects } from "@/hooks/use-sub-projects";
 import { Card, CardContent } from "@/components/ui/card";
@@ -58,6 +60,7 @@ function doneSince(): string {
 }
 
 export function BoardPage() {
+  usePageTitle("Board");
   const { slug } = useParams<{ slug: string }>();
   const [since] = useState(doneSince);
   const openTickets = useAllTickets(slug!, openFilter);
@@ -148,7 +151,7 @@ export function BoardPage() {
         <div
           role="group"
           aria-label="Board columns"
-          tabIndex={0}
+          ref={keyboardScroll}
           className="grid grid-flow-col auto-cols-[minmax(13rem,1fr)] gap-3 overflow-x-auto pb-2"
         >
           {columns.map((col) => {

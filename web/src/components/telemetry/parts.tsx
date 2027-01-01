@@ -1,5 +1,6 @@
 import { useId, type CSSProperties, type ReactNode } from "react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { cn } from "@/lib/utils";
 
 // The pieces every telemetry panel is made of.
@@ -75,7 +76,7 @@ export function DataTable({
   return (
     <details className="text-sm">
       <summary className="w-fit cursor-pointer rounded text-xs text-primary hover:underline">{summary}</summary>
-      <div className="mt-2 max-h-80 overflow-auto rounded-md border">
+      <div ref={keyboardScroll} className="mt-2 max-h-80 overflow-auto rounded-md border">
         <table className="w-full text-left text-xs">
           <caption className="sr-only">{caption}</caption>
           <thead className="sticky top-0 bg-muted text-muted-foreground">

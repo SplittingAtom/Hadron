@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useSuggestions, useUpdateSuggestionStatus } from "@/hooks/use-suggestions";
 import { useProjects } from "@/hooks/use-projects";
 import { useMe } from "@/hooks/use-session";
@@ -27,6 +28,7 @@ import { ErrorMessage } from "@/components/shared/error-message";
 import { Atom, Lightbulb, Check, X } from "lucide-react";
 
 export function SuggestionsPage() {
+  usePageTitle("Suggestions");
   const [statusFilter, setStatusFilter] = useState<Suggestion["status"] | "all">("open");
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data, isLoading, error, refetch } = useSuggestions(params);
@@ -71,7 +73,7 @@ export function SuggestionsPage() {
           </div>
         </div>
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as Suggestion["status"] | "all")}>
-          <SelectTrigger className="w-36">
+          <SelectTrigger className="w-36" aria-label="Status">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -148,6 +150,7 @@ export function SuggestionsPage() {
                             variant="ghost"
                             className="h-7 w-7 p-0"
                             title="Accept"
+                            aria-label={`Accept: ${s.body.slice(0, 80)}`}
                             onClick={() => updateStatus.mutate({ id: s.id, status: "accepted" })}
                           >
                             <Check className="h-4 w-4 text-status-success" />
@@ -157,6 +160,7 @@ export function SuggestionsPage() {
                             variant="ghost"
                             className="h-7 w-7 p-0"
                             title="Dismiss"
+                            aria-label={`Dismiss: ${s.body.slice(0, 80)}`}
                             onClick={() => updateStatus.mutate({ id: s.id, status: "dismissed" })}
                           >
                             <X className="h-4 w-4 text-status-error" />

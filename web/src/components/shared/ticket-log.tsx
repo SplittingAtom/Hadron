@@ -32,7 +32,7 @@ export function TicketLog({ slug, ticketId, live }: { slug: string; ticketId: st
         ) : log.data.items.length === 0 ? (
           <p className="text-sm text-muted-foreground">No log entries yet.</p>
         ) : (
-          <ScrollArea key={page} className="h-64">
+          <ScrollArea key={page} label="Execution log" className="h-64">
             <div className="space-y-2">
               {log.data.items.map((entry) => (
                 <div key={entry.id} className="flex flex-wrap gap-x-3 gap-y-1 text-sm">

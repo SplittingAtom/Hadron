@@ -1,5 +1,6 @@
 import { Link, Navigate, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { Atom } from "lucide-react";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { PageArea } from "@/components/shared/page-area";
@@ -87,6 +88,7 @@ export function SignedInPage() {
 }
 
 function Message({ title, text, children }: { title: string; text: string[]; children: React.ReactNode }) {
+  usePageTitle(title);
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
       <Card>

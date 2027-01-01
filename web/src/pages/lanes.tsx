@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Waves } from "lucide-react";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorMessage } from "@/components/shared/error-message";
@@ -81,6 +82,7 @@ function LaneCard({
 // first. The page only reads: lanes are coordinated through the API, and a
 // gate is decided on its lane's page.
 export function LanesPage() {
+  usePageTitle("Lanes");
   const { slug } = useParams<{ slug: string }>();
   const [showFinished, setShowFinished] = useState(false);
   const all = useLanes(slug!);
@@ -139,7 +141,7 @@ export function LanesPage() {
               A lane is a planned stretch of work with a goal, split into waves of tickets that are
               built, reviewed and merged together. A coordinating agent plans a lane through the API
               or the command line; this page then shows how far it has come.{" "}
-              <Link to="/docs/lanes" className="text-primary hover:underline">
+              <Link to="/docs/lanes" className="text-primary underline underline-offset-2">
                 Read about lanes
               </Link>
               .
