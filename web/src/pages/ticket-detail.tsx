@@ -9,7 +9,7 @@ import {
   useDeleteTicket,
 } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
-import { useSpecs } from "@/hooks/use-specs";
+import { useSpec, useSpecs } from "@/hooks/use-specs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,7 @@ import { TextWithReferences } from "@/components/shared/ticket-references";
 import { CancelTicketDialog } from "@/components/shared/cancel-ticket-dialog";
 import { ReopenTicket } from "@/components/shared/reopen-ticket";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
+import { RecordSelect } from "@/components/shared/record-select";
 import { TicketDependencies } from "@/components/shared/ticket-dependencies";
 import { TargetDecisions } from "@/components/shared/decisions";
 import { ApiError } from "@/lib/api";
@@ -96,13 +97,16 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
   const transitionMutation = useTransitionTicket();
   const deleteMutation = useDeleteTicket();
   const tagsMutation = useChangeTags(slug, ticketId);
-  const { data: subProjectList } = useSubProjects(slug);
-  const { data: specList } = useSpecs(slug);
+  const subProjects = useSubProjects(slug);
 
   // The ticket as it was when the form opened. The page's own copy is refreshed
   // while somebody types, so a save is compared with this one.
   const [opened, setOpened] = useState<Ticket | null>(null);
   const editing = opened !== null;
+  // The specs to choose from, and the title of the one the ticket is in, which
+  // may be there first and is not in the list when it was deleted.
+  const specs = useSpecs(slug, undefined, editing);
+  const { data: currentSpec } = useSpec(slug, opened?.spec_id ?? "");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [ticketType, setTicketType] = useState<TicketType>("feature");
@@ -431,54 +435,32 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
       {/* Sub-project and spec (edit mode) */}
       {editing && (
         <div className="grid grid-cols-2 gap-4">
-          {subProjectList && subProjectList.length > 0 && (
-            <div>
-              <label className="mb-1 block text-sm font-medium">Sub-Project</label>
-              <Select value={subProjectId} onValueChange={setSubProjectId}>
-                <SelectTrigger aria-label="Sub-project">
-                  <SelectValue placeholder="No sub-project" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No sub-project</SelectItem>
-                  {subProjectList.map((sp) => (
-                    <SelectItem key={sp.id} value={sp.id}>
-                      {sp.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {specList && specList.length > 0 && (
-            <div>
-              <label className="mb-1 block text-sm font-medium">Spec</label>
-              <Select value={specId} onValueChange={setSpecId}>
-                <SelectTrigger aria-label="Spec">
-                  <SelectValue placeholder="No spec" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No spec</SelectItem>
-                  {/* A spec that was deleted is not in the list. */}
-                  {ticket.spec_id && !specList.some((sp) => sp.id === ticket.spec_id) && (
-                    <SelectItem value={ticket.spec_id}>Current spec</SelectItem>
-                  )}
-                  {specList.map((sp) => (
-                    <SelectItem key={sp.id} value={sp.id}>
-                      {sp.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          <RecordSelect
+            what="sub-project"
+            choices={subProjects.data}
+            error={subProjects.error}
+            onRetry={() => subProjects.refetch()}
+            current={opened.sub_project_id ? { id: opened.sub_project_id, name: "Current sub-project" } : undefined}
+            value={subProjectId}
+            onChange={setSubProjectId}
+          />
+          <RecordSelect
+            what="spec"
+            choices={specs.data?.map((s) => ({ id: s.id, name: s.title }))}
+            error={specs.error}
+            onRetry={() => specs.refetch()}
+            current={opened.spec_id ? { id: opened.spec_id, name: currentSpec?.title ?? "Current spec" } : undefined}
+            value={specId}
+            onChange={setSpecId}
+          />
         </div>
       )}
 
       {/* Sub-project (read mode) and tags, which are changed here in both modes */}
       <div className="flex flex-wrap items-center gap-2">
-        {!editing && ticket.sub_project_id && subProjectList && (
+        {!editing && ticket.sub_project_id && subProjects.data && (
           <Badge variant="outline" className="inline-block max-w-full truncate">
-            {subProjectList.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
+            {subProjects.data.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
           </Badge>
         )}
         {deleted || !may.work ? (

@@ -209,7 +209,7 @@ describe("ticket spec", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     await screen.findByRole("button", { name: "Save" });
-    expect(screen.queryByRole("combobox", { name: "Spec" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Spec" })).toBeNull());
   });
 });
 

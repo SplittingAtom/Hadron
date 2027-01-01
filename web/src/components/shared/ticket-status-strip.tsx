@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Tooltip,
@@ -23,8 +24,9 @@ const statusOrder: Record<TicketStatus, number> = {
 
 // TicketStatusStrip renders one colored square per ticket. Hover shows the
 // ticket; click navigates to it (works inside a parent Link — the click is
-// intercepted before the card's navigation fires).
-export function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: string }) {
+// intercepted before the card's navigation fires). A page of specs has a
+// square for every ticket, so typing on it does not render them again.
+export const TicketStatusStrip = memo(function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: string }) {
   const navigate = useNavigate();
 
   if (!tickets.length) return null;
@@ -68,4 +70,4 @@ export function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: 
       </div>
     </TooltipProvider>
   );
-}
+});

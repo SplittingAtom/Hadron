@@ -38,6 +38,9 @@ const statusOptions: Array<{ value: SpecStatus | "all"; label: string }> = [
   { value: "complete", label: "Complete" },
 ];
 
+// One list for every spec without tickets: a new one each time would render its strip again.
+const noTickets: Ticket[] = [];
+
 export function SpecListPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
@@ -193,7 +196,7 @@ export function SpecListPage() {
                       {new Date(spec.updated_at).toLocaleDateString()}
                     </p>
                     <TicketStatusStrip
-                      tickets={ticketsBySpec.get(spec.id) ?? []}
+                      tickets={ticketsBySpec.get(spec.id) ?? noTickets}
                       slug={slug!}
                     />
                   </div>

@@ -58,7 +58,6 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const { data: summary, isLoading: analyticsLoading, error: analyticsError, refetch: refetchAnalytics } = useAnalytics(slug!);
   const { data: subProjectList } = useSubProjects(slug!);
-  const { data: specList, error: specsError, refetch: refetchSpecs } = useSpecs(slug!);
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -76,6 +75,7 @@ export function DashboardPage() {
   const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
   const [hideDone, setHideDone] = useState(true);
   const [activePanel, setActivePanel] = useState<"tickets" | "specs">("tickets");
+  const { data: specList, error: specsError, refetch: refetchSpecs } = useSpecs(slug!, undefined, activePanel === "specs");
 
   const may = useMay(slug!);
 

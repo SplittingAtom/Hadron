@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { paginate, strictServer } from "@/test/strict-server";
 import { ticket } from "@/test/fixtures";
 import { laneDetail, logEntry } from "@/test/lane-fixtures";
@@ -31,12 +31,18 @@ function serve() {
   });
 }
 
+function Back() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>back</button>;
+}
+
 function show(from: string, next: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/projects/p/${from}`]}>
         <Link to={`/projects/p/${next}`}>next</Link>
+        <Back />
         <Routes>
           <Route path="/projects/:slug/tickets/:ticketId" element={<TicketDetailPage />} />
           <Route path="/projects/:slug/specs/:specId" element={<SpecDetailPage />} />
@@ -47,6 +53,7 @@ function show(from: string, next: string) {
   );
 }
 
+const back = () => fireEvent.click(screen.getByRole("button", { name: "back" }));
 const next = () => fireEvent.click(screen.getByRole("link", { name: "next" }));
 
 afterEach(() => {
@@ -87,14 +94,32 @@ describe("going to the next record", () => {
     expect(server.calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 
-  it("opens the next lane's log at its first page", async () => {
+  it("closes a ticket's form when going back to a ticket already read", async () => {
+    const server = serve();
+    show("tickets/HDN-1", "tickets/HDN-2");
+    await screen.findByRole("heading", { name: "First" });
+    next();
+    await screen.findByRole("heading", { name: "Second" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByDisplayValue("Second"), { target: { value: "Second, changed" } });
+    back();
+
+    expect(await screen.findByRole("heading", { name: "First" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(server.calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("opens the log of a lane already read at its first page", async () => {
     serve();
     show("lanes/HDN-L1?tab=log", "lanes/HDN-L2?tab=log");
+    await screen.findByText("Page 1 of 3");
+    next();
+    await screen.findByRole("heading", { name: /Lane HDN-L2/ });
     fireEvent.click(await screen.findByRole("button", { name: "Older" }));
     expect(await screen.findByText("Page 2 of 3")).toBeTruthy();
-    next();
+    back();
 
-    await screen.findByRole("heading", { name: /Lane HDN-L2/ });
+    await screen.findByRole("heading", { name: /Lane HDN-L1/ });
     expect(await screen.findByText("Page 1 of 3")).toBeTruthy();
   });
 });
