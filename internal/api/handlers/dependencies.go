@@ -28,14 +28,14 @@ func writeBlocked(w http.ResponseWriter, r *http.Request, err error) bool {
 // A DELETE may leave the body out and name them as the query parameters
 // blocked_by and blocks, comma-separated, because not every client sends a
 // body with DELETE.
-func dependencyRequest(r *http.Request) (models.DependencyRequest, error) {
+func dependencyRequest(w http.ResponseWriter, r *http.Request) (models.DependencyRequest, error) {
 	var req models.DependencyRequest
-	_, err := parseBody(r, &req, nil)
+	_, err := parseBody(w, r, &req, nil)
 	if r.Method != http.MethodDelete {
 		return req, err
 	}
 	var refusal *fieldError
-	if errors.As(err, &refusal) && !refusal.EmptyBody {
+	if err != nil && !(errors.As(err, &refusal) && refusal.EmptyBody) {
 		return req, err
 	}
 	q := r.URL.Query()
@@ -66,9 +66,9 @@ func (h *TicketHandler) changeDependencies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	req, err := dependencyRequest(r)
+	req, err := dependencyRequest(w, r)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error()+"; send {\"blocked_by\": [\"HDN-12\"], \"blocks\": [\"HDN-14\"]}, either or both")
+		writeBadBody(w, r, err, err.Error()+"; send {\"blocked_by\": [\"HDN-12\"], \"blocks\": [\"HDN-14\"]}, either or both")
 		return
 	}
 

@@ -60,7 +60,7 @@ type sample struct {
 func parse(t *testing.T, body string, dst any, refused map[string]string) (map[string]json.RawMessage, error) {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-	return parseBody(r, dst, refused)
+	return parseBody(httptest.NewRecorder(), r, dst, refused)
 }
 
 func TestParseBodyAccepts(t *testing.T) {
@@ -134,7 +134,7 @@ func TestParseBodyRefuses(t *testing.T) {
 func TestParseBodyThatCannotBeRead(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", iotest.ErrReader(errors.New("connection reset")))
 	var s sample
-	if _, err := parseBody(r, &s, nil); err == nil || err.Error() != "the request body could not be read" {
+	if _, err := parseBody(httptest.NewRecorder(), r, &s, nil); err == nil || err.Error() != "the request body could not be read" {
 		t.Errorf("error = %v", err)
 	}
 }

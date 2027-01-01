@@ -109,6 +109,8 @@ cannot hold to their limits.
 - `GET /ignite` lists the agent's own tickets first under In progress, and marks with `(you)` those it works on for
   a person too (HDN-174). Before, it showed the five newest, whoever had them. A search of over 500 bytes no
   longer fails when the limit falls inside a character, and a summary is not cut inside one.
+- **A request body may be 8 MiB at most** (HDN-175). A larger one is refused with 413 and the new code
+  `REQUEST_TOO_LARGE`; it used to be read whole, whatever its size. `/mcp` keeps its own limit of 2 MiB.
 
 ## v0.5.0 (2026-12-29)
 

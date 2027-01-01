@@ -51,8 +51,24 @@ func (e *fieldError) Error() string {
 	return e.Field + ": " + e.Message
 }
 
+// MaxBodyBytes is the largest request body a handler reads.
+const MaxBodyBytes = 8 << 20
+
+// errBodyTooLarge refuses a body over MaxBodyBytes. Nothing of it was used.
+var errBodyTooLarge = fmt.Errorf("the request body is larger than %d MiB (%d bytes); send less in one request", MaxBodyBytes>>20, MaxBodyBytes)
+
+// writeBadBody answers a request whose body was refused: 413 for one that is
+// too large, and 400 with message otherwise.
+func writeBadBody(w http.ResponseWriter, r *http.Request, err error, message string) {
+	if errors.Is(err, errBodyTooLarge) {
+		writeError(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", err.Error())
+		return
+	}
+	writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", message)
+}
+
 // decodeBody reads the request's JSON body into dst, a pointer to a struct.
-// When the body cannot be accepted it answers 400 and returns false.
+// When the body cannot be accepted it answers 400, or 413, and returns false.
 func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	_, ok := decodeBodyFields(w, r, dst, nil)
 	return ok
@@ -64,22 +80,25 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 // with the reason; one of them is answered with that reason instead of being
 // called unknown.
 func decodeBodyFields(w http.ResponseWriter, r *http.Request, dst any, refused map[string]string) (map[string]json.RawMessage, bool) {
-	sent, err := parseBody(r, dst, refused)
+	sent, err := parseBody(w, r, dst, refused)
 	if err != nil {
 		var refusal *fieldError
-		if !errors.As(err, &refusal) {
+		if !errors.As(err, &refusal) && !errors.Is(err, errBodyTooLarge) {
 			writeInternal(w, r, err, "failed to read the request")
 			return nil, false
 		}
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return nil, false
 	}
 	return sent, true
 }
 
-func parseBody(r *http.Request, dst any, refused map[string]string) (map[string]json.RawMessage, error) {
+func parseBody(w http.ResponseWriter, r *http.Request, dst any, refused map[string]string) (map[string]json.RawMessage, error) {
 	defer r.Body.Close()
-	data, err := io.ReadAll(r.Body)
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+		return nil, errBodyTooLarge
+	}
 	if err != nil {
 		return nil, &fieldError{Message: "the request body could not be read"}
 	}

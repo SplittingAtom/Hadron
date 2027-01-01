@@ -23,8 +23,8 @@ import (
 // "remove" does not read as a request that worked. It returns the refusal
 // rather than writing it, because a bulk handler has more to check before it
 // answers.
-func decodeBulk(r *http.Request, v any) error {
-	_, err := parseBody(r, v, nil)
+func decodeBulk(w http.ResponseWriter, r *http.Request, v any) error {
+	_, err := parseBody(w, r, v, nil)
 	return err
 }
 
@@ -87,7 +87,7 @@ func (h *TicketHandler) BulkTransition(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkTransitionRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -99,7 +99,7 @@ func (h *TicketHandler) BulkTransition(w http.ResponseWriter, r *http.Request) {
 		actor, err = bulkActor(r, req.AgentID)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 
@@ -132,7 +132,7 @@ func (h *TicketHandler) BulkLabel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkLabelRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -141,7 +141,7 @@ func (h *TicketHandler) BulkLabel(w http.ResponseWriter, r *http.Request) {
 		add, remove, err = service.CheckBulkLabels(req.Add, req.Remove)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 
@@ -157,7 +157,7 @@ func (h *TicketHandler) BulkLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkLinkRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -168,7 +168,7 @@ func (h *TicketHandler) BulkLink(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("link_type: expected duplicates, supersedes or related, got %q", req.LinkType)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 
@@ -199,7 +199,7 @@ func (h *TicketHandler) BulkClose(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.BulkCloseRequest
-	err := decodeBulk(r, &req)
+	err := decodeBulk(w, r, &req)
 	if err == nil {
 		err = service.CheckBulkSize(len(req.Tickets))
 	}
@@ -208,7 +208,7 @@ func (h *TicketHandler) BulkClose(w http.ResponseWriter, r *http.Request) {
 		actor, err = bulkActor(r, req.AgentID)
 	}
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		writeBadBody(w, r, err, err.Error())
 		return
 	}
 
