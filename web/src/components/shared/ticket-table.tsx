@@ -44,13 +44,15 @@ function Row({ slug, subProjects, ticket }: Shared & { ticket: Ticket }) {
   return (
     <TableRow className="cursor-pointer hover:bg-accent">
       <TableCell>
-        <Link to={to} className="font-mono text-xs text-primary hover:underline">
+        <Link to={to} className="tap font-mono text-xs text-primary hover:underline">
           {ticket.display_id ?? ticket.id.slice(0, 8)}
         </Link>
       </TableCell>
       <TableCell>
         {subProject ? (
-          <Badge variant="outline" className="text-xs">{subProject.name}</Badge>
+          <Badge variant="outline" title={subProject.name} className="inline-block max-w-40 truncate text-xs">
+            {subProject.name}
+          </Badge>
         ) : (
           <span className="text-xs text-muted-foreground">-</span>
         )}
@@ -58,13 +60,15 @@ function Row({ slug, subProjects, ticket }: Shared & { ticket: Ticket }) {
       <TableCell>
         <TypeBadge type={ticket.ticket_type} />
       </TableCell>
-      <TableCell>
+      <TableCell className="min-w-64 whitespace-normal [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Link to={to} className="text-sm hover:underline">
+          <Link to={to} className="tap min-w-0 text-sm hover:underline">
             {ticket.title}
           </Link>
           {[...new Set(ticket.labels ?? [])].map((tag) => (
-            <Badge key={tag} variant="secondary">{tag}</Badge>
+            <Badge key={tag} variant="secondary" className="max-w-full">
+              <span className="truncate">{tag}</span>
+            </Badge>
           ))}
         </div>
       </TableCell>

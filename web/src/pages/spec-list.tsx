@@ -102,9 +102,9 @@ export function SpecListPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <h2 className="text-xl font-semibold">Specifications</h2>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as SpecStatus | "all")}>
             <SelectTrigger className="w-40">
               <SelectValue />
@@ -178,9 +178,9 @@ export function SpecListPage() {
       ) : (
         <div className="space-y-2">
           {specList.map((spec) => (
-            <Link key={spec.id} to={`/projects/${slug}/specs/${spec.id}`}>
+            <Link key={spec.id} to={`/projects/${slug}/specs/${spec.id}`} className="block">
               <Card>
-                <CardContent className="flex items-center justify-between gap-4 py-4">
+                <CardContent className="flex items-start justify-between gap-4 py-4 sm:items-center">
                   <div className="min-w-0 space-y-1.5">
                     <p className="font-medium">{spec.title}</p>
                     <p className="text-sm text-muted-foreground">

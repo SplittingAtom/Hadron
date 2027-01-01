@@ -1,0 +1,5 @@
+{
+  "title": "Coloured labels are easier to read in the Light theme",
+  "summary": "Status, type and priority labels, warnings and code examples now have darker text in Light. Error text is a little lighter in Dark and Tokyo Night. Charts look the same.",
+  "area": "Hadron"
+}

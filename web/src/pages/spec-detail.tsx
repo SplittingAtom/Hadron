@@ -90,7 +90,7 @@ export function SpecDetailPage() {
       )}
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0 flex-1 basis-80">
           <h2 className="text-xl font-semibold">
             {editing ? (
               <Input value={title} onChange={(e) => setTitle(e.target.value)} className="text-xl font-semibold" />
@@ -98,12 +98,12 @@ export function SpecDetailPage() {
               spec.title
             )}
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
             <span className="font-mono">{spec.display_id}</span> &middot; by {spec.author} &middot; Updated {new Date(spec.updated_at).toLocaleDateString()}
             {spec.approved_by && <> &middot; Approved by {spec.approved_by}</>}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <SpecStatusBadge status={spec.status} />
           {nextStatuses.map((s) => (
             <Button
@@ -155,7 +155,7 @@ export function SpecDetailPage() {
       )}
 
       {/* Content: split pane for editing, single view for reading */}
-      <div className={editing ? "grid gap-6 lg:grid-cols-2" : ""}>
+      <div className={editing ? "grid gap-6 lg:grid-cols-2" : "space-y-6"}>
         {/* Editor / Description */}
         <Card>
           <CardHeader>
@@ -227,8 +227,8 @@ export function SpecDetailPage() {
             <ul className="space-y-2">
               {spec.acceptance_criteria.map((ac) => (
                 <li key={ac.id} className="flex items-start gap-2 text-sm">
-                  <span className="font-mono text-xs text-muted-foreground">{ac.id}</span>
-                  <span>{ac.description}</span>
+                  <span className="max-w-28 shrink-0 font-mono text-xs text-muted-foreground">{ac.id}</span>
+                  <span className="min-w-0">{ac.description}</span>
                 </li>
               ))}
             </ul>
@@ -256,16 +256,16 @@ export function SpecDetailPage() {
                 <Link
                   key={t.id}
                   to={`/projects/${slug}/tickets/${t.display_id ?? t.id}`}
-                  className="flex items-center justify-between rounded-md p-2 hover:bg-accent"
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md p-2 hover:bg-accent"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
                     {t.display_id && (
                       <span className="shrink-0 font-mono text-xs text-muted-foreground">{t.display_id}</span>
                     )}
                     <TypeBadge type={t.ticket_type} />
-                    <span className="text-sm">{t.title}</span>
+                    <span className="min-w-0 text-sm">{t.title}</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     <CostDisplay cost={t.cost} />
                     <TicketStatusBadge status={t.status} />
                   </div>

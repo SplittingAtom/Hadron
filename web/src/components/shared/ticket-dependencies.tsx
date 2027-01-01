@@ -71,11 +71,11 @@ export function TicketDependencies({
               </span>
               <Link
                 to={`/projects/${slug}/tickets/${dep.display_id ?? dep.ticket_id}`}
-                className="font-mono text-xs text-primary hover:underline"
+                className="tap shrink-0 font-mono text-xs text-primary hover:underline"
               >
                 {name}
               </Link>
-              <span className="truncate">{dep.title}</span>
+              <span className="min-w-0 truncate">{dep.title}</span>
               {dep.deleted ? (
                 <span className="text-xs text-muted-foreground">deleted</span>
               ) : (

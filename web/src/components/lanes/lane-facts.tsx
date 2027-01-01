@@ -98,7 +98,7 @@ export function LaneFacts({
           unknown
         ) : gate ? (
           <>
-            <Link to={`${page}?tab=gate`} className="font-mono text-xs text-primary hover:underline">
+            <Link to={`${page}?tab=gate`} className="tap font-mono text-xs text-primary hover:underline">
               {gate.display_id}
             </Link>
             <GateStatusBadge status={gate.status} />
@@ -111,7 +111,7 @@ export function LaneFacts({
         {openDecisions === undefined ? (
           unknown
         ) : openDecisions > 0 ? (
-          <Link to={`${page}?tab=decisions`} className="font-medium text-status-warning hover:underline">
+          <Link to={`${page}?tab=decisions`} className="tap font-medium text-status-warning hover:underline">
             {openDecisions} waiting
           </Link>
         ) : (

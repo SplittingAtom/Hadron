@@ -57,9 +57,9 @@ export function SuggestionsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-12">
-      <div className="mb-8 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-12">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link to="/projects" className="flex items-center gap-2 text-lg font-bold">
             <Atom className="h-6 w-6" />
             Hadron
@@ -127,7 +127,7 @@ export function SuggestionsPage() {
                         {s.project_name}
                       </Link>
                     </TableCell>
-                    <TableCell className="text-sm">{s.body}</TableCell>
+                    <TableCell className="min-w-64 text-sm whitespace-normal [overflow-wrap:anywhere]">{s.body}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">
                       {s.author || "-"}
                     </TableCell>

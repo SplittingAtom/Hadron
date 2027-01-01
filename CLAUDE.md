@@ -32,6 +32,7 @@ git-ignored.
 | `web/` | React UI (Vite, Tailwind, shadcn/ui); embedded with the `embedspa` build tag |
 | `web/release-notes` | One JSON file per user-visible change, shown in the UI's What's new dialog |
 | `test/mcp` | The MCP conformance run, with the checks that cannot apply and why, and the token measurement |
+| `test/web` | The check that every page of the web UI fits the window, in headless Chrome |
 | `charts/hadron` | Helm chart, the only supported deployment |
 | `Specs/`, `docs/` | The release's requirement; operator guides (backup and restore, moving a project) |
 
@@ -90,6 +91,7 @@ go vet ./... && gofmt -l ./cmd ./internal
 cd web && npm ci && npm run lint && npm run test:coverage && npm run build
 sh test/mcp/conformance.sh       # the official MCP suite (needs node, bin/hadron and DATABASE_URL)
 sh test/mcp/measure.sh           # tokens of the MCP server against its targets (needs the same)
+node test/web/fits.mjs http://localhost:18881   # page widths in Chrome, against a throwaway server with the UI
 sh charts/hadron/tests/render.sh    # chart lint and render checks (needs helm)
 sh charts/hadron/tests/monitoring.sh   # the dashboard and alert rules (helm, python3, Docker)
 ```

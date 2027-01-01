@@ -52,22 +52,22 @@ function ActivityRow({ ticket, slug }: { ticket: Ticket; slug: string }) {
   return (
     <Link
       to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}
-      className="flex items-center justify-between px-4 py-3 hover:bg-accent"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 hover:bg-accent"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-xs text-muted-foreground">
           {formatDistanceToNow(new Date(ticket.updated_at), { addSuffix: true })}
         </span>
         {ticket.assigned_to && (
-          <span className="flex items-center gap-1 text-xs">
-            <Bot className="h-3 w-3" />
+          <span className="flex min-w-0 items-center gap-1 text-xs [overflow-wrap:anywhere]">
+            <Bot className="h-3 w-3 shrink-0" />
             {ticket.assigned_to}
           </span>
         )}
         {ticket.display_id && (
           <span className="font-mono text-xs text-muted-foreground">{ticket.display_id}</span>
         )}
-        <span className="text-sm">{ticket.title}</span>
+        <span className="min-w-0 text-sm [overflow-wrap:anywhere]">{ticket.title}</span>
       </div>
       <div className="flex items-center gap-2">
         <CostDisplay cost={ticket.cost} />

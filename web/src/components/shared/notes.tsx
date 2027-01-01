@@ -256,7 +256,7 @@ function AwayDialog({
 }) {
   return (
     <Dialog open onOpenChange={(next) => !next && !pending && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -299,7 +299,7 @@ export function RemoveNoteDialog({ slug, note, onClose, onDone }: NoteDialogProp
             <input
               type="radio"
               name={name}
-              className="accent-primary dark:[color-scheme:dark]"
+              className="accent-primary"
               checked={reason === value}
               onChange={() => setReason(value as NoteRemovalReason)}
             />
@@ -414,7 +414,7 @@ export function EditNoteDialog({ slug, note, onClose, onDone }: NoteDialogProps)
   const somebody = !from.updated_by || from.updated_by === "web_ui" ? "Somebody" : from.updated_by;
   return (
     <Dialog open onOpenChange={(next) => !next && leave()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Edit {note.display_id}</DialogTitle>
           <DialogDescription>
@@ -525,7 +525,6 @@ export function EditNoteDialog({ slug, note, onClose, onDone }: NoteDialogProps)
               <Input
                 id={`${id}-review`}
                 type="date"
-                className="dark:[color-scheme:dark]"
                 value={form.review_on}
                 aria-describedby={`${id}-review-help`}
                 onChange={(e) => set({ review_on: e.target.value })}

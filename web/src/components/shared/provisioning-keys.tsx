@@ -197,7 +197,7 @@ export function ProvisioningKeysDialog() {
           Provisioning Keys
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Provisioning Keys</DialogTitle>
           <DialogDescription>

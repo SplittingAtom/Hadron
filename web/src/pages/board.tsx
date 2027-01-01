@@ -171,7 +171,7 @@ export function BoardPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Columns3 className="h-5 w-5" />
           <h2 className="text-xl font-semibold">Board</h2>
@@ -373,7 +373,7 @@ function TicketCard({ ticket, slug, subProjects, movable }: { ticket: Ticket; sl
     : undefined;
 
   return (
-    <Link to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`}>
+    <Link to={`/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`} className="block">
       <Card
         draggable={movable}
         onDragStart={(e) => e.dataTransfer.setData("ticketId", ticket.display_id ?? ticket.id)}
@@ -388,7 +388,7 @@ function TicketCard({ ticket, slug, subProjects, movable }: { ticket: Ticket; sl
             <TypeBadge type={ticket.ticket_type} />
             <StageBadge stage={ticket.stage} />
             {subProjectName && (
-              <Badge variant="outline" className="text-xs">{subProjectName}</Badge>
+              <Badge variant="outline" className="inline-block max-w-full truncate text-xs">{subProjectName}</Badge>
             )}
           </div>
           <PriorityIndicator priority={ticket.priority} />

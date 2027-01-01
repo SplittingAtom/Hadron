@@ -26,7 +26,7 @@ export function GatesAwaitingOwner({ slug, lanes }: { slug: string; lanes: LaneD
             <li key={gate.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <Link
                 to={`/projects/${slug}/lanes/${lane.display_id}?tab=gate`}
-                className="font-medium text-primary hover:underline"
+                className="tap font-medium text-primary hover:underline"
               >
                 <span className="mr-1 font-mono text-xs">{gate.display_id}</span> {gate.title}
               </Link>

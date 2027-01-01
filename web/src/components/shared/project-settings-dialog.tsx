@@ -112,7 +112,7 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
           <Settings className="h-5 w-5 text-muted-foreground" />
         </button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] sm:max-w-2xl overflow-y-auto">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Project Settings</DialogTitle>
           <DialogDescription>

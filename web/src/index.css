@@ -14,6 +14,22 @@
 /* dark: utilities apply in both dark themes. */
 @custom-variant dark (&:is(.dark *, .tokyo-night *));
 
+/* A link or button as low as its text is hard to hit with a finger: on a touch screen it
+   answers over 2rem of height, without moving what is around it. */
+@utility tap {
+  @media (pointer: coarse) {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: max(100%, 2rem);
+      transform: translateY(-50%);
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -22,6 +38,12 @@
   --font-mono: var(--font-code);
   --font-display: var(--font-display-family);
   --font-prose: var(--font-prose-family);
+  /* text-status-warning and the like take these, not the colour of the swatch. */
+  --text-color-status-success: var(--text-status-success);
+  --text-color-status-warning: var(--text-status-warning);
+  --text-color-status-error: var(--text-status-error);
+  --text-color-status-info: var(--text-status-info);
+  --text-color-chart-5: var(--text-chart-5);
   --color-status-success: var(--status-success);
   --color-status-warning: var(--status-warning);
   --color-status-error: var(--status-error);
@@ -68,6 +90,7 @@
    names are the shadcn ones, so components are styled through them and never through a
    fixed colour. */
 :root {
+  color-scheme: light;
   --font-interface: "Inter Variable", ui-sans-serif, system-ui, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-display-family: "Outfit Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
@@ -113,6 +136,14 @@
   --status-error: #c62828;
   --status-info: #1565c0;
 
+  /* The same colours as text, dark enough to read on a 15% tint of it (tones.ts),
+     also in a row under the pointer. */
+  --text-status-success: #00655a;
+  --text-status-warning: #9b3e00;
+  --text-status-error: #a91a1a;
+  --text-status-info: #1257a6;
+  --text-chart-5: #006270;
+
   /* Spend heatmap: a ramp from the surface to the theme's accent (more spend = stronger). */
   --heat-0: var(--muted);
   --heat-1: color-mix(in oklab, var(--primary) 18%, var(--card));
@@ -123,6 +154,8 @@
 }
 
 .dark {
+  /* The browser's own controls: date pickers, checkboxes and scrollbars. */
+  color-scheme: dark;
   --glow-color: rgb(79 195 247 / 0.25);
   --background: #06080e;
   --foreground: #c8d2e0;
@@ -159,9 +192,17 @@
   --status-warning: #ffa726;
   --status-error: #ef5350;
   --status-info: #4fc3f7;
+
+  /* As text. Only the red has to be lighter. */
+  --text-status-success: #66bb6a;
+  --text-status-warning: #ffa726;
+  --text-status-error: #f05f5c;
+  --text-status-info: #4fc3f7;
+  --text-chart-5: #26c6da;
 }
 
 .tokyo-night {
+  color-scheme: dark;
   --glow-color: rgb(122 162 247 / 0.25);
   --background: #0f1019;
   --foreground: #a9b1d6;
@@ -198,6 +239,13 @@
   --status-warning: #e0af68;
   --status-error: #f7768e;
   --status-info: #7aa2f7;
+
+  /* As text. Only the red has to be lighter. */
+  --text-status-success: #9ece6a;
+  --text-status-warning: #e0af68;
+  --text-status-error: #f77b92;
+  --text-status-info: #7aa2f7;
+  --text-chart-5: #7dcfff;
 }
 
 @layer base {
@@ -218,6 +266,9 @@
   h3 {
     font-family: var(--font-display);
     letter-spacing: -0.01em;
+    /* A long name or link breaks instead of widening the page. Not set on body: in a
+       narrow row it would break short labels into letters. */
+    overflow-wrap: anywhere;
   }
   /* Data role: figures line up in tables. Outfit's digits are proportional by default,
      so headings that hold counts get the same treatment. */
@@ -282,6 +333,7 @@
   font-weight: 500;
   font-size: 1.0625rem;
   line-height: 1.6;
+  overflow-wrap: anywhere;
   --tw-prose-body: var(--foreground);
   --tw-prose-headings: var(--foreground);
   --tw-prose-lead: var(--muted-foreground);
@@ -338,7 +390,7 @@
 .hljs-literal,
 .hljs-symbol,
 .hljs-bullet {
-  color: oklch(0.55 0.15 50);
+  color: oklch(0.53 0.15 50);
 }
 .hljs-title,
 .hljs-title.function_,
@@ -348,7 +400,7 @@
 .hljs-title.class_,
 .hljs-type,
 .hljs-built_in {
-  color: oklch(0.55 0.13 210);
+  color: oklch(0.49 0.11 210);
 }
 .hljs-attr,
 .hljs-attribute,

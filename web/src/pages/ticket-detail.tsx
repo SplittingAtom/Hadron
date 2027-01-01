@@ -210,7 +210,7 @@ export function TicketDetailPage() {
       )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex-1">
+        <div className="min-w-0 flex-1 basis-80">
           {editing ? (
             <Input
               value={title}
@@ -222,23 +222,23 @@ export function TicketDetailPage() {
               {ticket.display_id && (
                 <span className="font-mono text-sm text-muted-foreground">{ticket.display_id}</span>
               )}
-              <h2 className="text-xl font-semibold">{ticket.title}</h2>
+              <h2 className="min-w-0 text-xl font-semibold">{ticket.title}</h2>
               <TypeBadge type={ticket.ticket_type} />
               <TicketStatusBadge status={ticket.status} />
               <StageBadge stage={ticket.stage} />
             </div>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             {ticket.assigned_to && (
               <span className="flex items-center gap-1">
-                <Bot className="h-4 w-4" /> {ticket.assigned_to}
+                <Bot className="h-4 w-4 shrink-0" /> {ticket.assigned_to}
               </span>
             )}
             {ticket.attempts > 0 && <span>Attempt: {ticket.attempts}</span>}
             {ticket.spec_id && (
               <Link
                 to={`/projects/${slug}/specs/${ticket.spec_id}`}
-                className="text-primary hover:underline"
+                className="tap text-primary hover:underline"
               >
                 View Spec
               </Link>
@@ -447,13 +447,13 @@ export function TicketDetailPage() {
       {/* Sub-project (read mode) and tags, which are changed here in both modes */}
       <div className="flex flex-wrap items-center gap-2">
         {!editing && ticket.sub_project_id && subProjectList && (
-          <Badge variant="outline">
+          <Badge variant="outline" className="inline-block max-w-full truncate">
             {subProjectList.find((sp) => sp.id === ticket.sub_project_id)?.name ?? "Sub-project"}
           </Badge>
         )}
         {deleted || !may.work ? (
           tags.map((tag) => (
-            <Badge key={tag} variant="secondary">
+            <Badge key={tag} variant="secondary" className="inline-block max-w-full truncate">
               {tag}
             </Badge>
           ))
@@ -559,7 +559,7 @@ export function TicketDetailPage() {
                     ) : (
                       <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     )}
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-sm">
                         <span className="font-mono text-xs text-muted-foreground mr-1">
                           {ac.id}:
@@ -606,7 +606,7 @@ export function TicketDetailPage() {
             <ScrollArea className="h-64">
               <div className="space-y-2">
                 {logEntries.map((entry) => (
-                  <div key={entry.id} className="flex gap-3 text-sm">
+                  <div key={entry.id} className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
                     <span className="shrink-0 font-mono text-xs text-muted-foreground">
                       {new Date(entry.timestamp).toLocaleTimeString()}
                     </span>
@@ -614,7 +614,7 @@ export function TicketDetailPage() {
                       {entry.event_type}
                     </Badge>
                     <LogKindBadge kind={entry.kind} />
-                    <span>
+                    <span className="min-w-0 flex-1 basis-60">
                       <TextWithReferences
                         slug={slug!}
                         text={entry.message}
@@ -695,7 +695,7 @@ export function TicketDetailPage() {
                 </span>
                 <Link
                   to={`/projects/${slug}/tickets/${link.display_id ?? link.ticket_id}`}
-                  className="font-mono text-xs text-primary hover:underline"
+                  className="tap shrink-0 font-mono text-xs text-primary hover:underline"
                 >
                   {link.display_id ?? link.ticket_id.slice(0, 8)}
                 </Link>
@@ -721,7 +721,7 @@ export function TicketDetailPage() {
             {ticket.branch && (
               <div className="flex items-center gap-2">
                 <GitBranch className="h-4 w-4 text-muted-foreground" />
-                <span className="font-mono">{ticket.branch}</span>
+                <span className="min-w-0 font-mono">{ticket.branch}</span>
               </div>
             )}
             {ticket.pull_request_url && (
@@ -731,7 +731,7 @@ export function TicketDetailPage() {
                   href={ticket.pull_request_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-primary hover:underline"
+                  className="tap text-primary hover:underline"
                 >
                   Pull Request
                 </a>
@@ -747,7 +747,7 @@ export function TicketDetailPage() {
       )}
 
       {/* Timestamps */}
-      <div className="flex gap-4 text-xs text-muted-foreground">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span className="flex items-center gap-1">
           <Clock className="h-3 w-3" />
           Created{" "}

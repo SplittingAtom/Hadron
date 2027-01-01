@@ -242,6 +242,12 @@ jobs:
           curl -fsS -D asset.headers -o /dev/null "http://localhost:18881$asset"
           grep -qi '^cache-control: .*immutable' asset.headers
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18881/assets/no-such-file.js)" = 404
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # In the runner's own Chrome, against the container above, with long names in a project.
+      - name: Every page of the web UI fits a phone, a small laptop and a desktop
+        run: node test/web/fits.mjs http://localhost:18881
       # Publishing happens here and nowhere else: for a push to main (tagged
       # with the commit) and for a release tag on a commit of main (tagged
       # with the version).

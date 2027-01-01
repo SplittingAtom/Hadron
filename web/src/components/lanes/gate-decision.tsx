@@ -120,7 +120,7 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
       <OwnerKeyDialog {...owner.prompt} />
 
       <Dialog open={choice !== null} onOpenChange={(next) => !next && close()}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {approving ? "Approve" : "Reject"} gate {gate.display_id}?

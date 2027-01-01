@@ -17,7 +17,7 @@ function Target({ slug, decision, specs }: { slug: string; decision: Decision; s
     return (
       <Link
         to={`/projects/${slug}/tickets/${decision.ticket_display_id || decision.ticket_id}`}
-        className="font-mono text-xs text-primary hover:underline"
+        className="tap font-mono text-xs text-primary hover:underline"
       >
         {name}
       </Link>
@@ -26,14 +26,14 @@ function Target({ slug, decision, specs }: { slug: string; decision: Decision; s
   if (decision.spec_id) {
     const title = specs.find((s) => s.id === decision.spec_id)?.title;
     return (
-      <Link to={`/projects/${slug}/specs/${decision.spec_id}`} className="text-xs text-primary hover:underline">
+      <Link to={`/projects/${slug}/specs/${decision.spec_id}`} className="tap text-xs text-primary hover:underline">
         Spec{title ? `: ${title}` : ""}
       </Link>
     );
   }
   const lane = decision.lane_display_id || decision.lane_id;
   return (
-    <Link to={`/projects/${slug}/lanes/${lane}?tab=decisions`} className="font-mono text-xs text-primary hover:underline">
+    <Link to={`/projects/${slug}/lanes/${lane}?tab=decisions`} className="tap font-mono text-xs text-primary hover:underline">
       Lane {decision.lane_display_id || decision.lane_id?.slice(0, 8)}
     </Link>
   );
@@ -97,13 +97,13 @@ export function DecisionsPage() {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">Decided ({made.length})</CardTitle>
-          <form onSubmit={search} className="flex items-center gap-2" role="search">
+          <form onSubmit={search} className="flex w-full max-w-84 items-center gap-2" role="search">
             <Input
               aria-label="Search decisions"
               placeholder="Search key, question, answer, note..."
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
-              className="w-72"
+              className="flex-1"
             />
             <Button type="submit" size="sm" variant="outline" aria-label="Search">
               <Search className="h-4 w-4" />

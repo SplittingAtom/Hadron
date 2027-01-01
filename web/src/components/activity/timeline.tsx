@@ -75,7 +75,7 @@ function itemIcon(item: ActivityItem) {
 // What the row is about, as a link: its ticket, or its lane when it has no
 // ticket.
 function ItemTarget({ item }: { item: ActivityItem }) {
-  const linkClass = "font-mono text-xs text-muted-foreground hover:text-foreground hover:underline";
+  const linkClass = "tap font-mono text-xs text-muted-foreground hover:text-foreground hover:underline";
   if (item.ticket_id) {
     const ref = item.ticket_display_id || item.ticket_id;
     return (
@@ -117,7 +117,7 @@ export function TimelineRow({ item }: { item: ActivityItem }) {
       <div className="mt-0.5 shrink-0">{itemIcon(item)}</div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge variant="outline" className="text-xs">
+          <Badge variant="outline" className="inline-block max-w-full truncate text-xs">
             {item.project_name}
           </Badge>
           <ItemTarget item={item} />
@@ -128,7 +128,7 @@ export function TimelineRow({ item }: { item: ActivityItem }) {
             {item.detail}
           </p>
         )}
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
           <span>
             {KIND_LABEL[item.kind]}
             {item.kind === "log" ? `: ${item.event.replace(/_/g, " ")}` : ""}
@@ -150,7 +150,7 @@ export function TimelineRow({ item }: { item: ActivityItem }) {
           {item.ticket_id && item.lane_display_id && (
             <Link
               to={lanePath(item.project_slug, item.lane_display_id)}
-              className="font-mono hover:text-foreground hover:underline"
+              className="tap font-mono hover:text-foreground hover:underline"
             >
               {item.wave_display_id || item.lane_display_id}
             </Link>
@@ -163,7 +163,7 @@ export function TimelineRow({ item }: { item: ActivityItem }) {
               type="button"
               onClick={() => setOpen((v) => !v)}
               aria-expanded={open}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              className="tap flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
             >
               {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
               {earlier.length} earlier in this burst

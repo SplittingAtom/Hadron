@@ -90,10 +90,10 @@ export function AgentActivityPage() {
   const activeProjects = new Set(recentTickets.map((t) => t.project_slug)).size;
 
   return (
-    <div className="mx-auto max-w-7xl px-6 py-8">
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link to="/projects" className="flex items-center gap-2 font-display text-lg font-bold">
             <Atom className="h-6 w-6 text-primary" />
             Hadron
@@ -113,9 +113,9 @@ export function AgentActivityPage() {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {dataUpdatedAt > 0 && (
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground max-sm:order-last max-sm:basis-full">
               Updated {new Date(dataUpdatedAt).toLocaleTimeString()}
             </span>
           )}
@@ -219,7 +219,7 @@ export function AgentActivityPage() {
             </Card>
 
             {/* Sidebar */}
-            <div className="space-y-6">
+            <div className="min-w-0 space-y-6">
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-base">
@@ -306,7 +306,8 @@ function ProjectFilterBar({
             type="button"
             onClick={() => onToggle(p.slug)}
             aria-pressed={active}
-            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+            title={p.name}
+            className={`max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors pointer-coarse:min-h-8 ${
               active
                 ? "border-transparent bg-primary text-primary-foreground hover:bg-primary/90"
                 : "border-border bg-transparent text-muted-foreground line-through hover:bg-accent"
@@ -357,7 +358,7 @@ function AgentRow({ agent }: { agent: ActiveAgent }) {
   return (
     <Link
       to={`/projects/${agent.project_slug}/board`}
-      className="flex items-center justify-between px-4 py-3 hover:bg-accent"
+      className="flex items-center justify-between gap-2 px-4 py-3 hover:bg-accent"
     >
       <div className="min-w-0">
         <p className="flex items-center gap-1.5 truncate text-sm font-medium">
@@ -382,18 +383,18 @@ function TicketRow({ ticket }: { ticket: ActivityTicket }) {
       to={ticketUrl(ticket.project_slug, ticket.display_id, ticket.id)}
       className="block px-4 py-3 hover:bg-accent"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="min-w-0 flex-1 basis-48">
           <div className="flex items-center gap-2">
             {ticket.display_id && (
-              <span className="font-mono text-xs text-muted-foreground">
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">
                 {ticket.display_id}
               </span>
             )}
             <span className="truncate text-sm font-medium">{ticket.title}</span>
           </div>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span>{ticket.project_name}</span>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            <span className="max-w-full truncate">{ticket.project_name}</span>
             {ticket.assigned_to && (
               <span className="flex items-center gap-1">
                 <Bot className="h-3 w-3" />

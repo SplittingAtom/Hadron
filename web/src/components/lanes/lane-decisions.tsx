@@ -31,7 +31,7 @@ export function LaneDecisions({
             ({open} open, {list.length - open} decided)
           </span>
         </h3>
-        <Link to={`/projects/${slug}/decisions`} className="text-sm text-primary hover:underline">
+        <Link to={`/projects/${slug}/decisions`} className="tap text-sm text-primary hover:underline">
           {open > 0 ? "Answer on the Decisions page" : "All decisions of the project"}
         </Link>
       </CardHeader>

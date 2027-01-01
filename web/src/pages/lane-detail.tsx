@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ScrollRow } from "@/components/shared/scroll-row";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { Loading } from "@/components/shared/loading";
 import { GateStatusBadge, LaneStatusBadge, StaleFlag } from "@/components/lanes/badges";
@@ -130,7 +131,7 @@ export function LaneDetailPage() {
   const back = (
     <Link
       to={`/projects/${slug}/lanes`}
-      className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      className="tap inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
     >
       <ArrowLeft aria-hidden className="h-4 w-4" />
       All lanes
@@ -241,7 +242,7 @@ export function LaneDetailPage() {
         className="gap-4"
       >
         {/* On a phone the tabs scroll by themselves, not the page. */}
-        <div className="max-w-full overflow-x-auto">
+        <ScrollRow current={tab}>
           <TabsList aria-label="Parts of the lane">
             {laneTabs.map((t) => (
               <TabsTrigger key={t.id} value={t.id} className="px-3 tabular-nums">
@@ -249,7 +250,7 @@ export function LaneDetailPage() {
               </TabsTrigger>
             ))}
           </TabsList>
-        </div>
+        </ScrollRow>
         {laneTabs.map((t) => (
           <TabsContent key={t.id} value={t.id}>
             {t.render(ctx)}

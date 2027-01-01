@@ -112,7 +112,7 @@ export function LanesPage() {
           </span>
         </div>
         <div className="flex items-center gap-3">
-          <Link to="/docs/lanes" className="text-sm text-primary hover:underline">
+          <Link to="/docs/lanes" className="tap text-sm text-primary hover:underline">
             What is a lane?
           </Link>
           {finished.length > 0 && (

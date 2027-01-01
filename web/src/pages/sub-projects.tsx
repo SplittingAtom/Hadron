@@ -106,7 +106,7 @@ export function SubProjectsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <FolderTree className="h-5 w-5" />
           <h2 className="text-xl font-semibold">Sub-Projects</h2>
@@ -165,8 +165,8 @@ export function SubProjectsPage() {
         <div className="space-y-2">
           {subProjectList.map((sp) => (
             <Card key={sp.id}>
-              <CardContent className="flex items-center justify-between py-4">
-                <div>
+              <CardContent className="flex items-center justify-between gap-4 py-4">
+                <div className="min-w-0">
                   <p className="font-medium">{sp.name}</p>
                   <p className="text-sm text-muted-foreground">
                     <span className="font-mono">{sp.slug}</span>

@@ -95,6 +95,12 @@ cannot hold to their limits.
 
 ### Fixed
 
+- **Labels can be read in Light** (HDN-166). Status, type and priority labels, warnings and highlighted code have
+  text of at least 4.5:1 against what is behind them, in every theme. Swatches and charts keep their colours.
+- **Pages and dialogs fit the window** (HDN-186). On a phone the project tabs scroll on their own and the header
+  wraps; a long title, name or link breaks instead of widening the page; a dialog scrolls with its close button in
+  view. Date pickers and other browser controls follow the dark themes. CI opens the pages in Chrome at three
+  widths (`test/web/fits.mjs`).
 - A page of the web UI that cannot be loaded or shown no longer blanks the whole app (HDN-184). A message with a
   Reload button takes its place, and the header and the "Hadron was updated" notice stay.
 - The web UI no longer reports an error after a deletion that worked: it read an answer without a body as one.

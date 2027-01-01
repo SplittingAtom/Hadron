@@ -19,9 +19,6 @@ import type { AuditAction, AuditEntry, AuditFilter } from "@/lib/types";
 
 const EMPTY = { person: "", project: "", action: "", from: "", to: "" };
 
-// The browser draws the calendar button, dark on dark unless told.
-const dateStyle = "dark:[color-scheme:dark]";
-
 const moment = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 function Entry({ entry, site, onPerson }: { entry: AuditEntry; site: boolean; onPerson: (id: string, name: string) => void }) {
@@ -37,7 +34,7 @@ function Entry({ entry, site, onPerson }: { entry: AuditEntry; site: boolean; on
       </div>
       <p className="break-words text-xs">
         {id ? (
-          <button type="button" className="text-left text-primary hover:underline" title="Show only this person" onClick={() => onPerson(id, actor)}>
+          <button type="button" className="tap max-w-full text-left break-words text-primary hover:underline" title="Show only this person" onClick={() => onPerson(id, actor)}>
             {actor || id}
           </button>
         ) : (
@@ -142,8 +139,8 @@ function AuditLog({ slug }: { slug?: string }) {
             ))}
           </select>
         </div>
-        {field("from", "From", { type: "date", className: dateStyle, max: typed.to || undefined })}
-        {field("to", "To", { type: "date", className: dateStyle, min: typed.from || undefined })}
+        {field("from", "From", { type: "date", max: typed.to || undefined })}
+        {field("to", "To", { type: "date", min: typed.from || undefined })}
         {site && field("project", "Project", { placeholder: "Slug or id, also of a deleted one", maxLength: 100, autoComplete: "off" })}
       </div>
 
@@ -206,7 +203,7 @@ export function AuditLogDialog({ slug }: { slug?: string }) {
           {slug ? "Open the audit log" : "Audit Log"}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Audit Log</DialogTitle>
           <DialogDescription>

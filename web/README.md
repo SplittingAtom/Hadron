@@ -84,8 +84,16 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
 - **Colours come from theme tokens.** Style through the token names in `src/index.css`
   (`bg-background`, `text-muted-foreground`, `--status-*`, ...), never a fixed palette
   colour, so that the three themes (Light, Dark, Tokyo Night) all work. Status, type and
-  priority colours are defined once, in `src/lib/tones.ts`. `index.html` applies the theme
+  priority colours are defined once, in `src/lib/tones.ts`. Text in one of them has a shade of
+  its own (`--text-status-*`), which `text-status-warning` and the like already use. `index.html` applies the theme
   before the first paint and has to be kept in step with `src/lib/theme.ts`.
+- **Nothing is wider than the window.** A row of controls wraps, and a row of tabs scrolls in
+  `components/shared/scroll-row.tsx`. A name, a title or a link can be one long word: the text
+  has `break-words` or `[overflow-wrap:anywhere]`, and what holds it in a flex row or a grid
+  `min-w-0`. A dialog scrolls inside `DialogContent`, which needs no height of its own. On a
+  touch screen a control is at least 24 pixels high; `tap` gives a text link that. CI opens
+  the pages in Chrome with long names, at three widths (`test/web/fits.mjs`): add a new page
+  to its list.
 - **A change a person can see ships with a release note** in `release-notes/`, in the same
   pull request. [`release-notes/README.md`](release-notes/README.md) has the fields; an
   invalid note fails the build and the tests.
