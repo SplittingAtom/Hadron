@@ -159,8 +159,10 @@ func (s *TicketService) RemoveDependencies(ctx context.Context, projectID, ticke
 			}
 			// The log names the other ticket when it can still be read here.
 			other, err := s.repo.GetByID(ctx, projectID, id)
-			if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
 				other = &models.Ticket{ID: id}
+			} else if err != nil {
+				return err
 			}
 			blocker, blocked := other, t
 			if blocks {

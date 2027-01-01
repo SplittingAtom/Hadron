@@ -94,6 +94,8 @@ cannot hold to their limits.
 - Changes that arrive at the same moment (HDN-171): `PATCH`es of different fields of a ticket are all kept, two
   requests cannot make tickets wait on each other, and a claim, a completion, a move, an event or a lane's
   next that arrives after another change, or after the ticket was deleted, is refused with what it is now.
+- **A database fault is a 500** (HDN-172). Some reads answered 200 with a ticket without its dependencies or links,
+  or with a short or empty list, or 404 for a ticket's display id. Retry a 500; a 404 means there is no such ticket.
 
 ## v0.5.0 (2026-12-29)
 

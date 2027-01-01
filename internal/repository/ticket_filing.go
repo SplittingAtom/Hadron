@@ -36,9 +36,5 @@ func (r *TicketRepo) TitleMatches(ctx context.Context, projectID uuid.UUID, titl
 		return nil, fmt.Errorf("find titles like it: %w", err)
 	}
 	defer rows.Close()
-	tickets, err := scanTicketRows(rows)
-	if err != nil {
-		return nil, err
-	}
-	return tickets, rows.Err()
+	return scanTicketRows(rows)
 }

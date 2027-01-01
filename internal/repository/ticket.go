@@ -30,7 +30,9 @@ const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, pare
 	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification,
 	closed_at, closed_by, deleted_at, deleted_by, evidence`
 
-func scanTicket(row pgx.Row) (*models.Ticket, error) {
+// scanTicket reads a row of ticketColumns, with any columns after them into
+// more.
+func scanTicket(row pgx.Row, more ...any) (*models.Ticket, error) {
 	t := &models.Ticket{}
 	var acJSON, labelsJSON, costJSON, criteriaJSON []byte
 	var effort *string
@@ -41,7 +43,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	var idempotencyKey *string
 	var completionSummary, commitSHA, verification, closedBy, deletedBy *string
 
-	err := row.Scan(
+	err := row.Scan(append([]any{
 		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
 		&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
 		&branch, &prURL, &targetBranch, &repository,
@@ -49,7 +51,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 		&criteriaJSON, &reviewer, &reviewNotes,
 		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
 		&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
-	)
+	}, more...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,87 +123,13 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 	var tickets []models.Ticket
 	for rows.Next() {
-		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
-		var effort *string
-		var displayID *string
-		var branch, prURL, targetBranch, repository *string
-		var assignedTo, agentProvider, agentNotes *string
-		var reviewer, reviewNotes *string
-		var idempotencyKey *string
-		var completionSummary, commitSHA, verification, closedBy, deletedBy *string
-		t := models.Ticket{}
-		if err := rows.Scan(
-			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
-			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
-			&branch, &prURL, &targetBranch, &repository,
-			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
-			&criteriaJSON, &reviewer, &reviewNotes,
-			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
-		); err != nil {
+		t, err := scanTicket(rows)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(acJSON, &t.AcceptanceCriteria)
-		_ = json.Unmarshal(labelsJSON, &t.Labels)
-		_ = json.Unmarshal(criteriaJSON, &t.CriteriaResults)
-		if len(costJSON) > 0 && string(costJSON) != "null" {
-			t.Cost = &models.AgentCost{}
-			_ = json.Unmarshal(costJSON, t.Cost)
-		}
-		if effort != nil {
-			t.Effort = models.Effort(*effort)
-		}
-		if branch != nil {
-			t.Branch = *branch
-		}
-		if prURL != nil {
-			t.PullRequestURL = *prURL
-		}
-		if targetBranch != nil {
-			t.TargetBranch = *targetBranch
-		}
-		if repository != nil {
-			t.Repository = *repository
-		}
-		if assignedTo != nil {
-			t.AssignedTo = *assignedTo
-		}
-		if agentProvider != nil {
-			t.AgentProvider = *agentProvider
-		}
-		if agentNotes != nil {
-			t.AgentNotes = *agentNotes
-		}
-		if reviewer != nil {
-			t.Reviewer = *reviewer
-		}
-		if reviewNotes != nil {
-			t.ReviewNotes = *reviewNotes
-		}
-		if displayID != nil {
-			t.DisplayID = *displayID
-		}
-		if idempotencyKey != nil {
-			t.IdempotencyKey = *idempotencyKey
-		}
-		if completionSummary != nil {
-			t.CompletionSummary = *completionSummary
-		}
-		if commitSHA != nil {
-			t.CommitSHA = *commitSHA
-		}
-		if verification != nil {
-			t.Verification = *verification
-		}
-		if closedBy != nil {
-			t.ClosedBy = *closedBy
-		}
-		if deletedBy != nil {
-			t.DeletedBy = *deletedBy
-		}
-		tickets = append(tickets, t)
+		tickets = append(tickets, *t)
 	}
-	return tickets, nil
+	return tickets, rows.Err()
 }
 
 // NewTicketLink is a typed link from a ticket being created to an existing
@@ -343,13 +271,7 @@ func (r *TicketRepo) GetByIdempotencyKey(ctx context.Context, projectID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-
-	t.Blocks, _ = r.getBlocks(ctx, t.ID)
-	t.BlockedBy, _ = r.getBlockedBy(ctx, t.ID)
-	t.Dependencies, _ = r.getDependencies(ctx, t.ID)
-	t.Links, _ = r.getLinks(ctx, t.ID)
-
-	return t, r.fillStages(ctx, t)
+	return t, r.fillRelations(ctx, t)
 }
 
 func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {
@@ -361,17 +283,24 @@ func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID)
 	if err != nil {
 		return nil, err
 	}
+	return t, r.fillRelations(ctx, t)
+}
 
-	// Load dependencies and typed links
-	t.Blocks, _ = r.getBlocks(ctx, ticketID)
-	t.BlockedBy, _ = r.getBlockedBy(ctx, ticketID)
-	t.Dependencies, _ = r.getDependencies(ctx, ticketID)
-	t.Links, _ = r.getLinks(ctx, ticketID)
-	if err := r.fillStages(ctx, t); err != nil {
-		return nil, err
+// fillRelations loads a ticket's dependencies, its typed links and its stage.
+func (r *TicketRepo) fillRelations(ctx context.Context, t *models.Ticket) (err error) {
+	if t.Blocks, err = r.getBlocks(ctx, t.ID); err != nil {
+		return err
 	}
-
-	return t, nil
+	if t.BlockedBy, err = r.getBlockedBy(ctx, t.ID); err != nil {
+		return err
+	}
+	if t.Dependencies, err = r.getDependencies(ctx, t.ID); err != nil {
+		return err
+	}
+	if t.Links, err = r.getLinks(ctx, t.ID); err != nil {
+		return err
+	}
+	return r.fillStages(ctx, t)
 }
 
 func (r *TicketRepo) GetIDByDisplayID(ctx context.Context, projectID uuid.UUID, displayID string) (uuid.UUID, error) {
@@ -644,86 +573,12 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 
 	var results []models.TicketSearchResult
 	for rows.Next() {
-		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
-		var effort *string
-		var displayID *string
-		var branch, prURL, targetBranch, repository *string
-		var assignedTo, agentProvider, agentNotes *string
-		var reviewer, reviewNotes *string
-		var idempotencyKey *string
-		var completionSummary, commitSHA, verification, closedBy, deletedBy *string
 		res := models.TicketSearchResult{}
-		t := &res.Ticket
-		if err := rows.Scan(
-			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
-			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
-			&branch, &prURL, &targetBranch, &repository,
-			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
-			&criteriaJSON, &reviewer, &reviewNotes,
-			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
-			&res.Score,
-		); err != nil {
+		t, err := scanTicket(rows, &res.Score)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(acJSON, &t.AcceptanceCriteria)
-		_ = json.Unmarshal(labelsJSON, &t.Labels)
-		_ = json.Unmarshal(criteriaJSON, &t.CriteriaResults)
-		if len(costJSON) > 0 && string(costJSON) != "null" {
-			t.Cost = &models.AgentCost{}
-			_ = json.Unmarshal(costJSON, t.Cost)
-		}
-		if effort != nil {
-			t.Effort = models.Effort(*effort)
-		}
-		if branch != nil {
-			t.Branch = *branch
-		}
-		if prURL != nil {
-			t.PullRequestURL = *prURL
-		}
-		if targetBranch != nil {
-			t.TargetBranch = *targetBranch
-		}
-		if repository != nil {
-			t.Repository = *repository
-		}
-		if assignedTo != nil {
-			t.AssignedTo = *assignedTo
-		}
-		if agentProvider != nil {
-			t.AgentProvider = *agentProvider
-		}
-		if agentNotes != nil {
-			t.AgentNotes = *agentNotes
-		}
-		if reviewer != nil {
-			t.Reviewer = *reviewer
-		}
-		if reviewNotes != nil {
-			t.ReviewNotes = *reviewNotes
-		}
-		if displayID != nil {
-			t.DisplayID = *displayID
-		}
-		if idempotencyKey != nil {
-			t.IdempotencyKey = *idempotencyKey
-		}
-		if completionSummary != nil {
-			t.CompletionSummary = *completionSummary
-		}
-		if commitSHA != nil {
-			t.CommitSHA = *commitSHA
-		}
-		if verification != nil {
-			t.Verification = *verification
-		}
-		if closedBy != nil {
-			t.ClosedBy = *closedBy
-		}
-		if deletedBy != nil {
-			t.DeletedBy = *deletedBy
-		}
+		res.Ticket = *t
 		results = append(results, res)
 	}
 	return results, rows.Err()
@@ -1377,7 +1232,7 @@ func (r *TicketRepo) getBlocks(ctx context.Context, ticketID uuid.UUID) ([]uuid.
 		}
 		ids = append(ids, id)
 	}
-	return ids, nil
+	return ids, rows.Err()
 }
 
 func (r *TicketRepo) getBlockedBy(ctx context.Context, ticketID uuid.UUID) ([]uuid.UUID, error) {
@@ -1397,5 +1252,5 @@ func (r *TicketRepo) getBlockedBy(ctx context.Context, ticketID uuid.UUID) ([]uu
 		}
 		ids = append(ids, id)
 	}
-	return ids, nil
+	return ids, rows.Err()
 }

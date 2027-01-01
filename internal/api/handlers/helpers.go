@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/service"
@@ -107,6 +109,19 @@ func writeInternal(w http.ResponseWriter, r *http.Request, err error, message st
 		"request_id", w.Header().Get("X-Request-ID"),
 	)
 	writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", message)
+}
+
+// writeUnresolved answers a reference that could not be resolved: 404 with
+// message when it names no record, or is no text the database takes, and 500
+// when the database could not be asked.
+func writeUnresolved(w http.ResponseWriter, r *http.Request, err error, message string) {
+	var pgErr *pgconn.PgError
+	invalid := errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22") // data_exception
+	if !invalid && !errors.Is(err, pgx.ErrNoRows) {
+		writeInternal(w, r, err, "failed to look up the reference")
+		return
+	}
+	writeError(w, r, http.StatusNotFound, "NOT_FOUND", message)
 }
 
 // writeRefusal answers 400 with the reason a service gave for refusing a

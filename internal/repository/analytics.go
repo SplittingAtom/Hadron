@@ -123,6 +123,9 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 		}
 		o.TicketsByStatus = append(o.TicketsByStatus, sc)
 	}
+	if err := statusRows.Err(); err != nil {
+		return nil, err
+	}
 
 	// Total cost by ticket type
 	totalCostRows, err := r.pool.Query(ctx,
@@ -143,6 +146,9 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 		}
 		o.TotalCostByType = append(o.TotalCostByType, b)
 	}
+	if err := totalCostRows.Err(); err != nil {
+		return nil, err
+	}
 
 	// Weekly cost by ticket type
 	weeklyCostRows, err := r.pool.Query(ctx,
@@ -162,6 +168,9 @@ func (r *AnalyticsRepo) GetOverview(ctx context.Context, projectID uuid.UUID) (*
 			return nil, err
 		}
 		o.WeeklyCostByType = append(o.WeeklyCostByType, b)
+	}
+	if err := weeklyCostRows.Err(); err != nil {
+		return nil, err
 	}
 
 	// Weekly cost by calendar day — a dense 7-point series (today-6 .. today)
@@ -233,7 +242,7 @@ func (r *AnalyticsRepo) GetVelocity(ctx context.Context, projectID uuid.UUID, da
 			Count: count,
 		})
 	}
-	return points, nil
+	return points, rows.Err()
 }
 
 func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
@@ -257,7 +266,7 @@ func (r *AnalyticsRepo) GetCostByType(ctx context.Context, projectID uuid.UUID) 
 		}
 		result = append(result, b)
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 func (r *AnalyticsRepo) GetCostByAgent(ctx context.Context, projectID uuid.UUID) ([]models.CostBreakdown, error) {
@@ -281,7 +290,7 @@ func (r *AnalyticsRepo) GetCostByAgent(ctx context.Context, projectID uuid.UUID)
 		}
 		result = append(result, b)
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) ([]models.AgentStats, error) {
@@ -320,7 +329,7 @@ func (r *AnalyticsRepo) GetAgentStats(ctx context.Context, projectID uuid.UUID) 
 		}
 		result = append(result, a)
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 func (r *AnalyticsRepo) GetSpecProgress(ctx context.Context, projectID uuid.UUID) ([]models.SpecProgress, error) {
@@ -353,7 +362,7 @@ func (r *AnalyticsRepo) GetSpecProgress(ctx context.Context, projectID uuid.UUID
 		}
 		result = append(result, sp)
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 func (r *AnalyticsRepo) GetAcceptanceRate(ctx context.Context, projectID uuid.UUID) (totalDone, firstAttempt int, rate float64, err error) {
@@ -427,5 +436,5 @@ func (r *AnalyticsRepo) ExportTicketsCSV(ctx context.Context, projectID uuid.UUI
 		}
 		result = append(result, row)
 	}
-	return result, nil
+	return result, rows.Err()
 }

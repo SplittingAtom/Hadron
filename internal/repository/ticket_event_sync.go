@@ -52,10 +52,13 @@ func (r *TicketEventRepo) QueuedPullRequestAt(ctx context.Context, e *models.Tic
 		`SELECT (q.data->>'pr_number')::int FROM ticket_events q
 		  WHERE q.ticket_id = $1 AND q.type = 'merge_queued' AND q.occurred_at <= COALESCE($2, NOW())
 		  ORDER BY q.occurred_at DESC, q.created_at DESC, q.id DESC LIMIT 1`, e.TicketID, instant).Scan(&number)
-	if errors.Is(err, pgx.ErrNoRows) || number == nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
-	return *number, err
+	if err != nil || number == nil {
+		return 0, err
+	}
+	return *number, nil
 }
 
 // placeInQueue fills e.QueueRound for a merge_queued or merge_dropped event:

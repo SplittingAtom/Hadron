@@ -83,7 +83,7 @@ func (r *SubProjectRepo) List(ctx context.Context, projectID uuid.UUID, params m
 		subs = append(subs, sp)
 	}
 
-	return subs, total, nil
+	return subs, total, rows.Err()
 }
 
 func (r *SubProjectRepo) Update(ctx context.Context, projectID uuid.UUID, slug string, req models.UpdateSubProjectRequest) (*models.SubProject, error) {
