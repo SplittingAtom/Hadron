@@ -157,15 +157,15 @@ type CreateTicketRequest struct {
 	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
 	SpecID             *uuid.UUID            `json:"spec_id,omitempty" ref:"spec"`
 	ParentID           string                `json:"parent_ticket_id,omitempty"`
-	Title              string                `json:"title" openapi:"required"`
+	Title              string                `json:"title" max:"500" openapi:"required"`
 	Description        string                `json:"description" openapi:"required"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	TicketType         TicketType            `json:"ticket_type"`
 	Priority           Priority              `json:"priority"`
 	Effort             Effort                `json:"effort,omitempty"`
 	Labels             []string              `json:"labels,omitempty"`
-	TargetBranch       string                `json:"target_branch,omitempty"`
-	Repository         string                `json:"repository,omitempty"`
+	TargetBranch       string                `json:"target_branch,omitempty" max:"100"`
+	Repository         string                `json:"repository,omitempty" max:"500"`
 	// Status is backlog (the default) or ready. Every later status is
 	// reached by a claim or a transition. The service refuses any other
 	// value and names those two, so the decoder's check of the whole enum
@@ -174,7 +174,7 @@ type CreateTicketRequest struct {
 	Blocks         []string            `json:"blocks,omitempty"`
 	BlockedBy      []string            `json:"blocked_by,omitempty"`
 	Links          []LinkTicketRequest `json:"links,omitempty"`
-	IdempotencyKey string              `json:"idempotency_key,omitempty"`
+	IdempotencyKey string              `json:"idempotency_key,omitempty" max:"255"`
 	// Wave places the new ticket in a wave that is not closed, and
 	// WavePosition says where: 1 is first. Left out, the ticket goes last.
 	Wave         string `json:"wave,omitempty" doc:"A wave of this project to place the ticket in: its display id, such as HDN-L3-W2, or its UUID. The wave must not be closed or cancelled."`
@@ -193,16 +193,16 @@ type UpdateTicketRequest struct {
 	// DetachSpec takes the ticket out of its spec. The handler sets it when
 	// the body carries "spec_id": null; leaving spec_id out changes nothing.
 	DetachSpec         bool                  `json:"-"`
-	Title              *string               `json:"title,omitempty"`
+	Title              *string               `json:"title,omitempty" max:"500"`
 	Description        *string               `json:"description,omitempty"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	TicketType         *TicketType           `json:"ticket_type,omitempty"`
 	Priority           *Priority             `json:"priority,omitempty"`
 	Effort             *Effort               `json:"effort,omitempty"`
 	Labels             []string              `json:"labels,omitempty"`
-	TargetBranch       *string               `json:"target_branch,omitempty"`
-	Repository         *string               `json:"repository,omitempty"`
-	Reviewer           *string               `json:"reviewer,omitempty"`
+	TargetBranch       *string               `json:"target_branch,omitempty" max:"100"`
+	Repository         *string               `json:"repository,omitempty" max:"500"`
+	Reviewer           *string               `json:"reviewer,omitempty" max:"255"`
 	ReviewNotes        *string               `json:"review_notes,omitempty"`
 }
 
@@ -212,7 +212,7 @@ type TransitionTicketRequest struct {
 	Reason string `json:"reason,omitempty"`
 	// AgentID names who is making the change, as in a claim. When the move
 	// closes the ticket it is recorded as closed_by.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 // ReopenTicketRequest returns a done or cancelled ticket to ready. Only an
@@ -221,19 +221,19 @@ type ReopenTicketRequest struct {
 	// Reason says why the ticket is open again. It is required and logged.
 	Reason string `json:"reason" openapi:"required"`
 	// AgentID names who is reopening it; otherwise the owner key is named.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 type ClaimTicketRequest struct {
-	AgentID       string `json:"agent_id"`
-	AgentProvider string `json:"agent_provider"`
+	AgentID       string `json:"agent_id" max:"255"`
+	AgentProvider string `json:"agent_provider" max:"100"`
 }
 
 type CompleteTicketRequest struct {
 	Summary        string `json:"summary" openapi:"required"`
-	Branch         string `json:"branch,omitempty"`
-	PullRequestURL string `json:"pr_url,omitempty"`
-	CommitSHA      string `json:"commit_sha,omitempty"`
+	Branch         string `json:"branch,omitempty" max:"255"`
+	PullRequestURL string `json:"pr_url,omitempty" max:"500"`
+	CommitSHA      string `json:"commit_sha,omitempty" max:"64"`
 	Verification   string `json:"verification,omitempty"`
 	// Evidence replaces the stored items when it is sent.
 	Evidence []string `json:"evidence,omitempty" doc:"What else shows that the work was done, each item a URL or Markdown: a table of figures, a statement of what was checked. At most 20 items of 20,000 characters."`
@@ -296,7 +296,7 @@ type PostNotesRequest struct {
 }
 
 type AppendLogRequest struct {
-	EventType string `json:"event_type"`
+	EventType string `json:"event_type" max:"50"`
 	// Kind is one of models.LogKinds; an entry that sends none is info.
 	Kind     string `json:"kind,omitempty"`
 	Message  string `json:"message"`

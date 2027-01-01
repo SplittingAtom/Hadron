@@ -39,7 +39,7 @@ type ProvisioningKeyWithSecret struct {
 
 // CreateProvisioningKeyRequest is the input for making a provisioning key.
 type CreateProvisioningKeyRequest struct {
-	Name      string     `json:"name" openapi:"required"`
+	Name      string     `json:"name" max:"100" openapi:"required"`
 	ExpiresAt *time.Time `json:"expires_at" openapi:"required" doc:"When it stops working: in the future, and 365 days from now at most."`
 }
 

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/repository"
@@ -49,24 +48,6 @@ func (e *ProjectValidationError) Error() string { return e.Message }
 
 func invalidProject(field, format string, args ...any) error {
 	return &ProjectValidationError{Field: field, Message: fmt.Sprintf(format, args...)}
-}
-
-// The longest value each project column holds. A longer one is refused here,
-// so it is a 400 that names the field and not a database error.
-var projectFieldLimits = []struct {
-	field string
-	max   int
-}{{"name", 255}, {"slug", 100}, {"repository", 500}, {"default_branch", 100}}
-
-// checkProjectLengths takes the values of the fields in projectFieldLimits,
-// in that order.
-func checkProjectLengths(values ...string) error {
-	for i, limit := range projectFieldLimits {
-		if n := utf8.RuneCountInString(values[i]); n > limit.max {
-			return invalidProject(limit.field, "%s is too long: %d characters, the limit is %d", limit.field, n, limit.max)
-		}
-	}
-	return nil
 }
 
 // ProjectCodeInUseError is returned when a project's code would change while
@@ -157,7 +138,7 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	if !models.ValidProjectCode(req.Code) {
 		return nil, invalidProject("code", "code %q is not valid: %s", req.Code, models.ProjectCodeRule)
 	}
-	if err := checkProjectLengths(req.Name, req.Slug, req.Repository, req.DefaultBranch); err != nil {
+	if err := checkLengths(req); err != nil {
 		return nil, err
 	}
 	if req.DefaultBranch == "" {
@@ -243,13 +224,7 @@ func (s *ProjectService) Update(ctx context.Context, slug string, req models.Upd
 			return nil, err
 		}
 	}
-	value := func(s *string) string {
-		if s == nil {
-			return ""
-		}
-		return *s
-	}
-	if err := checkProjectLengths(value(req.Name), "", value(req.Repository), value(req.DefaultBranch)); err != nil {
+	if err := checkLengths(req); err != nil {
 		return nil, err
 	}
 	if req.Code != nil {

@@ -48,8 +48,6 @@ func NewLaneService(lanes *repository.LaneRepo, waves *repository.WaveRepo, log 
 	return &LaneService{lanes: lanes, waves: waves, log: log, tickets: tickets, decisions: decisions}
 }
 
-const maxLaneName = 255
-
 // ResolveLane finds a lane of the project by its UUID or its display id. A
 // lane the project does not have, and a text that is neither, give
 // pgx.ErrNoRows.
@@ -100,16 +98,6 @@ func checkLaneName(name string) error {
 	if name == "" {
 		return &InvalidFieldError{Field: "name", Message: "a lane needs a name"}
 	}
-	if len(name) > maxLaneName {
-		return &InvalidFieldError{Field: "name", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(name))}
-	}
-	return nil
-}
-
-func checkCoordinator(coordinator string) error {
-	if len(coordinator) > maxLaneName {
-		return &InvalidFieldError{Field: "coordinator", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(coordinator))}
-	}
 	return nil
 }
 
@@ -136,23 +124,19 @@ func (s *LaneService) checkSpec(ctx context.Context, projectID uuid.UUID, specID
 // another (newLaneAgentCap).
 func (s *LaneService) CreateLane(ctx context.Context, project *models.Project, req models.CreateLaneRequest, caller LaneCaller) (*models.Lane, error) {
 	projectID := project.ID
-	name := strings.TrimSpace(req.Name)
-	if err := checkLaneName(name); err != nil {
+	req.Name, req.Coordinator = strings.TrimSpace(req.Name), strings.TrimSpace(req.Coordinator)
+	if err := firstError(checkLaneName(req.Name), checkLengths(req)); err != nil {
 		return nil, err
 	}
 	agentCap, err := newLaneAgentCap(project, req.AgentCap, caller)
 	if err != nil {
 		return nil, err
 	}
-	coordinator := strings.TrimSpace(req.Coordinator)
-	if err := checkCoordinator(coordinator); err != nil {
-		return nil, err
-	}
 	if err := s.checkSpec(ctx, projectID, req.SpecID); err != nil {
 		return nil, err
 	}
 
-	lane := &models.Lane{Name: name, Goal: req.Goal, SpecID: req.SpecID, Coordinator: coordinator, AgentCap: agentCap}
+	lane := &models.Lane{Name: req.Name, Goal: req.Goal, SpecID: req.SpecID, Coordinator: req.Coordinator, AgentCap: agentCap}
 	if strings.TrimSpace(req.RequiresGateID) != "" {
 		gate, err := s.requiredGate(ctx, projectID, nil, req.RequiresGateID)
 		if err != nil {
@@ -300,14 +284,14 @@ func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req mod
 		if err := checkLaneName(name); err != nil {
 			return nil, err
 		}
-		update.Name = &name
+		req.Name, update.Name = &name, &name
 	}
 	if req.Coordinator != nil {
 		coordinator := strings.TrimSpace(*req.Coordinator)
-		if err := checkCoordinator(coordinator); err != nil {
-			return nil, err
-		}
-		update.Coordinator = &coordinator
+		req.Coordinator, update.Coordinator = &coordinator, &coordinator
+	}
+	if err := checkLengths(req); err != nil {
+		return nil, err
 	}
 	update.Entries = func(before *models.Lane) (entries []*models.LaneLogEntry) {
 		if agentCap != nil && *agentCap != before.AgentCap {
@@ -572,11 +556,11 @@ func (s *LaneService) CreateWave(ctx context.Context, lane *models.Lane, req mod
 	if lane.Status.IsClosed() {
 		return nil, fmt.Errorf("lane %s is %s: a finished lane takes no new wave", lane.DisplayID, lane.Status)
 	}
-	name := strings.TrimSpace(req.Name)
-	if len(name) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "name", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(name))}
+	req.Name = strings.TrimSpace(req.Name)
+	if err := checkLengths(req); err != nil {
+		return nil, err
 	}
-	wave := &models.Wave{Name: name}
+	wave := &models.Wave{Name: req.Name}
 	if err := s.waves.Create(ctx, lane.ID, wave); err != nil {
 		return nil, waveCreateRefusal(lane, err)
 	}
@@ -596,8 +580,8 @@ func (s *LaneService) UpdateWave(ctx context.Context, projectID uuid.UUID, wave 
 		return wave, nil
 	}
 	name := strings.TrimSpace(*req.Name)
-	if len(name) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "name", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(name))}
+	if err := checkLengths(models.UpdateWaveRequest{Name: &name}); err != nil {
+		return nil, err
 	}
 	return s.waves.UpdateName(ctx, projectID, wave.ID, name)
 }

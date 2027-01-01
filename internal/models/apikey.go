@@ -118,11 +118,11 @@ type APIKeyWithSecret struct {
 // Role defaults to agent; owner is accepted only from an owner key.
 // AgentID and ExpiresAt are optional.
 type CreateAPIKeyRequest struct {
-	Name      string     `json:"name" openapi:"required"`
+	Name      string     `json:"name" max:"100" openapi:"required"`
 	Role      string     `json:"role,omitempty"`
 	Personal  bool       `json:"personal,omitempty" doc:"A key of your own. Only somebody signed in to the web UI can make one."`
 	Access    KeyAccess  `json:"access,omitempty" doc:"viewer or contributor, which is the default; for a personal key of a Viewer the default is viewer."`
-	AgentID   string     `json:"agent_id,omitempty"`
+	AgentID   string     `json:"agent_id,omitempty" max:"100"`
 	ToolSet   ToolSet    `json:"tool_set,omitempty" doc:"The MCP tools the key sees. core when left out, and reader for a viewer key, which takes no other."`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }

@@ -203,12 +203,11 @@ func (h *SpecHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	// Who deleted it is kept on the record; a caller may name itself.
 	actor := requestActor(r, r.URL.Query().Get("agent_id"))
-	if len(actor) > 255 {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "agent_id must be 255 characters or fewer")
-		return
-	}
 
 	if err := h.svc.Delete(r.Context(), project.ID, specID, actor); err != nil {
+		if writeInvalidField(w, r, err) {
+			return
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "spec not found")
 			return

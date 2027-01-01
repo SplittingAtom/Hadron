@@ -161,8 +161,8 @@ func TestGateCreateAndRead(t *testing.T) {
 	lane := f.lane(t, "Gated")
 
 	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/gates", map[string]any{"title": "  "}), "title: a gate needs a title")
-	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/gates", map[string]any{"title": strings.Repeat("x", 256)}), "title: expected 255 characters or fewer")
-	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/gates", map[string]any{"title": "t", "agent_id": strings.Repeat("x", 256)}), "agent_id: expected 255")
+	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/gates", map[string]any{"title": strings.Repeat("x", 256)}), "title: must be 255 characters or fewer")
+	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/gates", map[string]any{"title": "t", "agent_id": strings.Repeat("x", 256)}), "agent_id: must be 255")
 	f.do(http.MethodPost, "/lanes/"+f.code+"-L9/gates", map[string]any{"title": "No lane"}).expectStatus(t, http.StatusNotFound)
 
 	var gate gateView
@@ -239,7 +239,7 @@ func TestGateItems(t *testing.T) {
 		"kind: ", "valid values are check, decision, deploy_step")
 	refusedWith(t, f.do(http.MethodPost, "/gates/"+gate.ID+"/items", map[string]any{"text": "x", "source_ticket": f.code + "-999"}),
 		"source_ticket: no ticket "+f.code+"-999")
-	refusedWith(t, f.do(http.MethodPost, "/gates/"+gate.ID+"/items", map[string]any{"text": "x", "agent_id": strings.Repeat("x", 256)}), "agent_id: expected 255")
+	refusedWith(t, f.do(http.MethodPost, "/gates/"+gate.ID+"/items", map[string]any{"text": "x", "agent_id": strings.Repeat("x", 256)}), "agent_id: must be 255")
 	f.do(http.MethodPost, "/gates/"+f.code+"-L9-G1/items", map[string]any{"text": "x"}).expectStatus(t, http.StatusNotFound)
 
 	check := f.item(t, gate.DisplayID, map[string]any{"text": " Load test passes ", "agent_id": "agent-2"})
@@ -267,7 +267,7 @@ func TestGateItems(t *testing.T) {
 	refusedWith(t, f.do(http.MethodPatch, path, map[string]any{"state": "waived", "waive_note": "  "}), "waive_note: a waived item needs a note")
 	refusedWith(t, f.do(http.MethodPatch, path, map[string]any{"state": "done", "waive_note": "why"}), "waive_note: a note goes with state waived")
 	refusedWith(t, f.do(http.MethodPatch, path, map[string]any{"text": " "}), "text: an item needs a text")
-	refusedWith(t, f.do(http.MethodPatch, path, map[string]any{"state": "done", "agent_id": strings.Repeat("x", 256)}), "agent_id: expected 255")
+	refusedWith(t, f.do(http.MethodPatch, path, map[string]any{"state": "done", "agent_id": strings.Repeat("x", 256)}), "agent_id: must be 255")
 	f.do(http.MethodPatch, "/gate-items/not-a-uuid", map[string]any{"state": "done"}).expectStatus(t, http.StatusNotFound)
 	f.do(http.MethodPatch, "/gate-items/00000000-0000-4000-8000-000000000000", map[string]any{"state": "done"}).expectStatus(t, http.StatusNotFound)
 	other := laneFixtureFor(t, f.ts, f.ts.newProject())
@@ -339,7 +339,7 @@ func TestGateSubmit(t *testing.T) {
 	submitPath := "/gates/" + gate.DisplayID + "/submit"
 
 	refusedWith(t, f.do(http.MethodPost, submitPath, map[string]any{"evidence": " "}), "evidence: a gate is submitted with evidence")
-	refusedWith(t, f.do(http.MethodPost, submitPath, map[string]any{"evidence": "e", "agent_id": strings.Repeat("x", 256)}), "agent_id: expected 255")
+	refusedWith(t, f.do(http.MethodPost, submitPath, map[string]any{"evidence": "e", "agent_id": strings.Repeat("x", 256)}), "agent_id: must be 255")
 	f.do(http.MethodPost, "/gates/"+f.code+"-L9-G1/submit", map[string]any{"evidence": "e"}).expectStatus(t, http.StatusNotFound)
 
 	// An open item stops it, and the refusal names every open item.
@@ -405,7 +405,7 @@ func TestGateSubmit(t *testing.T) {
 	}
 
 	// Withdrawing takes the submission back.
-	refusedWith(t, f.do(http.MethodPost, "/gates/"+gate.ID+"/withdraw", map[string]any{"agent_id": strings.Repeat("x", 256)}), "agent_id: expected 255")
+	refusedWith(t, f.do(http.MethodPost, "/gates/"+gate.ID+"/withdraw", map[string]any{"agent_id": strings.Repeat("x", 256)}), "agent_id: must be 255")
 	var withdrawn gateView
 	f.do(http.MethodPost, "/gates/"+gate.DisplayID+"/withdraw", map[string]any{"reason": "one more check", "agent_id": "coord-1"}).
 		expectStatus(t, http.StatusOK).decodeData(t, &withdrawn)

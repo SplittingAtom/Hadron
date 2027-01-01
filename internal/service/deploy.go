@@ -64,16 +64,6 @@ func NewDeployService(deploys *repository.DeployRepo, waves *repository.WaveRepo
 	return &DeployService{deploys: deploys, waves: waves, lanes: lanes}
 }
 
-// checkDeployText trims a text field of a deploy and refuses one too long for
-// its column.
-func checkDeployText(field, value string, limit int) (string, error) {
-	value = strings.TrimSpace(value)
-	if n := len(value); n > limit {
-		return "", &InvalidFieldError{Field: field, Message: fmt.Sprintf("expected %d characters or fewer, got %d", limit, n)}
-	}
-	return value, nil
-}
-
 // deployName is a deploy in the words of a message: its wave, its
 // environment and what was deployed.
 func deployName(d *models.Deploy) string {
@@ -140,19 +130,13 @@ func (s *DeployService) detail(ctx context.Context, projectID uuid.UUID, d *mode
 
 // Start records that a deploy of the wave has begun.
 func (s *DeployService) Start(ctx context.Context, projectID uuid.UUID, wave *models.Wave, req models.StartDeployRequest, actor string) (*models.DeployDetail, error) {
-	environment, err := checkDeployText("environment", req.Environment, models.MaxDeployEnvironment)
-	if err != nil {
-		return nil, err
+	for _, text := range []*string{&req.Environment, &req.Version, &req.CommitSHA} {
+		*text = strings.TrimSpace(*text)
 	}
-	if environment == "" {
+	if req.Environment == "" {
 		return nil, &InvalidFieldError{Field: "environment", Message: "say where the wave is being deployed, such as production or staging"}
 	}
-	version, err := checkDeployText("version", req.Version, models.MaxDeployVersion)
-	if err != nil {
-		return nil, err
-	}
-	commit, err := checkDeployText("commit_sha", req.CommitSHA, models.MaxDeployCommitSHA)
-	if err != nil {
+	if err := firstError(checkLengths(req), CheckActor(actor)); err != nil {
 		return nil, err
 	}
 	if wave.Status != models.WaveStatusMerged && wave.Status != models.WaveStatusDeployed {
@@ -161,8 +145,8 @@ func (s *DeployService) Start(ctx context.Context, projectID uuid.UUID, wave *mo
 			wave.DisplayID, wave.Status, wave.DisplayID)}
 	}
 
-	d := &models.Deploy{Environment: environment, Version: version, CommitSHA: commit, Notes: req.Notes, StartedBy: actor}
-	err = s.deploys.CreateLogged(ctx, projectID, wave.ID, d, func(created *models.Deploy) *models.LaneLogEntry {
+	d := &models.Deploy{Environment: req.Environment, Version: req.Version, CommitSHA: req.CommitSHA, Notes: req.Notes, StartedBy: actor}
+	err := s.deploys.CreateLogged(ctx, projectID, wave.ID, d, func(created *models.Deploy) *models.LaneLogEntry {
 		return deployEntry(created, deployName(created)+" started", deployMetadata("deploy_started", created, actor, nil))
 	})
 	if errors.Is(err, repository.ErrDeployWaveNotMerged) {
@@ -175,9 +159,9 @@ func (s *DeployService) Start(ctx context.Context, projectID uuid.UUID, wave *mo
 			"wave %s is %s: a deploy is started on a wave that is merged, or deployed already for a redeploy", wave.DisplayID, status)}
 	}
 	if errors.Is(err, repository.ErrDeployRunning) {
-		message := fmt.Sprintf("a deploy of wave %s to %s is already running", wave.DisplayID, environment)
-		if running, runErr := s.deploys.Running(ctx, wave.ID, environment); runErr == nil {
-			message = fmt.Sprintf("deploy %s of wave %s to %s has been running since %s", running.ID, wave.DisplayID, environment,
+		message := fmt.Sprintf("a deploy of wave %s to %s is already running", wave.DisplayID, req.Environment)
+		if running, runErr := s.deploys.Running(ctx, wave.ID, req.Environment); runErr == nil {
+			message = fmt.Sprintf("deploy %s of wave %s to %s has been running since %s", running.ID, wave.DisplayID, req.Environment,
 				running.StartedAt.UTC().Format(time.RFC3339))
 			if running.StartedBy != "" {
 				message += ", started by " + running.StartedBy
@@ -296,19 +280,13 @@ func (s *DeployService) Finish(ctx context.Context, projectID uuid.UUID, ref str
 			return nil, &InvalidFieldError{Field: count.field, Message: fmt.Sprintf("expected 0 or more, got %d", *count.value)}
 		}
 	}
-	for _, text := range []struct {
-		field string
-		value *string
-		limit int
-	}{{"version", req.Version, models.MaxDeployVersion}, {"commit_sha", req.CommitSHA, models.MaxDeployCommitSHA}} {
-		if text.value == nil {
-			continue
+	for _, text := range []*string{req.Version, req.CommitSHA} {
+		if text != nil {
+			*text = strings.TrimSpace(*text)
 		}
-		trimmed, err := checkDeployText(text.field, *text.value, text.limit)
-		if err != nil {
-			return nil, err
-		}
-		*text.value = trimmed
+	}
+	if err := checkLengths(req); err != nil {
+		return nil, err
 	}
 
 	d, err := s.resolve(ctx, projectID, ref, req.Environment)

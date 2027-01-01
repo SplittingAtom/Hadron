@@ -130,7 +130,7 @@ func (s *AgentWorkService) Complete(ctx context.Context, projectID, ticketID uui
 			return err
 		}
 		out, err = s.tickets.Complete(ctx, projectID, ticketID, req)
-		return err
+		return named(err, "commit_sha", "commit")
 	})
 	if err != nil {
 		return nil, err

@@ -95,7 +95,7 @@ type AddAcceptanceItemRequest struct {
 	SourceTicket string `json:"source_ticket,omitempty" doc:"The ticket the item is about: its display id or its UUID."`
 	// AgentID names who added the item. Left out, it is the key's agent
 	// label or name.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 // UpdateAcceptanceItemRequest is the body of PATCH /gate-acceptance/{id}. Only

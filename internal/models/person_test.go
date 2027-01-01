@@ -26,10 +26,10 @@ func TestActorFor(t *testing.T) {
 		}
 	}
 	long := &APIKey{OwnerID: &id, OwnerName: strings.Repeat("é", 300)}
-	if got := long.ActorFor(strings.Repeat("ü", 127)); len(got) > maxActorBytes || !utf8.ValidString(got) {
-		t.Errorf("%d bytes, valid %v", len(got), utf8.ValidString(got))
+	if got := long.ActorFor(strings.Repeat("ü", 255)); utf8.RuneCountInString(got) != maxActor || !utf8.ValidString(got) {
+		t.Errorf("%d characters, valid %v", utf8.RuneCountInString(got), utf8.ValidString(got))
 	}
-	if got := mine.ActorFor(strings.Repeat("a", 256)); len(got) <= maxActorBytes {
+	if got := mine.ActorFor(strings.Repeat("a", 256)); len(got) <= maxActor {
 		t.Error("a name that is too long was cut instead of refused")
 	}
 }

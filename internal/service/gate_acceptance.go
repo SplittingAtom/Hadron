@@ -22,13 +22,10 @@ const maxAcceptanceText = 2000
 // acceptanceText checks a text of the list and returns it trimmed.
 func acceptanceText(field, value, missing string) (string, error) {
 	value = strings.TrimSpace(value)
-	switch {
-	case value == "" && missing != "":
+	if value == "" && missing != "" {
 		return "", &InvalidFieldError{Field: field, Message: missing}
-	case len(value) > maxAcceptanceText:
-		return "", &InvalidFieldError{Field: field, Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxAcceptanceText, len(value))}
 	}
-	return value, nil
+	return value, CheckLength(field, value, maxAcceptanceText)
 }
 
 const (
@@ -66,8 +63,8 @@ func (s *GateService) AddAcceptance(ctx context.Context, gate *models.Gate, req 
 	if item.URL, err = acceptanceURL(req.URL); err != nil {
 		return nil, err
 	}
-	if len(actor) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	if err := CheckActor(actor); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(req.SourceTicket) != "" {
 		ticket, err := s.lanes.ticketRef(ctx, gate.ProjectID, "source_ticket", req.SourceTicket)

@@ -67,6 +67,10 @@ func (s *PlannerWorkService) File(ctx context.Context, projectID uuid.UUID, req 
 	if req.AcceptanceCriteria, _, err = addCriteria(&models.Ticket{}, criteria); err != nil {
 		return nil, err
 	}
+	// Before the search for a close title, which would answer instead.
+	if err = checkLengths(req); err != nil {
+		return nil, err
+	}
 	if req.IdempotencyKey, err = filingKey(req, actor); err != nil {
 		return nil, err
 	}
@@ -344,7 +348,7 @@ func (s *PlannerWorkService) move(ctx context.Context, t *models.Ticket, c Ticke
 	closes := !c.Evidence.IsEmpty()
 	if closes {
 		if err := s.tickets.closeWithEvidence(ctx, t, mergeEvidence(c.Evidence, models.CompleteTicketRequest{}), actor); err != nil {
-			return err
+			return named(err, "commit_sha", "commit")
 		}
 	} else if err := s.tickets.Transition(ctx, t.ProjectID, t.ID, models.TransitionTicketRequest{Status: c.Status, Reason: reason}, actor); err != nil {
 		return err

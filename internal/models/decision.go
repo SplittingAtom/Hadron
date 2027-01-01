@@ -24,13 +24,10 @@ var DecisionStatuses = []DecisionStatus{DecisionStatusOpen, DecisionStatusDecide
 func (DecisionStatus) EnumName() string     { return "decision status" }
 func (DecisionStatus) EnumValues() []string { return enumStrings(DecisionStatuses) }
 
-// Limits on the text of a decision.
+// Limits on the options of a decision. Those of its texts are on the requests.
 const (
-	MaxDecisionKey     = 64
-	MaxDecisionText    = 4000 // question, chosen, note
 	MaxDecisionOptions = 20
 	MaxDecisionOption  = 500
-	MaxDecisionActor   = 255 // decided_by and whoever asked or recorded
 )
 
 // Decision is a question put to the owner and, once it is answered, the
@@ -114,8 +111,8 @@ type DecisionDetail struct {
 // CreateDecisionRequest asks a question, or records one together with its
 // answer. Exactly one of TicketID, SpecID and LaneID says what it is about.
 type CreateDecisionRequest struct {
-	Key      string   `json:"key" openapi:"required"`
-	Question string   `json:"question" openapi:"required"`
+	Key      string   `json:"key" max:"64" openapi:"required"`
+	Question string   `json:"question" max:"4000" openapi:"required"`
 	Options  []string `json:"options,omitempty"`
 
 	TicketID string     `json:"ticket_id,omitempty" doc:"The ticket the decision is about: its display id or its UUID."`
@@ -126,23 +123,23 @@ type CreateDecisionRequest struct {
 	Supersedes string `json:"supersedes,omitempty" doc:"The decision this one replaces: its key or its UUID."`
 
 	// The answer, when it is already known. Chosen and DecidedBy go together.
-	Chosen    string     `json:"chosen,omitempty"`
-	Note      string     `json:"note,omitempty"`
-	DecidedBy string     `json:"decided_by,omitempty"`
+	Chosen    string     `json:"chosen,omitempty" max:"4000"`
+	Note      string     `json:"note,omitempty" max:"4000"`
+	DecidedBy string     `json:"decided_by,omitempty" max:"255"`
 	DecidedAt *time.Time `json:"decided_at,omitempty"`
 
-	AgentID string `json:"agent_id,omitempty" doc:"Who is entering the record. The key's agent label or name when left out."`
+	AgentID string `json:"agent_id,omitempty" max:"255" doc:"Who is entering the record. The key's agent label or name when left out."`
 }
 
 // AnswerDecisionRequest records the answer to a decision.
 type AnswerDecisionRequest struct {
-	Chosen    string     `json:"chosen" openapi:"required"`
-	DecidedBy string     `json:"decided_by" openapi:"required"`
-	Note      string     `json:"note,omitempty"`
+	Chosen    string     `json:"chosen" max:"4000" openapi:"required"`
+	DecidedBy string     `json:"decided_by" max:"255" openapi:"required"`
+	Note      string     `json:"note,omitempty" max:"4000"`
 	DecidedAt *time.Time `json:"decided_at,omitempty"`
 	// Supersede lets the answer replace one already given.
 	Supersede bool   `json:"supersede,omitempty"`
-	AgentID   string `json:"agent_id,omitempty" doc:"Who is entering the answer. The key's agent label or name when left out."`
+	AgentID   string `json:"agent_id,omitempty" max:"255" doc:"Who is entering the answer. The key's agent label or name when left out."`
 }
 
 // DecisionFilter selects decisions for a list. Superseded records are left

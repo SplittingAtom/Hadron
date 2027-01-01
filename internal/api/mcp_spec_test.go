@@ -142,7 +142,7 @@ func TestMCPSpecRefusals(t *testing.T) {
 		{map[string]any{"title": "x", "text": "x", "section": "1"}, "leave it out to create"},
 		{map[string]any{"title": "x", "text": "x", "status": "approved", "approved_by": "sam"}, "from draft a spec can move to review"},
 		{map[string]any{"title": "x", "text": "x", "approved_by": "sam"}, "approved_by: goes with status approved"},
-		{map[string]any{"title": strings.Repeat("x", 501), "text": "x"}, "too long"},
+		{map[string]any{"title": strings.Repeat("x", 501), "text": "x"}, "title: must be 500 characters or fewer, got 501"},
 		{map[string]any{"title": "x", "text": "x", "author": "me"}, "unknown field"},
 
 		{map[string]any{"spec": id}, "nothing to change"},

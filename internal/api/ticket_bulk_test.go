@@ -205,7 +205,7 @@ func TestBulkTransition(t *testing.T) {
 			{"an unknown field", map[string]any{"status": "ready", "ticket": []string{id}}, "ticket: unknown field; accepted fields are tickets, status, reason, agent_id"},
 			{"a list that is not strings", map[string]any{"status": "ready", "tickets": []int{1}}, "tickets[0]: expected a string, got a number"},
 			{"a body that is not an object", []string{id}, "the request body: expected a JSON object {tickets, status, reason?, agent_id?}, got a list"},
-			{"an agent_id too long to record", map[string]any{"status": "ready", "tickets": []string{id}, "agent_id": strings.Repeat("a", 256)}, "agent_id must be 255 characters or fewer"},
+			{"an agent_id too long to record", map[string]any{"status": "ready", "tickets": []string{id}, "agent_id": strings.Repeat("a", 256)}, "agent_id: must be 255 characters or fewer"},
 		}
 		for _, tc := range cases {
 			if msg := l.refused(t, "transition", tc.body); !strings.Contains(msg, tc.want) {
@@ -361,7 +361,7 @@ func TestBulkLabel(t *testing.T) {
 			{"nothing to add or remove", map[string]any{"tickets": []string{id}}, "add: expected labels to add, labels to remove, or both"},
 			{"an empty label", map[string]any{"tickets": []string{id}, "add": []string{"x", "  "}}, "add[1]: expected a label"},
 			{"an empty label to remove", map[string]any{"tickets": []string{id}, "remove": []string{""}}, "remove[0]: expected a label"},
-			{"a label too long", map[string]any{"tickets": []string{id}, "add": []string{strings.Repeat("x", 256)}}, "add[0]: a label is 255 characters or fewer"},
+			{"a label too long", map[string]any{"tickets": []string{id}, "add": []string{strings.Repeat("x", 256)}}, "add[0]: must be 255 characters or fewer"},
 			{"a label both added and removed", map[string]any{"tickets": []string{id}, "add": []string{"a", "b"}, "remove": []string{"b"}}, `add[1]: "b" is also in remove`},
 			{"the field of PATCH", map[string]any{"tickets": []string{id}, "labels": []string{"x"}}, "labels: unknown field; accepted fields are tickets, add, remove"},
 		}
@@ -637,7 +637,7 @@ func TestBulkClose(t *testing.T) {
 			{"an entry that is neither a reference nor an object", map[string]any{"tickets": []any{7}}, "tickets[0]: expected a ticket reference or {ticket, summary"},
 			{"an unknown field in an entry", map[string]any{"tickets": []any{map[string]any{"ticket": id, "pr": pr}}}, `tickets[0]: expected a ticket reference or {ticket, summary, branch, pr_url, commit_sha, verification, evidence}: json: unknown field "pr"`},
 			{"an unknown field", map[string]any{"tickets": []string{id}, "pull_request_url": pr}, "pull_request_url: unknown field; accepted fields are tickets, summary, branch, pr_url, commit_sha, verification, evidence, agent_id"},
-			{"an agent_id too long to record", map[string]any{"tickets": []string{id}, "summary": "done", "commit_sha": "c", "pr_url": pr, "agent_id": strings.Repeat("a", 256)}, "agent_id must be 255 characters or fewer"},
+			{"an agent_id too long to record", map[string]any{"tickets": []string{id}, "summary": "done", "commit_sha": "c", "pr_url": pr, "agent_id": strings.Repeat("a", 256)}, "agent_id: must be 255 characters or fewer"},
 		}
 		for _, tc := range cases {
 			if msg := l.refused(t, "close", tc.body); !strings.Contains(msg, tc.want) {

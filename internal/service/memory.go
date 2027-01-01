@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -95,10 +94,7 @@ func noteText(sent string) string { return strings.TrimSpace(models.WithoutKeys(
 
 func noteTitle(sent string) (string, error) {
 	title := strings.Join(strings.Fields(models.WithoutKeys(sent)), " ")
-	if n := utf8.RuneCountInString(title); n > models.MaxNoteTitle {
-		return "", &InvalidFieldError{Field: "title", Message: fmt.Sprintf("expected %d characters or fewer, got %d", models.MaxNoteTitle, n)}
-	}
-	return title, nil
+	return title, CheckLength("title", title, models.MaxNoteTitle)
 }
 
 // noteReview is the review date of a note: the one sent, or for a plan without
@@ -120,6 +116,9 @@ func noteReview(sent string, kind models.NoteType, created time.Time) (string, e
 // Create stores a memory, in a project with notes as a suggestion. A refusal is
 // an InvalidMemoryError or an InvalidFieldError.
 func (s *MemoryService) Create(ctx context.Context, project *models.Project, req models.CreateMemoryRequest) (*models.ProjectMemory, error) {
+	if err := checkLengths(req); err != nil {
+		return nil, err
+	}
 	m := &models.ProjectMemory{Body: strings.TrimSpace(req.Body), Author: req.Author}
 	if project.Settings.KeepsNotes() {
 		m.Body = noteText(req.Body)

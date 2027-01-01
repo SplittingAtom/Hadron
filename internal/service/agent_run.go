@@ -193,6 +193,9 @@ func (s *AgentRunService) resolveTicket(ctx context.Context, project *models.Pro
 // as its agent cap is still started: the answer carries a warning and the
 // lane's log gets a cap_exceeded entry.
 func (s *AgentRunService) Start(ctx context.Context, project *models.Project, req models.StartRunRequest) (*models.AgentRunView, error) {
+	if err := checkLengths(req); err != nil {
+		return nil, err
+	}
 	run := &models.AgentRun{
 		Role: req.Role, Model: req.Model, Label: req.Label, Worktree: req.Worktree, Branch: req.Branch,
 		ResumedFrom: req.ResumedFrom, ParentRunID: req.ParentRunID,
@@ -354,7 +357,7 @@ func runChange(model, label, worktree, branch *string, usage models.RunUsageFiel
 // the run's totals so far and replace what it held. A run that has ended can
 // still be corrected, and its ticket's cost follows.
 func (s *AgentRunService) Update(ctx context.Context, projectID, id uuid.UUID, req models.UpdateRunRequest) (*models.AgentRunView, error) {
-	if err := req.RunUsageFields.Validate(); err != nil {
+	if err := firstError(req.RunUsageFields.Validate(), checkLengths(req)); err != nil {
 		return nil, err
 	}
 	run, err := s.runs.Update(ctx, projectID, id, runChange(req.Model, req.Label, req.Worktree, req.Branch, req.RunUsageFields))
@@ -376,7 +379,7 @@ func (s *AgentRunService) End(ctx context.Context, projectID, id uuid.UUID, req 
 	case !req.Status.IsEnded():
 		return nil, &InvalidFieldError{Field: "status", Message: "a run ends as succeeded, failed or abandoned, not as running"}
 	}
-	if err := req.RunUsageFields.Validate(); err != nil {
+	if err := firstError(req.RunUsageFields.Validate(), checkLengths(req)); err != nil {
 		return nil, err
 	}
 

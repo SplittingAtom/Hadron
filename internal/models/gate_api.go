@@ -27,10 +27,10 @@ func (GateDecision) EnumValues() []string { return enumStrings(GateDecisions) }
 // CreateGateRequest is the body of POST /lanes/{id}/gates. The gate starts
 // open, with no items.
 type CreateGateRequest struct {
-	Title string `json:"title" openapi:"required" doc:"What the owner is asked to approve, in a few words."`
+	Title string `json:"title" max:"255" openapi:"required" doc:"What the owner is asked to approve, in a few words."`
 	// AgentID names who opened the gate. Left out, it is the key's agent
 	// label or name.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 // AddGateItemRequest is the body of POST /gates/{id}/items. The item starts
@@ -42,7 +42,7 @@ type AddGateItemRequest struct {
 	SourceTicket string `json:"source_ticket,omitempty" doc:"The ticket the item came from: its display id or its UUID."`
 	// AgentID names who added the item. Left out, it is the key's agent
 	// label or name.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 // UpdateGateItemRequest is the body of PATCH /gate-items/{id}. Only the
@@ -54,7 +54,7 @@ type UpdateGateItemRequest struct {
 	Kind      *GateItemKind  `json:"kind,omitempty"`
 	// AgentID names who changed the item: resolved_by for done and waived.
 	// Left out, it is the key's agent label or name.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 // SubmitGateRequest is the body of POST /gates/{id}/submit.
@@ -62,7 +62,7 @@ type SubmitGateRequest struct {
 	Evidence string `json:"evidence" openapi:"required" doc:"Markdown: what the owner should look at to decide. It replaces the evidence of an earlier round."`
 	// AgentID names who submitted the gate. Left out, it is the key's agent
 	// label or name.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 // WithdrawGateRequest is the body of POST /gates/{id}/withdraw.
@@ -70,7 +70,7 @@ type WithdrawGateRequest struct {
 	Reason string `json:"reason,omitempty" doc:"Why the submission is taken back. It is kept in the lane log."`
 	// AgentID names who withdrew the gate. Left out, it is the key's agent
 	// label or name.
-	AgentID string `json:"agent_id,omitempty"`
+	AgentID string `json:"agent_id,omitempty" max:"255"`
 }
 
 // DecideGateRequest is the body of POST /gates/{id}/decide. Who decided is

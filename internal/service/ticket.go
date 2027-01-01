@@ -58,8 +58,8 @@ func (s *TicketService) Create(ctx context.Context, projectID uuid.UUID, req mod
 	if req.Description == "" {
 		return nil, false, fmt.Errorf("description is required")
 	}
-	if len(req.IdempotencyKey) > 255 {
-		return nil, false, fmt.Errorf("idempotency_key must be 255 characters or fewer")
+	if err := checkLengths(req); err != nil {
+		return nil, false, err
 	}
 
 	// Idempotent replay: return the previously created ticket for this key.
@@ -412,6 +412,9 @@ func (s *TicketService) Update(ctx context.Context, projectID, ticketID uuid.UUI
 		if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
 			return &InvalidFieldError{Field: "title", Message: "cannot be empty"}
 		}
+		if err := checkLengths(req); err != nil {
+			return err
+		}
 		if req.SpecID != nil || req.DetachSpec {
 			specChange, err = s.specChange(ctx, t, req.SpecID)
 		}
@@ -526,8 +529,8 @@ func (s *TicketService) transition(ctx context.Context, projectID, ticketID uuid
 	if req.Status == models.TicketStatusCancelled && reason == "" {
 		return fmt.Errorf("reason is required to cancel a ticket: say why the work will not be done")
 	}
-	if len(actor) > 255 {
-		return fmt.Errorf("agent_id must be 255 characters or fewer")
+	if err := firstError(checkLengths(req), CheckActor(actor)); err != nil {
+		return err
 	}
 
 	moved, err := s.repo.UpdateStatus(ctx, projectID, ticketID, t.Status, req.Status, actor)
@@ -607,6 +610,9 @@ func claimable(t *models.Ticket) error {
 }
 
 func (s *TicketService) Claim(ctx context.Context, projectID, ticketID uuid.UUID, req models.ClaimTicketRequest) (*models.Ticket, error) {
+	if err := checkLengths(req); err != nil {
+		return nil, err
+	}
 	t, err := s.live(ctx, projectID, ticketID)
 	if err != nil {
 		return nil, err
@@ -668,7 +674,7 @@ func (s *TicketService) Complete(ctx context.Context, projectID, ticketID uuid.U
 		return nil, err
 	}
 
-	if err := req.CheckEvidence(); err != nil {
+	if err := firstError(req.CheckEvidence(), checkLengths(req)); err != nil {
 		return nil, err
 	}
 
@@ -813,6 +819,9 @@ func (s *TicketService) ListBySpec(ctx context.Context, projectID, specID uuid.U
 // the counts, and stays readable by id with its display id, log and relations.
 // actor is who asked for it. Deleting a deleted ticket does nothing.
 func (s *TicketService) Delete(ctx context.Context, projectID, ticketID uuid.UUID, actor string) error {
+	if err := CheckActor(actor); err != nil {
+		return err
+	}
 	deleted, err := s.repo.Delete(ctx, projectID, ticketID, actor)
 	if err != nil {
 		return err
@@ -841,6 +850,9 @@ func (s *TicketService) AppendLogAs(ctx context.Context, projectID, ticketID uui
 	}
 	if strings.TrimSpace(req.Message) == "" && emptyMetadata(req.Metadata) {
 		return nil, ErrEmptyLogEntry
+	}
+	if err := checkLengths(req); err != nil {
+		return nil, err
 	}
 
 	fields, isObject := req.Metadata.(map[string]any)

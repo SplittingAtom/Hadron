@@ -31,6 +31,7 @@ func writeSubProjectError(w http.ResponseWriter, r *http.Request, err error, fal
 	switch {
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case writeInvalidField(w, r, err):
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "sub-project not found")
 	case errors.As(err, &duplicate):

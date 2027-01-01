@@ -28,6 +28,9 @@ func (s *SpecService) Create(ctx context.Context, projectID uuid.UUID, req model
 	if req.Author == "" {
 		return nil, fmt.Errorf("author is required")
 	}
+	if err := checkLengths(req); err != nil {
+		return nil, err
+	}
 
 	spec := &models.Spec{
 		SubProjectID:       req.SubProjectID,
@@ -68,6 +71,9 @@ func (s *SpecService) Update(ctx context.Context, projectID, specID uuid.UUID, r
 	if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
 		return nil, &InvalidFieldError{Field: "title", Message: "cannot be empty"}
 	}
+	if err := checkLengths(req); err != nil {
+		return nil, err
+	}
 	return s.repo.Update(ctx, projectID, specID, req)
 }
 
@@ -96,6 +102,9 @@ func (s *SpecService) Transition(ctx context.Context, projectID, specID uuid.UUI
 	if req.Status == models.SpecStatusApproved && req.ApprovedBy == "" {
 		return fmt.Errorf("approved_by is required for approval")
 	}
+	if err := checkLengths(req); err != nil {
+		return err
+	}
 
 	return s.repo.UpdateStatus(ctx, projectID, specID, req.Status, req.ApprovedBy)
 }
@@ -103,6 +112,9 @@ func (s *SpecService) Transition(ctx context.Context, projectID, specID uuid.UUI
 // Delete soft-deletes a spec: it is hidden from the list and the counts and
 // stays readable by id. Its tickets stay as they are, still pointing at it.
 func (s *SpecService) Delete(ctx context.Context, projectID, specID uuid.UUID, actor string) error {
+	if err := CheckActor(actor); err != nil {
+		return err
+	}
 	return s.repo.Delete(ctx, projectID, specID, actor)
 }
 
