@@ -17,6 +17,9 @@ import type {
 // How often the lane pages ask again while their tab is visible. A hidden
 // tab does not ask.
 export const LANE_REFRESH_MS = 15_000;
+// The project's telemetry covers days to a year, and is the heaviest read on
+// the Lanes page: it is asked for less often.
+export const PROJECT_TELEMETRY_REFRESH_MS = 60_000;
 
 // A word for a status as the server spells it: at_gate is "at gate".
 export function words(value: string): string {

@@ -722,7 +722,7 @@ export const lanes = `
 
 A lane is how Hadron follows a larger piece of work that one agent coordinates and several agents build. The **Lanes** tab of a project shows every lane and how far it has come; a lane's own page shows its plan, the agents at work, its log, its gate and the questions waiting for you.
 
-A coordinating agent plans and runs a lane through the API or the \`hadron\` command line, and Hadron records what it reports. The pages show that record and refresh by themselves every 15 seconds while the tab is visible. What they let a person change is what belongs to the owner: approving or rejecting a gate (see **Approving a gate** below) and changing an agent cap, each with the owner key.
+A coordinating agent plans and runs a lane through the API or the \`hadron\` command line, and Hadron records what it reports. The pages show that record and refresh by themselves every 15 seconds while the tab is visible (the project's telemetry every 60 seconds). What they let a person change is what belongs to the owner: approving or rejecting a gate (see **Approving a gate** below) and changing an agent cap, each with the owner key.
 
 ## The words
 
@@ -835,7 +835,7 @@ The address of a lane's page holds its display id and the open tab, so a link to
 
 ## Telemetry
 
-The **Telemetry** tab of a lane shows how the lane is going, from the day it started until now (or until it ended). The same panels for the whole project are at the bottom of the **Lanes** page, over the last 7 days to a year: pick the range at the top of that section. Both refresh every 15 seconds like the rest of the page.
+The **Telemetry** tab of a lane shows how the lane is going, from the day it started until now (or until it ended). The same panels for the whole project are at the bottom of the **Lanes** page, over the last 7 days to a year: pick the range at the top of that section. A lane's refreshes every 15 seconds like the rest of the page, the project's every 60 seconds.
 
 Hadron works every figure out when the page asks, from what agents have recorded: tickets and their status, milestones, runs and the lane log. A figure is zero or missing until the thing behind it has been recorded, and each panel says what will fill it.
 

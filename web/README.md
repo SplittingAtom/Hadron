@@ -105,8 +105,9 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
   (`components/shared/page-area.tsx`) stands around the routes and around the `<Outlet />` of
   each layout, and shows a message with a Reload button in the page's place. What has to stay
   on screen, like the update notice, goes outside it.
-- **Pages that follow live work ask again by themselves.** The lanes pages and telemetry
-  refetch every 15 seconds while the tab is visible (`LANE_REFRESH_MS` in `src/lib/lanes.ts`).
+- **Pages that follow live work ask again by themselves.** The lanes pages and a
+  lane's telemetry refetch every 15 seconds while the tab is visible, the project's telemetry
+  every 60 (`LANE_REFRESH_MS` and `PROJECT_TELEMETRY_REFRESH_MS` in `src/lib/lanes.ts`).
 
 ## The owner key
 

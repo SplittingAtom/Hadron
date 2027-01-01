@@ -307,14 +307,46 @@ function json<B>(body: B): string {
   return JSON.stringify(body);
 }
 
-// Every item of a list endpoint. A list answers with one page, 50 items
-// unless per_page says otherwise and never more than MAX_PER_PAGE, so a whole
-// list is read a page at a time.
+// How many pages of one list are read at the same time.
+export const LIST_READERS = 4;
+
+// Every item of a list endpoint, in the list's order. A list answers with one
+// page, 50 items unless per_page says otherwise and never more than
+// MAX_PER_PAGE. The first page says how many there are, and the others are
+// read a few at a time.
 async function requestAll<T>(path: string, params?: object): Promise<T[]> {
-  const all: T[] = [];
-  for (let page = 1; ; page++) {
-    const qs = queryString({ ...params, per_page: String(MAX_PER_PAGE), page: String(page) });
-    const data = await requestPaginated<T>(`${path}${qs}`);
+  const read = (page: number) =>
+    requestPaginated<T>(`${path}${queryString({ ...params, per_page: String(MAX_PER_PAGE), page: String(page) })}`);
+
+  const first = await read(1);
+  const count = first.items.length === 0 ? 1 : (first.pagination?.pages ?? 1);
+  if (count <= 1) return first.items;
+
+  const rest: PaginatedData<T>[] = [];
+  let next = 2;
+  async function reader() {
+    while (next <= count) {
+      const page = next++;
+      try {
+        rest[page - 2] = await read(page);
+      } catch (err) {
+        // One failed page fails the list, so the other readers stop asking.
+        next = count + 1;
+        throw err;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(LIST_READERS, count - 1) }, reader));
+  if (rest.every((page) => page.pagination?.total === first.pagination?.total)) {
+    return [first, ...rest].flatMap((page) => page.items);
+  }
+
+  // The list grew or shrank meanwhile. Pages read out of order across such a
+  // change can miss an item that was there all along, so the rest is read
+  // again in turn, to where the list ends by then.
+  const all = [...first.items];
+  for (let page = 2; ; page++) {
+    const data = await read(page);
     all.push(...data.items);
     if (data.items.length === 0 || page >= (data.pagination?.pages ?? 1)) return all;
   }

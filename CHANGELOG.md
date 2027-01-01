@@ -76,6 +76,8 @@ cannot hold to their limits.
   first shown. Once the first page has its data the browser fetches the others while it is idle, unless it is set
   to save data. A proxy in front of Hadron sees some fifty small requests under `/assets/` per new browser and
   build, where it saw two.
+- The web UI reads the project's telemetry every 60 seconds, where it was 15 (HDN-185), and the pages of a list
+  longer than 200 up to four at a time, where it was one after another.
 - **A deleted memory is kept** (HDN-168), in every project. `DELETE /memories/{id}` answers as it did and the
   memory is gone from lists, search and briefings, but `GET /memories?status=removed` lists it and
   `POST /memories/{id}/restore` brings it back. To remove a text for good, such as a secret, a Project Admin
