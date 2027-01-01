@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Markdown } from "./markdown";
 import { TextWithReferences, TicketReferenceLink } from "./ticket-references";
+import { loadMarkdown } from "@/lib/markdown-part";
 import { splitReferences } from "@/lib/ticket-references";
 import type { TicketReference } from "@/lib/types";
 
+// With the renderer here, Markdown renders at once.
+beforeAll(async () => void (await loadMarkdown()));
 afterEach(cleanup);
 
 const seven: TicketReference = {

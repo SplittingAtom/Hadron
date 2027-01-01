@@ -2,10 +2,11 @@ import path from "path"
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
-import { buildId, releaseNotes } from "./build/plugins"
+import { buildId, firstLoadLimit, releaseNotes } from "./build/plugins"
+import { preloadPages } from "./build/page-preloads"
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), releaseNotes(), buildId()],
+  plugins: [react(), tailwindcss(), releaseNotes(), preloadPages(), buildId(), firstLoadLimit()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

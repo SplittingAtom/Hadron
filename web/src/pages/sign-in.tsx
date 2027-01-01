@@ -2,6 +2,7 @@ import { Link, Navigate, Outlet, useLocation, useSearchParams } from "react-rout
 import { Atom } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { PageArea } from "@/components/shared/page-area";
 import { Loading } from "@/components/shared/loading";
 import { useMe } from "@/hooks/use-session";
 import { signInAddress } from "@/lib/session";
@@ -57,7 +58,14 @@ export function SignInPage() {
 export function SignInWhereRequired() {
   const { data: me } = useMe();
   const { pathname, search } = useLocation();
-  if (me?.sign_in !== "required" || me.user) return <Outlet />;
+  if (me?.sign_in !== "required" || me.user) {
+    // An area of its own: who is signed in is asked while the page's part is on its way, not after it.
+    return (
+      <PageArea>
+        <Outlet />
+      </PageArea>
+    );
+  }
   return (
     <Message title={WELCOME.title} text={WELCOME.text}>
       <Button asChild className="w-full">

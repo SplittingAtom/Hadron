@@ -1,0 +1,6 @@
+{
+  "title": "A page that cannot be loaded no longer blanks Hadron",
+  "summary": "A message with a Reload button takes the page's place, and the header stays. Most pages also fetch half as much when first opened, and the others follow in the background.",
+  "area": "Hadron",
+  "icon": "sparkles"
+}
