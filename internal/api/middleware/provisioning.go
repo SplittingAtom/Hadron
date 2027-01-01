@@ -61,9 +61,11 @@ func ProvisioningKeys(svc *service.ProvisioningService, mayUse func(*http.Reques
 			key, err := svc.Authenticate(r.Context(), secret)
 			switch {
 			case errors.Is(err, service.ErrKeyExpired):
-				writeKeyError(w, err)
-			case err != nil:
+				writeKeyError(w, r, err)
+			case errors.Is(err, service.ErrProvisioningKey), errors.Is(err, service.ErrProvisioningOff):
 				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", err.Error())
+			case err != nil:
+				WriteFault(w, r, err)
 			default:
 				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), provisioningKeyContextKey, key)))
 			}

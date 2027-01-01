@@ -24,7 +24,7 @@ func NewOpenAPIHandler(build func() ([]byte, error)) *OpenAPIHandler {
 func (h *OpenAPIHandler) Get(w http.ResponseWriter, r *http.Request) {
 	h.once.Do(func() { h.body, h.err = h.build() })
 	if h.err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to build the OpenAPI document")
+		writeInternal(w, r, h.err, "failed to build the OpenAPI document")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

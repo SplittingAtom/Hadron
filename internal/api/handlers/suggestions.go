@@ -66,7 +66,7 @@ func (h *SuggestionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.Create(r.Context(), s); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create suggestion")
+		writeInternal(w, r, err, "failed to create suggestion")
 		return
 	}
 
@@ -90,7 +90,7 @@ func (h *SuggestionHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	suggestions, total, err := h.repo.List(r.Context(), params, status, own.filter(repository.ProjectFilter{}))
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list suggestions")
+		writeInternal(w, r, err, "failed to list suggestions")
 		return
 	}
 	if suggestions == nil {
@@ -160,7 +160,7 @@ func (h *SuggestionHandler) UpdateStatus(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := h.repo.UpdateStatus(r.Context(), id, string(req.Status)); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to update suggestion")
+		writeInternal(w, r, err, "failed to update suggestion")
 		return
 	}
 

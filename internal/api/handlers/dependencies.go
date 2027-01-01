@@ -62,7 +62,7 @@ func (h *TicketHandler) changeDependencies(w http.ResponseWriter, r *http.Reques
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
+		writeTicketNotFound(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 

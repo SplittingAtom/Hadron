@@ -181,7 +181,7 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 
 				project, key, err := authenticateKey(r, projectSvc, apiKey)
 				if err != nil {
-					writeKeyError(w, err)
+					writeKeyError(w, r, err)
 					return
 				}
 
@@ -209,6 +209,10 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 			}
 
 			project, err := projectSvc.GetBySlug(r.Context(), slug)
+			if err != nil && !service.NamesNothing(err) {
+				WriteFault(w, r, err)
+				return
+			}
 			if err != nil {
 				writeError(w, http.StatusNotFound, "NOT_FOUND", "project not found")
 				return
@@ -223,8 +227,9 @@ func APIKeyAuth(projectSvc *service.ProjectService) func(http.Handler) http.Hand
 
 // writeKeyError refuses a request whose API key did not authenticate. An
 // expired key is told so, and when it expired, and a personal key what is the
-// matter with its owner; any other failure gets the same answer, so the response does not reveal which part was wrong.
-func writeKeyError(w http.ResponseWriter, err error) {
+// matter with its owner; any other refusal gets the same answer, so the response
+// does not reveal which part was wrong. A fault is no refusal: see WriteFault.
+func writeKeyError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, service.ErrKeyExpired) {
 		writeError(w, http.StatusUnauthorized, "KEY_EXPIRED", err.Error())
 		return
@@ -234,8 +239,10 @@ func writeKeyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, KeySuspendedCode, err.Error())
 	case errors.Is(err, signin.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "SIGN_IN_UNAVAILABLE", keyOwnerUnknown)
+	case errors.Is(err, service.ErrInvalidKey):
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", err.Error())
 	default:
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
+		WriteFault(w, r, err)
 	}
 }
 
@@ -395,7 +402,7 @@ func RequireAnyKeyOrBrowser(projectSvc *service.ProjectService, actionOf ActionO
 			if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
 				_, key, err := authenticateKey(r, projectSvc, apiKey)
 				if err != nil {
-					writeKeyError(w, err)
+					writeKeyError(w, r, err)
 					return
 				}
 				if key.Held() {

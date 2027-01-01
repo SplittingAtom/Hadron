@@ -72,14 +72,18 @@ func (s *ProvisioningService) RevokeKey(ctx context.Context, id uuid.UUID) (*mod
 }
 
 // Authenticate finds the key with this secret. The error wraps ErrKeyExpired
-// for a correct secret whose expiry has passed.
+// for a correct secret whose expiry has passed. One that is none of this file's
+// and not ErrKeyExpired is a fault, and says nothing about the key.
 func (s *ProvisioningService) Authenticate(ctx context.Context, secret string) (*models.ProvisioningKey, error) {
 	if !s.peopleSignIn {
 		return nil, ErrProvisioningOff
 	}
 	k, err := s.repo.GetByPrefix(ctx, extractPrefix(secret))
-	if err != nil {
+	if NamesNothing(err) {
 		return nil, ErrProvisioningKey
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find a provisioning key: %w", err)
 	}
 	same, err := s.projects.checks.matches(ctx, k.KeyHash, secret)
 	if err != nil {

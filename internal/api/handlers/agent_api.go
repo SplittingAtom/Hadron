@@ -838,7 +838,7 @@ The answer is 200 with one result per ticket, in the order of the request, even 
 ]}}
 ` + "```" + `
 
-` + "`" + `ref` + "`" + ` is the ticket as you sent it. ` + "`" + `error` + "`" + ` holds the code and message the single-ticket endpoint gives: ` + "`" + `NOT_FOUND` + "`" + ` for a ticket this project does not have, ` + "`" + `DELETED` + "`" + ` for a deleted one, ` + "`" + `BAD_REQUEST` + "`" + ` for anything the rules refuse. A ticket listed twice (by display id, UUID or both) is handled once and has one result. A request that is wrong as a whole is 400 and changes nothing: no tickets, more than 100, an unknown field, or a value no ticket could accept.
+` + "`" + `ref` + "`" + ` is the ticket as you sent it. ` + "`" + `error` + "`" + ` holds the code and message the single-ticket endpoint gives: ` + "`" + `NOT_FOUND` + "`" + ` for a ticket this project does not have, ` + "`" + `DELETED` + "`" + ` for a deleted one, ` + "`" + `BAD_REQUEST` + "`" + ` for anything the rules refuse, and ` + "`" + `INTERNAL_ERROR` + "`" + ` when the server failed on that one. A ticket listed twice (by display id, UUID or both) is handled once and has one result. A request that is wrong as a whole is 400 and changes nothing: no tickets, more than 100, an unknown field, or a value no ticket could accept.
 
 | Endpoint | What it does to each ticket |
 |---|---|
@@ -1314,6 +1314,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | WAVE_NOT_MERGED, DEPLOY_RUNNING, DEPLOY_NOT_RUNNING, DEPLOY_FINISHED | 409 | Deploys: see "What a refusal means, and the way out" |
 | LANE_HAS_GATE, GATE_NOT_EDITABLE, GATE_SUBMITTED, GATE_NOT_SUBMITTED, SUBMISSION_CHANGED, ACCEPTANCE_INCOMPLETE | 409 | Gates: see the same table |
 | DUPLICATE_DECISION_KEY, DECISION_ANSWERED, DECISION_SUPERSEDED | 409 | Decisions: see "Decisions" |
+| UNAVAILABLE | 503 | Your key, the project or the ticket could not be looked up because of a fault on the server. Your key is not refused: keep it, and try again shortly |
 | INTERNAL_ERROR | 500 | The server failed. The cause is in its log with the request id, not in the message |
 | COORDINATOR_REQUIRED | 403 | The note is not your own unreviewed suggestion, and the request did not say ` + "`" + `as_coordinator` + "`" + `. See "Coordinator's notes" |
 | NOTES_OFF | 409 | The project does not use coordinator's notes |

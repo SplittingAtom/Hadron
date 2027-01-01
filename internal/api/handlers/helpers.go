@@ -6,11 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/service"
 )
@@ -98,30 +97,44 @@ func writeDeleted(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
+// writeTicketNotFound answers for a ticket that could not be found: 404 with
+// message when the project has none of that name, and 503 when it could not be
+// looked up.
+func writeTicketNotFound(w http.ResponseWriter, r *http.Request, err error, message string) {
+	if !service.NamesNothing(err) {
+		middleware.WriteFault(w, r, err)
+		return
+	}
+	writeError(w, r, http.StatusNotFound, "NOT_FOUND", message)
+}
+
 // writeInternal answers 500 with a fixed message and logs the cause. The
 // cause is not sent: it can hold database text, which is no use to a client
 // and says more about the server than it should.
 func writeInternal(w http.ResponseWriter, r *http.Request, err error, message string) {
+	logInternal(w, r, err, message)
+	writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", message)
+}
+
+func logInternal(w http.ResponseWriter, r *http.Request, err error, message string) {
 	slog.Error(message,
 		"error", err,
 		"method", r.Method,
 		"path", r.URL.Path,
 		"request_id", w.Header().Get("X-Request-ID"),
 	)
-	writeError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", message)
 }
 
-// writeUnresolved answers a reference that could not be resolved: 404 with
-// message when it names no record, or is no text the database takes, and 500
-// when the database could not be asked.
-func writeUnresolved(w http.ResponseWriter, r *http.Request, err error, message string) {
+// notCarriedOut is what is said of a request that failed and was not refused.
+const notCarriedOut = "the request could not be carried out"
+
+// logDatabaseRefusal logs what the database said of a request it refused, which
+// the caller is told in other words.
+func logDatabaseRefusal(r *http.Request, err error) {
 	var pgErr *pgconn.PgError
-	invalid := errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22") // data_exception
-	if !invalid && !errors.Is(err, pgx.ErrNoRows) {
-		writeInternal(w, r, err, "failed to look up the reference")
-		return
+	if errors.As(err, &pgErr) {
+		slog.Warn("request refused by the database", "error", err, "method", r.Method, "path", r.URL.Path)
 	}
-	writeError(w, r, http.StatusNotFound, "NOT_FOUND", message)
 }
 
 // writeRefusal answers 400 with the reason a service gave for refusing a
@@ -129,23 +142,24 @@ func writeUnresolved(w http.ResponseWriter, r *http.Request, err error, message 
 func writeRefusal(w http.ResponseWriter, r *http.Request, err error) {
 	message, refused := RefusalText(err)
 	if !refused {
-		writeInternal(w, r, err, "the request could not be carried out")
+		writeInternal(w, r, err, notCarriedOut)
 		return
 	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		slog.Warn("request refused by the database", "error", err, "method", r.Method, "path", r.URL.Path)
-	}
+	logDatabaseRefusal(r, err)
 	writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", message)
 }
 
 // RefusalText says what to tell the caller of a request that a service
 // refused. A service's own errors are written for the caller. An error that
 // came up from the database is not: it is answered in fixed words when the
-// request broke a rule the database holds, and is not a refusal otherwise.
+// request broke a rule the database holds, and is not a refusal otherwise. Nor is
+// a connection that failed.
 func RefusalText(err error) (message string, refused bool) {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
+		if service.IsFault(err) {
+			return "", false
+		}
 		return err.Error(), true
 	}
 	switch pgErr.Code {

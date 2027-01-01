@@ -1271,6 +1271,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "NOTE_NOT_ACCEPTED", Status: http.StatusConflict, Meaning: "Only an accepted note can be pinned."},
 	{Code: "PIN_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has 10 pinned notes. Unpin one first."},
 	{Code: "METRICS_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "GET /api/v1/metrics could not read its figures from the database in time. Scrape again."},
+	{Code: "UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "The key, the project or the ticket could not be looked up, because the database did not answer or for another fault. It says nothing about the key or the record. Try again."},
 	{Code: "INTERNAL_ERROR", Status: http.StatusInternalServerError, Meaning: "The server failed. The cause is in its log, not in the message."},
 }
 
@@ -1405,7 +1406,8 @@ func tagOf(pattern string) string {
 // shape, plus the ones its entry adds. Every route can be refused for a
 // credential in the wrong header (401) and for a query parameter it does not
 // take (400, from handlers.StrictQuery), and a signed-in person's when
-// Catalyst cannot be asked about them (503); a write, when it does not come
+// Catalyst cannot be asked about them, or any request's when its key cannot be
+// looked up (503); a write, when it does not come
 // from Hadron's own pages (403), and one with a body when it is too large (413).
 // One under a project can be asked
 // with another project's key (403) or for a project that does not exist (404),

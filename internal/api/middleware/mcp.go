@@ -47,17 +47,16 @@ func MCPAuth(projectSvc *service.ProjectService, allowedOrigins []string) func(h
 			}
 			project, key, err := projectSvc.AuthenticateKey(r.Context(), secret)
 			if err != nil {
-				message := "invalid API key"
-				if errors.Is(err, service.ErrKeyExpired) {
-					message = err.Error()
-				}
 				switch {
 				case errors.Is(err, service.ErrKeySuspended):
 					writeMCPError(w, http.StatusForbidden, err.Error())
 				case errors.Is(err, signin.ErrUnavailable):
 					writeMCPError(w, http.StatusServiceUnavailable, keyOwnerUnknown)
+				case service.KeyRefused(err):
+					writeMCPUnauthorized(w, err.Error())
 				default:
-					writeMCPUnauthorized(w, message)
+					logFault(w, r, err)
+					writeMCPError(w, http.StatusServiceUnavailable, unavailable)
 				}
 				return
 			}

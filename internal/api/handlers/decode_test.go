@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -249,6 +250,7 @@ func TestWriteRefusalAndInternal(t *testing.T) {
 		{&pgconn.PgError{Code: "23503", Message: "violates foreign key constraint"}, http.StatusBadRequest, "refers to a record that does not exist"},
 		{fmt.Errorf("create: %w", &pgconn.PgError{Code: "23505", Message: "duplicate key value"}), http.StatusBadRequest, "already exists"},
 		{&pgconn.PgError{Code: "22P02", Message: "invalid input value for enum"}, http.StatusBadRequest, "cannot store"},
+		{fmt.Errorf("create: %w", &net.OpError{Op: "dial", Err: errors.New("connection refused")}), http.StatusInternalServerError, "the request could not be carried out"},
 		{&pgconn.PgError{Code: "57014", Message: "canceling statement"}, http.StatusInternalServerError, "the request could not be carried out"},
 	}
 	for _, tc := range cases {

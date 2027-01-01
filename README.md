@@ -717,7 +717,7 @@ Other clients need the same address and header; the onboarding guide
 (`GET /api/v1/onboarding`) shows them.
 
 - **Every request needs a project API key**, reads included, as `Authorization: Bearer <key>`
-  or `X-API-Key`. The key fixes the project. An unknown, wrong or expired key gets 401.
+  or `X-API-Key`. The key fixes the project. An unknown, wrong or expired key gets 401; 503 says that the key could not be checked.
 - **POST only.** The server keeps no session, so GET and DELETE answer 405.
 - **A request with an `Origin`**, which a browser sends, passes only from one of `CORS_ORIGINS`;
   any other gets 403.

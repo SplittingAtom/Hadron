@@ -29,8 +29,8 @@ func decodeBulk(w http.ResponseWriter, r *http.Request, v any) error {
 }
 
 // bulkError is the code and message the single-ticket endpoint answers with
-// for the same refusal.
-func bulkError(err error) *models.APIError {
+// for the same refusal. What is no refusal is logged and answered in fixed words.
+func bulkError(w http.ResponseWriter, r *http.Request, err error) *models.APIError {
 	var deleted *service.DeletedError
 	switch {
 	case errors.As(err, &deleted):
@@ -39,9 +39,14 @@ func bulkError(err error) *models.APIError {
 		return &models.APIError{Code: "NOT_FOUND", Message: err.Error()}
 	case errors.Is(err, pgx.ErrNoRows):
 		return &models.APIError{Code: "NOT_FOUND", Message: "ticket not found"}
-	default:
-		return &models.APIError{Code: "BAD_REQUEST", Message: err.Error()}
 	}
+	message, refused := RefusalText(err)
+	if !refused {
+		logInternal(w, r, err, notCarriedOut)
+		return &models.APIError{Code: "INTERNAL_ERROR", Message: notCarriedOut}
+	}
+	logDatabaseRefusal(r, err)
+	return &models.APIError{Code: "BAD_REQUEST", Message: message}
 }
 
 func writeBulk(w http.ResponseWriter, r *http.Request, outcomes []service.BulkOutcome) {
@@ -53,7 +58,7 @@ func writeBulk(w http.ResponseWriter, r *http.Request, outcomes []service.BulkOu
 			result.DisplayID = out.Ticket.DisplayID
 		}
 		if out.Err != nil {
-			result.Error = bulkError(out.Err)
+			result.Error = bulkError(w, r, out.Err)
 			resp.Failed++
 		} else {
 			result.Status = out.Status

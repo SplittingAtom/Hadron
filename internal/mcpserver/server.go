@@ -16,11 +16,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/splittingatom/hadron/internal/api/handlers"
@@ -253,16 +251,8 @@ func told(tool string, err error) string {
 // refusal says what to tell an agent about an error, and whether it is the
 // answer to what the agent asked for rather than a fault of the server.
 func refusal(err error) (string, bool) {
-	var (
-		network net.Error
-		connect *pgconn.ConnectError
-	)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "not found in this project", true
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded),
-		errors.As(err, &connect), errors.As(err, &network), errors.Is(err, pgx.ErrTxClosed), errors.Is(err, pgx.ErrTxCommitRollback):
-		return "", false
 	}
 	return handlers.RefusalText(err)
 }
