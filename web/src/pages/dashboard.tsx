@@ -244,8 +244,8 @@ export function DashboardPage() {
 
           {/* Search and filters */}
           <div className="flex flex-wrap items-end gap-3 pt-2">
-            <form onSubmit={handleSearch} className="flex max-w-full items-center gap-2">
-              <div className="relative w-64 min-w-0">
+            <form onSubmit={handleSearch} className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   value={typed.text}

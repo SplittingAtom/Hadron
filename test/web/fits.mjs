@@ -78,6 +78,7 @@ const pages = [
   "/onboarding",
   "/docs/specs-and-tickets",
   project,
+  `${project}?search=Ticket`,
   ...["specs", "board", "lanes", "sub-projects", "decisions", "notes", "activity", "analytics"].map((p) => `${project}/${p}`),
   `${project}/specs/${spec.display_id}`,
   `${project}/tickets/${ticket.display_id}`,
@@ -141,7 +142,7 @@ async function until(expression, what) {
 async function open(route) {
   await page("Page.navigate", { url: base + route });
   await until(
-    `location.pathname === ${JSON.stringify(route)} && document.readyState === "complete" &&
+    `location.pathname + location.search === ${JSON.stringify(route)} && document.readyState === "complete" &&
      !!document.querySelector("h1, h2, h3, [data-slot=card]") && !/Loading/.test(document.body.innerText)`,
     `${route} to load`,
   );
