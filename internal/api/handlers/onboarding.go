@@ -360,7 +360,7 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 | **Ticket** | An atomic unit of work. The unit of execution. |
 | **Execution Log** | Timestamped agent action log per ticket. |
 | **Project Memory** | Durable insight/convention shown at the top of every ignite briefing. |
-| **Coordinator's note** | What a memory is in a project with the setting ` + "`" + `coordinator_notes` + "`" + `: it has a reference (HDN-N12), a status and a history, and a coordinator or a person accepts, edits and pins it. |
+| **Coordinator's note** | What a memory is in a project with the setting ` + "`" + `coordinator_notes` + "`" + `: it has a reference (HDN-N12), a status and a history, and a coordinator or a person accepts, edits and pins it, in the web UI on the project's Notes page. Pinned notes open the briefing. |
 | **Lane** | A planned stretch of work with a goal, made of waves. Run by a coordinator. |
 | **Wave** | A batch of a lane's tickets, in rank order, built and merged together. |
 | **Agent Run** | One launch of a sub-agent: role, model, ticket, outcome and token usage. |

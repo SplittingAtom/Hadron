@@ -510,6 +510,7 @@ var routeDocs = map[string]routeDoc{
 	"GET " + projectPath + "/ignite": {
 		Summary: "The session briefing, as Markdown in data.content",
 		Description: "Project memories, the active lanes, the gates awaiting the owner, the open decisions, the caller's work in progress, the ready queue, blocked work and recent completions. " +
+			"The memories are the ten newest. In a project with coordinator's notes they are the pinned ones, with the start of each and a count of those that are unreviewed or past their review date; until one is pinned they are the newest, and none past its review date is among them. " +
 			"The Lanes section has, for each active lane, its goal, its waves, the tickets of the waves being worked on with the status, stage and latest milestone of each, the running runs with the last sign of life of each, next and the minutes since the lane was last written to, and closes with the coordinator's write calls. A stale lane is flagged STALE with what to do, an overdue run says by how much, and the section's heading counts both; a rejected gate leads its lane with what the owner asked for. A lane at its gate is there in a few lines, with what the gate waits for. A project with no lane that is active or at its gate has no such section. " +
 			"The Open decisions section lists the questions nobody has answered, with what each is about, its options and how long it has waited; it is left out when there are none.",
 		Query: []openapi.Param{

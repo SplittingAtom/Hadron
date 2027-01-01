@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { listTickets, ticket, ticketsIn } from "@/test/fixtures";
+import { note } from "@/test/note-fixtures";
 import { gate, laneDetail, minutesAgo } from "@/test/lane-fixtures";
 import { emptyTelemetry } from "@/test/telemetry-fixtures";
 import { paginate, strictServer, type Call } from "@/test/strict-server";
@@ -15,6 +16,7 @@ import { DashboardPage } from "./dashboard";
 import { DecisionsPage } from "./decisions";
 import { LaneDetailPage } from "./lane-detail";
 import { LanesPage } from "./lanes";
+import { NotesPage } from "./notes";
 import { ProjectLayout } from "./project-layout";
 import { SpecDetailPage } from "./spec-detail";
 import { SpecListPage } from "./spec-list";
@@ -33,12 +35,14 @@ const reads = [
 const contributor = [
   "New Ticket", "Edit", "New Spec", "New Sub-Project", "Edit Backend", "Ask a question", "Add dependency", "Remove blocked by HDN-7",
   "Record answer", "Change the answer", "Accept", "Dismiss", "cancel", "backlog", "ready", "assigned", "in progress", "draft", "blocked",
+  "Accept HDN-N1", "Edit HDN-N1", "Remove... HDN-N1", "Unpin HDN-N2", "Edit HDN-N2", "Remove... HDN-N2", "Restore HDN-N3",
 ];
 // Everybody signed in has keys of their own; with nobody signed in the project's
 // are in its settings.
 const ownKeys = "API keys";
 const admin = [
   "Project settings", "Delete", "Delete Backend", "approved", "Approve...", "Reject...", "Reopen...", "Change the agent cap of lane HDN-L2",
+  "Erase... HDN-N1", "Erase... HDN-N2", "Erase... HDN-N3",
 ];
 
 const at = minutesAgo(60);
@@ -59,6 +63,7 @@ const pages: [name: string, path: string, pattern: string, page: ReactElement][]
   ["closed ticket", "tickets/HDN-2", "tickets/:ticketId", <TicketDetailPage />],
   ["sub-projects", "sub-projects", "sub-projects", <SubProjectsPage />],
   ["decisions", "decisions", "decisions", <DecisionsPage />],
+  ["notes", "notes", "notes", <NotesPage />],
   ["lanes", "lanes", "lanes", <LanesPage />],
   ["lane at its gate", "lanes/HDN-L2?tab=gate", "lanes/:laneId", <LaneDetailPage />],
 ];
@@ -79,6 +84,7 @@ type Who = ProjectRole | "nobody signed in" | "archived";
 function open(who: Who, address: string, routes: ReactElement) {
   const project = {
     id: "p", name: "Demo", slug: "p", code: "HDN", default_branch: "main", created_at: at, updated_at: at,
+    settings: { coordinator_notes: true },
     ...(who === "archived" ? { your_role: "admin", archived_at: at } : who !== "nobody signed in" && { your_role: who }),
   } as Project;
   const submitted = gate({ status: "submitted", round: 1, evidence: "x", submitted_by: "lead", submitted_at: at, items: [] });
@@ -107,6 +113,8 @@ function open(who: Who, address: string, routes: ReactElement) {
     "GET /projects/{slug}/specs/{specID}/tickets": [],
     "GET /projects/{slug}/sub-projects": ({ query }: Call) => paginate([{ id: "sp", name: "Backend", slug: "backend" }], query),
     "GET /projects/{slug}/decisions": ({ query }: Call) => paginate(decisions.filter((d) => !query.get("status") || d.status === query.get("status")), query),
+    "GET /projects/{slug}/memories": [note(1), note(2, { status: "accepted", pinned: true }), note(3, { status: "removed" })],
+    "GET /projects/{slug}/memories/counts": { unreviewed: 1, accepted: 1, removed: 1, pinned: 1, out_of_date: 0 },
     "GET /projects/{slug}/lanes": ({ query }: Call) => paginate([{ ...lane, waves: undefined, gates: undefined, deploys: undefined }], query),
     "GET /projects/{slug}/lanes/{laneID}": lane,
     "GET /projects/{slug}/lanes/{laneID}/telemetry": emptyTelemetry({ scope: "lane" }),
@@ -174,7 +182,7 @@ describe.each(Object.keys(allowed) as Who[])("as %s", (who) => {
   });
 
   it("nothing that may be done is missing", () => {
-    expect(["New Ticket", "Edit", "Add dependency", "Accept", "Record answer", "approved", "Delete", "Reopen...", "Approve...", "Project settings", ownKeys]
+    expect(["Accept HDN-N1", "Edit HDN-N2", "Restore HDN-N3", "Erase... HDN-N1", "New Ticket", "Edit", "Add dependency", "Accept", "Record answer", "approved", "Delete", "Reopen...", "Approve...", "Project settings", ownKeys]
       .filter((b) => allowed[who].includes(b) && !seen.has(b))).toEqual([]);
   });
 });

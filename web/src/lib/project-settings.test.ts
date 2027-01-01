@@ -5,6 +5,7 @@ describe("workflowForm", () => {
   it("gives the defaults when the project has no settings", () => {
     expect(workflowForm(undefined)).toEqual({
       mergedMeansDone: false,
+      coordinatorNotes: false,
       laneStale: "30",
       overdue: { implementer: "120", reviewer: "45", chore: "30", other: "60" },
     });
@@ -12,9 +13,10 @@ describe("workflowForm", () => {
 
   it("takes what is set and defaults the rest", () => {
     expect(
-      workflowForm({ merged_means_done: true, run_overdue_minutes: { chore: 5 } }),
+      workflowForm({ merged_means_done: true, coordinator_notes: true, run_overdue_minutes: { chore: 5 } }),
     ).toEqual({
       mergedMeansDone: true,
+      coordinatorNotes: true,
       laneStale: "30",
       overdue: { implementer: "120", reviewer: "45", chore: "5", other: "60" },
     });
@@ -27,6 +29,7 @@ describe("workflowSettings", () => {
   it("sends every setting of the form as a number", () => {
     expect(workflowSettings(form)).toEqual({
       merged_means_done: false,
+      coordinator_notes: false,
       lane_stale_minutes: 15,
       run_overdue_minutes: { implementer: 120, reviewer: 45, chore: 30, other: 60 },
     });

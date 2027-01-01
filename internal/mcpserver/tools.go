@@ -125,8 +125,12 @@ type rememberArgs struct {
 }
 
 func (t *tools) remember(ctx context.Context, c *caller, a rememberArgs) (string, error) {
-	if _, err := t.Memories.Create(ctx, c.project, models.CreateMemoryRequest{Body: a.Note, Author: c.agent}); err != nil {
+	note, err := t.Memories.Create(ctx, c.project, models.CreateMemoryRequest{Body: a.Note, Author: c.agent})
+	if err != nil {
 		return "", err
+	}
+	if note.NoteFields != nil {
+		return fmt.Sprintf("Remembered as %s, unreviewed until a coordinator or a person accepts it.", note.DisplayID), nil
 	}
 	return "Remembered. The next briefings show it.", nil
 }

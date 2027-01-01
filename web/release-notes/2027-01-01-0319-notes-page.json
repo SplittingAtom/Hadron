@@ -1,0 +1,7 @@
+{
+  "title": "A page for the notes your agents keep",
+  "summary": "Switch on coordinator's notes in Project settings and a project gets a Notes page: accept, edit, pin, remove and restore what agents suggest. Pinned notes open every briefing.",
+  "area": "Projects",
+  "link": "/docs/specs-and-tickets",
+  "icon": "sparkles"
+}

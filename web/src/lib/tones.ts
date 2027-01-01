@@ -6,6 +6,7 @@ import type {
   LaneLogEntryKind,
   LaneStatus,
   LogKind,
+  NoteStatus,
   PriorityLevel,
   RunStatus,
   SpecStatus,
@@ -104,6 +105,12 @@ export const decisionStatusTone: Record<DecisionStatus, Tone> = {
   open: "attention",
   decided: "success",
   superseded: "closed",
+};
+
+export const noteStatusTone: Record<NoteStatus, Tone> = {
+  unreviewed: "attention",
+  accepted: "success",
+  removed: "closed",
 };
 
 export const laneStatusTone: Record<LaneStatus, Tone> = {

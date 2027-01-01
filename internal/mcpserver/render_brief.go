@@ -46,7 +46,9 @@ func projectBriefRows(project *models.Project, agent string, p *service.ProjectB
 		}
 	}
 
-	if p.NotesTotal > 0 {
+	if p.Kept != nil {
+		b.WriteString(keptNotes(p, rows))
+	} else if p.NotesTotal > 0 {
 		shown := min(len(p.Notes), briefNotes, rows)
 		older := ""
 		if n := p.NotesTotal - shown; n > 0 {

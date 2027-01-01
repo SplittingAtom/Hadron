@@ -14,8 +14,7 @@ import (
 // session: the facts of the briefing Ignite writes out, for a caller that
 // words them itself. Each list holds the first few, with a count of them all.
 type ProjectBrief struct {
-	Notes      []models.ProjectMemory // newest first
-	NotesTotal int
+	BriefNotes
 	// Lanes are the active lanes and those whose gate is with the owner.
 	Lanes []LaneState
 	// Gates are the submitted gates, which wait for the owner, and Decisions
@@ -49,11 +48,8 @@ func (s *IgniteService) Brief(ctx context.Context, project *models.Project, agen
 	out := &ProjectBrief{}
 	page := models.PaginationParams{Page: 1, PerPage: limit}
 	var err error
-	if out.Notes, err = s.memoryRepo.List(ctx, project.ID, models.NoteFilter{}, page); err != nil {
-		return nil, fmt.Errorf("list memories: %w", err)
-	}
-	if out.NotesTotal, err = s.memoryRepo.Count(ctx, project.ID, models.NoteFilter{}); err != nil {
-		return nil, fmt.Errorf("count memories: %w", err)
+	if out.BriefNotes, err = s.briefNotes(ctx, project, limit); err != nil {
+		return nil, err
 	}
 	if out.Decisions, err = s.decisionRepo.ListOpen(ctx, project.ID); err != nil {
 		return nil, fmt.Errorf("list open decisions: %w", err)

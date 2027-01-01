@@ -226,6 +226,27 @@ export function ProjectSettingsDialog({ project }: { project: Project }) {
               </div>
             </div>
 
+            <div className="flex items-start gap-3">
+              <Switch
+                id="coordinator-notes"
+                className="mt-0.5"
+                aria-labelledby="coordinator-notes-label"
+                aria-describedby="coordinator-notes-help"
+                checked={workflow.coordinatorNotes}
+                onCheckedChange={(checked) => changeWorkflow({ coordinatorNotes: checked })}
+              />
+              <div>
+                <p id="coordinator-notes-label" className="text-sm font-medium">
+                  Keep coordinator's notes
+                </p>
+                <p id="coordinator-notes-help" className="text-xs text-muted-foreground">
+                  When on, what agents remember becomes notes that somebody
+                  reviews, edits and pins on a Notes page, and each briefing
+                  starts with the pinned ones. Switching it off loses nothing.
+                </p>
+              </div>
+            </div>
+
             <div>
               <label htmlFor="lane-stale-minutes" className="mb-1 block text-sm font-medium">
                 Lane is stale after (minutes)

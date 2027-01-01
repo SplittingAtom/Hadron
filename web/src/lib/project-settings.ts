@@ -2,7 +2,7 @@ import type { ProjectSettings, RunOverdueMinutes } from "@/lib/types";
 
 /**
  * The workflow settings of a project as the settings dialog edits them: the
- * switch and the thresholds, each threshold as the text of its field.
+ * switches and the thresholds, each threshold as the text of its field.
  *
  * The rules (the defaults, 1 to 10080 minutes) are the server's, in
  * internal/models/project_settings.go. The defaults are repeated here only
@@ -11,6 +11,7 @@ import type { ProjectSettings, RunOverdueMinutes } from "@/lib/types";
  */
 export interface WorkflowForm {
   mergedMeansDone: boolean;
+  coordinatorNotes: boolean;
   laneStale: string;
   overdue: Record<RunRole, string>;
 }
@@ -37,6 +38,11 @@ export function defaultAgentCap(settings: ProjectSettings | undefined): number {
   return settings?.default_agent_cap ?? DEFAULT_AGENT_CAP;
 }
 
+/** Whether the project's memories are coordinator's notes. */
+export function keepsNotes(settings: ProjectSettings | undefined): boolean {
+  return settings?.coordinator_notes ?? false;
+}
+
 export function workflowForm(settings: ProjectSettings | undefined): WorkflowForm {
   const overdue = {} as Record<RunRole, string>;
   for (const role of RUN_ROLES) {
@@ -46,6 +52,7 @@ export function workflowForm(settings: ProjectSettings | undefined): WorkflowFor
   }
   return {
     mergedMeansDone: settings?.merged_means_done ?? false,
+    coordinatorNotes: keepsNotes(settings),
     laneStale: String(settings?.lane_stale_minutes ?? DEFAULT_LANE_STALE_MINUTES),
     overdue,
   };
@@ -70,6 +77,7 @@ export function workflowSettings(form: WorkflowForm): ProjectSettings | null {
   }
   return {
     merged_means_done: form.mergedMeansDone,
+    coordinator_notes: form.coordinatorNotes,
     lane_stale_minutes: Number(form.laneStale),
     run_overdue_minutes: overdue,
   };

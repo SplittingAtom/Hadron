@@ -74,9 +74,16 @@ func memoryWhere(projectID uuid.UUID, f models.NoteFilter) (string, []any) {
 		args = append(args, *f.OutOfDate)
 		where = append(where, fmt.Sprintf("%s = $%d", noteOutOfDate, len(args)))
 	}
+	if f.Pinned {
+		where = append(where, "pinned")
+	}
 	if len(f.Words) > 0 {
 		args = append(args, wordPatterns(f.Words))
-		where = append(where, hasWords(fmt.Sprintf("$%d", len(args)), "body"))
+		columns := []string{"body"}
+		if f.InTitle {
+			columns = append(columns, "title")
+		}
+		where = append(where, hasWords(fmt.Sprintf("$%d", len(args)), columns...))
 	}
 	return strings.Join(where, " AND "), args
 }

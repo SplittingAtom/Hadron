@@ -4,6 +4,7 @@ import { useDecisions } from "@/hooks/use-decisions";
 import { useLanes } from "@/hooks/use-lanes";
 import { useMay } from "@/hooks/use-role";
 import { Badge } from "@/components/ui/badge";
+import { keepsNotes } from "@/lib/project-settings";
 import { pill } from "@/lib/tones";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { ApiKeysDialog } from "@/components/shared/api-keys";
@@ -24,6 +25,7 @@ import {
   Lightbulb,
   Radio,
   MessageCircleQuestion,
+  StickyNote,
   Waves,
 } from "lucide-react";
 
@@ -34,6 +36,7 @@ const navItems = [
   { to: "lanes", icon: Waves, label: "Lanes" },
   { to: "sub-projects", icon: FolderTree, label: "Sub-Projects" },
   { to: "decisions", icon: MessageCircleQuestion, label: "Decisions" },
+  { to: "notes", icon: StickyNote, label: "Notes" },
   { to: "activity", icon: Activity, label: "Activity" },
   { to: "analytics", icon: BarChart3, label: "Analytics" },
 ];
@@ -96,7 +99,7 @@ export function ProjectLayout() {
         {/* Navigation tabs */}
         <nav className="mx-auto max-w-7xl px-6">
           <div className="flex gap-1">
-            {navItems.map((item) => (
+            {navItems.filter((item) => item.to !== "notes" || keepsNotes(project?.settings)).map((item) => (
               <NavLink
                 key={item.label}
                 to={item.to}

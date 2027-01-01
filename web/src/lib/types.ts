@@ -59,6 +59,67 @@ export interface ProjectSettings {
   coordinator_notes?: boolean;
 }
 
+export type NoteStatus = "unreviewed" | "accepted" | "removed";
+export type NoteType = "fact" | "definition" | "convention" | "howto" | "warning" | "plan";
+export type NoteRemovalReason = "wrong" | "out_of_date" | "duplicate" | "other";
+
+/** What a note says, and what each of its versions said. */
+interface NoteContent {
+  title: string;
+  body: string;
+  type: NoteType;
+  status: NoteStatus;
+  pinned: boolean;
+  /** A date, such as 2026-01-31, after which the note may be out of date. */
+  review_on?: string;
+  removal_reason?: NoteRemovalReason;
+}
+
+/** A memory of a project with coordinator's notes. */
+export interface Note extends NoteContent {
+  id: string;
+  /** The note's reference, HDN-N12. */
+  display_id: string;
+  author?: string;
+  created_at: string;
+  out_of_date: boolean;
+  /** An edit names the version it started from. */
+  version: number;
+  updated_by?: string;
+  updated_at: string;
+}
+
+export interface NoteVersion extends NoteContent {
+  version: number;
+  change: "created" | "edited" | "accepted" | "pinned" | "unpinned" | "removed" | "restored";
+  changed_by?: string;
+  changed_at: string;
+  /** Whoever made the change said they coordinate. */
+  as_coordinator: boolean;
+}
+
+export interface NoteCounts {
+  unreviewed: number;
+  accepted: number;
+  removed: number;
+  pinned: number;
+  out_of_date: number;
+}
+
+/** Without a status the removed ones are left out. */
+export interface NoteFilter {
+  status?: NoteStatus;
+  out_of_date?: "true";
+}
+
+export interface NoteUpdateRequest extends Partial<Pick<NoteContent, "title" | "body" | "type" | "review_on">> {
+  version: number;
+}
+
+export interface NoteActionRequest {
+  version: number;
+}
+
 export interface RunOverdueMinutes {
   implementer?: number;
   reviewer?: number;

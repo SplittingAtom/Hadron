@@ -16,6 +16,13 @@ import type {
   DecisionDetail,
   DecisionListParams,
   LogAppendRequest,
+  Note,
+  NoteActionRequest,
+  NoteCounts,
+  NoteFilter,
+  NoteRemovalReason,
+  NoteUpdateRequest,
+  NoteVersion,
   NotesRequest,
   Project,
   ProjectCreateRequest,
@@ -150,8 +157,9 @@ async function rawRequest<T>(path: string, options: RequestInit = {}): Promise<T
 
 // Unwrap { data: T } envelope
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const resp = await rawRequest<ApiResponse<T>>(path, options);
-  return resp.data;
+  // A 204 has no body: there is no envelope to unwrap.
+  const resp = await rawRequest<ApiResponse<T> | undefined>(path, options);
+  return resp?.data as T;
 }
 
 // Who is signed in to the web UI. These two go past rawRequest, which waits
@@ -566,6 +574,43 @@ export const decisions = {
       method: "POST",
       body: json<DecisionAnswerRequest>(data),
     }),
+};
+
+// Coordinator's notes, which the API calls memories. Only a project with the
+// setting coordinator_notes has them.
+const notePath = (slug: string, id: string) => `/projects/${slug}/memories/${encodeURIComponent(id)}`;
+const noteAction = (action: string) => (slug: string, id: string, version: number) =>
+  request<Note>(`${notePath(slug, id)}/${action}`, {
+    method: "POST",
+    body: json<NoteActionRequest>({ version }),
+  });
+export const notes = {
+  // Every note the filter selects, newest first. This list has no total, so it
+  // is read until a page is not full.
+  listAll: async (slug: string, filter: NoteFilter): Promise<Note[]> => {
+    const all: Note[] = [];
+    for (let page = 1; ; page++) {
+      const qs = queryString({ ...filter, limit: String(MAX_PER_PAGE), page: String(page) });
+      const items = await request<Note[]>(`/projects/${slug}/memories${qs}`);
+      all.push(...items);
+      if (items.length < MAX_PER_PAGE) return all;
+    }
+  },
+  counts: (slug: string) => request<NoteCounts>(`/projects/${slug}/memories/counts`),
+  get: (slug: string, id: string) => request<Note>(notePath(slug, id)),
+  history: (slug: string, id: string) => request<NoteVersion[]>(`${notePath(slug, id)}/history`),
+  // The server refuses an edit whose version is no longer the note's.
+  update: (slug: string, id: string, data: NoteUpdateRequest) =>
+    request<Note>(notePath(slug, id), { method: "PATCH", body: json<NoteUpdateRequest>(data) }),
+  accept: noteAction("accept"),
+  pin: noteAction("pin"),
+  unpin: noteAction("unpin"),
+  restore: noteAction("restore"),
+  remove: (slug: string, id: string, reason: NoteRemovalReason) =>
+    request<void>(`${notePath(slug, id)}${queryString({ reason })}`, { method: "DELETE" }),
+  // The owner's: the note and its history are gone for good.
+  erase: (slug: string, id: string) =>
+    ownerRequest<void>(slug, `/memories/${encodeURIComponent(id)}/erase`, { method: "POST" }),
 };
 
 // Lanes. A lane is named by its display id (HDN-L2) or its UUID. The pages

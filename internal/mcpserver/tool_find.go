@@ -131,13 +131,24 @@ func (t *tools) found(ctx context.Context, c *caller, a findArgs) (string, error
 			return row
 		})
 	case findNotes:
-		if len(a.Status) > 0 {
+		filter := models.NoteFilter{Words: words}
+		switch status, err := statuses[models.NoteStatus](a.Status, nil); {
+		case len(a.Status) > 0 && !c.project.Settings.KeepsNotes():
 			return "", errors.New("status: notes have none")
+		case err != nil:
+			return "", err
+		case len(status) > 1:
+			return "", errors.New("status: notes take one status at a time")
+		case len(status) == 1:
+			filter.Status = status[0]
 		}
 		now := time.Now()
 		return rows(cursor, "Notes, newest first", func(p models.PaginationParams) ([]models.ProjectMemory, int, error) {
-			return t.Memories.Page(ctx, c.project, models.NoteFilter{Words: words}, p)
+			return t.Memories.Page(ctx, c.project, filter, p)
 		}, func(m *models.ProjectMemory) string {
+			if m.NoteFields != nil {
+				return noteRow(m, now)
+			}
 			return fmt.Sprintf("- %s (%s)", strings.TrimSpace(m.Body), joined(", ", m.Author, age(now, m.CreatedAt)))
 		})
 	}

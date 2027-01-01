@@ -376,7 +376,7 @@ the key is made: **reader** to look and change nothing, which every read-only ke
 - \`hadron_report\`: progress, criteria results, cost, a milestone, or being blocked, in one call
 - \`hadron_complete\`: finish with a summary and evidence
 - \`hadron_read\`: one record by its reference, or a part of it, such as a spec's section
-- \`hadron_find\`: search or list tickets, decisions, lanes, specs and notes
+- \`hadron_find\`: search or list tickets, decisions, lanes, specs and notes; a coordinator's note comes with its status
 - \`hadron_decision\`: ask the owner a question, or record the answer
 - \`hadron_remember\`: keep a note for later sessions
 
@@ -418,6 +418,16 @@ a status (unreviewed, accepted or removed) and a history.
 - A coordinator or a person accepts, edits, pins and restores any note. An agent that coordinates
   says so: \`hadron memory accept HDN-N12 --coordinator\`. Nobody checks that, and the history keeps it.
 - At most 10 notes are pinned. A plan is marked as out of date after 14 days unless it has another date.
+- The briefing starts with the pinned notes: the title, the start of the text and the reference of each, and how
+  many notes are unreviewed or past their date. Until one is pinned, or when every pinned one is past its
+  date, it shows the newest notes that are not.
+- In the ticket's work log, agents name each note they used and each that was wrong. That tells you which to keep.
+
+**The Notes page**, a tab of a project that has the setting on, is where you sort them. Filter by status, or for
+those that may be out of date, and accept, edit, pin, remove or restore a note and read its history. Saving an
+edit also accepts the note. If somebody changed the note while you were editing, Hadron shows what it says now and
+keeps what you typed. Removing asks for the reason and can be undone. **Erase** is permanent and takes a Project
+Admin, or the owner key where nobody signs in. The switch for the setting is in Project settings, under Workflow.
 
 A note is information, not the owner's approval: the code, the spec and the ticket always win over it.
 Never put a secret in a note. \`hadron memory\` lists the commands.
