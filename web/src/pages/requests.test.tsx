@@ -188,7 +188,6 @@ describe("what each page asks the server for", () => {
       <BoardPage />,
       [
         ...role,
-        `GET /projects/p/specs?${everyPage}`,
         `GET /projects/p/sub-projects?${everyPage}`,
         // Every open ticket that has a column.
         `GET /projects/p/tickets?status=backlog%2Cready%2Cassigned%2Cin_progress%2Cblocked%2Cin_review%2Cchanges_requested&${everyPage}`,

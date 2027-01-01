@@ -83,6 +83,11 @@ export function SuggestionsPage() {
         </Select>
       </div>
 
+      {updateStatus.error && (
+        <p role="alert" className="mb-4 text-sm text-status-error">
+          The suggestion was not {updateStatus.variables.status}: {updateStatus.error.message}
+        </p>
+      )}
       {isLoading ? (
         <Loading message="Loading suggestions..." />
       ) : error ? (

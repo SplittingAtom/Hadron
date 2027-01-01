@@ -1,4 +1,4 @@
-import type { TicketStatus } from "@/lib/types";
+import type { PriorityLevel, TicketStatus, TicketType } from "@/lib/types";
 import transitions from "./ticket-transitions.json";
 
 // The ticket lifecycle as the UI needs it. The server is the authority on
@@ -15,6 +15,9 @@ export const allTicketStatuses: TicketStatus[] = [
   "changes_requested",
   "cancelled",
 ];
+
+export const allTicketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
+export const allPriorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 
 // A closed ticket is finished with: the work was accepted (done) or will not
 // be done (cancelled). Both are final.

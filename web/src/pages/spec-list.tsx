@@ -44,7 +44,7 @@ export function SpecListPage() {
   const [statusFilter, setStatusFilter] = useState<SpecStatus | "all">("all");
   const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
   const { data: specList, isLoading, error, refetch } = useSpecs(slug!, params);
-  const { data: allTickets } = useAllTickets(slug!);
+  const { data: allTickets, error: ticketsError } = useAllTickets(slug!);
   const createMutation = useCreateSpec();
   const may = useMay(slug!);
   const { data: me } = useMe();
@@ -161,6 +161,11 @@ export function SpecListPage() {
         </div>
       </div>
 
+      {ticketsError && !allTickets && (
+        <p role="alert" className="text-sm text-status-error">
+          The tickets of the specs could not be read: {ticketsError.message}
+        </p>
+      )}
       {isLoading ? (
         <Loading message="Loading specs..." />
       ) : error ? (

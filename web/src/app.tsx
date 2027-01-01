@@ -14,6 +14,7 @@ import {
   LanesPage,
   LaneDetailPage,
   NotesPage,
+  NotFoundPage,
   OnboardingPage,
   SuggestionsPage,
   DocsPage,
@@ -62,8 +63,10 @@ export function App() {
               <Route path="lanes/:laneId" element={<LaneDetailPage />} />
               <Route path="decisions" element={<DecisionsPage />} />
               <Route path="notes" element={<NotesPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Route>
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </PageArea>
       {/* Outside the area, so that they stay when a page cannot be shown. */}

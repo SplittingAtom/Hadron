@@ -353,7 +353,7 @@ describe("board", () => {
     fireEvent.change(await screen.findByPlaceholderText("Ticket title"), {
       target: { value: "From the board" },
     });
-    fireEvent.change(screen.getByPlaceholderText("Description"), { target: { value: "Why" } });
+    fireEvent.change(screen.getByPlaceholderText("Describe the work..."), { target: { value: "Why" } });
     fireEvent.click(screen.getByRole("button", { name: "Create Ticket" }));
 
     await waitFor(() =>

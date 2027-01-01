@@ -92,7 +92,7 @@ jump straight to that ticket.
 
 Create tickets from the **Dashboard** or the **Board**. Each ticket represents a bounded unit of work for an agent:
 
-- **Title** and **Description** — Clear, actionable task description
+- **Title** and **Description** — Clear, actionable task description. Both are required
 - **Type** — Feature, Enhancement, Optimization, or Bug
 - **Priority** — Critical, High, Medium, or Low
 - **Spec** and **Sub-Project** — offered when the project has any

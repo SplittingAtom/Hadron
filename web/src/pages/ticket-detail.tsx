@@ -19,6 +19,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { TicketStatusBadge } from "@/components/shared/status-badge";
 import { TagInput } from "@/components/shared/tag-input";
 import { TypeBadge } from "@/components/shared/type-badge";
+import { ErrorMessage } from "@/components/shared/error-message";
 import { StageBadge } from "@/components/shared/stage-badge";
 import { PriorityIndicator } from "@/components/shared/priority-indicator";
 import { CostDisplay } from "@/components/shared/cost-display";
@@ -44,7 +45,8 @@ import { ReopenTicket } from "@/components/shared/reopen-ticket";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { TicketDependencies } from "@/components/shared/ticket-dependencies";
 import { TargetDecisions } from "@/components/shared/decisions";
-import { statusLabel, ticketTransitions } from "@/lib/ticket-status";
+import { ApiError } from "@/lib/api";
+import { allPriorities, allTicketTypes, statusLabel, ticketTransitions } from "@/lib/ticket-status";
 import {
   CheckCircle2,
   Circle,
@@ -78,8 +80,6 @@ const linkLabels: Record<TicketLink["type"], { out: string; in: string }> = {
   related: { out: "Related to", in: "Related to" },
 };
 
-const ticketTypes: TicketType[] = ["feature", "enhancement", "optimization", "bug"];
-const priorities: PriorityLevel[] = ["critical", "high", "medium", "low"];
 const efforts: EffortLevel[] = ["trivial", "small", "medium", "large", "epic"];
 
 // Each ticket has a page of its own: the key keeps what is typed about one
@@ -91,7 +91,7 @@ export function TicketDetailPage() {
 
 function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
   const navigate = useNavigate();
-  const { data: ticket, isLoading } = useTicket(slug, ticketId);
+  const { data: ticket, isLoading, error, refetch } = useTicket(slug, ticketId);
   const { data: logEntries } = useTicketLog(slug, ticketId);
   const may = useMay(slug);
   const updateMutation = useUpdateTicket();
@@ -198,7 +198,13 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
   }
 
   if (isLoading) return <p className="text-muted-foreground">Loading ticket...</p>;
-  if (!ticket) return <p className="text-muted-foreground">Ticket not found.</p>;
+  if (!ticket) {
+    return error instanceof ApiError && error.status === 404 ? (
+      <p className="text-muted-foreground">Ticket not found.</p>
+    ) : (
+      <ErrorMessage message={error?.message ?? "The ticket could not be read."} onRetry={() => refetch()} />
+    );
+  }
 
   // A deleted ticket is shown as it was and offers nothing that would change it.
   const deleted = Boolean(ticket.deleted_at);
@@ -305,7 +311,13 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
                 Edit
               </Button>
               {may.admin && (
-              <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+              <Dialog
+                open={deleteOpen}
+                onOpenChange={(next) => {
+                  setDeleteOpen(next);
+                  if (next) deleteMutation.reset();
+                }}
+              >
                 <DialogTrigger asChild>
                   <Button size="sm" variant="destructive">
                     <Trash2 className="mr-1 h-4 w-4" />
@@ -321,6 +333,11 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
                     every list, and this cannot be undone.
                     {ticket.display_id && ` ${ticket.display_id} is not used again.`}
                   </p>
+                  {deleteMutation.error && (
+                    <p role="alert" className="text-sm text-status-error">
+                      {deleteMutation.error.message}
+                    </p>
+                  )}
                   <div className="flex justify-end gap-2 pt-4">
                     <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
                       Cancel
@@ -370,7 +387,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ticketTypes.map((t) => (
+                {allTicketTypes.map((t) => (
                   <SelectItem key={t} value={t}>
                     {t.replace(/_/g, " ")}
                   </SelectItem>
@@ -385,7 +402,7 @@ function TicketBody({ slug, ticketId }: { slug: string; ticketId: string }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {priorities.map((p) => (
+                {allPriorities.map((p) => (
                   <SelectItem key={p} value={p}>
                     {p}
                   </SelectItem>

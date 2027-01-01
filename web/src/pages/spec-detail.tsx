@@ -10,8 +10,10 @@ import { SpecStatusBadge, TicketStatusBadge } from "@/components/shared/status-b
 import { TypeBadge } from "@/components/shared/type-badge";
 import { CostDisplay } from "@/components/shared/cost-display";
 import { Markdown } from "@/components/shared/markdown";
+import { ErrorMessage } from "@/components/shared/error-message";
 import { DeletedNotice } from "@/components/shared/deleted-notice";
 import { TargetDecisions } from "@/components/shared/decisions";
+import { ApiError } from "@/lib/api";
 import { useMay } from "@/hooks/use-role";
 import { Save, ArrowRight } from "lucide-react";
 import type { Spec, SpecStatus, SpecUpdateRequest } from "@/lib/types";
@@ -32,8 +34,8 @@ export function SpecDetailPage() {
 }
 
 function SpecBody({ slug, specId }: { slug: string; specId: string }) {
-  const { data: spec, isLoading } = useSpec(slug, specId);
-  const { data: linkedTickets } = useSpecTickets(slug, specId);
+  const { data: spec, isLoading, error, refetch } = useSpec(slug, specId);
+  const { data: linkedTickets, error: linkedError } = useSpecTickets(slug, specId);
   const may = useMay(slug);
   const updateMutation = useUpdateSpec();
   const transitionMutation = useTransitionSpec();
@@ -54,6 +56,8 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
     setTitle(spec.title);
     setDescription(spec.description);
     setArchitecture(spec.architecture ?? "");
+    // A refusal from an earlier save does not belong to a reopened form.
+    updateMutation.reset();
     setOpened(spec);
   }
 
@@ -92,7 +96,13 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
   }
 
   if (isLoading) return <p className="text-muted-foreground">Loading spec...</p>;
-  if (!spec) return <p className="text-muted-foreground">Spec not found.</p>;
+  if (!spec) {
+    return error instanceof ApiError && error.status === 404 ? (
+      <p className="text-muted-foreground">Spec not found.</p>
+    ) : (
+      <ErrorMessage message={error?.message ?? "The spec could not be read."} onRetry={() => refetch()} />
+    );
+  }
 
   // A deleted spec is shown as it was and offers nothing that would change it.
   const deleted = Boolean(spec.deleted_at);
@@ -134,10 +144,15 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
             </Button>
           ))}
           {deleted || !may.work ? null : editing ? (
-            <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
-              <Save className="mr-1 h-4 w-4" />
-              Save
-            </Button>
+            <>
+              <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
+                <Save className="mr-1 h-4 w-4" />
+                Save
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setOpened(null)}>
+                Cancel
+              </Button>
+            </>
           ) : (
             <Button size="sm" variant="outline" onClick={startEditing}>
               Edit
@@ -163,6 +178,11 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
             Cancel
           </Button>
         </form>
+      )}
+      {editing && updateMutation.error && (
+        <p role="alert" className="text-sm text-status-error">
+          {updateMutation.error.message}
+        </p>
       )}
       {transitionMutation.isError && (
         <p role="alert" className="text-sm text-destructive">
@@ -260,11 +280,17 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            Linked Tickets ({linkedTickets?.length ?? 0})
+            Linked Tickets{linkedTickets && ` (${linkedTickets.length})`}
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {!linkedTickets?.length ? (
+          {linkedError && !linkedTickets ? (
+            <p role="alert" className="text-sm text-status-error">
+              The tickets could not be read: {linkedError.message}
+            </p>
+          ) : !linkedTickets ? (
+            <p className="text-sm text-muted-foreground">Loading tickets...</p>
+          ) : linkedTickets.length === 0 ? (
             <p className="text-sm text-muted-foreground">No tickets linked to this spec.</p>
           ) : (
             <div className="space-y-2">
