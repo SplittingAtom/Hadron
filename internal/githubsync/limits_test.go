@@ -285,3 +285,45 @@ func TestTokenIsNeverPrinted(t *testing.T) {
 		t.Errorf("%s: %q", whole, got)
 	}
 }
+
+// A pull request that fails does not keep the ones after it from being read,
+// and every failure is reported, with a failing exit. A limit still ends the
+// run, and does not hide what failed before it.
+func TestAFailingPullRequestDoesNotStopTheOthers(t *testing.T) {
+	setUp := func(t *testing.T, failing ...int) (*fixture, []string) {
+		f := newFixture(t)
+		tickets := threeOpen(f)
+		f.gh.update(func() {
+			f.gh.failRuns = map[string]bool{}
+			for _, i := range failing {
+				f.gh.failRuns[f.gh.pulls[i].Head.SHA] = true
+			}
+		})
+		return f, tickets
+	}
+	t.Run("two of three", func(t *testing.T) {
+		f, tickets := setUp(t, 0, 1)
+		code, out := f.sync(nil)
+		if code != 1 || strings.Count(out, "GitHub answered 500") != 2 || strings.Count(out, "project "+f.slug+": pull request #") != 2 || strings.Contains(out, "stopped early") {
+			t.Errorf("exit %d:\n%s", code, out)
+		}
+		if got := f.counts(tickets[2]); got != "pr_opened=1 ci=1" {
+			t.Errorf("the one after them: %q", got)
+		}
+		f.gh.update(func() { f.gh.failRuns = nil })
+		f.mustSync()
+		if got := f.counts(tickets[0]); got != "pr_opened=1 ci=1" {
+			t.Errorf("the first after the next run: %q", got)
+		}
+	})
+	t.Run("then the limit", func(t *testing.T) {
+		f, tickets := setUp(t, 0)
+		code, out := f.sync(map[string]string{MaxRequestsEnv: "3"}) // two lists and the read that fails
+		if code != 1 || strings.Count(out, "GitHub answered 500") != 1 || strings.Count(out, "stopped early") != 1 || strings.Count(out, "Error: ") != 1 {
+			t.Errorf("exit %d:\n%s", code, out)
+		}
+		if got := f.counts(tickets[2]); got != "" {
+			t.Errorf("read after the limit: %q", got)
+		}
+	})
+}

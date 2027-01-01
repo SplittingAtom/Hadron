@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
@@ -90,9 +91,9 @@ func (s *Syncer) say(format string, args ...any) {
 	fmt.Fprintln(s.Out, s.GitHub.redact(fmt.Sprintf(format, args...)))
 }
 
-// Run syncs every project that has github_sync on. A project that fails does
-// not stop the others; the errors are returned together. When GitHub's rate
-// limit or the run's own limit is reached the run stops without an error and
+// Run syncs every project that has github_sync on. A project or a pull request
+// that fails does not stop the others; the errors are returned together. When GitHub's rate
+// limit or the run's own limit is reached the run stops, which is no error, and
 // Summary.Stopped says why: the next run carries on, since nothing that is
 // already recorded is recorded or asked for again.
 func (s *Syncer) Run(ctx context.Context) (Summary, error) {
@@ -113,36 +114,37 @@ func (s *Syncer) Run(ctx context.Context) (Summary, error) {
 			continue
 		}
 		s.summary.Projects++
-		err := s.syncProject(ctx, project)
-		var stop *StopError
-		if errors.As(err, &stop) {
-			s.summary.Stopped = stop
-			break
-		}
-		if err != nil {
-			failures = append(failures, fmt.Errorf("project %s: %w", project.Slug, err))
-			if ctx.Err() != nil {
-				break
+		for _, err := range s.syncProject(ctx, project) {
+			var stop *StopError
+			if errors.As(err, &stop) {
+				s.summary.Stopped = stop
+				continue
 			}
+			failures = append(failures, fmt.Errorf("project %s: %w", project.Slug, err))
+		}
+		if s.summary.Stopped != nil || ctx.Err() != nil {
+			break
 		}
 	}
 	return s.summary, errors.Join(failures...)
 }
 
-// syncProject reads one project's repository.
+// syncProject reads one project's repository and returns everything that went
+// wrong. A pull request that fails does not keep the ones after it from being
+// read; a *StopError and the end of ctx do, and are the last error then.
 //
 // Nothing is kept between runs: no cursor, no list of what was seen. Each run
 // reads every open pull request and the closed ones updated within LookBack,
 // and the ticket's own events say what is already recorded. A run that was
 // missed, cut short or rate limited therefore needs no repair, as long as the
 // next one comes within LookBack of a pull request closing.
-func (s *Syncer) syncProject(ctx context.Context, project *models.Project) error {
+func (s *Syncer) syncProject(ctx context.Context, project *models.Project) (failures []error) {
 	if project.Code == "" {
-		return errors.New("the project has no code, so no ticket key to look for")
+		return []error{errors.New("the project has no code, so no ticket key to look for")}
 	}
 	owner, repo, err := ParseRepository(project.Repository)
 	if err != nil {
-		return err
+		return []error{err}
 	}
 	since := s.now().Add(-s.Opts.LookBack)
 
@@ -150,11 +152,11 @@ func (s *Syncer) syncProject(ctx context.Context, project *models.Project) error
 	// recorded the pull request costs no request in later runs.
 	closed, err := s.GitHub.listPulls(ctx, owner, repo, "closed", since, s.Opts.MaxPages)
 	if err != nil {
-		return err
+		return []error{err}
 	}
 	open, err := s.GitHub.listPulls(ctx, owner, repo, "open", time.Time{}, s.Opts.MaxPages)
 	if err != nil {
-		return err
+		return []error{err}
 	}
 	s.summary.PullRequests += len(closed) + len(open)
 
@@ -164,14 +166,20 @@ func (s *Syncer) syncProject(ctx context.Context, project *models.Project) error
 		// Oldest first, so that a ticket's events are written in the order
 		// they happened.
 		for i := len(list) - 1; i >= 0; i-- {
-			if err := s.syncPullRequest(ctx, project, owner, repo, &list[i], since, tickets); err != nil {
-				return fmt.Errorf("pull request #%d: %w", list[i].Number, err)
+			err := s.syncPullRequest(ctx, project, owner, repo, &list[i], since, tickets)
+			if err == nil {
+				continue
+			}
+			failures = append(failures, fmt.Errorf("pull request #%d: %w", list[i].Number, err))
+			var stop *StopError
+			if errors.As(err, &stop) || ctx.Err() != nil {
+				return failures
 			}
 		}
 	}
 	s.say("project %s (%s/%s): %d pull requests read, %d events recorded, %d already known",
 		project.Slug, owner, repo, len(closed)+len(open), s.summary.Recorded-recorded, s.summary.Known-known)
-	return nil
+	return failures
 }
 
 // target is a ticket a pull request names in full, with what the ticket
@@ -506,8 +514,17 @@ func (s *Syncer) note(ctx context.Context, ticket *models.Ticket, pr *pullReques
 // oneLine is a title fit for a log line.
 func oneLine(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > 120 {
-		text = text[:120] + "..."
+	return shorten(text, 120)
+}
+
+// shorten cuts a text to at most n bytes, between two characters, and says with
+// an ellipsis that it did.
+func shorten(text string, n int) string {
+	if len(text) <= n {
+		return text
 	}
-	return text
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n] + "..."
 }

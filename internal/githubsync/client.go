@@ -216,9 +216,7 @@ func githubMessage(body []byte) string {
 	if json.Unmarshal(body, &parsed) == nil && parsed.Message != "" {
 		text = parsed.Message
 	}
-	if len(text) > 200 {
-		text = text[:200] + "..."
-	}
+	text = shorten(text, 200)
 	if text == "" {
 		text = "no message"
 	}

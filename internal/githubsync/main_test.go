@@ -86,6 +86,8 @@ type fakeGitHub struct {
 	// fail, when set, answers every request with this status and a body
 	// that echoes the token, as a careless server might.
 	fail int
+	// failRuns answers 500 for the workflow runs of these commits.
+	failRuns map[string]bool
 	// garbage answers 200 with a body that is not JSON.
 	garbage bool
 }
@@ -176,6 +178,10 @@ func (gh *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(http.StatusOK, list)
 	case runsPath.MatchString(r.URL.Path):
+		if gh.failRuns[q.Get("head_sha")] {
+			answer(http.StatusInternalServerError, map[string]string{"message": "no runs for " + q.Get("head_sha")})
+			return
+		}
 		runs := gh.runs[q.Get("head_sha")]
 		answer(http.StatusOK, map[string]any{"total_count": len(runs), "workflow_runs": append([]workflowRun{}, runs...)})
 	case statusPath.MatchString(r.URL.Path):

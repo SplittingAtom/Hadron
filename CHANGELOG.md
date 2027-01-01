@@ -118,6 +118,9 @@ cannot hold to their limits.
   project or ticket cannot be looked up gets 503 with the new code `UNAVAILABLE`, over MCP too, where it was 401 or
   404. A write that fails because the database does not answer is 500 `INTERNAL_ERROR`, where it was 400, and so
   is its result in a bulk request; neither carries the database's own text. Every 500 has its cause in the log.
+- The GitHub sync goes on to the next pull request after one that fails, and reports every error at the end
+  (HDN-179). It used to leave out the rest of the project. A long title is no longer cut inside a character.
+- `HADRON_API_URL` may end in a slash (HDN-179).
 
 ## v0.5.0 (2026-12-29)
 

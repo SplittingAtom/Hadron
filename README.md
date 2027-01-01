@@ -1338,7 +1338,8 @@ was reached or nearly so, or because it had made `maxRequestsPerRun` requests: i
 the next run carries on. It exits 1, and the Job shows as failed, for what a person must look
 at: a token GitHub refuses, a missing permission, a repository GitHub does not know or the
 project's `repository` not being one, a GitHub server error, the database not answering, or
-the run taking longer than its deadline. A project with the setting on and no repository is
+the run taking longer than its deadline. One pull request or project that fails does not keep the
+others from being read; every error is printed at the end. A project with the setting on and no repository is
 passed over with a line saying so.
 
 To switch it off for one project: `hadron settings set github-sync off` (owner key). For the
