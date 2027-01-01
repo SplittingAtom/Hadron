@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { pill, type Tone } from "../src/lib/tones";
 
 // WCAG AA asks 4.5:1 of text at the sizes the UI uses. The ratios are computed
 // from the theme's own values in index.css, so a token cannot slip below it.
@@ -39,6 +40,33 @@ function tokensOf(theme: Theme): (token: string) => Colour {
 function over(top: Colour, opacity: number, under: Rgb): Rgb {
   const a = top.alpha * opacity;
   return top.rgb.map((channel, i) => channel * a + under[i] * (1 - a)) as Rgb;
+}
+
+/** An oklch() colour with a lightness, a chroma and a hue, as sRGB. */
+function fromOklch(l: number, c: number, hue: number): Rgb {
+  const a = c * Math.cos((hue * Math.PI) / 180);
+  const b = c * Math.sin((hue * Math.PI) / 180);
+  const [L, M, S] = [
+    l + 0.3963377774 * a + 0.2158037573 * b,
+    l - 0.1055613458 * a - 0.0638541728 * b,
+    l - 0.0894841775 * a - 1.291485548 * b,
+  ].map((v) => v ** 3);
+  return [
+    4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * S,
+    -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * S,
+    -0.0041960863 * L - 0.7034186147 * M + 1.707614701 * S,
+  ].map((v) => {
+    const u = Math.min(1, Math.max(0, v));
+    return Math.round(255 * (u <= 0.0031308 ? 12.92 * u : 1.055 * u ** (1 / 2.4) - 0.055));
+  }) as Rgb;
+}
+
+/** The colours of highlighted code, by the selectors that take them. */
+function codeColours(theme: Theme): [string, Rgb][] {
+  const dark = theme !== "light";
+  return [...css.matchAll(/((?:[^{}]*\.hljs-[^{}]*))\{\s*color: oklch\(([\d.]+) ([\d.]+) ([\d.]+)\);/g)]
+    .filter(([, selector]) => selector.includes(":is(.dark") === dark)
+    .map(([, selector, l, c, h]) => [selector.trim().replace(/\s+/g, " "), fromOklch(+l, +c, +h)]);
 }
 
 function luminance(rgb: Rgb): number {
@@ -83,9 +111,22 @@ describe.each(Object.keys(selectors) as Theme[])("contrast in the %s theme", (th
     expect(contrast(token("foreground").rgb, card)).toBeGreaterThan(muted * 1.5);
   });
 
-  // The violet pill of tones.ts: the ticket type "feat" and the status "in review".
-  it.each(["page", "card", "accent (a row or link under the pointer)"])("the violet label reads on %s", (name) => {
-    const violet = token("chart-4");
-    expect(contrast(violet.rgb, over(violet, 0.15, surfaces[name]))).toBeGreaterThanOrEqual(AA);
+  // The labels of tones.ts, as their classes say: the text on the tint, on every surface that
+  // has one.
+  const labelled = ["page", "card", "accent (a row or link under the pointer)", "muted at 50% on the page (board columns)"];
+  const labels = (Object.keys(pill) as Tone[]).flatMap((tone) => labelled.map((name) => [tone, name] as const));
+  it.each(labels)("the %s label reads on %s", (tone, name) => {
+    const text = pill[tone].match(/(?:^| )text-([\w-]+)/)![1];
+    const [, fill, percent] = pill[tone].match(/(?:^| )bg-([\w-]+?)(?:\/(\d+))?(?: |$)/)!;
+    const ink = css.includes(`--text-color-${text}:`) ? `text-${text}` : text;
+    const under = fill === "transparent" ? surfaces[name] : over(token(fill), Number(percent ?? 100) / 100, surfaces[name]);
+    expect(contrast(token(ink).rgb, under)).toBeGreaterThanOrEqual(AA);
+  });
+
+  it("finds the colours of highlighted code", () => {
+    expect(codeColours(theme)).toHaveLength(7);
+  });
+  it.each(codeColours(theme))("code reads on its background: %s", (_selector, rgb) => {
+    expect(contrast(rgb, token("muted").rgb)).toBeGreaterThanOrEqual(AA);
   });
 });

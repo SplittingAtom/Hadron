@@ -14,7 +14,7 @@ import type {
   TicketStatus,
   TicketType,
   WaveStatus,
-} from "@/lib/types";
+} from "./types";
 
 // Every status, type and priority colour in the UI comes from here, and every
 // entry is built from theme tokens, so each theme shows them in its own palette.

@@ -95,6 +95,8 @@ cannot hold to their limits.
 
 ### Fixed
 
+- **Labels can be read in Light** (HDN-166). Status, type and priority labels, warnings and highlighted code have
+  text of at least 4.5:1 against what is behind them, in every theme. Swatches and charts keep their colours.
 - **Pages and dialogs fit the window** (HDN-186). On a phone the project tabs scroll on their own and the header
   wraps; a long title, name or link breaks instead of widening the page; a dialog scrolls with its close button in
   view. Date pickers and other browser controls follow the dark themes. CI opens the pages in Chrome at three

@@ -38,6 +38,12 @@
   --font-mono: var(--font-code);
   --font-display: var(--font-display-family);
   --font-prose: var(--font-prose-family);
+  /* text-status-warning and the like take these, not the colour of the swatch. */
+  --text-color-status-success: var(--text-status-success);
+  --text-color-status-warning: var(--text-status-warning);
+  --text-color-status-error: var(--text-status-error);
+  --text-color-status-info: var(--text-status-info);
+  --text-color-chart-5: var(--text-chart-5);
   --color-status-success: var(--status-success);
   --color-status-warning: var(--status-warning);
   --color-status-error: var(--status-error);
@@ -130,6 +136,14 @@
   --status-error: #c62828;
   --status-info: #1565c0;
 
+  /* The same colours as text, dark enough to read on a 15% tint of it (tones.ts),
+     also in a row under the pointer. */
+  --text-status-success: #00655a;
+  --text-status-warning: #9b3e00;
+  --text-status-error: #a91a1a;
+  --text-status-info: #1257a6;
+  --text-chart-5: #006270;
+
   /* Spend heatmap: a ramp from the surface to the theme's accent (more spend = stronger). */
   --heat-0: var(--muted);
   --heat-1: color-mix(in oklab, var(--primary) 18%, var(--card));
@@ -178,6 +192,13 @@
   --status-warning: #ffa726;
   --status-error: #ef5350;
   --status-info: #4fc3f7;
+
+  /* As text. Only the red has to be lighter. */
+  --text-status-success: #66bb6a;
+  --text-status-warning: #ffa726;
+  --text-status-error: #f05f5c;
+  --text-status-info: #4fc3f7;
+  --text-chart-5: #26c6da;
 }
 
 .tokyo-night {
@@ -218,6 +239,13 @@
   --status-warning: #e0af68;
   --status-error: #f7768e;
   --status-info: #7aa2f7;
+
+  /* As text. Only the red has to be lighter. */
+  --text-status-success: #9ece6a;
+  --text-status-warning: #e0af68;
+  --text-status-error: #f77b92;
+  --text-status-info: #7aa2f7;
+  --text-chart-5: #7dcfff;
 }
 
 @layer base {
@@ -362,7 +390,7 @@
 .hljs-literal,
 .hljs-symbol,
 .hljs-bullet {
-  color: oklch(0.55 0.15 50);
+  color: oklch(0.53 0.15 50);
 }
 .hljs-title,
 .hljs-title.function_,
@@ -372,7 +400,7 @@
 .hljs-title.class_,
 .hljs-type,
 .hljs-built_in {
-  color: oklch(0.55 0.13 210);
+  color: oklch(0.49 0.11 210);
 }
 .hljs-attr,
 .hljs-attribute,

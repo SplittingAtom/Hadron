@@ -84,7 +84,8 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
 - **Colours come from theme tokens.** Style through the token names in `src/index.css`
   (`bg-background`, `text-muted-foreground`, `--status-*`, ...), never a fixed palette
   colour, so that the three themes (Light, Dark, Tokyo Night) all work. Status, type and
-  priority colours are defined once, in `src/lib/tones.ts`. `index.html` applies the theme
+  priority colours are defined once, in `src/lib/tones.ts`. Text in one of them has a shade of
+  its own (`--text-status-*`), which `text-status-warning` and the like already use. `index.html` applies the theme
   before the first paint and has to be kept in step with `src/lib/theme.ts`.
 - **Nothing is wider than the window.** A row of controls wraps, and a row of tabs scrolls in
   `components/shared/scroll-row.tsx`. A name, a title or a link can be one long word: the text
