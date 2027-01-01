@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -32,6 +33,7 @@ type Schema struct {
 	Format               string             `json:"format,omitempty"`
 	Minimum              *int               `json:"minimum,omitempty"`
 	Maximum              *int               `json:"maximum,omitempty"`
+	MaxLength            int                `json:"maxLength,omitempty"`
 	Enum                 []string           `json:"enum,omitempty"`
 	Nullable             bool               `json:"nullable,omitempty"`
 	AllOf                []*Schema          `json:"allOf,omitempty"`
@@ -75,7 +77,7 @@ var (
 // brings is required here, whatever their own tags say. A `doc` tag becomes
 // the field's description. A UUID field tagged `ref:"spec"` or `ref:"run"`
 // also takes the record's short reference in a request, so there it is a
-// string.
+// string. A `max` tag is the longest text a request's field takes, in characters.
 type Reflector struct {
 	schemas map[string]*Schema
 	owners  map[string]reflect.Type
@@ -284,6 +286,9 @@ func (r *Reflector) collect(properties map[string]*Schema, required map[string]b
 			if kind := field.Tag.Get("ref"); kind != "" && input {
 				schema = &Schema{Type: "string"}
 				doc = strings.TrimSpace(doc + " Its display id (" + models.ShortRefKind(kind).Example() + ") or its UUID.")
+			}
+			if input && schema.Type == "string" {
+				schema.MaxLength, _ = strconv.Atoi(field.Tag.Get("max"))
 			}
 			properties[name] = decorate(schema, nullable, doc)
 			delete(required, name)

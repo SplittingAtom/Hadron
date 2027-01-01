@@ -69,37 +69,37 @@ func ValidSubProjectSlug(slug string) bool {
 
 // CreateProjectRequest is the input for creating a project.
 type CreateProjectRequest struct {
-	Name          string           `json:"name" openapi:"required"`
-	Slug          string           `json:"slug" openapi:"required"`
+	Name          string           `json:"name" max:"255" openapi:"required"`
+	Slug          string           `json:"slug" max:"100" openapi:"required"`
 	Code          string           `json:"code,omitempty" openapi:"required"`
 	Description   string           `json:"description,omitempty"`
-	Repository    string           `json:"repository,omitempty"`
-	DefaultBranch string           `json:"default_branch,omitempty"`
+	Repository    string           `json:"repository,omitempty" max:"500"`
+	DefaultBranch string           `json:"default_branch,omitempty" max:"100"`
 	Settings      *ProjectSettings `json:"settings,omitempty"`
 }
 
 type UpdateProjectRequest struct {
-	Name          *string          `json:"name,omitempty"`
+	Name          *string          `json:"name,omitempty" max:"255"`
 	Code          *string          `json:"code,omitempty"`
 	Description   *string          `json:"description,omitempty"`
-	Repository    *string          `json:"repository,omitempty"`
-	DefaultBranch *string          `json:"default_branch,omitempty"`
+	Repository    *string          `json:"repository,omitempty" max:"500"`
+	DefaultBranch *string          `json:"default_branch,omitempty" max:"100"`
 	Settings      *ProjectSettings `json:"settings,omitempty"`
 }
 
 type CreateSubProjectRequest struct {
-	Name        string `json:"name" openapi:"required"`
-	Slug        string `json:"slug" openapi:"required"`
+	Name        string `json:"name" max:"255" openapi:"required"`
+	Slug        string `json:"slug" max:"100" openapi:"required"`
 	Description string `json:"description,omitempty"`
-	Path        string `json:"path,omitempty"`
+	Path        string `json:"path,omitempty" max:"500"`
 }
 
 // UpdateSubProjectRequest has no slug: a sub-project keeps the slug it was
 // created with, as a project does.
 type UpdateSubProjectRequest struct {
-	Name        *string `json:"name,omitempty"`
+	Name        *string `json:"name,omitempty" max:"255"`
 	Description *string `json:"description,omitempty"`
-	Path        *string `json:"path,omitempty"`
+	Path        *string `json:"path,omitempty" max:"500"`
 }
 
 // ProjectWithKey is returned only on creation to expose the plaintext API key.

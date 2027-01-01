@@ -84,6 +84,14 @@ cannot hold to their limits.
   or an owner key sends `POST /memories/{id}/erase`.
 - A blank ticket title is refused with 400 (HDN-132): `PATCH /tickets/{id}` took an empty one, and
   `POST /tickets` one of spaces only.
+- A blank spec title is refused with 400 (HDN-167): `PATCH /specs/{id}` took an empty one, and `POST /specs`
+  one of spaces only.
+- **A text that is too long is refused with 400, the field and the limit** (HDN-191), on every route, in bulk and
+  over MCP: `title: must be 500 characters or fewer, got 600`. A `PATCH` of a ticket, and a claim, a work log
+  entry or a spec change, answered 500, and creating a ticket or a run did not name the field. The refusals of
+  projects, sub-projects, lanes, waves, gates, deploys, labels and keys have this wording too. All limits count
+  characters, where some counted bytes. A milestone event's `pr_url` (500), `branch` (255) and `commit_sha` (64)
+  are checked when it is posted. `openapi.json` gives the limits as `maxLength`.
 - **Work done with a personal key is recorded as `agent for Ada`** (HDN-150) wherever a record names the
   agent: assignee, author, coordinator, who asked, closed or submitted. `?assigned_to=agent` and
   `ignite?agent=agent` still find it. Keys of the project record what they did before.
@@ -95,6 +103,9 @@ cannot hold to their limits.
 
 ### Fixed
 
+- **A project made in the web UI has an address that opens** (HDN-187). "A/B testing" got the slug `a/b-testing`,
+  whose page was blank; it is `a-b-testing` now, and the form shows the address first. The project's key is gone
+  once the dialog is closed. `POST /projects` takes the slugs it took.
 - **Labels can be read in Light** (HDN-166). Status, type and priority labels, warnings and highlighted code have
   text of at least 4.5:1 against what is behind them, in every theme. Swatches and charts keep their colours.
 - **Pages and dialogs fit the window** (HDN-186). On a phone the project tabs scroll on their own and the header

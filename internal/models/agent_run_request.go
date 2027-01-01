@@ -11,8 +11,8 @@ import (
 type StartRunRequest struct {
 	// Role is one of RunRoles; a run that names none is an implementer.
 	Role  RunRole `json:"role,omitempty"`
-	Model string  `json:"model,omitempty"`
-	Label string  `json:"label,omitempty"`
+	Model string  `json:"model,omitempty" max:"100"`
+	Label string  `json:"label,omitempty" max:"255"`
 	// Lane, Wave and Ticket name records of the project by display id
 	// (HDN-L3, HDN-L3-W2, HDN-12) or by UUID. A run that names a wave and no
 	// lane is in the wave's lane.
@@ -24,7 +24,7 @@ type StartRunRequest struct {
 	ResumedFrom *uuid.UUID `json:"resumed_from,omitempty" ref:"run"`
 	ParentRunID *uuid.UUID `json:"parent_run_id,omitempty" ref:"run"`
 	Worktree    string     `json:"worktree,omitempty"`
-	Branch      string     `json:"branch,omitempty"`
+	Branch      string     `json:"branch,omitempty" max:"255"`
 	// Estimated says whether the run's figures will be an estimate. As with
 	// a cost report, they count as measured only when this is false.
 	Estimated *bool `json:"estimated,omitempty"`
@@ -71,10 +71,10 @@ func (e *InvalidUsageError) Error() string {
 // UpdateRunRequest is the body of PATCH /runs/{id}. Only the fields sent
 // change.
 type UpdateRunRequest struct {
-	Model    *string `json:"model,omitempty"`
-	Label    *string `json:"label,omitempty"`
+	Model    *string `json:"model,omitempty" max:"100"`
+	Label    *string `json:"label,omitempty" max:"255"`
 	Worktree *string `json:"worktree,omitempty"`
-	Branch   *string `json:"branch,omitempty"`
+	Branch   *string `json:"branch,omitempty" max:"255"`
 	RunUsageFields
 }
 
@@ -83,7 +83,7 @@ type EndRunRequest struct {
 	// Status is how the run ended: succeeded, failed or abandoned.
 	Status  RunStatus `json:"status" openapi:"required"`
 	Outcome string    `json:"outcome,omitempty"`
-	Model   *string   `json:"model,omitempty"`
+	Model   *string   `json:"model,omitempty" max:"100"`
 	RunUsageFields
 }
 

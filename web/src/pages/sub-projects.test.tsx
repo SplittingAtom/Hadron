@@ -73,6 +73,7 @@ describe("sub-project slug", () => {
   it("is proposed from the name, and the proposal is valid", () => {
     expect(slugFromName("Backend API")).toBe("backend-api");
     expect(slugFromName("  BI/Insights!  ")).toBe("bi-insights");
+    expect(slugFromName("Café Zürich")).toBe("cafe-zurich");
     expect(slugFromName("???")).toBe("");
     expect(isValidSubProjectSlug(slugFromName(`${"x".repeat(99)} y`))).toBe(true);
   });

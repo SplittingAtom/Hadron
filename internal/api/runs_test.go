@@ -242,8 +242,8 @@ func TestRunValidation(t *testing.T) {
 		{"tokens with a fraction", http.MethodPatch, one, map[string]any{"tokens_out": 1.5}, "tokens_out: expected an integer, got 1.5"},
 		{"dollars as a string", http.MethodPatch, one, map[string]any{"dollars": "0.45"}, "dollars: expected "},
 		{"more dollars than a run holds", http.MethodPatch, one, map[string]any{"dollars": 1e9}, "dollars: expected at most 99999999"},
-		{"a model too long to store", http.MethodPatch, one, map[string]any{"model": strings.Repeat("m", 101)}, "a field holds a value the server cannot store"},
-		{"a label too long to store", http.MethodPost, "/runs", map[string]any{"label": strings.Repeat("l", 256)}, "a field holds a value the server cannot store"},
+		{"a model too long to store", http.MethodPatch, one, map[string]any{"model": strings.Repeat("m", 101)}, "model: must be 100 characters or fewer, got 101"},
+		{"a label too long to store", http.MethodPost, "/runs", map[string]any{"label": strings.Repeat("l", 256)}, "label: must be 255 characters or fewer, got 256"},
 		{"a status on update", http.MethodPatch, one, map[string]any{"status": "failed"}, "status: unknown field"},
 
 		{"an end without a status", http.MethodPost, one + "/end", map[string]any{"outcome": "done"}, "status: required"},

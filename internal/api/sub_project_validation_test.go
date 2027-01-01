@@ -37,9 +37,9 @@ func TestSubProjectCreateValidation(t *testing.T) {
 		"a slug that starts with a -":  {map[string]any{"name": "API", "slug": "-api"}, "is not valid"},
 		"a slug that ends with a -":    {map[string]any{"name": "API", "slug": "api-"}, "is not valid"},
 		"a slug with a doubled hyphen": {map[string]any{"name": "API", "slug": "a--b"}, "is not valid"},
-		"a slug that is too long":      {map[string]any{"name": "API", "slug": strings.Repeat("s", 101)}, "slug is too long"},
-		"a name that is too long":      {map[string]any{"name": strings.Repeat("n", 256), "slug": "api"}, "name is too long"},
-		"a path that is too long":      {map[string]any{"name": "API", "slug": "api", "path": strings.Repeat("p", 501)}, "path is too long"},
+		"a slug that is too long":      {map[string]any{"name": "API", "slug": strings.Repeat("s", 101)}, "slug: must be 100 characters or fewer"},
+		"a name that is too long":      {map[string]any{"name": strings.Repeat("n", 256), "slug": "api"}, "name: must be 255 characters or fewer"},
+		"a path that is too long":      {map[string]any{"name": "API", "slug": "api", "path": strings.Repeat("p", 501)}, "path: must be 500 characters or fewer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp := ts.do(http.MethodPost, path, project.APIKey, tc.body).expectStatus(t, http.StatusBadRequest)
@@ -102,8 +102,8 @@ func TestSubProjectUpdateValidation(t *testing.T) {
 	}{
 		"an empty name":           {map[string]any{"name": ""}, "name cannot be empty"},
 		"a blank name":            {map[string]any{"name": "  "}, "name cannot be empty"},
-		"a name that is too long": {map[string]any{"name": strings.Repeat("n", 256)}, "name is too long"},
-		"a path that is too long": {map[string]any{"path": strings.Repeat("p", 501)}, "path is too long"},
+		"a name that is too long": {map[string]any{"name": strings.Repeat("n", 256)}, "name: must be 255 characters or fewer"},
+		"a path that is too long": {map[string]any{"path": strings.Repeat("p", 501)}, "path: must be 500 characters or fewer"},
 		"an empty slug":           {map[string]any{"slug": ""}, "slug"},
 		"another slug":            {map[string]any{"slug": "frontend"}, "slug"},
 	} {

@@ -17,7 +17,7 @@ type BulkTransitionRequest struct {
 	Tickets []string     `json:"tickets" openapi:"required"`
 	Status  TicketStatus `json:"status" openapi:"required"`
 	Reason  string       `json:"reason,omitempty"`
-	AgentID string       `json:"agent_id,omitempty"`
+	AgentID string       `json:"agent_id,omitempty" max:"255"`
 }
 
 // BulkLabelRequest adds labels to, and removes labels from, every listed
@@ -45,7 +45,7 @@ type BulkCloseRequest struct {
 	// A summary is required to complete one ticket and not here: a ticket
 	// already in review has one.
 	CompleteTicketRequest `openapi:"optional"`
-	AgentID               string `json:"agent_id,omitempty"`
+	AgentID               string `json:"agent_id,omitempty" max:"255"`
 }
 
 // BulkCloseTicket is one entry of a bulk close: a ticket reference alone

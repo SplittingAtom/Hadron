@@ -51,18 +51,18 @@ type Spec struct {
 
 type CreateSpecRequest struct {
 	SubProjectID       *uuid.UUID            `json:"sub_project_id,omitempty"`
-	Title              string                `json:"title" openapi:"required"`
+	Title              string                `json:"title" max:"500" openapi:"required"`
 	Description        string                `json:"description" openapi:"required"`
 	Goals              []string              `json:"goals,omitempty"`
 	Architecture       string                `json:"architecture,omitempty"`
 	Constraints        []string              `json:"constraints,omitempty"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
-	Author             string                `json:"author" openapi:"required"`
+	Author             string                `json:"author" max:"255" openapi:"required"`
 	Reviewers          []string              `json:"reviewers,omitempty"`
 }
 
 type UpdateSpecRequest struct {
-	Title              *string               `json:"title,omitempty"`
+	Title              *string               `json:"title,omitempty" max:"500"`
 	Description        *string               `json:"description,omitempty"`
 	Goals              []string              `json:"goals,omitempty"`
 	Architecture       *string               `json:"architecture,omitempty"`
@@ -73,7 +73,7 @@ type UpdateSpecRequest struct {
 
 type TransitionSpecRequest struct {
 	Status     SpecStatus `json:"status" openapi:"required"`
-	ApprovedBy string     `json:"approved_by,omitempty"`
+	ApprovedBy string     `json:"approved_by,omitempty" max:"255"`
 }
 
 type SpecFilter struct {

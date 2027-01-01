@@ -319,7 +319,7 @@ func TestSuggestANote(t *testing.T) {
 		body map[string]any
 		say  string
 	}{
-		{map[string]any{"body": "b", "title": strings.Repeat("x", 121)}, "title: expected 120 characters"},
+		{map[string]any{"body": "b", "title": strings.Repeat("x", 121)}, "title: must be 120 characters"},
 		{map[string]any{"body": "b", "type": "poem"}, "valid values are fact, definition"},
 		{map[string]any{"body": "b", "review_on": "soon"}, "review_on: expected a date"},
 		{map[string]any{"body": "b", "review_on": "2026-02-30"}, "review_on: expected a date"},
@@ -401,7 +401,7 @@ func TestWhoMayChangeANote(t *testing.T) {
 		{map[string]any{"body": "x", "as_coordinator": true}, "version: is required"},
 		{map[string]any{"version": 3, "as_coordinator": true}, "title, body, type or review_on"},
 		{edit(map[string]any{"as_coordinator": true, "body": " "}), "body is required"},
-		{edit(map[string]any{"as_coordinator": true, "title": strings.Repeat("x", 121)}), "title: expected"},
+		{edit(map[string]any{"as_coordinator": true, "title": strings.Repeat("x", 121)}), "title: must be 120"},
 		{edit(map[string]any{"as_coordinator": true, "review_on": "soon"}), "review_on: expected"},
 		{edit(map[string]any{"agent_id": strings.Repeat("x", 256)}), "agent_id"},
 	} {

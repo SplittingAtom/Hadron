@@ -123,8 +123,8 @@ func CheckBulkLabels(add, remove []string) (cleanAdd, cleanRemove []string, err 
 			if label == "" {
 				return nil, &InvalidFieldError{Field: fmt.Sprintf("%s[%d]", field, i), Message: "expected a label, got an empty value"}
 			}
-			if len(label) > 255 {
-				return nil, &InvalidFieldError{Field: fmt.Sprintf("%s[%d]", field, i), Message: "a label is 255 characters or fewer"}
+			if err := CheckLength(fmt.Sprintf("%s[%d]", field, i), label, maxLabel); err != nil {
+				return nil, err
 			}
 			if !seen[label] {
 				seen[label] = true

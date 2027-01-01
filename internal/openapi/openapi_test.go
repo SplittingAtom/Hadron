@@ -644,6 +644,25 @@ func TestParameterWithARange(t *testing.T) {
 	}
 }
 
+// The limit of a text is said where a request sends it, and not of an answer.
+func TestTextWithALimit(t *testing.T) {
+	type thing = struct {
+		Name string  `json:"name" max:"255"`
+		Note *string `json:"note" max:"40"`
+		Size int     `json:"size"`
+	}
+	of := reflect.TypeFor[thing]()
+	asked, answered := NewReflector().Request(of), NewReflector().Response(of)
+	for name, want := range map[string]int{"name": 255, "note": 40, "size": 0} {
+		if got := asked.Properties[name].MaxLength; got != want {
+			t.Errorf("request %s: maxLength %d, want %d", name, got, want)
+		}
+		if got := answered.Properties[name].MaxLength; got != 0 {
+			t.Errorf("answer %s: maxLength %d, want none", name, got)
+		}
+	}
+}
+
 type payload map[string]any
 
 type circle struct {

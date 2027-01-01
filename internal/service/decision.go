@@ -60,13 +60,6 @@ func (e *DecisionConflictError) Error() string { return e.Message }
 // decisionKeyPattern keeps a key usable in a path and readable in a brief.
 var decisionKeyPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-func tooLong(field string, value string, max int) error {
-	if len(value) > max {
-		return &InvalidFieldError{Field: field, Message: fmt.Sprintf("must be %d characters or fewer, got %d", max, len(value))}
-	}
-	return nil
-}
-
 // decisionAnswer is the answer part of a request, checked.
 type decisionAnswer struct {
 	Chosen, Note, DecidedBy string
@@ -89,11 +82,7 @@ func checkAnswer(chosen, note, decidedBy string, decidedAt *time.Time) (*decisio
 	if a.DecidedBy == "" {
 		return nil, &InvalidFieldError{Field: "decided_by", Message: "is required: name who made the decision, which may not be who is entering it"}
 	}
-	if err := firstError(
-		tooLong("chosen", a.Chosen, models.MaxDecisionText),
-		tooLong("note", a.Note, models.MaxDecisionText),
-		tooLong("decided_by", a.DecidedBy, models.MaxDecisionActor),
-	); err != nil {
+	if err := checkLengths(models.AnswerDecisionRequest{Chosen: a.Chosen, Note: a.Note, DecidedBy: a.DecidedBy}); err != nil {
 		return nil, err
 	}
 	if decidedAt != nil {
@@ -111,10 +100,6 @@ func firstError(errs ...error) error {
 		}
 	}
 	return nil
-}
-
-func checkActor(actor string) error {
-	return tooLong("agent_id", actor, models.MaxDecisionActor)
 }
 
 // Create asks a question, or records a decision with its answer when the
@@ -137,11 +122,7 @@ func (s *DecisionService) Create(ctx context.Context, projectID uuid.UUID, req m
 	if _, err := uuid.Parse(d.Key); err == nil {
 		return nil, &InvalidFieldError{Field: "key", Message: "must not be a UUID, which is how a decision's id is written"}
 	}
-	if err := firstError(
-		tooLong("key", d.Key, models.MaxDecisionKey),
-		tooLong("question", d.Question, models.MaxDecisionText),
-		checkActor(actor),
-	); err != nil {
+	if err := firstError(checkLengths(models.CreateDecisionRequest{Key: d.Key, Question: d.Question}), CheckActor(actor)); err != nil {
 		return nil, err
 	}
 
@@ -155,7 +136,7 @@ func (s *DecisionService) Create(ctx context.Context, projectID uuid.UUID, req m
 		if option == "" {
 			return nil, &InvalidFieldError{Field: field, Message: "is empty"}
 		}
-		if err := tooLong(field, option, models.MaxDecisionOption); err != nil {
+		if err := CheckLength(field, option, models.MaxDecisionOption); err != nil {
 			return nil, err
 		}
 		d.Options = append(d.Options, option)
@@ -341,7 +322,7 @@ func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref s
 	if err != nil {
 		return nil, false, err
 	}
-	if err := checkActor(actor); err != nil {
+	if err := CheckActor(actor); err != nil {
 		return nil, false, err
 	}
 	d, err := s.find(ctx, projectID, strings.TrimSpace(ref))

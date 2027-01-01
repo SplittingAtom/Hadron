@@ -645,7 +645,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | PATCH /sub-projects/{slug} | {name, description, path} | Only the fields sent change. The name cannot be emptied; the slug does not change |
 | DELETE /sub-projects/{slug} | — | Delete a sub-project |
 | POST /specs | {title*, description*, author*, sub_project_id, goals, architecture, constraints, acceptance_criteria, reviewers} | Created as draft |
-| PATCH /specs/{id} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change |
+| PATCH /specs/{id} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change. An empty title is refused |
 | POST /specs/{id}/transition | {status*, approved_by} | draft -> review -> approved -> in_progress -> complete, and review may go back to draft; approved needs approved_by |
 | GET /specs/{id}/tickets | — | The spec's tickets, as a plain array in data |
 | DELETE /specs/{id} | ?agent_id= | See "Status flow" for what deleting does |
@@ -1272,6 +1272,7 @@ An error is ` + "`" + `{"error": {"code", "message"}}` + "`" + `. A request the 
 
 - A body field of the wrong shape: ` + "`" + `acceptance_criteria[0]: expected {id, description, passed?}, got a string` + "`" + ` (a question mark marks a field that may be left out).
 - A value outside an enum lists the valid ones: ` + "`" + `priority: "urgent" is not a valid priority; valid values are critical, high, medium, low` + "`" + `.
+- A text longer than Hadron keeps names the limit: ` + "`" + `title: must be 500 characters or fewer, got 612` + "`" + `. Characters are counted, not bytes. The title of a ticket or a spec takes 500, a name 255 (an API key's 100), a repository or a URL 500, a branch 255 and a commit 64; ` + "`" + `maxLength` + "`" + ` in openapi.json has the limit of a field. MCP tools, bulk calls and ` + "`" + `POST /tickets` + "`" + ` refuse the same texts.
 - A body field or query parameter the endpoint does not take is refused, not ignored, and the message lists the ones it takes: ` + "`" + `colour: unknown field; accepted fields are ...` + "`" + `. Names are case-sensitive.
 - ` + "`" + `per_page` + "`" + ` is 1 to 200 and ` + "`" + `page` + "`" + ` starts at 1; a value outside a range is refused, not replaced by a default.
 - A body that is empty, not JSON (the message gives the line and column) or more than one JSON value is refused. ` + "`" + `null` + "`" + ` for a field is the same as leaving it out, except ` + "`" + `spec_id` + "`" + ` in a PATCH.

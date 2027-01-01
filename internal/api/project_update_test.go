@@ -255,7 +255,7 @@ func TestProjectCreateConflicts(t *testing.T) {
 		} {
 			resp := ts.doWithHeaders(http.MethodPost, "/api/v1/projects", "", body, ts.browserHeaders())
 			_, message := errorOf(t, resp)
-			if resp.Status != http.StatusBadRequest || !strings.Contains(message, field+" is too long") {
+			if resp.Status != http.StatusBadRequest || !strings.Contains(message, field+": must be ") {
 				t.Errorf("%s: status %d, body %s", field, resp.Status, resp.Body)
 			}
 		}

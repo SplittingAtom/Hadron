@@ -160,4 +160,23 @@ describe("SpecDetailPage form", () => {
     await screen.findByText("No architecture notes yet.");
     expect(saves).toEqual([{ architecture: "" }]);
   });
+
+  it("does not save a blank title", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const title = screen.getByLabelText("Title");
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    for (const blank of ["", "   "]) {
+      fireEvent.change(title, { target: { value: blank } });
+      expect(save.disabled).toBe(true);
+      expect(screen.getByText("A spec needs a title.")).toBeTruthy();
+      fireEvent.click(save);
+    }
+    expect(saves).toEqual([]);
+
+    fireEvent.change(title, { target: { value: " Waves " } });
+    fireEvent.click(save);
+    expect(await screen.findByRole("heading", { name: "Waves" })).toBeTruthy();
+    expect(saves).toEqual([{ title: "Waves" }]);
+  });
 });

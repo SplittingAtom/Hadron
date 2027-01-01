@@ -27,8 +27,8 @@ type EventData map[string]any
 // PROpenedData is the data of a pr_opened event.
 type PROpenedData struct {
 	PRNumber int    `json:"pr_number" openapi:"required" min:"1"`
-	PRURL    string `json:"pr_url" openapi:"required"`
-	Branch   string `json:"branch,omitempty"`
+	PRURL    string `json:"pr_url" max:"500" openapi:"required"`
+	Branch   string `json:"branch,omitempty" max:"255"`
 }
 
 // CIResult is how a CI run ended.
@@ -122,7 +122,7 @@ type MergeDroppedData struct {
 // MergedData is the data of a merged event.
 type MergedData struct {
 	PRNumber  int    `json:"pr_number" openapi:"required" min:"1"`
-	CommitSHA string `json:"commit_sha" openapi:"required"`
+	CommitSHA string `json:"commit_sha" max:"64" openapi:"required"`
 }
 
 // FlakyTestData is the data of a flaky_test event. Ticket is the follow-up

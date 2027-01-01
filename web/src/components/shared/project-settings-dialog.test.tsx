@@ -275,7 +275,7 @@ describe("ProjectSettingsDialog project fields", () => {
   });
 
   it("shows the server's message when the update is refused", async () => {
-    const message = "name is too long: 300 characters, the limit is 255";
+    const message = "name: must be 255 characters or fewer, got 300";
     patchReply = () =>
       new Response(JSON.stringify({ error: { code: "BAD_REQUEST", message } }), {
         status: 400,

@@ -1,0 +1,5 @@
+{
+  "title": "A spec always keeps a title",
+  "summary": "Save is not offered while a spec's title is empty, and your other edits stay in the form. Before, the spec was saved without a title.",
+  "area": "Specs"
+}

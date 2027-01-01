@@ -82,11 +82,7 @@ func writeMemoryError(w http.ResponseWriter, r *http.Request, err error, fallbac
 // keep.
 func noteActor(w http.ResponseWriter, r *http.Request, agentID string, asCoordinator bool) (service.NoteActor, bool) {
 	by := service.NoteActor{Name: requestActor(r, agentID), Person: middleware.GetAPIKey(r.Context()) == nil, Coordinator: asCoordinator}
-	if len(by.Name) > 255 {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "agent_id: must be 255 characters or fewer")
-		return by, false
-	}
-	return by, true
+	return by, !writeInvalidField(w, r, service.CheckActor(by.Name))
 }
 
 // plainMemory is the body of a create in a project without notes.
@@ -107,11 +103,7 @@ func (h *MemoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		by, ok := noteActor(w, r, req.Author, false)
-		if !ok {
-			return
-		}
-		req.Author = by.Name // a note always says who suggested it
+		req.Author = requestActor(r, req.Author) // a note always says who suggested it
 	} else {
 		var plain plainMemory
 		if !decodeBody(w, r, &plain) {

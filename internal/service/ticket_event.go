@@ -147,8 +147,11 @@ func (s *TicketEventService) record(ctx context.Context, projectID, ticketID uui
 
 // checkData checks the parts of an event's data that name other records: a
 // review's reviewer run and a flaky test's follow-up ticket belong to the
-// same project.
+// same project. A text that can end up on the ticket fits there.
 func (s *TicketEventService) checkData(ctx context.Context, projectID uuid.UUID, event *models.TicketEvent) error {
+	if err := checkEventLengths(event); err != nil {
+		return err
+	}
 	switch event.Type {
 	case models.EventTypeCI:
 		return checkHeadSHA(event)

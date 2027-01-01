@@ -61,11 +61,14 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
     setOpened(spec);
   }
 
+  // A spec always has a title; the server refuses a blank one.
+  const titleGiven = title.trim() !== "";
+
   // Only what the person changed is sent.
   function handleSave() {
-    if (!opened) return;
+    if (!opened || !titleGiven) return;
     const data: SpecUpdateRequest = {};
-    if (title !== opened.title) data.title = title;
+    if (title !== opened.title) data.title = title.trim();
     if (description !== opened.description) data.description = description;
     if (architecture !== (opened.architecture ?? "")) data.architecture = architecture;
 
@@ -119,7 +122,13 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
         <div className="min-w-0 flex-1 basis-80">
           <h2 className="text-xl font-semibold">
             {editing ? (
-              <Input value={title} onChange={(e) => setTitle(e.target.value)} className="text-xl font-semibold" />
+              <Input
+                aria-label="Title"
+                aria-invalid={!titleGiven}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="text-xl font-semibold"
+              />
             ) : (
               spec.title
             )}
@@ -145,7 +154,7 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
           ))}
           {deleted || !may.work ? null : editing ? (
             <>
-              <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending}>
+              <Button size="sm" onClick={handleSave} disabled={!titleGiven || updateMutation.isPending}>
                 <Save className="mr-1 h-4 w-4" />
                 Save
               </Button>
@@ -179,6 +188,7 @@ function SpecBody({ slug, specId }: { slug: string; specId: string }) {
           </Button>
         </form>
       )}
+      {editing && !titleGiven && <p className="text-sm text-status-error">A spec needs a title.</p>}
       {editing && updateMutation.error && (
         <p role="alert" className="text-sm text-status-error">
           {updateMutation.error.message}

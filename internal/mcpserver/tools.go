@@ -86,8 +86,8 @@ type takeArgs struct {
 func (t *tools) take(ctx context.Context, c *caller, a takeArgs) (string, error) {
 	claim := models.ClaimTicketRequest{AgentID: c.agent, AgentProvider: c.client}
 	if agent := strings.TrimSpace(a.Agent); agent != "" {
-		if len(agent) > models.MaxKeyAgentIDLength {
-			return "", fmt.Errorf("agent: must be %d characters or fewer", models.MaxKeyAgentIDLength)
+		if err := service.CheckLength("agent", agent, models.MaxKeyAgentIDLength); err != nil {
+			return "", err
 		}
 		claim.AgentID = c.key.ActorFor(agent)
 	}

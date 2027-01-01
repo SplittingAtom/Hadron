@@ -8,10 +8,10 @@ Hadron is an AI Agent Work Management System. This guide walks you through setti
 From the home screen, click **New Project** and fill in:
 
 - **Name** — A human-readable name (e.g. "My App")
-- **Slug** — A URL-friendly identifier (e.g. "my-app")
+- **Address** — Where the project opens (e.g. "my-app" for \`/projects/my-app\`): lower-case letters and digits, in words joined by single hyphens. It is made from the name, and you can change it before you create the project, not later. A name without letters a to z or digits needs one typed in
 - **Code** — A short prefix for ticket IDs (e.g. "APP"): 2 to 10 capital letters and digits, starting with a letter
 
-After creation you'll receive an **API key** (starts with \`hdn_proj_\`). Save this — it's only shown once. This key authenticates agents and CLI tools against your project.
+After creation you'll receive an **API key** (starts with \`hdn_proj_\`). Save this — it's only shown once, until you close the dialog. This key authenticates agents and CLI tools against your project.
 
 ### Who Can Do What
 

@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -10,7 +11,7 @@ import (
 // What a record holds of who did something: their name, and in the _id column
 // beside it the person's id, when a person was behind it.
 const (
-	maxActorBytes      = 255 // what the columns hold
+	maxActor           = 255 // characters, which is what the columns hold
 	maxPersonBytes     = 200
 	maxAgentOwnerBytes = 100 // of the person an agent worked for
 )
@@ -47,8 +48,8 @@ func (k *APIKey) ActorFor(agent string) string {
 		return agent
 	}
 	// A name that is too long by itself is left so, to be refused.
-	if len(agent) <= maxActorBytes {
-		agent = clipName(agent, maxActorBytes-len(of))
+	if name := []rune(agent); len(name) <= maxActor {
+		agent = string(name[:min(len(name), maxActor-utf8.RuneCountInString(of))])
 	}
 	return agent + of
 }

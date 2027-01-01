@@ -360,16 +360,11 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	ticket, err := h.svc.Update(r.Context(), project.ID, ticketID, req)
 	if err != nil {
-		if writeDeleted(w, r, err) {
+		if writeDeleted(w, r, err) || writeInvalidField(w, r, err) {
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
-			return
-		}
-		var invalid *service.InvalidFieldError
-		if errors.As(err, &invalid) {
-			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 			return
 		}
 		writeInternal(w, r, err, "failed to update ticket")
@@ -467,12 +462,11 @@ func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	// Who deleted it is kept on the record; a caller may name itself.
 	actor := requestActor(r, r.URL.Query().Get("agent_id"))
-	if len(actor) > 255 {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "agent_id must be 255 characters or fewer")
-		return
-	}
 
 	if err := h.svc.Delete(r.Context(), project.ID, ticketID, actor); err != nil {
+		if writeInvalidField(w, r, err) {
+			return
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "NOT_FOUND", "ticket not found")
 			return
@@ -536,10 +530,6 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 	// A claim always has a holder: the agent_id sent, or else the key's
 	// agent label or name, as for every other write.
 	req.AgentID = requestActor(r, req.AgentID)
-	if len(req.AgentID) > 255 {
-		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", "agent_id must be 255 characters or fewer")
-		return
-	}
 
 	ticket, err := h.svc.Claim(r.Context(), project.ID, ticketID, req)
 	if err != nil {
@@ -720,7 +710,7 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 			return
 		}
-		if writeDeleted(w, r, err) {
+		if writeDeleted(w, r, err) || writeInvalidField(w, r, err) {
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {

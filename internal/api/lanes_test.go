@@ -419,14 +419,14 @@ func TestLaneCreateListGetUpdate(t *testing.T) {
 		}{
 			{http.MethodPost, "/lanes", map[string]any{"goal": "no name"}, "name: a lane needs a name"},
 			{http.MethodPost, "/lanes", map[string]any{"name": "   "}, "name: a lane needs a name"},
-			{http.MethodPost, "/lanes", map[string]any{"name": long}, "name: expected 255 characters or fewer"},
+			{http.MethodPost, "/lanes", map[string]any{"name": long}, "name: must be 255 characters or fewer"},
 			{http.MethodPost, "/lanes", map[string]any{"name": "L", "agent_cap": 0}, "agent_cap: expected a whole number of agents from 1 to 100, got 0"},
-			{http.MethodPost, "/lanes", map[string]any{"name": "L", "coordinator": long}, "coordinator: expected 255 characters or fewer"},
+			{http.MethodPost, "/lanes", map[string]any{"name": "L", "coordinator": long}, "coordinator: must be 255 characters or fewer"},
 			{http.MethodPost, "/lanes", map[string]any{"name": "L", "spec_id": unknown}, "spec_id: no spec " + unknown},
 			{http.MethodPost, "/lanes", map[string]any{"name": "L", "status": "active"}, "status: unknown field"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"name": ""}, "name: a lane needs a name"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"agent_cap": -1}, "agent_cap: expected a whole number of agents from 1 to 100, got -1"},
-			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"coordinator": long}, "coordinator: expected 255"},
+			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"coordinator": long}, "coordinator: must be 255"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"spec_id": unknown}, "spec_id: no spec"},
 			{http.MethodPatch, "/lanes/" + first.ID, map[string]any{"next": "x"}, "next: next cannot be changed via PATCH"},
 		} {
@@ -547,7 +547,7 @@ func TestWaveTransitions(t *testing.T) {
 	if second := f.wave(t, lane.ID, "Second"); second.DisplayID != lane.DisplayID+"-W2" || second.Name != "Second" {
 		t.Errorf("second wave = %+v", second)
 	}
-	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/waves", map[string]any{"name": strings.Repeat("n", 256)}), "name: expected 255 characters or fewer")
+	refusedWith(t, f.do(http.MethodPost, "/lanes/"+lane.ID+"/waves", map[string]any{"name": strings.Repeat("n", 256)}), "name: must be 255 characters or fewer")
 	f.do(http.MethodPost, "/lanes/"+f.code+"-L9/waves", map[string]any{}).expectStatus(t, http.StatusNotFound)
 
 	t.Run("rename", func(t *testing.T) {
@@ -560,7 +560,7 @@ func TestWaveTransitions(t *testing.T) {
 		if got.Name != "First" {
 			t.Errorf("an empty PATCH changed the name: %+v", got)
 		}
-		refusedWith(t, f.do(http.MethodPatch, "/waves/"+wave.ID, map[string]any{"name": strings.Repeat("n", 256)}), "name: expected 255")
+		refusedWith(t, f.do(http.MethodPatch, "/waves/"+wave.ID, map[string]any{"name": strings.Repeat("n", 256)}), "name: must be 255")
 		refusedWith(t, f.do(http.MethodPatch, "/waves/"+wave.ID, map[string]any{"status": "active"}), "status: status cannot be changed via PATCH")
 		refusedWith(t, f.do(http.MethodPatch, "/waves/"+wave.ID, map[string]any{"tickets": []string{}}), "tickets: tickets cannot be changed via PATCH")
 		for _, id := range []string{lane.DisplayID + "-W9", "ZZZZ-L1-W1", lane.DisplayID, "W1", "00000000-0000-4000-8000-000000000000", f.code + "-L9-W1"} {

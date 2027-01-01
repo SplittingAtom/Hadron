@@ -61,8 +61,6 @@ type GateStateError struct {
 
 func (e *GateStateError) Error() string { return e.Message }
 
-const maxGateTitle = 255
-
 // ResolveGate finds a gate of the project by its UUID or its display id, or
 // gives pgx.ErrNoRows.
 func (s *GateService) ResolveGate(ctx context.Context, projectID uuid.UUID, raw string) (*models.Gate, error) {
@@ -131,11 +129,9 @@ func (s *GateService) Create(ctx context.Context, lane *models.Lane, req models.
 	if title == "" {
 		return nil, &InvalidFieldError{Field: "title", Message: "a gate needs a title: what the owner is asked to approve"}
 	}
-	if len(title) > maxGateTitle {
-		return nil, &InvalidFieldError{Field: "title", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxGateTitle, len(title))}
-	}
-	if len(actor) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	req.Title = title
+	if err := firstError(checkLengths(req), CheckActor(actor)); err != nil {
+		return nil, err
 	}
 
 	gate := &models.Gate{Title: title, CreatedBy: actor}
@@ -170,8 +166,8 @@ func (s *GateService) AddItem(ctx context.Context, gate *models.Gate, req models
 	if text == "" {
 		return nil, &InvalidFieldError{Field: "text", Message: "an item needs a text: what has to be true, done or decided"}
 	}
-	if len(actor) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	if err := CheckActor(actor); err != nil {
+		return nil, err
 	}
 	item := &models.GateItem{Text: text, Kind: req.Kind, CreatedBy: actor}
 	if strings.TrimSpace(req.SourceTicket) != "" {
@@ -245,8 +241,8 @@ func (s *GateService) UpdateItem(ctx context.Context, projectID, itemID uuid.UUI
 		return nil, &InvalidFieldError{Field: "waive_note", Message: "a note goes with state waived, and this request does not waive the item"}
 	}
 	update.WaiveNote = note
-	if len(actor) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	if err := CheckActor(actor); err != nil {
+		return nil, err
 	}
 
 	updated, err := s.gates.UpdateItem(ctx, projectID, itemID, update)
@@ -320,8 +316,8 @@ func (s *GateService) Submit(ctx context.Context, gate *models.Gate, req models.
 	if evidence == "" {
 		return nil, &InvalidFieldError{Field: "evidence", Message: "a gate is submitted with evidence: Markdown that says what the owner should look at to decide"}
 	}
-	if len(actor) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	if err := CheckActor(actor); err != nil {
+		return nil, err
 	}
 	if !gate.Status.Editable() {
 		return nil, notEditable(gate, "cannot be submitted")
@@ -369,8 +365,8 @@ func notSubmitted(gate *models.Gate, what string) error {
 // checklist or the evidence can be changed. The gate returns to open, or to
 // rejected if it was rejected before, and the lane to active.
 func (s *GateService) Withdraw(ctx context.Context, gate *models.Gate, req models.WithdrawGateRequest, actor string) (*models.GateDetail, error) {
-	if len(actor) > maxLaneName {
-		return nil, &InvalidFieldError{Field: "agent_id", Message: fmt.Sprintf("expected %d characters or fewer, got %d", maxLaneName, len(actor))}
+	if err := CheckActor(actor); err != nil {
+		return nil, err
 	}
 	_, err := s.gates.Withdraw(ctx, gate.ProjectID, gate.ID, actor, strings.TrimSpace(req.Reason))
 	switch {

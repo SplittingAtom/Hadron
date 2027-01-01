@@ -77,10 +77,7 @@ func writeBulk(w http.ResponseWriter, r *http.Request, outcomes []service.BulkOu
 // to record before any ticket is touched.
 func bulkActor(r *http.Request, agentID string) (string, error) {
 	actor := requestActor(r, agentID)
-	if len(actor) > 255 {
-		return "", errors.New("agent_id must be 255 characters or fewer")
-	}
-	return actor, nil
+	return actor, service.CheckActor(actor)
 }
 
 // BulkTransition moves every listed ticket to one status.

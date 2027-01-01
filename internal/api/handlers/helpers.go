@@ -97,6 +97,17 @@ func writeDeleted(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
+// writeInvalidField answers 400 when err refuses the value of a field, and
+// reports whether it did.
+func writeInvalidField(w http.ResponseWriter, r *http.Request, err error) bool {
+	var invalid *service.InvalidFieldError
+	if !errors.As(err, &invalid) {
+		return false
+	}
+	writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	return true
+}
+
 // writeTicketNotFound answers for a ticket that could not be found: 404 with
 // message when the project has none of that name, and 503 when it could not be
 // looked up.

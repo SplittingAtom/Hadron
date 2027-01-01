@@ -196,8 +196,8 @@ func (s *ProjectService) createKey(ctx context.Context, slug string, req models.
 	if name == "" {
 		return nil, fmt.Errorf("key name is required")
 	}
-	if len(name) > 100 {
-		return nil, fmt.Errorf("key name must be 100 characters or fewer")
+	if err := checkLengths(models.CreateAPIKeyRequest{Name: name, AgentID: strings.TrimSpace(req.AgentID)}); err != nil {
+		return nil, err
 	}
 
 	role := req.Role
@@ -223,9 +223,6 @@ func (s *ProjectService) createKey(ctx context.Context, slug string, req models.
 
 	var agentID *string
 	if label := strings.TrimSpace(req.AgentID); label != "" {
-		if len(label) > models.MaxKeyAgentIDLength {
-			return nil, fmt.Errorf("agent_id must be %d characters or fewer", models.MaxKeyAgentIDLength)
-		}
 		agentID = &label
 	}
 

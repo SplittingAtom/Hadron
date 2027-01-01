@@ -185,6 +185,7 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallba
 	switch {
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case writeInvalidField(w, r, err):
 	case errors.Is(err, service.ErrOwnerKeyForAgentCap):
 		middleware.WriteOwnerRefused(w, r.Context(), err.Error())
 	case errors.Is(err, service.ErrOwnerKeyForGitHubSync):

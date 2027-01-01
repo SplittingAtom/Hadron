@@ -32,8 +32,8 @@ func (s *TicketService) Reopen(ctx context.Context, projectID, ticketID uuid.UUI
 	if reason == "" {
 		return nil, fmt.Errorf("reason is required to reopen a ticket: say why the work is open again")
 	}
-	if len(actor) > 255 {
-		return nil, fmt.Errorf("agent_id must be 255 characters or fewer")
+	if err := CheckActor(actor); err != nil {
+		return nil, err
 	}
 
 	moved, err := s.repo.Reopen(ctx, projectID, ticketID, t.Status)

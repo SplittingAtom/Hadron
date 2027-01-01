@@ -1,0 +1,6 @@
+{
+  "title": "A text that is too long says so",
+  "summary": "When a title, a name or another text is longer than Hadron keeps, the message names the field and how many characters it may have. Editing a ticket used to fail without a reason.",
+  "area": "Tickets",
+  "icon": "wrench"
+}

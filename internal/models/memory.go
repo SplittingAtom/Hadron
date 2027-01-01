@@ -150,7 +150,7 @@ type NoteFilter struct {
 // project with coordinator's notes, and refused in any other.
 type CreateMemoryRequest struct {
 	Body     string   `json:"body" openapi:"required"`
-	Author   string   `json:"author,omitempty"`
+	Author   string   `json:"author,omitempty" max:"255"`
 	Title    string   `json:"title,omitempty" doc:"At most 120 characters. The first line of the text when left out. Like type and review_on it takes coordinator's notes."`
 	Type     NoteType `json:"type,omitempty" doc:"fact when left out."`
 	ReviewOn string   `json:"review_on,omitempty" doc:"The date (2026-01-31) after which the note may be out of date. A plan gets one 14 days from its creation when left out."`
@@ -163,13 +163,13 @@ type UpdateMemoryRequest struct {
 	Body          *string   `json:"body,omitempty"`
 	Type          *NoteType `json:"type,omitempty"`
 	ReviewOn      *string   `json:"review_on,omitempty" doc:"A date (2026-01-31), or empty for none. A plan always has one: 14 days from its creation unless another is given."`
-	AgentID       string    `json:"agent_id,omitempty" doc:"Who makes the change. The key's agent label or name when left out."`
+	AgentID       string    `json:"agent_id,omitempty" max:"255" doc:"Who makes the change. The key's agent label or name when left out."`
 	AsCoordinator bool      `json:"as_coordinator,omitempty" doc:"Says that the caller coordinates the project's agents. An agent needs it for anything but editing its own unreviewed note."`
 }
 
 // NoteActionRequest accepts, pins, unpins or restores a note.
 type NoteActionRequest struct {
-	AgentID       string `json:"agent_id,omitempty" doc:"Who makes the change. The key's agent label or name when left out."`
+	AgentID       string `json:"agent_id,omitempty" max:"255" doc:"Who makes the change. The key's agent label or name when left out."`
 	AsCoordinator bool   `json:"as_coordinator,omitempty" doc:"Says that the caller coordinates the project's agents. An API key needs it here; a person in the web UI does not."`
 	Version       *int   `json:"version,omitempty" doc:"The version the caller read. When given and no longer the note's, the answer is 409 NOTE_CHANGED."`
 }

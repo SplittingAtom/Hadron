@@ -43,8 +43,8 @@ func (s *ProvisioningService) CreateKey(ctx context.Context, req models.CreatePr
 	if name == "" {
 		return nil, &InvalidFieldError{Field: "name", Message: "a name is required"}
 	}
-	if len(name) > 100 {
-		return nil, &InvalidFieldError{Field: "name", Message: "must be 100 characters or fewer"}
+	if err := checkLengths(models.CreateProvisioningKeyRequest{Name: name}); err != nil {
+		return nil, err
 	}
 	now := time.Now()
 	switch {
