@@ -99,5 +99,5 @@ func (r *ExecutionLogRepo) ListByTicket(ctx context.Context, ticketID uuid.UUID,
 		entries = append(entries, e)
 	}
 
-	return entries, total, nil
+	return entries, total, rows.Err()
 }

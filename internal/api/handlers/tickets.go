@@ -192,7 +192,7 @@ func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
 
 	sourceID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -207,7 +207,7 @@ func (h *TicketHandler) AddLink(w http.ResponseWriter, r *http.Request) {
 
 	targetID, err := h.resolveTicketRef(r, project.ID, req.TicketID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown target ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown target ticket ID")
 		return
 	}
 
@@ -241,13 +241,13 @@ func (h *TicketHandler) RemoveLink(w http.ResponseWriter, r *http.Request) {
 
 	sourceID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
 	targetID, err := h.resolveTicketRef(r, project.ID, chi.URLParam(r, "targetID"))
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown target ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown target ticket ID")
 		return
 	}
 
@@ -307,7 +307,7 @@ func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -342,7 +342,7 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -387,7 +387,7 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -405,7 +405,11 @@ func (h *TicketHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ticket, _ := h.svc.GetByID(r.Context(), project.ID, ticketID)
+	ticket, err := h.svc.GetByID(r.Context(), project.ID, ticketID)
+	if err != nil {
+		writeInternal(w, r, err, "failed to get ticket")
+		return
+	}
 	writeJSON(w, r, http.StatusOK, ticket)
 }
 
@@ -457,7 +461,7 @@ func (h *TicketHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -521,7 +525,7 @@ func (h *TicketHandler) Claim(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -565,7 +569,7 @@ func (h *TicketHandler) Complete(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -594,7 +598,7 @@ func (h *TicketHandler) ReportCost(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -634,7 +638,7 @@ func (h *TicketHandler) ReportCriterion(w http.ResponseWriter, r *http.Request) 
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -668,7 +672,7 @@ func (h *TicketHandler) PostNotes(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -700,7 +704,7 @@ func (h *TicketHandler) AppendLog(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 
@@ -738,7 +742,7 @@ func (h *TicketHandler) GetLog(w http.ResponseWriter, r *http.Request) {
 
 	ticketID, err := h.resolveTicketID(r, project.ID)
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return
 	}
 

@@ -46,7 +46,6 @@ type LaneState struct {
 // returns; agent is whose own work is told apart.
 func (s *IgniteService) Brief(ctx context.Context, project *models.Project, agent string, limit int) (*ProjectBrief, error) {
 	out := &ProjectBrief{}
-	page := models.PaginationParams{Page: 1, PerPage: limit}
 	var err error
 	if out.BriefNotes, err = s.briefNotes(ctx, project, limit); err != nil {
 		return nil, err
@@ -73,24 +72,8 @@ func (s *IgniteService) Brief(ctx context.Context, project *models.Project, agen
 		out.Lanes = append(out.Lanes, state)
 	}
 
-	held := []models.TicketStatus{models.TicketStatusAssigned, models.TicketStatusInProgress}
-	if out.Mine, _, err = s.ticketRepo.List(ctx, project.ID, models.TicketFilter{Status: held, AssignedTo: &agent}, page); err != nil {
-		return nil, fmt.Errorf("list own work: %w", err)
-	}
-	mine := map[uuid.UUID]bool{}
-	for _, t := range out.Mine {
-		mine[t.ID] = true
-	}
-	inProgress, total, err := s.ticketRepo.List(ctx, project.ID, models.TicketFilter{Status: held},
-		models.PaginationParams{Page: 1, PerPage: limit + len(out.Mine)})
-	if err != nil {
-		return nil, fmt.Errorf("list in-progress: %w", err)
-	}
-	out.InProgressTotal = total
-	for _, t := range inProgress {
-		if !mine[t.ID] && len(out.InProgress) < limit {
-			out.InProgress = append(out.InProgress, t)
-		}
+	if out.Mine, out.InProgress, out.InProgressTotal, err = s.inProgress(ctx, project.ID, agent, limit); err != nil {
+		return nil, err
 	}
 	if out.Ready, out.ReadyTotal, err = s.ticketRepo.ListReadyUnblocked(ctx, project.ID, limit); err != nil {
 		return nil, fmt.Errorf("list ready: %w", err)
@@ -102,4 +85,32 @@ func (s *IgniteService) Brief(ctx context.Context, project *models.Project, agen
 		return nil, fmt.Errorf("count in-review: %w", err)
 	}
 	return out, nil
+}
+
+// inProgress lists the work in progress: the agent's own, which it may hold
+// for a person, and the others', each the newest up to limit, with a count of
+// them all. Without an agent every ticket is another's.
+func (s *IgniteService) inProgress(ctx context.Context, projectID uuid.UUID, agent string, limit int) (mine, others []models.Ticket, total int, err error) {
+	held := models.TicketFilter{Status: []models.TicketStatus{models.TicketStatusAssigned, models.TicketStatusInProgress}}
+	if agent != "" {
+		own := held
+		own.AssignedTo = &agent
+		if mine, _, err = s.ticketRepo.List(ctx, projectID, own, models.PaginationParams{Page: 1, PerPage: limit}); err != nil {
+			return nil, nil, 0, fmt.Errorf("list own work: %w", err)
+		}
+	}
+	ids := map[uuid.UUID]bool{}
+	for _, t := range mine {
+		ids[t.ID] = true
+	}
+	all, total, err := s.ticketRepo.List(ctx, projectID, held, models.PaginationParams{Page: 1, PerPage: limit + len(mine)})
+	if err != nil {
+		return nil, nil, 0, fmt.Errorf("list in-progress: %w", err)
+	}
+	for _, t := range all {
+		if !ids[t.ID] && len(others) < limit {
+			others = append(others, t)
+		}
+	}
+	return mine, others, total, nil
 }

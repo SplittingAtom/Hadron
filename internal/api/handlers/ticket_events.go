@@ -42,7 +42,7 @@ func (h *TicketEventHandler) ticket(w http.ResponseWriter, r *http.Request) (*mo
 		id, err = h.tickets.ResolveDisplayID(r.Context(), project.ID, strings.ToUpper(raw))
 	}
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "invalid or unknown ticket ID")
+		writeUnresolved(w, r, err, "invalid or unknown ticket ID")
 		return nil, uuid.Nil, false
 	}
 	return project, id, true

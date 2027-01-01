@@ -158,7 +158,11 @@ func (h *SpecHandler) Transition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	spec, _ := h.svc.GetByID(r.Context(), project.ID, specID)
+	spec, err := h.svc.GetByID(r.Context(), project.ID, specID)
+	if err != nil {
+		writeInternal(w, r, err, "failed to get spec")
+		return
+	}
 	writeJSON(w, r, http.StatusOK, spec)
 }
 

@@ -30,7 +30,9 @@ const ticketColumns = `id, display_id, project_id, sub_project_id, spec_id, pare
 	created_at, updated_at, idempotency_key, completion_summary, commit_sha, verification,
 	closed_at, closed_by, deleted_at, deleted_by, evidence`
 
-func scanTicket(row pgx.Row) (*models.Ticket, error) {
+// scanTicket reads a row of ticketColumns, with any columns after them into
+// more.
+func scanTicket(row pgx.Row, more ...any) (*models.Ticket, error) {
 	t := &models.Ticket{}
 	var acJSON, labelsJSON, costJSON, criteriaJSON []byte
 	var effort *string
@@ -41,7 +43,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 	var idempotencyKey *string
 	var completionSummary, commitSHA, verification, closedBy, deletedBy *string
 
-	err := row.Scan(
+	err := row.Scan(append([]any{
 		&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
 		&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
 		&branch, &prURL, &targetBranch, &repository,
@@ -49,7 +51,7 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 		&criteriaJSON, &reviewer, &reviewNotes,
 		&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
 		&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
-	)
+	}, more...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,87 +123,13 @@ func scanTicket(row pgx.Row) (*models.Ticket, error) {
 func scanTicketRows(rows pgx.Rows) ([]models.Ticket, error) {
 	var tickets []models.Ticket
 	for rows.Next() {
-		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
-		var effort *string
-		var displayID *string
-		var branch, prURL, targetBranch, repository *string
-		var assignedTo, agentProvider, agentNotes *string
-		var reviewer, reviewNotes *string
-		var idempotencyKey *string
-		var completionSummary, commitSHA, verification, closedBy, deletedBy *string
-		t := models.Ticket{}
-		if err := rows.Scan(
-			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
-			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
-			&branch, &prURL, &targetBranch, &repository,
-			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
-			&criteriaJSON, &reviewer, &reviewNotes,
-			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
-		); err != nil {
+		t, err := scanTicket(rows)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(acJSON, &t.AcceptanceCriteria)
-		_ = json.Unmarshal(labelsJSON, &t.Labels)
-		_ = json.Unmarshal(criteriaJSON, &t.CriteriaResults)
-		if len(costJSON) > 0 && string(costJSON) != "null" {
-			t.Cost = &models.AgentCost{}
-			_ = json.Unmarshal(costJSON, t.Cost)
-		}
-		if effort != nil {
-			t.Effort = models.Effort(*effort)
-		}
-		if branch != nil {
-			t.Branch = *branch
-		}
-		if prURL != nil {
-			t.PullRequestURL = *prURL
-		}
-		if targetBranch != nil {
-			t.TargetBranch = *targetBranch
-		}
-		if repository != nil {
-			t.Repository = *repository
-		}
-		if assignedTo != nil {
-			t.AssignedTo = *assignedTo
-		}
-		if agentProvider != nil {
-			t.AgentProvider = *agentProvider
-		}
-		if agentNotes != nil {
-			t.AgentNotes = *agentNotes
-		}
-		if reviewer != nil {
-			t.Reviewer = *reviewer
-		}
-		if reviewNotes != nil {
-			t.ReviewNotes = *reviewNotes
-		}
-		if displayID != nil {
-			t.DisplayID = *displayID
-		}
-		if idempotencyKey != nil {
-			t.IdempotencyKey = *idempotencyKey
-		}
-		if completionSummary != nil {
-			t.CompletionSummary = *completionSummary
-		}
-		if commitSHA != nil {
-			t.CommitSHA = *commitSHA
-		}
-		if verification != nil {
-			t.Verification = *verification
-		}
-		if closedBy != nil {
-			t.ClosedBy = *closedBy
-		}
-		if deletedBy != nil {
-			t.DeletedBy = *deletedBy
-		}
-		tickets = append(tickets, t)
+		tickets = append(tickets, *t)
 	}
-	return tickets, nil
+	return tickets, rows.Err()
 }
 
 // NewTicketLink is a typed link from a ticket being created to an existing
@@ -278,13 +206,29 @@ func (r *TicketRepo) Create(ctx context.Context, projectID uuid.UUID, t *models.
 		}
 
 		const addDependency = `INSERT INTO ticket_dependencies (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
-		for _, blockedID := range rel.Blocks {
-			if _, err := tx.Exec(ctx, addDependency, t.ID, blockedID); err != nil {
+		for _, blockerID := range rel.BlockedBy {
+			if _, err := tx.Exec(ctx, addDependency, blockerID, t.ID); err != nil {
 				return err
 			}
 		}
-		for _, blockerID := range rel.BlockedBy {
-			if _, err := tx.Exec(ctx, addDependency, blockerID, t.ID); err != nil {
+		// Only a ticket with both can close a cycle.
+		cycles := len(rel.BlockedBy) > 0 && len(rel.Blocks) > 0
+		if cycles {
+			if err := lockDependencies(ctx, tx, projectID); err != nil {
+				return err
+			}
+		}
+		for i, blockedID := range rel.Blocks {
+			if cycles {
+				var cycle bool
+				if err := tx.QueryRow(ctx, dependencyPathQuery, blockedID, t.ID).Scan(&cycle); err != nil {
+					return err
+				}
+				if cycle {
+					return &DependencyCycleError{Index: i}
+				}
+			}
+			if _, err := tx.Exec(ctx, addDependency, t.ID, blockedID); err != nil {
 				return err
 			}
 		}
@@ -327,13 +271,7 @@ func (r *TicketRepo) GetByIdempotencyKey(ctx context.Context, projectID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-
-	t.Blocks, _ = r.getBlocks(ctx, t.ID)
-	t.BlockedBy, _ = r.getBlockedBy(ctx, t.ID)
-	t.Dependencies, _ = r.getDependencies(ctx, t.ID)
-	t.Links, _ = r.getLinks(ctx, t.ID)
-
-	return t, r.fillStages(ctx, t)
+	return t, r.fillRelations(ctx, t)
 }
 
 func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID) (*models.Ticket, error) {
@@ -345,17 +283,24 @@ func (r *TicketRepo) GetByID(ctx context.Context, projectID, ticketID uuid.UUID)
 	if err != nil {
 		return nil, err
 	}
+	return t, r.fillRelations(ctx, t)
+}
 
-	// Load dependencies and typed links
-	t.Blocks, _ = r.getBlocks(ctx, ticketID)
-	t.BlockedBy, _ = r.getBlockedBy(ctx, ticketID)
-	t.Dependencies, _ = r.getDependencies(ctx, ticketID)
-	t.Links, _ = r.getLinks(ctx, ticketID)
-	if err := r.fillStages(ctx, t); err != nil {
-		return nil, err
+// fillRelations loads a ticket's dependencies, its typed links and its stage.
+func (r *TicketRepo) fillRelations(ctx context.Context, t *models.Ticket) (err error) {
+	if t.Blocks, err = r.getBlocks(ctx, t.ID); err != nil {
+		return err
 	}
-
-	return t, nil
+	if t.BlockedBy, err = r.getBlockedBy(ctx, t.ID); err != nil {
+		return err
+	}
+	if t.Dependencies, err = r.getDependencies(ctx, t.ID); err != nil {
+		return err
+	}
+	if t.Links, err = r.getLinks(ctx, t.ID); err != nil {
+		return err
+	}
+	return r.fillStages(ctx, t)
 }
 
 func (r *TicketRepo) GetIDByDisplayID(ctx context.Context, projectID uuid.UUID, displayID string) (uuid.UUID, error) {
@@ -628,97 +573,41 @@ func (r *TicketRepo) Search(ctx context.Context, projectID uuid.UUID, query stri
 
 	var results []models.TicketSearchResult
 	for rows.Next() {
-		var acJSON, labelsJSON, costJSON, criteriaJSON []byte
-		var effort *string
-		var displayID *string
-		var branch, prURL, targetBranch, repository *string
-		var assignedTo, agentProvider, agentNotes *string
-		var reviewer, reviewNotes *string
-		var idempotencyKey *string
-		var completionSummary, commitSHA, verification, closedBy, deletedBy *string
 		res := models.TicketSearchResult{}
-		t := &res.Ticket
-		if err := rows.Scan(
-			&t.ID, &displayID, &t.ProjectID, &t.SubProjectID, &t.SpecID, &t.ParentID,
-			&t.Title, &t.Description, &acJSON, &t.TicketType, &t.Priority, &effort, &labelsJSON,
-			&branch, &prURL, &targetBranch, &repository,
-			&t.Status, &assignedTo, &agentProvider, &t.StartedAt, &t.CompletedAt, &agentNotes, &t.Attempts, &costJSON,
-			&criteriaJSON, &reviewer, &reviewNotes,
-			&t.CreatedAt, &t.UpdatedAt, &idempotencyKey, &completionSummary, &commitSHA, &verification,
-			&t.ClosedAt, &closedBy, &t.DeletedAt, &deletedBy, &t.Evidence,
-			&res.Score,
-		); err != nil {
+		t, err := scanTicket(rows, &res.Score)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(acJSON, &t.AcceptanceCriteria)
-		_ = json.Unmarshal(labelsJSON, &t.Labels)
-		_ = json.Unmarshal(criteriaJSON, &t.CriteriaResults)
-		if len(costJSON) > 0 && string(costJSON) != "null" {
-			t.Cost = &models.AgentCost{}
-			_ = json.Unmarshal(costJSON, t.Cost)
-		}
-		if effort != nil {
-			t.Effort = models.Effort(*effort)
-		}
-		if branch != nil {
-			t.Branch = *branch
-		}
-		if prURL != nil {
-			t.PullRequestURL = *prURL
-		}
-		if targetBranch != nil {
-			t.TargetBranch = *targetBranch
-		}
-		if repository != nil {
-			t.Repository = *repository
-		}
-		if assignedTo != nil {
-			t.AssignedTo = *assignedTo
-		}
-		if agentProvider != nil {
-			t.AgentProvider = *agentProvider
-		}
-		if agentNotes != nil {
-			t.AgentNotes = *agentNotes
-		}
-		if reviewer != nil {
-			t.Reviewer = *reviewer
-		}
-		if reviewNotes != nil {
-			t.ReviewNotes = *reviewNotes
-		}
-		if displayID != nil {
-			t.DisplayID = *displayID
-		}
-		if idempotencyKey != nil {
-			t.IdempotencyKey = *idempotencyKey
-		}
-		if completionSummary != nil {
-			t.CompletionSummary = *completionSummary
-		}
-		if commitSHA != nil {
-			t.CommitSHA = *commitSHA
-		}
-		if verification != nil {
-			t.Verification = *verification
-		}
-		if closedBy != nil {
-			t.ClosedBy = *closedBy
-		}
-		if deletedBy != nil {
-			t.DeletedBy = *deletedBy
-		}
+		res.Ticket = *t
 		results = append(results, res)
 	}
 	return results, rows.Err()
 }
 
-func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest) (*models.Ticket, error) {
-	t, err := r.GetByID(ctx, projectID, ticketID)
+// Update changes the fields the request has. The row is locked while the
+// ticket is read and written back, so changes that arrive together are all
+// kept. check is given the ticket as it then is, without its relations and
+// stage, and an error from it refuses the change.
+func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, req models.UpdateTicketRequest,
+	check func(context.Context, *models.Ticket) error) (*models.Ticket, error) {
+	err := (&Transactor{db: r.pool}).InTx(ctx, func(ctx context.Context) error {
+		t, err := scanTicket(r.pool.QueryRow(ctx,
+			`SELECT `+ticketColumns+` FROM tickets WHERE id = $1 AND project_id = $2 FOR NO KEY UPDATE`, ticketID, projectID))
+		if err != nil {
+			return err
+		}
+		if err := check(ctx, t); err != nil {
+			return err
+		}
+		return r.update(ctx, t, req)
+	})
 	if err != nil {
 		return nil, err
 	}
+	return r.GetByID(ctx, projectID, ticketID)
+}
 
+func (r *TicketRepo) update(ctx context.Context, t *models.Ticket, req models.UpdateTicketRequest) error {
 	if req.SubProjectID != nil {
 		t.SubProjectID = req.SubProjectID
 	} else if req.DetachSubProject {
@@ -771,32 +660,32 @@ func (r *TicketRepo) Update(ctx context.Context, projectID, ticketID uuid.UUID, 
 		effortPtr = &s
 	}
 
-	err = r.pool.QueryRow(ctx,
+	_, err := r.pool.Exec(ctx,
 		`UPDATE tickets SET sub_project_id=$1, title=$2, description=$3, acceptance_criteria=$4,
 		 ticket_type=$5, priority=$6, effort=$7, labels=$8, target_branch=$9, repository=$10,
 		 reviewer=$11, review_notes=$12, spec_id=$15
-		 WHERE id=$13 AND project_id=$14 RETURNING updated_at`,
+		 WHERE id=$13 AND project_id=$14`,
 		t.SubProjectID, t.Title, t.Description, acJSON,
 		string(t.TicketType), string(t.Priority), effortPtr, labelsJSON, t.TargetBranch, t.Repository,
 		t.Reviewer, t.ReviewNotes,
-		ticketID, projectID, t.SpecID,
-	).Scan(&t.UpdatedAt)
-
-	return t, err
+		t.ID, t.ProjectID, t.SpecID,
+	)
+	return err
 }
 
 // UpdateStatus moves a ticket from one status to another. The status it is
-// expected to be in is part of the UPDATE, so a ticket that changed since the
-// caller read it is left alone; the result says whether this call moved it.
+// expected to be in is part of the UPDATE, so a ticket that changed, or was
+// deleted, since the caller read it is left alone; the result says whether
+// this call moved it.
 //
 // Entering a closed status (done or cancelled) stamps closed_at and closed_by.
 // No other statement writes those columns, so later edits cannot change them.
 func (r *TicketRepo) UpdateStatus(ctx context.Context, projectID, ticketID uuid.UUID, from, to models.TicketStatus, closedBy string) (bool, error) {
-	query := `UPDATE tickets SET status=$1 WHERE id=$2 AND project_id=$3 AND status=$4`
+	query := `UPDATE tickets SET status=$1 WHERE id=$2 AND project_id=$3 AND status=$4 AND deleted_at IS NULL`
 	args := []any{string(to), ticketID, projectID, string(from)}
 	if to.IsClosed() {
 		query = `UPDATE tickets SET status=$1, closed_at=NOW(), closed_by=NULLIF($5, ''), closed_by_id=$6
-			 WHERE id=$2 AND project_id=$3 AND status=$4`
+			 WHERE id=$2 AND project_id=$3 AND status=$4 AND deleted_at IS NULL`
 		args = append(args, closedBy, models.PersonID(ctx))
 	}
 	tag, err := r.pool.Exec(ctx, query, args...)
@@ -832,7 +721,7 @@ func (r *TicketRepo) Claim(ctx context.Context, projectID, ticketID uuid.UUID, a
 	now := time.Now()
 	tag, err := r.pool.Exec(ctx,
 		`UPDATE tickets SET status='in_progress', assigned_to=$1, assigned_to_id=$6, agent_provider=$2, started_at=$3, attempts=attempts+1
-		 WHERE id=$4 AND project_id=$5 AND status IN ('ready', 'assigned', 'changes_requested')`,
+		 WHERE id=$4 AND project_id=$5 AND status IN ('ready', 'assigned', 'changes_requested') AND deleted_at IS NULL`,
 		assignedTo, agentProvider, now, ticketID, projectID, models.PersonID(ctx),
 	)
 	if err != nil {
@@ -841,15 +730,17 @@ func (r *TicketRepo) Claim(ctx context.Context, projectID, ticketID uuid.UUID, a
 	return tag.RowsAffected() == 1, nil
 }
 
-func (r *TicketRepo) Complete(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) error {
+// Complete moves a ticket in progress to in_review with its evidence. It
+// reports false, changing nothing, when the ticket is not in progress.
+func (r *TicketRepo) Complete(ctx context.Context, projectID, ticketID uuid.UUID, req models.CompleteTicketRequest) (bool, error) {
 	now := time.Now()
-	_, err := r.pool.Exec(ctx,
+	tag, err := r.pool.Exec(ctx,
 		`UPDATE tickets SET status='in_review', completed_at=$1, completion_summary=$2,
 			commit_sha=$3, verification=$4, branch=$5, pull_request_url=$6, evidence=$9
-		 WHERE id=$7 AND project_id=$8`,
+		 WHERE id=$7 AND project_id=$8 AND status='in_progress' AND deleted_at IS NULL`,
 		now, req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID, evidenceItems(req.Evidence),
 	)
-	return err
+	return tag.RowsAffected() == 1, err
 }
 
 // UpdateEvidence replaces the completion evidence of a ticket in review with
@@ -864,7 +755,7 @@ func (r *TicketRepo) UpdateEvidence(ctx context.Context, projectID, ticketID uui
 			branch             = COALESCE(NULLIF($4, ''), branch),
 			pull_request_url   = COALESCE(NULLIF($5, ''), pull_request_url),
 			evidence           = CASE WHEN $8::jsonb = '[]' THEN evidence ELSE $8::jsonb END
-		 WHERE id=$6 AND project_id=$7 AND status='in_review'`,
+		 WHERE id=$6 AND project_id=$7 AND status='in_review' AND deleted_at IS NULL`,
 		req.Summary, req.CommitSHA, req.Verification, req.Branch, req.PullRequestURL, ticketID, projectID, evidenceItems(req.Evidence),
 	)
 	if err != nil {
@@ -882,12 +773,14 @@ func evidenceItems(items []string) []string {
 }
 
 // Lock holds the ticket's row until the caller's transaction ends, so that
-// what is read of the ticket stays true while it is changed. It gives
-// pgx.ErrNoRows when the project has no such ticket.
+// what is read of the ticket stays true while it is changed. Other tickets
+// can still be linked to it meanwhile, so two tickets that are changed at once
+// and name each other do not wait on each other. It gives pgx.ErrNoRows when
+// the project has no such ticket.
 func (r *TicketRepo) Lock(ctx context.Context, projectID, ticketID uuid.UUID) error {
 	var one int
 	return r.pool.QueryRow(ctx,
-		`SELECT 1 FROM tickets WHERE id = $1 AND project_id = $2 FOR UPDATE`, ticketID, projectID).Scan(&one)
+		`SELECT 1 FROM tickets WHERE id = $1 AND project_id = $2 FOR NO KEY UPDATE`, ticketID, projectID).Scan(&one)
 }
 
 // UpdateCriterion stores the result of one criterion, in place of an earlier
@@ -1128,13 +1021,27 @@ func logDependencyChange(ctx context.Context, tx pgx.Tx, c DependencyChange) err
 	return err
 }
 
+// lockDependencies makes the transactions that could close a cycle of
+// dependencies in the project run one after another: each then sees what the
+// ones before it added. A caller may hold the project's row or a ticket's row.
+// So once it has this lock, a transaction waits for neither: it must have the
+// project's row already if it needs it, and may still reference other tickets,
+// which Lock allows.
+func lockDependencies(ctx context.Context, tx pgx.Tx, projectID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('hadron:dependencies:' || $1::text, 0))`, projectID.String())
+	return err
+}
+
 // AddDependencies adds the dependencies in one transaction: all of them, with
 // their log entries, or none. Each is checked for a cycle against the graph as
 // the ones before it left it, and the first that would close one fails the
 // whole call with a DependencyCycleError. A dependency that is already there
 // is left alone and not logged.
-func (r *TicketRepo) AddDependencies(ctx context.Context, changes []DependencyChange) error {
+func (r *TicketRepo) AddDependencies(ctx context.Context, projectID uuid.UUID, changes []DependencyChange) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := lockDependencies(ctx, tx, projectID); err != nil {
+			return err
+		}
 		for i, c := range changes {
 			var cycle bool
 			if err := tx.QueryRow(ctx, dependencyPathQuery, c.BlockedID, c.BlockerID).Scan(&cycle); err != nil {
@@ -1325,7 +1232,7 @@ func (r *TicketRepo) getBlocks(ctx context.Context, ticketID uuid.UUID) ([]uuid.
 		}
 		ids = append(ids, id)
 	}
-	return ids, nil
+	return ids, rows.Err()
 }
 
 func (r *TicketRepo) getBlockedBy(ctx context.Context, ticketID uuid.UUID) ([]uuid.UUID, error) {
@@ -1345,5 +1252,5 @@ func (r *TicketRepo) getBlockedBy(ctx context.Context, ticketID uuid.UUID) ([]uu
 		}
 		ids = append(ids, id)
 	}
-	return ids, nil
+	return ids, rows.Err()
 }

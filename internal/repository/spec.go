@@ -126,24 +126,14 @@ func (r *SpecRepo) List(ctx context.Context, projectID uuid.UUID, filter models.
 
 	var specs []models.Spec
 	for rows.Next() {
-		s := models.Spec{}
-		var goalsJSON, constraintsJSON, acJSON, reviewersJSON []byte
-		if err := rows.Scan(
-			&s.ID, &s.DisplayID, &s.ProjectID, &s.SubProjectID, &s.Title, &s.Description,
-			&goalsJSON, &s.Architecture, &constraintsJSON, &acJSON,
-			&s.Status, &s.Author, &reviewersJSON, &s.ApprovedBy, &s.ApprovedAt,
-			&s.CreatedAt, &s.UpdatedAt, &s.DeletedAt, &s.DeletedBy,
-		); err != nil {
+		s, err := scanSpec(rows)
+		if err != nil {
 			return nil, 0, err
 		}
-		_ = json.Unmarshal(goalsJSON, &s.Goals)
-		_ = json.Unmarshal(constraintsJSON, &s.Constraints)
-		_ = json.Unmarshal(acJSON, &s.AcceptanceCriteria)
-		_ = json.Unmarshal(reviewersJSON, &s.Reviewers)
-		specs = append(specs, s)
+		specs = append(specs, *s)
 	}
 
-	return specs, total, nil
+	return specs, total, rows.Err()
 }
 
 // Update changes the fields the request has. The row is locked while the spec

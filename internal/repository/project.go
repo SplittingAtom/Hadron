@@ -149,7 +149,7 @@ func (r *ProjectRepo) List(ctx context.Context, params models.PaginationParams, 
 		projects = append(projects, p)
 	}
 
-	return projects, total, nil
+	return projects, total, rows.Err()
 }
 
 // Update changes the fields the request names. Settings are merged into the

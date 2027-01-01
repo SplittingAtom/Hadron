@@ -46,7 +46,8 @@ type TicketMove struct {
 // decide is asked once, only for an event that was stored, with the ticket as
 // it stands under a row lock; it returns nil when the event leaves the ticket
 // where it is. A duplicate event is not stored and moves nothing. The move
-// that was made is returned, nil when there was none.
+// that was made is returned, nil when there was none. A deleted ticket gives
+// pgx.ErrNoRows.
 func (r *TicketEventRepo) RecordAndMove(ctx context.Context, projectID uuid.UUID, e *models.TicketEvent,
 	mirror func(*models.TicketEvent) *models.ExecutionLogEntry,
 	decide func(*models.TicketEvent, EventTicket) *TicketMove,
@@ -63,7 +64,7 @@ func (r *TicketEventRepo) RecordAndMove(ctx context.Context, projectID uuid.UUID
 	if err := tx.QueryRow(ctx,
 		`SELECT status, attempts, COALESCE(completion_summary, ''), COALESCE(commit_sha, ''),
 		        COALESCE(branch, ''), COALESCE(pull_request_url, '')
-		   FROM tickets WHERE id = $1 AND project_id = $2 FOR UPDATE`,
+		   FROM tickets WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL FOR UPDATE`,
 		e.TicketID, projectID).Scan(&t.Status, &t.Attempts, &t.CompletionSummary, &t.CommitSHA, &t.Branch, &t.PullRequestURL); err != nil {
 		return false, nil, err
 	}

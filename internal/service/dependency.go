@@ -111,7 +111,7 @@ func (s *TicketService) AddDependencies(ctx context.Context, projectID, ticketID
 		return nil, err
 	}
 
-	if err := s.repo.AddDependencies(ctx, changes); err != nil {
+	if err := s.repo.AddDependencies(ctx, projectID, changes); err != nil {
 		var cycle *repository.DependencyCycleError
 		if errors.As(err, &cycle) {
 			e := edges[cycle.Index]
@@ -159,8 +159,10 @@ func (s *TicketService) RemoveDependencies(ctx context.Context, projectID, ticke
 			}
 			// The log names the other ticket when it can still be read here.
 			other, err := s.repo.GetByID(ctx, projectID, id)
-			if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
 				other = &models.Ticket{ID: id}
+			} else if err != nil {
+				return err
 			}
 			blocker, blocked := other, t
 			if blocks {

@@ -295,9 +295,6 @@ func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req mod
 		return nil, err
 	}
 	update := repository.LaneUpdate{Goal: req.Goal, SpecID: req.SpecID, ClearSpec: req.DetachSpec, AgentCap: agentCap}
-	if agentCap != nil {
-		update.Entry = agentCapEntry(lane, *agentCap, caller)
-	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if err := checkLaneName(name); err != nil {
@@ -311,9 +308,15 @@ func (s *LaneService) UpdateLane(ctx context.Context, lane *models.Lane, req mod
 			return nil, err
 		}
 		update.Coordinator = &coordinator
-		if coordinator != lane.Coordinator {
-			update.CoordinatorEntry = coordinatorEntry(lane, coordinator, caller.Actor)
+	}
+	update.Entries = func(before *models.Lane) (entries []*models.LaneLogEntry) {
+		if agentCap != nil && *agentCap != before.AgentCap {
+			entries = append(entries, agentCapEntry(before, *agentCap, caller))
 		}
+		if update.Coordinator != nil && *update.Coordinator != before.Coordinator {
+			entries = append(entries, coordinatorEntry(before, *update.Coordinator, caller.Actor))
+		}
+		return entries
 	}
 	if err := s.checkSpec(ctx, lane.ProjectID, req.SpecID); err != nil {
 		return nil, err
@@ -432,8 +435,11 @@ func (s *LaneService) SetNext(ctx context.Context, lane *models.Lane, req models
 	if next == "" {
 		return nil, &InvalidFieldError{Field: "next", Message: "say what the coordinator will do next"}
 	}
+	finished := func(lane *models.Lane) error {
+		return fmt.Errorf("lane %s is %s: a finished lane has no next", lane.DisplayID, lane.Status)
+	}
 	if lane.Status.IsClosed() {
-		return nil, fmt.Errorf("lane %s is %s: a finished lane has no next", lane.DisplayID, lane.Status)
+		return nil, finished(lane)
 	}
 	entry := &models.LaneLogEntry{
 		LaneID:   lane.ID,
@@ -441,7 +447,14 @@ func (s *LaneService) SetNext(ctx context.Context, lane *models.Lane, req models
 		Message:  next,
 		Metadata: withActor(actor, nil),
 	}
-	return s.lanes.SetNext(ctx, lane.ProjectID, lane.ID, next, entry)
+	updated, err := s.lanes.SetNext(ctx, lane.ProjectID, lane.ID, next, entry)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The lane was finished between the read and the write.
+		if lane, err = s.lanes.GetByID(ctx, lane.ProjectID, lane.ID); err == nil {
+			err = finished(lane)
+		}
+	}
+	return updated, err
 }
 
 // Heartbeat says the lane's coordinator is alive, for a wait in which nothing

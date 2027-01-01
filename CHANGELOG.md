@@ -5,7 +5,7 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028 to 034 are additive. Reversing 034 keeps the text, author and date of every memory, brings deleted ones back and drops the rest of coordinator's notes. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028 to 035 are additive. 035 changes indexes only, and blocks writes to tickets and their log while it builds them. Reversing 034 keeps the text, author and date of every memory, brings deleted ones back and drops the rest of coordinator's notes. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
@@ -100,6 +100,15 @@ cannot hold to their limits.
 - The web UI no longer reports an error after a deletion that worked: it read an answer without a body as one.
 - Adding a link a ticket already has no longer writes a second line in its log (HDN-131). The request succeeds
   as before.
+- Changes that arrive at the same moment (HDN-171): `PATCH`es of different fields of a ticket are all kept, two
+  requests cannot make tickets wait on each other, and a claim, a completion, a move, an event or a lane's
+  next that arrives after another change, or after the ticket was deleted, is refused with what it is now.
+- **A database fault is a 500** (HDN-172). Some reads answered 200 with a ticket without its dependencies or links,
+  or with a short or empty list, or 404 for a ticket's display id. Retry a 500; a 404 means there is no such ticket.
+- The activity feed no longer reads the whole log and every milestone event for its newest entries (HDN-173).
+- `GET /ignite` lists the agent's own tickets first under In progress, and marks with `(you)` those it works on for
+  a person too (HDN-174). Before, it showed the five newest, whoever had them. A search of over 500 bytes no
+  longer fails when the limit falls inside a character, and a summary is not cut inside one.
 
 ## v0.5.0 (2026-12-29)
 

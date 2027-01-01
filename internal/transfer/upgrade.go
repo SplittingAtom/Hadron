@@ -47,6 +47,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"032_unsigned_callers":           nil,               // a table of the instance
 	"033_audit_log_at":               nil,               // an index
 	"034_coordinators_notes":         numberNotes,       // and a new table; the database titles a note that has no title
+	"035_indexes":                    nil,               // indexes
 	"029_reader_tool_set":            nil,               // one more value; a read-only key sees the reader tools whatever it has
 }
 
