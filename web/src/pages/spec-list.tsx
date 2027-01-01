@@ -197,7 +197,10 @@ export function SpecListPage() {
                       <span className="font-mono">{spec.display_id}</span> &middot; by {spec.author} &middot;{" "}
                       {new Date(spec.updated_at).toLocaleDateString()}
                     </p>
-                    <TicketStatusStrip tickets={ticketsBySpec.get(spec.id) ?? noTickets} />
+                    <TicketStatusStrip
+                      tickets={ticketsBySpec.get(spec.id) ?? noTickets}
+                      slug={slug!}
+                    />
                   </div>
                   <SpecStatusBadge status={spec.status} />
                 </CardContent>

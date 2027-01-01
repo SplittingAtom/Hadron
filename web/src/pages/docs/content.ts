@@ -85,7 +85,8 @@ Specs go through a lifecycle: **Draft → Review → Approved → In Progress �
 On the Specs page, each spec card shows a **ticket status strip** — one
 colored square per ticket (green done, yellow in progress, blue ready,
 gray backlog, and so on), sorted so completed work reads first, with a
-done count. Hover a square for the ticket's ID and title; open the spec for
+done count. Hover a square for the ticket's ID and title; click it to
+jump straight to that ticket. With the keyboard, open the spec: its page lists
 the same tickets as links.
 
 ## 5. Create Tickets

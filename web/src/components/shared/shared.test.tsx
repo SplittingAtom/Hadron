@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { ThemeToggle } from "./theme-toggle";
 import { SpecStatusBadge, TicketStatusBadge } from "./status-badge";
 import { TypeBadge } from "./type-badge";
@@ -77,7 +78,9 @@ describe("badges and indicators", () => {
       { id: "2", title: "Blocked one", status: "blocked" },
     ] as Ticket[];
     const { container } = render(
-      <TicketStatusStrip tickets={tickets} />,
+      <MemoryRouter>
+        <TicketStatusStrip tickets={tickets} slug="p" />
+      </MemoryRouter>,
     );
     const html = container.innerHTML;
     expect(html).toContain("bg-status-success");
@@ -100,7 +103,9 @@ describe("cancelled tickets", () => {
       { id: "3", title: "Finished", status: "done" },
     ] as Ticket[];
     render(
-      <TicketStatusStrip tickets={tickets} />,
+      <MemoryRouter>
+        <TicketStatusStrip tickets={tickets} slug="p" />
+      </MemoryRouter>,
     );
     expect(screen.getByText("1/2 done")).toBeTruthy();
     const squares = [...screen.getByRole("img", { name: "Tickets: 1 done, 1 backlog, 1 cancelled" }).children];

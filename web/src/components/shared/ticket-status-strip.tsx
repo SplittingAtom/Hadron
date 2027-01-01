@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Tooltip,
   TooltipContent,
@@ -22,11 +23,15 @@ const statusOrder: Record<TicketStatus, number> = {
 };
 
 // TicketStatusStrip draws one colored square per ticket: a picture of how far
-// a spec is, with each ticket's name under the pointer. It is no control. The
-// card it stands in opens the spec, whose page lists the same tickets as links.
-// A page of specs has a square for every ticket, so typing on it does not
-// render them again.
-export const TicketStatusStrip = memo(function TicketStatusStrip({ tickets }: { tickets: Ticket[] }) {
+// a spec is, with each ticket's name under the pointer. A click on a square
+// opens its ticket (and not the spec: it is taken before the card's own link).
+// That is a shortcut for the pointer only, so the squares have no role and no
+// tab stop, which would be hundreds on a page: the keyboard and a screen reader
+// reach the same tickets as links on the spec's page. A page of specs has a
+// square for every ticket, so typing on it does not render them again.
+export const TicketStatusStrip = memo(function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: string }) {
+  const navigate = useNavigate();
+
   if (!tickets.length) return null;
 
   const sorted = [...tickets].sort(
@@ -43,11 +48,18 @@ export const TicketStatusStrip = memo(function TicketStatusStrip({ tickets }: { 
   return (
     <TooltipProvider delayDuration={150}>
       <div className="flex items-center gap-2">
-        <div role="img" aria-label={`Tickets: ${counts.join(", ")}`} className="flex max-w-md flex-wrap gap-0.5">
+        <div role="img" aria-label={`Tickets: ${counts.join(", ")}`} className="flex max-w-md flex-wrap gap-0.5 pointer-coarse:gap-0">
           {sorted.map((t) => (
             <Tooltip key={t.id}>
               <TooltipTrigger asChild>
-                <span className={`h-3.5 w-3.5 rounded-sm ${swatch[ticketStatusTone[t.status]]}`} />
+                <span
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    navigate(`/projects/${slug}/tickets/${t.display_id ?? t.id}`);
+                  }}
+                  className={`h-3.5 w-3.5 cursor-pointer rounded-sm transition-shadow hover:ring-2 hover:ring-ring pointer-coarse:size-6 pointer-coarse:bg-clip-content pointer-coarse:p-[5px] ${swatch[ticketStatusTone[t.status]]}`}
+                />
               </TooltipTrigger>
               <TooltipContent>
                 <span className="font-mono">{t.display_id ?? t.id.slice(0, 8)}</span>
