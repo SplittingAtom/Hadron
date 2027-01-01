@@ -71,6 +71,13 @@ cannot hold to their limits.
   answer; with curl, use `--compressed`. Never compressed: `/mcp`, sign-in, the metrics, the CSV exports, errors,
   answers to writes, `/tickets/search`, `/ignite`, and the routes about keys, members and the audit log. `size` in
   the request log is the bytes sent. Take out an ingress middleware that compresses, if you added one.
+- **The web UI is loaded page by page** (HDN-184): most pages need about half the script they did when first
+  opened, and one that shows Markdown about a fifth less. Each page, and the Markdown renderer, comes when it is
+  first shown. Once the first page has its data the browser fetches the others while it is idle, unless it is set
+  to save data. A proxy in front of Hadron sees some fifty small requests under `/assets/` per new browser and
+  build, where it saw two.
+- The web UI reads the project's telemetry every 60 seconds, where it was 15 (HDN-185), and the pages of a list
+  longer than 200 up to four at a time, where it was one after another.
 - **A deleted memory is kept** (HDN-168), in every project. `DELETE /memories/{id}` answers as it did and the
   memory is gone from lists, search and briefings, but `GET /memories?status=removed` lists it and
   `POST /memories/{id}/restore` brings it back. To remove a text for good, such as a secret, a Project Admin
@@ -88,6 +95,8 @@ cannot hold to their limits.
 
 ### Fixed
 
+- A page of the web UI that cannot be loaded or shown no longer blanks the whole app (HDN-184). A message with a
+  Reload button takes its place, and the header and the "Hadron was updated" notice stay.
 - The web UI no longer reports an error after a deletion that worked: it read an answer without a body as one.
 - Adding a link a ticket already has no longer writes a second line in its log (HDN-131). The request succeeds
   as before.

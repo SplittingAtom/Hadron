@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { App } from "@/app";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { SessionEnded } from "@/components/shared/session-ended";
+import { pagePart } from "@/lib/page-parts";
 import { session } from "@/lib/session";
 import type { Me } from "@/lib/types";
+import { otherParts } from "@/pages";
+import { SignInWhereRequired } from "@/pages/sign-in";
 import { paginate, refuse, SIGN_OUT_REQUEST, strictServer, type Answer } from "@/test/strict-server";
 import { ticket } from "@/test/fixtures";
 
@@ -38,6 +41,8 @@ function show(path: string, answers: Record<string, Answer>, page = <App />) {
   return { server, client };
 }
 
+// What a page waits for on its first visit is not what these tests are about.
+beforeAll(async () => void (await Promise.all(otherParts.map((load) => load()))), 60_000);
 beforeEach(() => session.reset());
 afterEach(() => {
   cleanup();
@@ -128,6 +133,19 @@ describe("where sign-in is required", () => {
     const link = await screen.findByRole("link", { name: "Sign in with Catalyst" });
     expect(link.getAttribute("href")).toBe(`/auth/sign-in?return_to=${encodeURIComponent(page)}`);
     expect(screen.queryByRole("button", { name: "New Project" })).toBeNull();
+  });
+
+  it("asks to sign in without waiting for the page's part", async () => {
+    const { Page } = pagePart(() => new Promise(() => {}));
+    const routes = (
+      <Routes>
+        <Route element={<SignInWhereRequired />}>
+          <Route path="/page" element={<Page />} />
+        </Route>
+      </Routes>
+    );
+    show("/page", { "GET /me": required }, routes);
+    expect(await screen.findByRole("link", { name: "Sign in with Catalyst" })).toBeTruthy();
   });
 
   it("opens the page for somebody signed in", async () => {

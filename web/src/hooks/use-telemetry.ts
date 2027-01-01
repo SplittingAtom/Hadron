@@ -1,10 +1,9 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { telemetry } from "@/lib/api";
-import { LANE_REFRESH_MS } from "@/lib/lanes";
+import { LANE_REFRESH_MS, PROJECT_TELEMETRY_REFRESH_MS } from "@/lib/lanes";
 
-// Telemetry is read like the rest of the lane pages: again every
-// LANE_REFRESH_MS while the tab is visible, not at all while it is hidden.
-const live = { refetchInterval: LANE_REFRESH_MS, refetchIntervalInBackground: false } as const;
+// Telemetry is read again while the tab is visible, not at all while it is
+// hidden: a lane's as often as the lane pages are, the project's less often.
 
 // One lane's telemetry over its whole life, by display id or UUID.
 export function useLaneTelemetry(slug: string, laneId: string) {
@@ -12,7 +11,8 @@ export function useLaneTelemetry(slug: string, laneId: string) {
     queryKey: ["telemetry", slug, "lane", laneId],
     queryFn: () => telemetry.lane(slug, laneId),
     enabled: !!slug && !!laneId,
-    ...live,
+    refetchInterval: LANE_REFRESH_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -24,6 +24,7 @@ export function useProjectTelemetry(slug: string, days: number) {
     queryFn: () => telemetry.project(slug, days),
     enabled: !!slug,
     placeholderData: keepPreviousData,
-    ...live,
+    refetchInterval: PROJECT_TELEMETRY_REFRESH_MS,
+    refetchIntervalInBackground: false,
   });
 }

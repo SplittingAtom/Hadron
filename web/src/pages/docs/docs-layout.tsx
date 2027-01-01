@@ -1,5 +1,6 @@
 import { Outlet, NavLink, Link } from "react-router-dom";
 import { Atom, BookOpen, FileText, BarChart3, Rocket, Waves } from "lucide-react";
+import { PageArea } from "@/components/shared/page-area";
 
 const sidebarItems = [
   { to: "/docs", icon: BookOpen, label: "Overview", end: true },
@@ -52,7 +53,9 @@ export function DocsLayout() {
         </aside>
 
         <main className="flex-1 px-8 py-6">
-          <Outlet />
+          <PageArea>
+            <Outlet />
+          </PageArea>
         </main>
       </div>
     </div>

@@ -11,6 +11,7 @@ import { ApiKeysDialog } from "@/components/shared/api-keys";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { OwnerKeyIndicator } from "@/components/shared/owner-key";
+import { PageArea } from "@/components/shared/page-area";
 import { ArchivedNotice } from "@/components/shared/project-archive";
 import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
 import {
@@ -141,7 +142,9 @@ export function ProjectLayout() {
       {/* Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-6">
         {project?.archived_at && <ArchivedNotice project={project} />}
-        <Outlet />
+        <PageArea>
+          <Outlet />
+        </PageArea>
       </main>
     </div>
   );

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { BUILD_FILE, BUILD_META } from "../src/lib/build-id";
+import { entries, withImports, type Chunk } from "./page-preloads";
 import { loadReleaseNotes } from "./release-notes";
 
 const NOTES_MODULE = "virtual:release-notes";
@@ -69,6 +70,49 @@ export function buildId(): Plugin {
       const id = buildIdOf(Object.values(bundle));
       index.source = stampHtml(String(index.source), id);
       this.emitFile({ type: "asset", fileName: BUILD_FILE, source: JSON.stringify({ id }) + "\n" });
+    },
+  };
+}
+
+/**
+ * The most script, in bytes before compression, that a browser may have to
+ * fetch before the first page's own part. It is a little above the figure of
+ * the day it was set. Over it, look for a page or a large library that
+ * something in the first load imports (src/pages/index.ts) before raising it.
+ */
+export const FIRST_LOAD_LIMIT = 510_000;
+
+interface Script extends Chunk {
+  code?: string;
+  modules?: Record<string, { renderedLength: number }>;
+}
+
+/**
+ * The size of the entry script and of everything it imports statically,
+ * without the release notes: those grow with every change by design, and must
+ * not fail the build of whoever writes the next one.
+ */
+export function firstLoadSize(bundle: Record<string, Script>): number {
+  let size = 0;
+  for (const name of withImports(bundle, entries(bundle))) {
+    const file = bundle[name];
+    size += Buffer.byteLength(file?.code ?? "") - (file?.modules?.[RESOLVED_NOTES_MODULE]?.renderedLength ?? 0);
+  }
+  return size;
+}
+
+/** Fails a build whose first load is over the limit. */
+export function firstLoadLimit(limit = FIRST_LOAD_LIMIT): Plugin {
+  return {
+    name: "hadron:first-load-limit",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const size = firstLoadSize(bundle as unknown as Record<string, Script>);
+      if (size > limit) {
+        this.error(`first load: ${size} bytes of script, over the limit of ${limit} (FIRST_LOAD_LIMIT in build/plugins.ts)`);
+      }
+      this.info(`first load: ${size} bytes of script without the release notes, limit ${limit}`);
     },
   };
 }

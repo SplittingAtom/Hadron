@@ -158,10 +158,10 @@ describe("CancelTicketDialog", () => {
 });
 
 describe("Markdown", () => {
-  it("renders in the prose style", () => {
+  it("renders in the prose style", async () => {
     const { container } = render(<Markdown>{"# Title\n\nSome **bold** text."}</Markdown>);
     expect(container.querySelector(".prose")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Title" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Title" })).toBeTruthy();
   });
 });
 

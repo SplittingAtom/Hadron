@@ -12,7 +12,7 @@ import {
   projectTelemetry,
   sparseTelemetry,
 } from "@/test/telemetry-fixtures";
-import { LANE_REFRESH_MS } from "@/lib/lanes";
+import { LANE_REFRESH_MS, PROJECT_TELEMETRY_REFRESH_MS } from "@/lib/lanes";
 import { formatMoment } from "@/lib/telemetry";
 import type { Telemetry } from "@/lib/types";
 import { LaneDetailPage } from "@/pages/lane-detail";
@@ -383,6 +383,23 @@ describe("the project's telemetry on the Lanes page", () => {
     fireEvent.keyDown(await screen.findByRole("combobox", { name: "Range of days" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: option }));
   }
+
+  it("is read every 60 seconds and says so, while the lanes are read every 15", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = serverFor({ [PROJECT]: ({ query }: Call) => projectTelemetry(Number(query.get("days"))) });
+    renderAt("/projects/p/lanes");
+    const section = await screen.findByRole("region", { name: "Telemetry for the project" });
+    expect(within(section).getByText("Refreshes every 60 seconds")).toBeTruthy();
+    await within(section).findByText(/The last 30 days/, undefined, { timeout: 5000 });
+    const reads = (route: string) => server.calls.filter((c) => c.route === route).length;
+    const lanesAtFirst = reads("GET /projects/{slug}/lanes");
+
+    await vi.advanceTimersByTimeAsync(PROJECT_TELEMETRY_REFRESH_MS - LANE_REFRESH_MS);
+    expect(reads(PROJECT)).toBe(1);
+    expect(reads("GET /projects/{slug}/lanes")).toBeGreaterThan(lanesAtFirst + 1);
+    await vi.advanceTimersByTimeAsync(LANE_REFRESH_MS + 100);
+    await waitFor(() => expect(reads(PROJECT)).toBe(2));
+  });
 
   it("shows the project over 30 days, and over the range picked", async () => {
     const server = serverFor({ [PROJECT]: ({ query }: Call) => projectTelemetry(Number(query.get("days"))) });

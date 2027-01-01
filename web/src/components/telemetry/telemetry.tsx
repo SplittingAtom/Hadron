@@ -10,7 +10,7 @@ import {
 import { ErrorMessage } from "@/components/shared/error-message";
 import { Loading } from "@/components/shared/loading";
 import { useLaneTelemetry, useProjectTelemetry } from "@/hooks/use-telemetry";
-import { LANE_REFRESH_MS } from "@/lib/lanes";
+import { PROJECT_TELEMETRY_REFRESH_MS } from "@/lib/lanes";
 import type { Telemetry } from "@/lib/types";
 
 // The charts are in a part of the build that is fetched the first time
@@ -82,7 +82,7 @@ export function ProjectTelemetry({ slug }: { slug: string }) {
           <h2 id="project-telemetry" className="text-xl font-semibold">
             Telemetry for the project
           </h2>
-          <span className="text-xs text-muted-foreground">Refreshes every {LANE_REFRESH_MS / 1000} seconds</span>
+          <span className="text-xs text-muted-foreground">Refreshes every {PROJECT_TELEMETRY_REFRESH_MS / 1000} seconds</span>
         </div>
         <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
           <SelectTrigger className="w-32" aria-label="Range of days">

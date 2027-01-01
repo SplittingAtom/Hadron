@@ -55,6 +55,7 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
 | Path | What |
 |---|---|
 | `src/app.tsx` | Every route, and the update notice and What's new dialog that sit above them |
+| `src/pages/index.ts` | The pages as parts of the build that are fetched when first shown |
 | `src/main.tsx` | The React root, the query client and the router |
 | `src/pages/` | One file per page, with its tests beside it. `pages/docs/content.ts` is the in-app documentation, as Markdown |
 | `src/components/ui/` | shadcn/ui components, as generated. Not linted for exports, not counted for coverage |
@@ -63,7 +64,7 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
 | `src/lib/api.ts` | The API client: every request the app makes goes through it |
 | `src/lib/` | Types and logic with no React in it, each with its tests |
 | `src/test/` | The stand-in server and the fixtures the tests share |
-| `build/` | Vite plugins: the build id and the release notes |
+| `build/` | Vite plugins: the build id, the release notes, the preloads of each page and the limit on the first load |
 | `release-notes/` | One JSON file per change a person can see; see its README |
 
 ## Rules a change has to keep
@@ -93,8 +94,20 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
   places: the route in `src/app.tsx`, the sidebar in `src/pages/docs/docs-layout.tsx`, the
   content map in `src/pages/docs/docs-page.tsx`, and `src/lib/release-note-format.ts` if a
   release note may link to it.
-- **Pages that follow live work ask again by themselves.** The lanes pages and telemetry
-  refetch every 15 seconds while the tab is visible (`LANE_REFRESH_MS` in `src/lib/lanes.ts`).
+- **A page is a part of its own.** Add a new page to `src/pages/index.ts` and import it from
+  there in `src/app.tsx`, never from its file. Each part is fetched when its page is first
+  shown, and the others while the browser is idle, so that an open tab still has them after a
+  deploy. Add its path to `build/page-preloads.ts` as well, so that `index.html` asks for the
+  page's files together with the first load, not after it. Show Markdown with `components/shared/markdown.tsx`, which fetches the renderer.
+  `npm run build` fails when the script of the first load passes `FIRST_LOAD_LIMIT`
+  (`build/plugins.ts`).
+- **A page that fails does not take the app with it.** `PageArea`
+  (`components/shared/page-area.tsx`) stands around the routes and around the `<Outlet />` of
+  each layout, and shows a message with a Reload button in the page's place. What has to stay
+  on screen, like the update notice, goes outside it.
+- **Pages that follow live work ask again by themselves.** The lanes pages and a
+  lane's telemetry refetch every 15 seconds while the tab is visible, the project's telemetry
+  every 60 (`LANE_REFRESH_MS` and `PROJECT_TELEMETRY_REFRESH_MS` in `src/lib/lanes.ts`).
 
 ## The owner key
 
