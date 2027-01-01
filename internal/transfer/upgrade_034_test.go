@@ -42,7 +42,7 @@ func notesInUse(t *testing.T, pool *pgxpool.Pool) (in *instance, project seeded)
 	base := "/api/v1/projects/noted"
 	in.must("PATCH", base, project.Key, map[string]any{"settings": map[string]any{"coordinator_notes": true}})
 	claim := map[string]any{"as_coordinator": true, "agent_id": "lead"}
-	in.must("PATCH", base+"/memories/NTD-N1", project.Key, map[string]any{"version": 1, "body": "Edited", "type": "plan", "as_coordinator": true})
+	in.must("PATCH", base+"/memories/NTD-N1", project.Key, map[string]any{"version": 3, "body": "Edited", "type": "plan", "as_coordinator": true})
 	in.must("POST", base+"/memories/NTD-N1/pin", project.Key, claim)
 	in.must("POST", base+"/memories", project.Key, map[string]any{"body": "Gone soon", "author": "seed"})
 	if status, _ := in.call("DELETE", base+"/memories/NTD-N2?reason=wrong", project.Key, nil); status != 204 {
@@ -132,6 +132,10 @@ func TestImportNumbersNotes(t *testing.T) {
 	in := newInstance(t, source)
 	project := seed(t, in, "older", "OLD")
 	in.must("POST", "/api/v1/projects/older/memories", project.Key, map[string]any{"body": "Second"})
+	// There was no history before notes.
+	if _, err := source.Exec(ctx, `UPDATE project_memories SET version = 1, change = 'created', changed_by = NULL, changed_at = NULL, as_coordinator = FALSE`); err != nil {
+		t.Fatal(err)
+	}
 	doc, err := Export(ctx, source, "older")
 	if err != nil {
 		t.Fatal(err)

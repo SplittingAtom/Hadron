@@ -339,7 +339,12 @@ func seed(t *testing.T, in *instance, slug, code string) seeded {
 		"verification": "tests pass", "branch": "feature", "pr_url": "https://example.com/pr/1",
 	})
 
-	in.must("POST", base+"/memories", key, map[string]any{"body": "Remember this", "author": "seed"})
+	// Deleted and restored, so that it has a history.
+	memory := base + "/memories/" + in.must("POST", base+"/memories", key, map[string]any{"body": "Remember this", "author": "seed"})["id"].(string)
+	if status, body := in.call("DELETE", memory, key, nil); status != http.StatusNoContent {
+		t.Fatalf("delete a memory: %d %v", status, body)
+	}
+	in.must("POST", memory+"/restore", key, map[string]any{"as_coordinator": true})
 	in.must("POST", base+"/keys", key, map[string]any{"name": "second-key", "tool_set": "coordinator"})
 
 	// Decisions: an open question on the spec, and one on a ticket that was
