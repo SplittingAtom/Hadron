@@ -100,6 +100,17 @@ describe("the log on the ticket page", () => {
     expect(reads()).toEqual({ ticket: 1, log: 1 });
   });
 
+  it("gives the day of an entry as well as the time", async () => {
+    log = [{ ...entry(1), timestamp: "2026-11-03T12:34:56Z" }];
+    show();
+    await pass(100);
+    const at = document.querySelector(`time[datetime="${log[0].timestamp}"]`)!;
+    expect(at.textContent).toBe(
+      new Date(log[0].timestamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }),
+    );
+    expect(at.textContent).toContain("2026");
+  });
+
   it("says so when it cannot be read", async () => {
     unreadable = true;
     show();

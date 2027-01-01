@@ -1,3 +1,4 @@
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useMay } from "@/hooks/use-role";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
@@ -24,6 +25,7 @@ import { isValidSubProjectSlug, slugFromName, SUB_PROJECT_SLUG_RULE } from "@/li
 import type { SubProject } from "@/lib/types";
 
 export function SubProjectsPage() {
+  usePageTitle("Sub-Projects");
   const { slug } = useParams<{ slug: string }>();
   const { data: subProjectList, isLoading, error, refetch } = useSubProjects(slug!);
   const may = useMay(slug!);

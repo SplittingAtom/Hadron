@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Search } from "lucide-react";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +44,7 @@ function Target({ slug, decision, specs }: { slug: string; decision: Decision; s
 // one that has waited longest first, each with the form that answers it; and
 // below, the decisions already made, which can be searched.
 export function DecisionsPage() {
+  usePageTitle("Decisions");
   const { slug } = useParams<{ slug: string }>();
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");

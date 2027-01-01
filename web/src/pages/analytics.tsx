@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useAnalytics } from "@/hooks/use-analytics";
 import { analytics } from "@/lib/api";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +22,7 @@ import type { CostBreakdown } from "@/lib/types";
 import { BarChart3, Download } from "lucide-react";
 
 export function AnalyticsPage() {
+  usePageTitle("Analytics");
   const { slug } = useParams<{ slug: string }>();
   const [days, setDays] = useState(30);
   const { data: summary, isLoading, error, refetch } = useAnalytics(slug!, days);
@@ -38,6 +41,9 @@ export function AnalyticsPage() {
   if (error) return <ErrorMessage message={error.message} onRetry={() => refetch()} />;
   if (!summary) return null;
 
+  // The longest bar of the velocity chart is its largest day.
+  const busiest = Math.max(1, ...(summary.velocity ?? []).map((pt) => pt.count));
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -47,7 +53,7 @@ export function AnalyticsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-            <SelectTrigger className="w-32">
+            <SelectTrigger className="w-32" aria-label="Range of days">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -145,14 +151,16 @@ export function AnalyticsPage() {
             ) : (
               <div className="space-y-1">
                 {summary.velocity.map((pt) => (
-                  <div key={pt.date} className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">{pt.date}</span>
+                  <div key={pt.date} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="shrink-0 text-muted-foreground">{pt.date}</span>
                     <div className="flex items-center gap-2">
                       <div
-                        className="h-2 rounded bg-primary"
-                        style={{ width: `${Math.min(pt.count * 20, 120)}px` }}
+                        className="h-2 min-w-0.5 rounded bg-primary"
+                        style={{ width: `${(pt.count / busiest) * 120}px` }}
                       />
-                      <span className="w-6 text-right font-mono">{pt.count}</span>
+                      <span className="text-right font-mono" style={{ width: `${Math.max(3, String(busiest).length)}ch` }}>
+                        {pt.count}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -200,7 +208,7 @@ export function AnalyticsPage() {
             {!summary.agents?.length ? (
               <p className="text-sm text-muted-foreground">No agent data.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div ref={keyboardScroll} role="group" aria-label="Agent performance" className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b text-left text-muted-foreground">

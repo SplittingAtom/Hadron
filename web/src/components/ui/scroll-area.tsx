@@ -3,13 +3,18 @@
 import * as React from "react"
 import { ScrollArea as ScrollAreaPrimitive } from "radix-ui"
 
+import { keyboardScroll } from "@/lib/keyboard-scroll"
 import { cn } from "@/lib/utils"
 
 function ScrollArea({
   className,
   children,
+  label,
   ...props
-}: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {
+}: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
+  // What is in it, for somebody who comes to it with the keyboard.
+  label: string
+}) {
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
@@ -18,6 +23,9 @@ function ScrollArea({
     >
       {/* Radix lays the content out as a table, which grows with a long line. */}
       <ScrollAreaPrimitive.Viewport
+        ref={keyboardScroll}
+        role="group"
+        aria-label={label}
         data-slot="scroll-area-viewport"
         className="size-full rounded-[inherit] [&>div]:block! transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1"
       >

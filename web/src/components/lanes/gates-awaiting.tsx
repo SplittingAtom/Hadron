@@ -46,7 +46,7 @@ export function GatesAwaitingOwner({ slug, lanes }: { slug: string; lanes: LaneD
         </ul>
         <p className="text-xs text-muted-foreground">
           Open a gate to read its evidence and checklist, then approve or reject it{signedIn ? "" : " with the owner key"}.{" "}
-          <Link to="/docs/lanes" className="text-primary hover:underline">
+          <Link to="/docs/lanes" className="text-primary underline underline-offset-2">
             How to approve a gate
           </Link>
         </p>

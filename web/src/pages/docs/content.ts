@@ -86,7 +86,8 @@ On the Specs page, each spec card shows a **ticket status strip** — one
 colored square per ticket (green done, yellow in progress, blue ready,
 gray backlog, and so on), sorted so completed work reads first, with a
 done count. Hover a square for the ticket's ID and title; click it to
-jump straight to that ticket.
+jump straight to that ticket. With the keyboard, open the spec: its page lists
+the same tickets as links.
 
 ## 5. Create Tickets
 
@@ -306,7 +307,7 @@ Click any ticket to see full details including:
 - Description with markdown rendering and syntax highlighting
 - Acceptance criteria with pass/fail indicators
 - Agent notes (what the agent did and why)
-- Execution log (timestamped events, newest first, 50 to a page). While the ticket is open, its status and its log are read again every 10 seconds
+- Execution log (events with their date and time, newest first, 50 to a page). While the ticket is open, its status and its log are read again every 10 seconds
 - Completion evidence (summary, verification statement, commit SHA, and any links, tables or statements added as evidence)
 - Dependencies: the tickets it waits on and the tickets that wait on it
 - Decisions: the questions asked about the ticket or its spec, and their answers
@@ -582,7 +583,7 @@ The top of the page has three cards:
 
 ## Velocity
 
-The velocity chart shows the number of tickets completed per day over the selected time range. This helps you understand throughput trends and identify bottlenecks.
+The velocity chart shows the number of tickets completed per day over the selected time range. The longest bar is the day with the most, and the others are drawn to its scale. This helps you understand throughput trends and identify bottlenecks.
 
 ## Cost Breakdown
 
@@ -636,6 +637,9 @@ The project **Dashboard** (home page) also shows key metrics:
 - **Group by priority** or **Group by tag**, which shows every ticket the
   filters select under headings that fold away. A ticket with several tags is
   under each of them, and tickets without a tag come last
+- The search, the filters, the grouping and the page are in the page's
+  address: going back from a ticket finds the list as you left it, and a link
+  to the page shows somebody else the same list
 - In-page ticket creation
 - Quick access to any ticket by clicking its display ID
 

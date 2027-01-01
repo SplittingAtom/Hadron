@@ -1,5 +1,6 @@
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useMay } from "@/hooks/use-role";
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAnalytics } from "@/hooks/use-analytics";
 import { useAllTickets, useTicketsPaginated } from "@/hooks/use-tickets";
@@ -42,7 +43,8 @@ import {
 } from "lucide-react";
 import { allTicketStatuses, allTicketTypes, openTicketStatuses } from "@/lib/ticket-status";
 import { formatCost } from "@/lib/cost";
-import { groupByPriority, groupByTag, parseGrouping } from "@/lib/tags";
+import { groupByPriority, groupByTag } from "@/lib/tags";
+import { changeTicketView, readTicketView, type TicketView } from "@/lib/ticket-view";
 import type {
   CostBreakdown,
   StatusCount,
@@ -52,28 +54,31 @@ import type {
 
 const PER_PAGE = 25;
 
-const allStatuses = allTicketStatuses;
 export function DashboardPage() {
+  usePageTitle("Dashboard");
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { data: summary, isLoading: analyticsLoading, error: analyticsError, refetch: refetchAnalytics } = useAnalytics(slug!);
-  const { data: subProjectList } = useSubProjects(slug!);
+  const { data: subProjectList, error: subProjectsError, refetch: refetchSubProjects } = useSubProjects(slug!);
 
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  // A link can open the table on one status: /projects/<slug>?status=done.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [statusFilter, setStatusFilter] = useState<string>(() => {
-    const asked = searchParams.get("status") ?? "";
-    return (allStatuses as string[]).includes(asked) ? asked : "all";
-  });
-  // And on a grouping: /projects/<slug>?group=priority. The address follows
-  // the control, so that going back from a ticket finds the same groups.
-  const grouping = parseGrouping(searchParams.get("group"));
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [subProjectFilter, setSubProjectFilter] = useState<string>("all");
-  const [hideDone, setHideDone] = useState(true);
+  // What the table shows is in the address and nowhere else (lib/ticket-view.ts).
+  const [address, setAddress] = useSearchParams();
+  const view = readTicketView(address);
+  const { search, status, type, hideClosed, group: grouping, page } = view;
+  const change = (to: Partial<TicketView>) =>
+    setAddress((now) => changeTicketView(now, to), { replace: true });
+
+  // The search as typed, until it is submitted. Another search in the address,
+  // after Back or a link, takes its place.
+  const [typed, setTyped] = useState({ text: search, after: search });
+  if (typed.after !== search) setTyped({ text: search, after: search });
+
+  // The address names a sub-project by its slug, and the list knows its id.
+  const askedSubProject = view.subProject === "all" ? undefined : view.subProject;
+  const subProject = subProjectList?.find((sp) => sp.slug === askedSubProject);
+  // Until the list is here the tickets of every sub-project would be shown.
+  const subProjectUnknown = askedSubProject !== undefined && !subProjectList;
+
   const [activePanel, setActivePanel] = useState<"tickets" | "specs">("tickets");
   const { data: specList, error: specsError, refetch: refetchSpecs } = useSpecs(slug!, undefined, activePanel === "specs");
 
@@ -85,15 +90,15 @@ export function DashboardPage() {
       order: "desc",
     };
     if (search) p.search = search;
-    if (statusFilter !== "all") {
-      p.status = statusFilter;
-    } else if (hideDone) {
+    if (status !== "all") {
+      p.status = status;
+    } else if (hideClosed) {
       p.status = openTicketStatuses.join(",");
     }
-    if (typeFilter !== "all") p.ticket_type = typeFilter;
-    if (subProjectFilter !== "all") p.sub_project_id = subProjectFilter;
+    if (type !== "all") p.ticket_type = type;
+    if (subProject) p.sub_project_id = subProject.id;
     return p;
-  }, [search, statusFilter, typeFilter, subProjectFilter, hideDone]);
+  }, [search, status, type, subProject, hideClosed]);
 
   // Groups are made of every ticket the filters select: one page of them would
   // show part of each group. Without groups the table reads a page at a time.
@@ -101,39 +106,28 @@ export function DashboardPage() {
   const paged = useTicketsPaginated(
     slug!,
     { page: String(page), per_page: String(PER_PAGE), ...filters },
-    !grouped,
+    !grouped && !subProjectUnknown,
   );
-  const all = useAllTickets(slug!, filters, grouped);
-  const { isLoading: ticketsLoading, error: ticketsError, refetch: refetchTickets } = grouped ? all : paged;
+  const all = useAllTickets(slug!, filters, grouped && !subProjectUnknown);
+  const table = grouped ? all : paged;
+  const ticketsError = subProjectUnknown ? subProjectsError : table.error;
   const groups = useMemo(() => {
     if (!all.data) return [];
     return grouping === "tag" ? groupByTag(all.data) : groupByPriority(all.data);
   }, [all.data, grouping]);
 
-  function handleGrouping(value: string) {
-    setPage(1);
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value === "none") next.delete("group");
-        else next.set("group", value);
-        return next;
-      },
-      { replace: true },
-    );
-  }
+  // Tickets leave a list, and a link can be old: a page after the last is the last.
+  const pages = grouped || paged.isPlaceholderData ? undefined : paged.data?.pagination.pages;
+  const lastPage = pages !== undefined && page > Math.max(1, pages) ? Math.max(1, pages) : undefined;
+  useEffect(() => {
+    if (lastPage) setAddress((now) => changeTicketView(now, { page: lastPage }), { replace: true });
+  }, [lastPage, setAddress]);
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
-    setSearch(searchInput);
-    setPage(1);
-  }
-
-  function handleFilterChange(setter: (v: string) => void) {
-    return (v: string) => {
-      setter(v);
-      setPage(1);
-    };
+    const text = typed.text.trim();
+    setTyped({ text, after: search });
+    change({ search: text });
   }
 
   if (analyticsLoading) return <Loading message="Loading dashboard..." />;
@@ -156,14 +150,11 @@ export function DashboardPage() {
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {/* Specs card — selects the specs list panel */}
-        <Card
-          onClick={() => setActivePanel("specs")}
-          className={`cursor-pointer ${activePanel === "specs" ? "glow-active" : ""}`}
-        >
+        <Card className={`relative ${activePanel === "specs" ? "glow-active" : ""}`}>
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Specs</p>
+                <PanelButton active={activePanel === "specs"} onClick={() => setActivePanel("specs")}>Specs</PanelButton>
                 <p className="mt-1 text-xl font-bold">{overview.specs_total}</p>
                 <p className="text-sm text-muted-foreground">
                   Active: {overview.specs_active} / Draft: {overview.specs_draft}
@@ -175,14 +166,11 @@ export function DashboardPage() {
         </Card>
 
         {/* Tickets card — selects the tickets list panel */}
-        <Card
-          onClick={() => setActivePanel("tickets")}
-          className={`cursor-pointer ${activePanel === "tickets" ? "glow-active" : ""}`}
-        >
+        <Card className={`relative ${activePanel === "tickets" ? "glow-active" : ""}`}>
           <CardContent className="pt-6">
             <div className="flex items-start justify-between">
               <div className="min-w-0">
-                <p className="text-sm text-muted-foreground">Tickets</p>
+                <PanelButton active={activePanel === "tickets"} onClick={() => setActivePanel("tickets")}>Tickets</PanelButton>
                 <p className="mt-1 text-xl font-bold">{overview.tickets_total}</p>
               </div>
               <TicketIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
@@ -260,8 +248,9 @@ export function DashboardPage() {
               <div className="relative w-64 min-w-0">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
+                  value={typed.text}
+                  onChange={(e) => setTyped({ text: e.target.value, after: search })}
+                  aria-label="Search tickets"
                   placeholder="Search tickets..."
                   className="pl-9"
                 />
@@ -272,7 +261,7 @@ export function DashboardPage() {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() => { setSearch(""); setSearchInput(""); setPage(1); }}
+                  onClick={() => change({ search: "" })}
                 >
                   Clear
                 </Button>
@@ -280,20 +269,20 @@ export function DashboardPage() {
             </form>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Select value={statusFilter} onValueChange={handleFilterChange(setStatusFilter)}>
-                <SelectTrigger className="w-40">
+              <Select value={status} onValueChange={(v) => change({ status: v as TicketView["status"] })}>
+                <SelectTrigger className="w-40" aria-label="Status">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All statuses</SelectItem>
-                  {allStatuses.map((s) => (
+                  {allTicketStatuses.map((s) => (
                     <SelectItem key={s} value={s}>{s.replace(/_/g, " ")}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
 
-              <Select value={typeFilter} onValueChange={handleFilterChange(setTypeFilter)}>
-                <SelectTrigger className="w-40">
+              <Select value={type} onValueChange={(v) => change({ type: v as TicketView["type"] })}>
+                <SelectTrigger className="w-40" aria-label="Type">
                   <SelectValue placeholder="Type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -305,20 +294,20 @@ export function DashboardPage() {
               </Select>
 
               {subProjectList && subProjectList.length > 0 && (
-                <Select value={subProjectFilter} onValueChange={handleFilterChange(setSubProjectFilter)}>
-                  <SelectTrigger className="w-44">
+                <Select value={subProject?.slug ?? "all"} onValueChange={(v) => change({ subProject: v })}>
+                  <SelectTrigger className="w-44" aria-label="Sub-project">
                     <SelectValue placeholder="Sub-project" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All sub-projects</SelectItem>
                     {subProjectList.map((sp) => (
-                      <SelectItem key={sp.id} value={sp.id}>{sp.name}</SelectItem>
+                      <SelectItem key={sp.id} value={sp.slug}>{sp.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               )}
 
-              <Select value={grouping} onValueChange={handleGrouping}>
+              <Select value={grouping} onValueChange={(v) => change({ group: v as TicketView["group"] })}>
                 <SelectTrigger className="w-44" aria-label="Group by">
                   <SelectValue />
                 </SelectTrigger>
@@ -332,13 +321,13 @@ export function DashboardPage() {
               <div className="flex items-center gap-2 pl-2">
                 <Switch
                   id="hide-done"
-                  checked={hideDone}
-                  disabled={statusFilter !== "all"}
-                  onCheckedChange={(v) => { setHideDone(v); setPage(1); }}
+                  checked={hideClosed}
+                  disabled={status !== "all"}
+                  onCheckedChange={(v) => change({ hideClosed: v })}
                 />
                 <label
                   htmlFor="hide-done"
-                  className={`text-sm ${statusFilter !== "all" ? "text-muted-foreground/50" : "text-muted-foreground"}`}
+                  className={`text-sm ${status !== "all" ? "text-muted-foreground/50" : "text-muted-foreground"}`}
                 >
                   Hide closed
                 </label>
@@ -347,13 +336,16 @@ export function DashboardPage() {
           </div>
         </CardHeader>
         <CardContent>
-          {ticketsLoading ? (
+          {ticketsError ? (
+            <ErrorMessage
+              message={ticketsError.message}
+              onRetry={() => (subProjectUnknown ? refetchSubProjects() : table.refetch())}
+            />
+          ) : !table.data || lastPage ? (
             <Loading message="Loading tickets..." />
-          ) : ticketsError ? (
-            <ErrorMessage message={ticketsError.message} onRetry={() => refetchTickets()} />
           ) : tickets.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              {search || statusFilter !== "all" || typeFilter !== "all" || subProjectFilter !== "all" || hideDone
+              {search || status !== "all" || type !== "all" || subProject || hideClosed
                 ? "No tickets match the current filters."
                 : "No tickets yet."}
             </p>
@@ -367,7 +359,10 @@ export function DashboardPage() {
                   subProjects={subProjectList}
                 />
               ) : (
-                <TicketTable tickets={tickets} slug={slug!} subProjects={subProjectList} />
+                // The page before stays until the next one is here.
+                <div aria-busy={paged.isPlaceholderData} className="transition-opacity aria-busy:opacity-60">
+                  <TicketTable tickets={tickets} slug={slug!} subProjects={subProjectList} />
+                </div>
               )}
 
               {/* Pagination */}
@@ -380,7 +375,8 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => setPage(1)}
+                      aria-label="First page"
+                      onClick={() => change({ page: 1 })}
                       disabled={page <= 1}
                     >
                       <ChevronsLeft className="h-4 w-4" />
@@ -388,7 +384,8 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => setPage(page - 1)}
+                      aria-label="Previous page"
+                      onClick={() => change({ page: page - 1 })}
                       disabled={page <= 1}
                     >
                       <ChevronLeft className="h-4 w-4" />
@@ -396,7 +393,8 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => setPage(page + 1)}
+                      aria-label="Next page"
+                      onClick={() => change({ page: page + 1 })}
                       disabled={page >= totalPages}
                     >
                       <ChevronRight className="h-4 w-4" />
@@ -404,7 +402,8 @@ export function DashboardPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => setPage(totalPages)}
+                      aria-label="Last page"
+                      onClick={() => change({ page: totalPages })}
                       disabled={page >= totalPages}
                     >
                       <ChevronsRight className="h-4 w-4" />
@@ -452,7 +451,7 @@ export function DashboardPage() {
                 </TableHeader>
                 <TableBody>
                   {specList.map((spec) => (
-                    <TableRow key={spec.id} className="cursor-pointer hover:bg-accent">
+                    <TableRow key={spec.id} className="hover:bg-accent">
                       <TableCell className="min-w-64 whitespace-normal [overflow-wrap:anywhere]">
                         <Link
                           to={`/projects/${slug}/specs/${spec.id}`}
@@ -477,6 +476,20 @@ export function DashboardPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+// Names a card that chooses the list below. The whole card is its target.
+function PanelButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className="block cursor-pointer text-sm text-muted-foreground outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50"
+    >
+      {children}
+    </button>
   );
 }
 

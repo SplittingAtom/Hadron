@@ -16,6 +16,7 @@ import { LanePlan } from "@/components/lanes/lane-plan";
 import { LaneRuns } from "@/components/lanes/lane-runs";
 import { LaneTelemetry } from "@/components/telemetry/telemetry";
 import { AgentCapEditor } from "@/components/shared/agent-cap-editor";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useLane, useLiveDecisions, useRuns, useSetLaneAgentCap } from "@/hooks/use-lanes";
 import { ApiError } from "@/lib/api";
 import { currentGate, gateStatusLabel, isOpenLane, laneDecisions } from "@/lib/lanes";
@@ -129,6 +130,8 @@ export function LaneDetailPage() {
 function LaneBody({ slug, laneId }: { slug: string; laneId: string }) {
   const [search, setSearch] = useSearchParams();
   const lane = useLane(slug, laneId);
+  const missing = lane.error instanceof ApiError && lane.error.status === 404;
+  usePageTitle(lane.data ? `${lane.data.display_id} ${lane.data.name}` : missing ? "Lane not found" : `Lane ${laneId}`);
   // A lane that could not be read has no runs to ask for.
   const runs = useRuns(slug, { lane: laneId }, !lane.error);
   const decisions = useLiveDecisions(slug);
@@ -145,7 +148,6 @@ function LaneBody({ slug, laneId }: { slug: string; laneId: string }) {
 
   if (lane.isLoading) return <Loading message="Loading lane..." />;
   if (lane.error || !lane.data) {
-    const missing = lane.error instanceof ApiError && lane.error.status === 404;
     return (
       <div className="space-y-4">
         {back}

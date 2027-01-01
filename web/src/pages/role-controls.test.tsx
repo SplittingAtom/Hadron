@@ -30,11 +30,11 @@ import { TicketDetailPage } from "./ticket-detail";
 // the right one. What a role may do is the server's rule (internal/policy).
 
 const reads = [
-  /^(What's new|Theme|Switch|Account|Toggle)/i, /^(Search|Previous|Next|Show|Hide|Copy|Clear|Refresh)/,
+  /^(What's new|Theme|Switch|Account|Toggle)/i, /^(Specs|Tickets)$/, /^(Search|Previous|Next|Show|Hide|Copy|Clear|Refresh)/,
 ];
 const contributor = [
   "New Ticket", "Edit", "New Spec", "New Sub-Project", "Edit Backend", "Ask a question", "Add dependency", "Remove blocked by HDN-7",
-  "Record answer", "Change the answer", "Accept", "Dismiss", "cancel", "backlog", "ready", "assigned", "in progress", "draft", "blocked",
+  "Record answer", "Change the answer", "Accept: An idea", "Dismiss: An idea", "cancel", "backlog", "ready", "assigned", "in progress", "draft", "blocked",
   "Accept HDN-N1", "Edit HDN-N1", "Remove... HDN-N1", "Unpin HDN-N2", "Edit HDN-N2", "Remove... HDN-N2", "Restore HDN-N3",
 ];
 // Everybody signed in has keys of their own; with nobody signed in the project's
@@ -182,7 +182,7 @@ describe.each(Object.keys(allowed) as Who[])("as %s", (who) => {
   });
 
   it("nothing that may be done is missing", () => {
-    expect(["Accept HDN-N1", "Edit HDN-N2", "Restore HDN-N3", "Erase... HDN-N1", "New Ticket", "Edit", "Add dependency", "Accept", "Record answer", "approved", "Delete", "Reopen...", "Approve...", "Project settings", ownKeys]
+    expect(["Accept HDN-N1", "Edit HDN-N2", "Restore HDN-N3", "Erase... HDN-N1", "New Ticket", "Edit", "Add dependency", "Accept: An idea", "Record answer", "approved", "Delete", "Reopen...", "Approve...", "Project settings", ownKeys]
       .filter((b) => allowed[who].includes(b) && !seen.has(b))).toEqual([]);
   });
 });

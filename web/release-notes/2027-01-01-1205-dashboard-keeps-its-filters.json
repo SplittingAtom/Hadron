@@ -1,0 +1,7 @@
+{
+  "title": "The dashboard keeps your search, filters and page",
+  "summary": "Going back from a ticket finds the list as you left it, and so does a reload. The address says what the list shows, so you can send somebody a link to the same tickets.",
+  "area": "Tickets",
+  "link": "/docs/analytics",
+  "icon": "link"
+}

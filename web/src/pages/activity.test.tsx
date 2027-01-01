@@ -41,7 +41,7 @@ describe("project activity", () => {
     expect(screen.queryByText("Ticket 70")).toBeNull();
 
     // One request: the server sorts and cuts the list.
-    expect(server.calls.map((c) => c.query.toString())).toEqual([
+    expect(server.calls.filter((c) => c.path.endsWith("/tickets")).map((c) => c.query.toString())).toEqual([
       "sort=updated_at&order=desc&per_page=50",
     ]);
     expect(server.refusals).toEqual([]);

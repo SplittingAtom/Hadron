@@ -108,12 +108,10 @@ describe("cancelled tickets", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("1/2 done")).toBeTruthy();
-    const squares = screen.getAllByRole("link");
-    expect(squares.map((s) => s.getAttribute("aria-label"))).toEqual([
-      "3: Finished (done)",
-      "2: Waiting (backlog)",
-      "1: Dropped (cancelled)",
-    ]);
+    const squares = [...screen.getByRole("img", { name: "Tickets: 1 done, 1 backlog, 1 cancelled" }).children];
+    expect(squares).toHaveLength(3);
+    // A picture: nothing in it takes the keyboard.
+    expect(squares.filter((s) => s.matches("a, button, [tabindex], [role=link]"))).toEqual([]);
     expect(squares[2].className).toContain("bg-muted-foreground/20");
   });
 });

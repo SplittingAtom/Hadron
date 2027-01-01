@@ -45,17 +45,72 @@ function DialogOverlay({
   )
 }
 
+// What had the focus when each dialog that is in the page opened, and what that
+// was in, innermost first.
+const openers: HTMLElement[][] = []
+
+function openedFrom(): HTMLElement[] {
+  const path: HTMLElement[] = []
+  let el = document.activeElement as HTMLElement | null
+  for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) path.push(el)
+  // One dialog can open another as it closes: then the first one's opener is the way back.
+  const inDialog = path.some((e) => e.dataset.slot === "dialog-content")
+  return path.length === 0 || inDialog ? [...path, ...(openers.at(-1) ?? [])] : path
+}
+
+// Is mounted with the content, and renders before anything in it takes the focus.
+function RememberOpener({ pathRef }: { pathRef: React.RefObject<HTMLElement[]> }) {
+  const [path] = React.useState(openedFrom)
+  React.useLayoutEffect(() => {
+    pathRef.current = path
+    openers.push(path)
+    // Later: a dialog that opens in this one's place is mounted just after.
+    return () => void setTimeout(() => openers.splice(openers.indexOf(path), 1))
+  }, [pathRef, path])
+  return null
+}
+
+// The focus goes back to what opened the dialog. When that is gone, or cannot
+// be used any more, it goes to the nearest thing around it that is left, so
+// that the next Tab goes on from there and not from the top of the page.
+function returnFocus(event: Event, path: HTMLElement[]) {
+  // The dialog has its own way, or Radix has: it knows the trigger.
+  if (event.defaultPrevented || path.length === 0) return
+  event.preventDefault()
+  // Somebody has it already: the page, or a dialog that has opened since.
+  if (document.activeElement && document.activeElement !== document.body) return
+  for (const el of path) {
+    if (!el.isConnected) continue
+    el.focus()
+    if (document.activeElement === el) return
+    el.tabIndex = -1
+    el.dataset.focusKept = ""
+    const forget = () => {
+      el.removeAttribute("tabindex")
+      delete el.dataset.focusKept
+    }
+    el.focus({ preventScroll: true })
+    if (document.activeElement === el) {
+      el.addEventListener("blur", forget, { once: true })
+      return
+    }
+    forget()
+  }
+}
+
 function DialogContent({
   className,
   bodyClassName,
   children,
   showCloseButton = true,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   // For the part that scrolls, inside the frame that className styles.
   bodyClassName?: string
   showCloseButton?: boolean
 }) {
+  const opener = React.useRef<HTMLElement[]>([])
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -65,8 +120,13 @@ function DialogContent({
           "fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-lg border bg-background shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
           className
         )}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          returnFocus(event, opener.current)
+        }}
         {...props}
       >
+        <RememberOpener pathRef={opener} />
         {/* The body scrolls and the close button does not, so it stays in reach. */}
         <div
           data-slot="dialog-body"

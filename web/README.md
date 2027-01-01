@@ -113,6 +113,17 @@ one with it, as the Dockerfile does. The server answers an unknown path with `in
   (`components/shared/page-area.tsx`) stands around the routes and around the `<Outlet />` of
   each layout, and shows a message with a Reload button in the page's place. What has to stay
   on screen, like the update notice, goes outside it.
+- **What a list shows is in its address.** The dashboard's ticket table reads its search,
+  filters, grouping and page from the query string and changes them in place
+  (`src/lib/ticket-view.ts`), so Back, a reload and a shared link find the same tickets. A
+  default is left out of the address, and a value it does not know is ignored.
+- **Everything that can be clicked is reached with the keyboard, and nothing else takes a tab
+  stop.** Use a button or a link, and give one that shows only an icon, and every select, an
+  `aria-label`. An element that scrolls by itself gets `ref={keyboardScroll}`
+  (`src/lib/keyboard-scroll.ts`), which makes it a stop only while it has more to show and no
+  control inside. `DialogContent` puts the focus back where it was; a dialog does not do it itself.
+- **Every page has a title.** It calls `usePageTitle` (`src/hooks/use-page-title.ts`) above any
+  return, so that it has one while it loads and when there is nothing at the address.
 - **Pages that follow live work ask again by themselves.** The lanes pages and a
   lane's telemetry refetch every 15 seconds while the tab is visible, the project's telemetry
   every 60 (`LANE_REFRESH_MS` and `PROJECT_TELEMETRY_REFRESH_MS` in `src/lib/lanes.ts`).

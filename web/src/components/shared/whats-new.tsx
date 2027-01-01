@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import {
   autoOpenBlocked,
   browserSeenStore,
@@ -130,7 +131,7 @@ export function WhatsNew({
               : "Nothing new since you last looked. The latest changes:"}
           </DialogDescription>
         </DialogHeader>
-        <div className="-mr-2 grid content-start gap-5 overflow-y-auto pr-2">
+        <div ref={keyboardScroll} role="group" aria-label="What changed" className="-mr-2 grid content-start gap-5 overflow-y-auto pr-2">
           {groupByArea(display?.notes ?? []).map((group) => (
             <section key={group.area} aria-label={group.area} className="grid gap-2">
               <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">

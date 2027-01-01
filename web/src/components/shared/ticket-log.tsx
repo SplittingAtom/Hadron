@@ -10,6 +10,8 @@ import { useTicketLog } from "@/hooks/use-tickets";
 // How many log entries one page holds.
 const PAGE_SIZE = 50;
 
+const moment = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+
 // A ticket's log, newest first, a page at a time.
 export function TicketLog({ slug, ticketId, live }: { slug: string; ticketId: string; live: boolean }) {
   const [page, setPage] = useState(1);
@@ -32,13 +34,13 @@ export function TicketLog({ slug, ticketId, live }: { slug: string; ticketId: st
         ) : log.data.items.length === 0 ? (
           <p className="text-sm text-muted-foreground">No log entries yet.</p>
         ) : (
-          <ScrollArea key={page} className="h-64">
+          <ScrollArea key={page} label="Execution log" className="h-64">
             <div className="space-y-2">
               {log.data.items.map((entry) => (
                 <div key={entry.id} className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                    {new Date(entry.timestamp).toLocaleTimeString()}
-                  </span>
+                  <time dateTime={entry.timestamp} className="shrink-0 font-mono text-xs text-muted-foreground">
+                    {moment(entry.timestamp)}
+                  </time>
                   <Badge variant="secondary" className="shrink-0 text-xs">
                     {entry.event_type}
                   </Badge>

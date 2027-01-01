@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { SpecListPage } from "./spec-list";
 
 // The page is rendered with its real hooks and API client; only fetch is
@@ -35,13 +35,17 @@ function fakeServer(input: RequestInfo | URL, init?: RequestInit) {
     ticketQueries.push(query.toString());
     if (Number(query.get("per_page")) > 200) return refuse("per_page: expected an integer from 1 to 200");
     const page = Number(query.get("page"));
-    const ticket = { id: `t${page}`, spec_id: "s0", status: page === 1 ? "done" : "ready", title: `Ticket ${page}` };
+    const ticket = { id: `t${page}`, display_id: `HDN-${page}`, spec_id: "s0", status: page === 1 ? "done" : "ready", title: `Ticket ${page}` };
     return reply(200, { data: { items: [ticket], pagination: { total: 2, page, per_page: 200, pages: 2 } } });
   }
   if (url.includes("/specs")) {
     return reply(200, { data: { items: [{ id: "s0", project_id: "p1", title: "Existing spec", description: "d", status: "draft" }] } });
   }
   return reply(200, { data: { items: [] } });
+}
+
+function TicketAddress() {
+  return <p>ticket page {useParams().ticketId}</p>;
 }
 
 function renderPage() {
@@ -52,6 +56,7 @@ function renderPage() {
         <Routes>
           <Route path="/projects/:slug/specs" element={<SpecListPage />} />
           <Route path="/projects/:slug/specs/:specId" element={<p>spec page s1</p>} />
+          <Route path="/projects/:slug/tickets/:ticketId" element={<TicketAddress />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -76,9 +81,25 @@ describe("SpecListPage ticket strips", () => {
   it("reads every page of tickets, never asking for more than the server allows", async () => {
     renderPage();
     // One ticket from each of the two pages, both under the spec.
-    await screen.findByLabelText("t1: Ticket 1 (done)");
-    await screen.findByLabelText("t2: Ticket 2 (ready)");
+    await screen.findByRole("img", { name: "Tickets: 1 done, 1 ready" });
     expect(ticketQueries).toEqual(["per_page=200&page=1", "per_page=200&page=2"]);
+  });
+
+  it("opens the ticket of a square that is clicked, not the spec", async () => {
+    renderPage();
+    const strip = await screen.findByRole("img", { name: "Tickets: 1 done, 1 ready" });
+    expect(strip.closest("a")!.getAttribute("href")).toBe("/projects/demo/specs/s0");
+    fireEvent.click(strip.children[1]);
+    await screen.findByText("ticket page HDN-2");
+    expect(screen.queryByText("spec page s1")).toBeNull();
+  });
+
+  it("has no tab stop in a strip: the card's link is the only one", async () => {
+    renderPage();
+    const strip = await screen.findByRole("img", { name: "Tickets: 1 done, 1 ready" });
+    const stops = "a, button, input, [tabindex], [role=link], [role=button]";
+    expect(strip.matches(stops)).toBe(false);
+    expect(strip.querySelector(stops)).toBeNull();
   });
 });
 

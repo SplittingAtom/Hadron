@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Bot, Check, Copy, KeyRound, Plus, RotateCw, Trash2 } from "lucide-react";
+import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -234,7 +235,7 @@ function KeyList({ slug, keys, manage, revealed, onReveal }: KeyListProps) {
             {revealed?.id === k.id && (
               <div className="mt-3 space-y-1">
                 <div className="flex items-center gap-2">
-                  <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
+                  <code ref={keyboardScroll} className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
                     {revealed.api_key}
                   </code>
                   <CopyButton text={revealed.api_key} label="Copy the key" />
@@ -499,7 +500,7 @@ export function ApiKeys({ project }: { project: Project }) {
                   created in the browser: the first one is created on the server, and an owner key can create more
                   through the API.
                 </p>
-                <code className="block overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
+                <code ref={keyboardScroll} className="block overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
                   {ownerKeyCommand(slug)}
                 </code>
               </>

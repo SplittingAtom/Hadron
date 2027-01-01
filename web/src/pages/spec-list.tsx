@@ -1,3 +1,4 @@
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useMay } from "@/hooks/use-role";
 import { useMe } from "@/hooks/use-session";
 import { useMemo, useState, type FormEvent } from "react";
@@ -42,6 +43,7 @@ const statusOptions: Array<{ value: SpecStatus | "all"; label: string }> = [
 const noTickets: Ticket[] = [];
 
 export function SpecListPage() {
+  usePageTitle("Specs");
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState<SpecStatus | "all">("all");
@@ -109,7 +111,7 @@ export function SpecListPage() {
         <h2 className="text-xl font-semibold">Specifications</h2>
         <div className="flex items-center gap-2">
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as SpecStatus | "all")}>
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="w-40" aria-label="Status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

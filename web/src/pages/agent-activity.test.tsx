@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { AgentActivityPage } from "./agent-activity";
 import { formatSpan } from "@/lib/activity";
-import { strictServer, type Answer } from "@/test/strict-server";
+import { refuse, strictServer, type Answer } from "@/test/strict-server";
 import type { ActivityFeed, ActivityItem } from "@/lib/types";
 
 // The cross-project feed draws the server's timeline: log entries, milestone
@@ -317,6 +317,83 @@ describe("the cross-project activity feed", () => {
     expect(server.calls.some((c) => c.path === "/activity" && c.query.get("projects") === "q")).toBe(true);
     expect(screen.queryByText("Needs attention")).toBeNull();
     expect(server.refusals).toEqual([]);
+  });
+});
+
+describe("a refresh that fails", () => {
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("keeps the feed, says so, and is not called live until the next one works", async () => {
+    let down = false;
+    const server = show({ "GET /activity": () => (down ? refuse(503, "UNAVAILABLE", "the database cannot be reached") : feed) });
+    await pass(100);
+    expect(screen.getByText("ci fail")).toBeTruthy();
+    expect(screen.getByText("Live")).toBeTruthy();
+    const read = screen.getByText(/^Updated /).textContent!.replace("Updated ", "");
+
+    down = true;
+    await pass(5100);
+    expect(screen.getByText("ci fail")).toBeTruthy();
+    const note = () => screen.getByText(/could not be refreshed/).textContent;
+    expect(note()).toBe(`The feed could not be refreshed: the database cannot be reached. Below is what was read at ${read}.`);
+    expect(screen.queryByText("Live")).toBeNull();
+    expect(screen.getByText("Not up to date")).toBeTruthy();
+    // It goes on trying, and the message does not come and go.
+    const before = server.calls.length;
+    await pass(5000);
+    expect(server.calls.length).toBeGreaterThan(before);
+    expect(note()).toContain(read);
+
+    down = false;
+    await pass(5100);
+    expect(screen.queryByText(/could not be refreshed/)).toBeNull();
+    expect(screen.getByText("Live")).toBeTruthy();
+  });
+
+  it("says so without a network", async () => {
+    show({});
+    await pass(100);
+    act(() => onlineManager.setOnline(false));
+    await pass(5100);
+    expect(screen.getByText(/could not be refreshed: there is no network connection/)).toBeTruthy();
+    expect(screen.queryByText("Live")).toBeNull();
+    act(() => onlineManager.setOnline(true));
+    await pass(5100);
+    expect(screen.getByText("Live")).toBeTruthy();
+  });
+
+  it("says that there is nothing to show when no answer ever came", async () => {
+    let down = true;
+    show({ "GET /activity": () => (down ? refuse(503, "UNAVAILABLE", "x") : feed) });
+    await pass(100);
+    expect(screen.getByText("The agent activity could not be read.")).toBeTruthy();
+    expect(screen.queryByText("Live")).toBeNull();
+    expect(screen.queryByText(/Below is what was read/)).toBeNull();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await pass(100);
+    expect(screen.getByText("ci fail")).toBeTruthy();
+  });
+
+  it("is asked for by hand, and the focus stays on the button and in the project filter", async () => {
+    const server = show({});
+    await pass(100);
+    const button = screen.getByRole("button", { name: "Refresh now" });
+    button.focus();
+    const before = server.calls.length;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await pass(100);
+    expect(server.calls.length).toBe(before + 1);
+    expect(document.activeElement).toBe(button);
+    const project = screen.getByRole("button", { name: "Demo" });
+    project.focus();
+    fireEvent.click(project);
+    expect(screen.getByText("Loading agent activity...")).toBeTruthy();
+    await pass(100);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Demo" }));
   });
 });
 

@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { hashKey, keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { tickets } from "@/lib/api";
 import type { PaginatedData } from "@/lib/api";
 import { isClosed } from "@/lib/ticket-status";
@@ -49,11 +49,19 @@ export function useTicketSummary(slug: string, params?: TicketFilterParams, enab
   });
 }
 
+const withoutPage = (params: unknown) => ({ ...(params as TicketListParams | undefined), page: undefined });
+
+// One page of a table that is paged through. The page shown stays up while
+// another page of the same tickets loads, and so do the buttons that turn it.
 export function useTicketsPaginated(slug: string, params?: TicketListParams, enabled = true) {
   return useQuery<PaginatedData<Ticket>>({
     queryKey: ["tickets", slug, "paginated", params],
     queryFn: () => tickets.listPaginated(slug, params),
     enabled: !!slug && enabled,
+    placeholderData: (shown, before) => {
+      const sameTickets = before && hashKey([before.queryKey[1], withoutPage(before.queryKey[3])]) === hashKey([slug, withoutPage(params)]);
+      return sameTickets ? shown : undefined;
+    },
   });
 }
 

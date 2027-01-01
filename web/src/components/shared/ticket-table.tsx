@@ -42,7 +42,7 @@ function Row({ slug, subProjects, ticket }: Shared & { ticket: Ticket }) {
   const to = `/projects/${slug}/tickets/${ticket.display_id ?? ticket.id}`;
   const subProject = subProjects?.find((s) => s.id === ticket.sub_project_id);
   return (
-    <TableRow className="cursor-pointer hover:bg-accent">
+    <TableRow className="hover:bg-accent">
       <TableCell>
         <Link to={to} className="tap font-mono text-xs text-primary hover:underline">
           {ticket.display_id ?? ticket.id.slice(0, 8)}

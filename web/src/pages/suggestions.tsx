@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { useSuggestions, useUpdateSuggestionStatus } from "@/hooks/use-suggestions";
 import { useProjects } from "@/hooks/use-projects";
 import { useMe } from "@/hooks/use-session";
@@ -22,14 +23,22 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { LogPages } from "@/components/shared/log-pages";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { Atom, Lightbulb, Check, X } from "lucide-react";
 
 export function SuggestionsPage() {
+  usePageTitle("Suggestions");
   const [statusFilter, setStatusFilter] = useState<Suggestion["status"] | "all">("open");
-  const params = statusFilter !== "all" ? { status: statusFilter } : undefined;
-  const { data, isLoading, error, refetch } = useSuggestions(params);
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isPlaceholderData, error, refetch } = useSuggestions({
+    ...(statusFilter !== "all" && { status: statusFilter }),
+    page: String(page),
+  });
+  const pages = Math.max(1, data?.pagination.pages ?? 1);
+  // Answering the last ones of the last page leaves it empty.
+  if (data && !isPlaceholderData && page > pages) setPage(pages);
   const updateStatus = useUpdateSuggestionStatus();
   // Somebody signed in answers the suggestions of the projects they work in.
   const signedIn = Boolean(useMe().data?.user);
@@ -38,6 +47,11 @@ export function SuggestionsPage() {
     !signedIn || mine?.some((p) => p.slug === project && (p.your_role === "contributor" || p.your_role === "admin"));
 
   const items = data?.items ?? [];
+
+  function choose(status: typeof statusFilter) {
+    setStatusFilter(status);
+    setPage(1);
+  }
 
   function formatDate(dateStr: string) {
     return new Date(dateStr).toLocaleDateString("en-US", {
@@ -70,8 +84,8 @@ export function SuggestionsPage() {
             <h1 className="text-xl font-bold">Suggestions</h1>
           </div>
         </div>
-        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as Suggestion["status"] | "all")}>
-          <SelectTrigger className="w-36">
+        <Select value={statusFilter} onValueChange={(v) => choose(v as typeof statusFilter)}>
+          <SelectTrigger className="w-36" aria-label="Status">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -96,20 +110,32 @@ export function SuggestionsPage() {
         <Card>
           <CardContent className="flex flex-col items-center py-12">
             <Lightbulb className="mb-4 h-12 w-12 text-muted-foreground" />
-            <p className="text-lg font-medium">No suggestions yet</p>
-            <p className="text-sm text-muted-foreground">
-              Project teams can submit suggestions via the API.
-            </p>
+            {statusFilter === "all" ? (
+              <>
+                <p className="text-lg font-medium">No suggestions yet</p>
+                <p className="text-sm text-muted-foreground">
+                  Project teams can submit suggestions via the API.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mb-3 text-lg font-medium">No {statusFilter} suggestions</p>
+                <Button size="sm" variant="outline" onClick={() => choose("all")}>
+                  Show all suggestions
+                </Button>
+              </>
+            )}
           </CardContent>
         </Card>
       ) : (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-base">
-              {data?.pagination ? `${data.pagination.total} suggestions` : "Suggestions"}
+              {data?.pagination.total} {data?.pagination.total === 1 ? "suggestion" : "suggestions"}
             </CardTitle>
+            <LogPages label="Suggestion pages" page={page} pages={pages} onPage={setPage} />
           </CardHeader>
-          <CardContent>
+          <CardContent aria-busy={isPlaceholderData} className="transition-opacity aria-busy:opacity-60">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -148,6 +174,7 @@ export function SuggestionsPage() {
                             variant="ghost"
                             className="h-7 w-7 p-0"
                             title="Accept"
+                            aria-label={`Accept: ${s.body.slice(0, 80)}`}
                             onClick={() => updateStatus.mutate({ id: s.id, status: "accepted" })}
                           >
                             <Check className="h-4 w-4 text-status-success" />
@@ -157,6 +184,7 @@ export function SuggestionsPage() {
                             variant="ghost"
                             className="h-7 w-7 p-0"
                             title="Dismiss"
+                            aria-label={`Dismiss: ${s.body.slice(0, 80)}`}
                             onClick={() => updateStatus.mutate({ id: s.id, status: "dismissed" })}
                           >
                             <X className="h-4 w-4 text-status-error" />
