@@ -117,6 +117,9 @@ render no-drain -f "$CHART/examples/cnpg.yaml" --set config.shutdownDrainSeconds
 grep -A1 'name: SHUTDOWN_DRAIN' "$OUT/no-drain.yaml" | grep -q 'value: "0s"' || fail "no-drain: SHUTDOWN_DRAIN is not 0s"
 has no-drain 'terminationGracePeriodSeconds: 15$'
 
+# The server is told the memory limit of its container.
+grep -A5 'name: HADRON_MEMORY_LIMIT' "$OUT/no-drain.yaml" | grep -q 'resource: limits.memory' || fail "no-drain: HADRON_MEMORY_LIMIT is not the container's limit"
+
 # How many API keys there may be.
 render key-limits -f "$CHART/examples/cnpg.yaml" --set apiKeys.projectLimit=7
 grep -A1 'name: HADRON_PROJECT_KEY_LIMIT' "$OUT/key-limits.yaml" | grep -q 'value: "7"' || fail "key-limits: HADRON_PROJECT_KEY_LIMIT is not 7"

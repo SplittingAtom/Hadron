@@ -13,6 +13,7 @@ import (
 	"github.com/splittingatom/hadron/internal/api/handlers"
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/compress"
+	"github.com/splittingatom/hadron/internal/reqbody"
 	"github.com/splittingatom/hadron/internal/service"
 	"github.com/splittingatom/hadron/internal/signin"
 	"github.com/splittingatom/hadron/internal/spa"
@@ -134,6 +135,9 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 
 	root := r
 	r.Route("/api/v1", func(r chi.Router) {
+		// Large request bodies are worked on a few at a time.
+		r.Use(reqbody.Turns)
+
 		// Large answers of the routes in compressedRoutes.
 		r.Use(compress.Answers(mayCompress))
 

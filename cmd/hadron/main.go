@@ -127,6 +127,9 @@ func runServer() {
 	// sequence is in internal/server. Once the first signal has arrived the
 	// default handling is restored, so a second one ends the process at once.
 	cfg, err := server.ConfigFromEnv(os.Getenv)
+	if err == nil {
+		err = server.LimitMemory(os.Getenv)
+	}
 	if err != nil {
 		slog.Error("invalid configuration", "error", err)
 		os.Exit(1)

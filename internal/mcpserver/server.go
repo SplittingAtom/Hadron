@@ -25,6 +25,7 @@ import (
 	"github.com/splittingatom/hadron/internal/api/middleware"
 	"github.com/splittingatom/hadron/internal/models"
 	"github.com/splittingatom/hadron/internal/policy"
+	"github.com/splittingatom/hadron/internal/reqbody"
 	"github.com/splittingatom/hadron/internal/service"
 	"github.com/splittingatom/hadron/internal/version"
 )
@@ -48,10 +49,6 @@ type Services struct {
 	Memories  *service.MemoryService
 }
 
-// maxRequestBytes bounds one request. The largest thing an agent sends is a
-// spec.
-const maxRequestBytes = 2 << 20
-
 // How long a client may keep the tool list and the instructions. Both change
 // only with a release or with the key.
 const listTTLMs = 5 * 60 * 1000
@@ -68,19 +65,19 @@ func newHandler(all []tool) http.Handler {
 	for _, set := range models.ToolSets {
 		servers[set] = newServer(all, set)
 	}
-	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+	return withinLimits(mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return servers[middleware.GetAPIKey(r.Context()).Tools()]
 	}, &mcp.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
-		MaxRequestBodyBytes: maxRequestBytes,
+		MaxRequestBodyBytes: reqbody.MaxBytes,
 		// A client that has gone away gets no answer, so its work stops.
 		PropagateRequestCancellation: true,
 		// The SDK's own check refuses a proxy on the same machine that keeps
 		// the public Host. MCPAuth checks the Origin, and needs a key.
 		DisableLocalhostProtection: true,
 		Logger:                     slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
+	}))
 }
 
 // newServer is the server of the keys that carry set.
@@ -253,6 +250,9 @@ func told(tool string, err error) string {
 func refusal(err error) (string, bool) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "not found in this project", true
+	}
+	if tooLarge := (*reqbody.LimitError)(nil); errors.As(err, &tooLarge) {
+		return err.Error(), true
 	}
 	return handlers.RefusalText(err)
 }

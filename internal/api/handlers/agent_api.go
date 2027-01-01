@@ -1275,7 +1275,7 @@ An error is ` + "`" + `{"error": {"code", "message"}}` + "`" + `. A request the 
 - A body field or query parameter the endpoint does not take is refused, not ignored, and the message lists the ones it takes: ` + "`" + `colour: unknown field; accepted fields are ...` + "`" + `. Names are case-sensitive.
 - ` + "`" + `per_page` + "`" + ` is 1 to 200 and ` + "`" + `page` + "`" + ` starts at 1; a value outside a range is refused, not replaced by a default.
 - A body that is empty, not JSON (the message gives the line and column) or more than one JSON value is refused. ` + "`" + `null` + "`" + ` for a field is the same as leaving it out, except ` + "`" + `spec_id` + "`" + ` in a PATCH.
-- A body over 8 MiB is refused with 413 ` + "`" + `REQUEST_TOO_LARGE` + "`" + `.
+- A body over 2 MiB, with more than 50,000 JSON values or nested more than 100 levels deep is refused with 413 ` + "`" + `REQUEST_TOO_LARGE` + "`" + `.
 
 Fix what the message names and send the request again; nothing was written.
 
@@ -1285,7 +1285,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 |---|---|---|
 | BAD_REQUEST | 400 | The body, a field or a parameter cannot be used, or the rules refuse the change. The message names it and says what is expected |
 | BLOCKED | 400 | The ticket cannot start: it has unfinished blockers, named in the message |
-| REQUEST_TOO_LARGE | 413 | The request body is larger than 8 MiB. Nothing of it was used: send less in one request |
+| REQUEST_TOO_LARGE | 413 | The request body is larger than 2 MiB, holds more than 50,000 JSON values or is nested more than 100 levels deep. Nothing of it was used: send less in one request |
 | UNAUTHORIZED | 401 | No valid key where one is needed, which is everywhere on a server that requires sign-in, or a credential in a header other than X-API-Key |
 | KEY_EXPIRED | 401 | The key's expires_at has passed. The message says when |
 | SESSION_ENDED | 401 | The web UI's session has ended. Never with an API key |

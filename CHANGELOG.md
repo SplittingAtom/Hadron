@@ -109,8 +109,10 @@ cannot hold to their limits.
 - `GET /ignite` lists the agent's own tickets first under In progress, and marks with `(you)` those it works on for
   a person too (HDN-174). Before, it showed the five newest, whoever had them. A search of over 500 bytes no
   longer fails when the limit falls inside a character, and a summary is not cut inside one.
-- **A request body may be 8 MiB at most** (HDN-175). A larger one is refused with 413 and the new code
-  `REQUEST_TOO_LARGE`; it used to be read whole, whatever its size. `/mcp` keeps its own limit of 2 MiB.
+- **A request body may be 2 MiB at most, with 50,000 JSON values, nested 100 levels deep** (HDN-175). One over a
+  limit is refused with 413 and the new code `REQUEST_TOO_LARGE`, where there was no limit. `/mcp` has the same
+  limits. Large requests are worked on one at a time, and the chart tells the server its memory limit
+  (`HADRON_MEMORY_LIMIT`), so that it collects garbage in time.
 - **A key that is in use is checked quickly** (HDN-176). The slow hash is worked out once for each key and process
   and no longer for every request, and `last_used_at` is written once a minute at most. A key's row is still read on
   every request: a revoked, rotated or expired key, other rights and a disabled owner count on the next one.

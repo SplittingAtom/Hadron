@@ -47,7 +47,7 @@ func ProvisioningKeys(svc *service.ProvisioningService, mayUse func(*http.Reques
 			if !mayUse(r) {
 				slog.Warn("a provisioning key was refused", "method", r.Method, "path", r.URL.Path, "request_id", w.Header().Get("X-Request-ID"))
 				if r.URL.Path == "/mcp" {
-					writeMCPError(w, http.StatusForbidden, provisioningRefused)
+					WriteMCPError(w, http.StatusForbidden, provisioningRefused)
 					return
 				}
 				writeError(w, http.StatusForbidden, ProvisioningRefusedCode, provisioningRefused)

@@ -1222,7 +1222,7 @@ var pathParams = map[string]string{
 // when a code here is written nowhere.
 var errorCodes = []openapi.ErrorCode{
 	{Code: "BAD_REQUEST", Status: http.StatusBadRequest, Meaning: "The body, a field or a parameter cannot be used. The message names it and says what is expected."},
-	{Code: "REQUEST_TOO_LARGE", Status: http.StatusRequestEntityTooLarge, Meaning: "The request body is larger than 8 MiB. Nothing of it was used."},
+	{Code: "REQUEST_TOO_LARGE", Status: http.StatusRequestEntityTooLarge, Meaning: "The request body is larger than 2 MiB, holds more than 50,000 JSON values or is nested more than 100 levels deep. Nothing of it was used."},
 	{Code: "UNAUTHORIZED", Status: http.StatusUnauthorized, Meaning: "No valid key where one is needed, or a credential in a header other than X-API-Key."},
 	{Code: "KEY_EXPIRED", Status: http.StatusUnauthorized, Meaning: "The key's expires_at has passed."},
 	{Code: "KEY_SUSPENDED", Status: http.StatusForbidden, Meaning: "The person a personal key belongs to has no access to the project now. The key works again when they do."},

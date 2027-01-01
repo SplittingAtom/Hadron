@@ -866,6 +866,7 @@ Environment variables for the API server:
 | `REQUIRE_API_KEY` | false | Require an API key for reads too. Writes always need a key or the web UI |
 | `LOG_LEVEL` | info | `debug` logs at debug level; any other value logs at info |
 | `HADRON_METRICS_TOKEN` | — | Bearer token that `GET /api/v1/metrics` requires. Unset or empty: the endpoint is open. The chart sets it from the Secret named in `metrics.token.existingSecret` |
+| `HADRON_MEMORY_LIMIT` | — | The memory the process may use, in bytes. `serve` collects garbage more often when it nears three quarters of it. The chart sets it to the container's memory limit (`resources.limits.memory`). `GOMEMLIMIT`, when set, is used instead |
 | `SHUTDOWN_DRAIN` | `0` | How long `serve` keeps serving after SIGTERM or an interrupt before it shuts down, as a duration (`5s`). During it `/ready` answers 503 and responses ask clients to close their connections. The chart sets it from `config.shutdownDrainSeconds` (default 5) |
 | `SHUTDOWN_TIMEOUT` | `10s` | How long requests in flight get to finish once the server has stopped listening; after that they are cut off. The chart sets `10s` and a termination grace period of drain + 15 seconds |
 
