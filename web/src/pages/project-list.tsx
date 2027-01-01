@@ -13,6 +13,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { isValidProjectCode, PROJECT_CODE_RULE } from "@/lib/project-code";
+import { isValidSubProjectSlug, slugFromName, SUB_PROJECT_SLUG_RULE } from "@/lib/sub-project-slug";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { ProvisioningKeysDialog } from "@/components/shared/provisioning-keys";
@@ -27,7 +28,8 @@ export function ProjectListPage() {
   const createMutation = useCreateProject();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
+  // The address somebody typed; until then it follows from the name.
+  const [typedSlug, setTypedSlug] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [createdKey, setCreatedKey] = useState("");
   // Somebody signed in creates projects as a Hadron Admin, and finds the
@@ -37,15 +39,29 @@ export function ProjectListPage() {
   const mayCreate = !me?.user || siteAdmin;
   const { data: archived, error: archivedError } = useArchivedProjects(siteAdmin);
   const codeValid = isValidProjectCode(code);
+  const slug = typedSlug ?? slugFromName(name);
+  const slugValid = isValidSubProjectSlug(slug);
+  const nameGiven = name.trim() !== "";
+  // No address can be made from the name, or the one typed would not open.
+  const slugRefused = !slugValid && (typedSlug !== null || nameGiven);
+
+  function handleOpenChange(next: boolean) {
+    setOpen(next);
+    if (next) return;
+    // The key is shown once. A request still on its way is let finish: its key
+    // has not been shown yet.
+    setCreatedKey("");
+    if (!createMutation.isPending) createMutation.reset();
+  }
 
   function handleCreate() {
     createMutation.mutate(
-      { name, slug: slug || name.toLowerCase().replace(/\s+/g, "-"), code },
+      { name: name.trim(), slug, code },
       {
         onSuccess: (res) => {
           setCreatedKey(res.api_key);
           setName("");
-          setSlug("");
+          setTypedSlug(null);
           setCode("");
         },
       },
@@ -82,7 +98,7 @@ export function ProjectListPage() {
             </Button>
           </Link>
           {mayCreate && (
-          <Dialog open={open} onOpenChange={setOpen}>
+          <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogTrigger asChild>
               <Button size="sm">
                 <Plus className="mr-2 h-4 w-4" />
@@ -101,13 +117,7 @@ export function ProjectListPage() {
                   <code className="block break-all rounded bg-muted p-3 text-sm">
                     {createdKey}
                   </code>
-                  <Button
-                    onClick={() => {
-                      setCreatedKey("");
-                      setOpen(false);
-                    }}
-                    className="w-full"
-                  >
+                  <Button onClick={() => handleOpenChange(false)} className="w-full">
                     Done
                   </Button>
                 </div>
@@ -118,11 +128,32 @@ export function ProjectListPage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                   />
-                  <Input
-                    placeholder="Slug (auto-generated)"
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
-                  />
+                  <div className="space-y-1">
+                    <Input
+                      aria-label="Address"
+                      aria-invalid={slugRefused}
+                      aria-describedby="project-address-rule"
+                      placeholder="Address, for example my-app"
+                      value={slug}
+                      onChange={(e) => setTypedSlug(e.target.value)}
+                      required
+                      className="font-mono"
+                    />
+                    <p
+                      id="project-address-rule"
+                      className={`text-xs [overflow-wrap:anywhere] ${slugRefused ? "text-destructive" : "text-muted-foreground"}`}
+                    >
+                      {slugValid ? (
+                        <>
+                          The project opens at <span className="font-mono">/projects/{slug}</span>. This cannot be changed later.
+                        </>
+                      ) : slugRefused && typedSlug === null ? (
+                        `The name has no letters a to z or digits to make an address from, so type one. ${SUB_PROJECT_SLUG_RULE}`
+                      ) : (
+                        `The project's address, made from its name. ${SUB_PROJECT_SLUG_RULE}`
+                      )}
+                    </p>
+                  </div>
                   <div className="space-y-1">
                     <Input
                       aria-label="Code"
@@ -152,7 +183,7 @@ export function ProjectListPage() {
                   )}
                   <Button
                     onClick={handleCreate}
-                    disabled={!name || !codeValid || createMutation.isPending}
+                    disabled={!nameGiven || !slugValid || !codeValid || createMutation.isPending}
                     className="w-full"
                   >
                     Create

@@ -95,6 +95,9 @@ cannot hold to their limits.
 
 ### Fixed
 
+- **A project made in the web UI has an address that opens** (HDN-187). "A/B testing" got the slug `a/b-testing`,
+  whose page was blank; it is `a-b-testing` now, and the form shows the address first. The project's key is gone
+  once the dialog is closed. `POST /projects` takes the slugs it took.
 - **Labels can be read in Light** (HDN-166). Status, type and priority labels, warnings and highlighted code have
   text of at least 4.5:1 against what is behind them, in every theme. Swatches and charts keep their colours.
 - **Pages and dialogs fit the window** (HDN-186). On a phone the project tabs scroll on their own and the header

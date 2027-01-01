@@ -1,0 +1,7 @@
+{
+  "title": "You see a new project's address before you create it",
+  "summary": "Any name gives an address that opens, \"A/B testing\" too, and you can change it in the form. A name without letters a to z or digits asks for one. The new project's key is gone once you close the dialog.",
+  "area": "Projects",
+  "link": "/docs/onboarding",
+  "icon": "folder"
+}
