@@ -783,6 +783,16 @@ The server describes its own API in two documents, both served without a key:
 - `GET /api/v1/agent-api` is a short Markdown reference with curl examples, for agents. CI
   checks it against the OpenAPI document.
 
+**Compression.** The server sends large JSON and Markdown answers, and the web UI's scripts,
+stylesheets, SVG images and page, gzip-encoded to a client that sends `Accept-Encoding: gzip`.
+Browsers, Go's HTTP client and the CLI do; with curl, add `--compressed`. Of the API only `GET`
+answers with status 200 and at least 1 KB are compressed, and only on the routes listed in
+`internal/api/compressed.go`. Answers that list keys, say who people are or repeat what the
+request said (`/keys`, `/members`, `/audit`, `/tickets/search`, `/ignite` and others), sign-in,
+the metrics, the CSV exports and `/mcp` never are: the size of a compressed answer can give away
+what is in it. For the same reason do not put a proxy or an ingress middleware that compresses
+in front of Hadron; the chart sets up none. The `size` in the request log is the bytes sent.
+
 | Resource | Endpoints |
 |----------|-----------|
 | Projects | CRUD, settings |
