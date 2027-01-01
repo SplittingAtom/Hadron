@@ -19,6 +19,7 @@ import { CostDisplay } from "@/components/shared/cost-display";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
+import { pill } from "@/lib/tones";
 import { Loading } from "@/components/shared/loading";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { AttentionCard, TimelineRow } from "@/components/activity/timeline";
@@ -69,8 +70,12 @@ export function AgentActivityPage() {
   // Send the included slugs only when a filter is active; undefined = all.
   const projectsParam = filterActive ? includedSlugs : undefined;
 
-  const { data, isLoading, isFetching, error, refetch, dataUpdatedAt } =
+  const { data, isFetching, isPaused, error, refetch, dataUpdatedAt, errorUpdatedAt } =
     useGlobalActivity(interval, projectsParam);
+  // The last answer was a failure, also while the next try is on its way. A
+  // browser without a network does not even try: that is paused.
+  const failed = errorUpdatedAt > dataUpdatedAt;
+  const behind = failed || isPaused;
 
   function toggleProject(slug: string) {
     setHidden((prev) => {
@@ -104,7 +109,11 @@ export function AgentActivityPage() {
           <div className="flex items-center gap-2">
             <Radio className="h-5 w-5" />
             <h1 className="text-xl font-bold">Agent Activity</h1>
-            {interval !== false && (
+            {behind ? (
+              <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${pill.attention}`}>
+                Not up to date
+              </span>
+            ) : interval !== false && (
               <span className="flex items-center gap-1.5 rounded-full bg-status-success/10 px-2.5 py-0.5 text-xs font-medium text-status-success">
                 <span className="relative flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-success opacity-75" />
@@ -140,7 +149,7 @@ export function AgentActivityPage() {
             aria-label="Refresh now"
             // Left enabled while it runs, so that the keyboard keeps its place.
             aria-busy={isFetching}
-            onClick={() => isFetching || refetch()}
+            onClick={() => refetch({ cancelRefetch: false })}
           >
             <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
           </Button>
@@ -150,25 +159,34 @@ export function AgentActivityPage() {
         </div>
       </div>
 
-      {isLoading ? (
-        <Loading message="Loading agent activity..." />
-      ) : error ? (
-        <ErrorMessage
-          message="Failed to load agent activity."
-          onRetry={() => refetch()}
+      {/* Project filter. It stays while another selection loads, and so does the focus in it. */}
+      {projectOptions.length > 1 && (
+        <ProjectFilterBar
+          projects={projectOptions}
+          hidden={hidden}
+          onToggle={toggleProject}
+          onShowAll={() => setHidden(new Set())}
         />
+      )}
+
+      {/* Always there, so that filling it is announced. */}
+      <div role="status">
+        {behind && data && (
+          <p className="mb-6 rounded-md border border-status-warning/60 p-3 text-sm [overflow-wrap:anywhere]">
+            The feed could not be refreshed: {isPaused ? "there is no network connection" : error?.message}. Below is what was read at{" "}
+            {new Date(dataUpdatedAt).toLocaleTimeString()}.
+          </p>
+        )}
+      </div>
+
+      {!data ? (
+        behind ? (
+          <ErrorMessage message="The agent activity could not be read." onRetry={() => refetch()} />
+        ) : (
+          <Loading message="Loading agent activity..." />
+        )
       ) : (
         <>
-          {/* Project filter */}
-          {projectOptions.length > 1 && (
-            <ProjectFilterBar
-              projects={projectOptions}
-              hidden={hidden}
-              onToggle={toggleProject}
-              onShowAll={() => setHidden(new Set())}
-            />
-          )}
-
           {/* Stats */}
           <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard

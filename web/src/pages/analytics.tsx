@@ -41,6 +41,9 @@ export function AnalyticsPage() {
   if (error) return <ErrorMessage message={error.message} onRetry={() => refetch()} />;
   if (!summary) return null;
 
+  // The longest bar of the velocity chart is its largest day.
+  const busiest = Math.max(1, ...(summary.velocity ?? []).map((pt) => pt.count));
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -148,14 +151,16 @@ export function AnalyticsPage() {
             ) : (
               <div className="space-y-1">
                 {summary.velocity.map((pt) => (
-                  <div key={pt.date} className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">{pt.date}</span>
+                  <div key={pt.date} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="shrink-0 text-muted-foreground">{pt.date}</span>
                     <div className="flex items-center gap-2">
                       <div
-                        className="h-2 rounded bg-primary"
-                        style={{ width: `${Math.min(pt.count * 20, 120)}px` }}
+                        className="h-2 min-w-0.5 rounded bg-primary"
+                        style={{ width: `${(pt.count / busiest) * 120}px` }}
                       />
-                      <span className="w-6 text-right font-mono">{pt.count}</span>
+                      <span className="text-right font-mono" style={{ width: `${Math.max(3, String(busiest).length)}ch` }}>
+                        {pt.count}
+                      </span>
                     </div>
                   </div>
                 ))}

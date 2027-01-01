@@ -1,0 +1,7 @@
+{
+  "title": "All suggestions can be paged, and Live says when it is behind",
+  "summary": "The Suggestions page shows every suggestion. Live keeps its feed when a refresh fails and says so. The velocity chart is drawn to the scale of its busiest day, and a ticket's log shows the date as well as the time.",
+  "area": "Hadron",
+  "link": "/docs/analytics",
+  "icon": "wrench"
+}

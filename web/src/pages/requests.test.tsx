@@ -268,7 +268,7 @@ describe("what each page asks the server for", () => {
       <AgentActivityPage />,
       ["GET /activity?limit=50", "GET /me", `GET /projects?${everyPage}`],
     ],
-    ["suggestions", "/suggestions", "/suggestions", <SuggestionsPage />, ["GET /me", "GET /suggestions?status=open"]],
+    ["suggestions", "/suggestions", "/suggestions", <SuggestionsPage />, ["GET /me", "GET /suggestions?status=open&page=1"]],
     ["onboarding", "/onboarding", "/onboarding", <OnboardingPage />, ["GET /onboarding?format=json"]],
   ];
 

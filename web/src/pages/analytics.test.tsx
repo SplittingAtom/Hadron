@@ -150,4 +150,15 @@ describe("CostDisplay", () => {
     render(<CostDisplay />);
     expect(screen.getByText("-")).toBeTruthy();
   });
+
+  it("draws the velocity to the scale of its largest day", async () => {
+    const days = [1, 7, 60, 164].map((count, i) => ({ date: `2026-12-0${i + 1}`, count }));
+    show(summary({ velocity: days }));
+    const bar = async (i: number) => (await screen.findByText(days[i].date)).parentElement!.querySelector<HTMLElement>(".bg-primary")!;
+    expect((await bar(3)).style.width).toBe("120px");
+    expect(parseFloat((await bar(2)).style.width)).toBeCloseTo((60 / 164) * 120, 1);
+    expect(parseFloat((await bar(1)).style.width)).toBeCloseTo((7 / 164) * 120, 1);
+    // A day with one ticket is still seen.
+    expect((await bar(0)).className).toContain("min-w-0.5");
+  });
 });
