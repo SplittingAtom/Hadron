@@ -53,7 +53,7 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 
 	// Durable project memories come first: they shape how the work below
 	// should be approached.
-	memories, err := s.memoryRepo.List(ctx, project.ID, 10)
+	memories, err := s.memoryRepo.List(ctx, project.ID, models.NoteFilter{}, models.PaginationParams{Page: 1, PerPage: 10})
 	if err != nil {
 		return "", fmt.Errorf("list memories: %w", err)
 	}

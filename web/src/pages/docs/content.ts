@@ -58,7 +58,7 @@ Before that is switched on, a Hadron Admin can see who would be shut out: **Unsi
 
 ### The Audit Log
 
-Where people sign in, Hadron records who signed in, changed members, API keys or settings, decided a gate, reopened a ticket, or created, archived or deleted a project. It also records when a Hadron Admin opens a project they are not a member of. A Project Admin reads their project's entries at the end of **Project Settings**; a Hadron Admin reads all of them, those of deleted projects too, under **Audit Log** on the home screen.
+Where people sign in, Hadron records who signed in, changed members, API keys or settings, decided a gate, reopened a ticket, erased a note, or created, archived or deleted a project. It also records when a Hadron Admin opens a project they are not a member of. A Project Admin reads their project's entries at the end of **Project Settings**; a Hadron Admin reads all of them, those of deleted projects too, under **Audit Log** on the home screen.
 
 Filter by person, action and date, or choose a name in an entry to see only what that person did. **Export CSV** downloads what the filters select. Nobody can change an entry. Old ones are removed after a year, unless whoever runs Hadron chose another time.
 
@@ -405,7 +405,22 @@ ten most recent appear at the top of every ignite briefing, so the next
 session starts already knowing what this one learned. Keep each memory
 concise and self-contained; use ticket notes for ticket-specific detail.
 Review with \`hadron memories\` and prune stale ones with
-\`hadron forget <id>\`.
+\`hadron forget <id>\`. A deleted memory is kept: \`hadron memory restore <id> --coordinator\`
+brings it back, and the owner can erase it for good.
+
+### Coordinator's Notes
+
+With the project setting \`coordinator_notes\` on (\`hadron settings set coordinator-notes on\`),
+memories are notes that somebody keeps in order. Each has a reference (HDN-N12), a title, a type,
+a status (unreviewed, accepted or removed) and a history.
+
+- Any agent suggests a note, and edits its own while it is unreviewed.
+- A coordinator or a person accepts, edits, pins and restores any note. An agent that coordinates
+  says so: \`hadron memory accept HDN-N12 --coordinator\`. Nobody checks that, and the history keeps it.
+- At most 10 notes are pinned. A plan is marked as out of date after 14 days unless it has another date.
+
+A note is information, not the owner's approval: the code, the spec and the ticket always win over it.
+Never put a secret in a note. \`hadron memory\` lists the commands.
 
 ### Duplicate-Aware Search
 
@@ -663,11 +678,12 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron cost HDN-1 --tokens-in=N --tokens-out=N --dollars=N [--measured]\` | Add a cost report to the ticket's total; \`--measured\` says the figures are measured usage, otherwise the report counts as an estimate |
 | \`hadron done HDN-1 --summary="..."\` | Complete with evidence (summary required) |
 | \`hadron reopen HDN-1 --reason="..."\` | Return a done or cancelled ticket to ready (owner key only) |
-| \`hadron settings set default-agent-cap 4\` | The agent cap of lanes created from now on (owner key only), as is \`github-sync on\`; also \`merged-means-done on\`, \`lane-stale-minutes 30\`, \`run-overdue-minutes reviewer 45\` |
+| \`hadron settings set default-agent-cap 4\` | The agent cap of lanes created from now on (owner key only), as is \`github-sync on\`; also \`merged-means-done on\`, \`coordinator-notes on\`, \`lane-stale-minutes 30\`, \`run-overdue-minutes reviewer 45\` |
 | \`hadron close HDN-1 [--pr 12]\` | Close from the merged pull request: evidence, \`done\`, logged (needs \`gh\`; the pull request must name the ticket) |
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron block HDN-1 HDN-2\` | HDN-2 cannot start until HDN-1 is finished (\`hadron unblock\` removes it) |
 | \`hadron remember "..."\` | Store project memory |
+| \`hadron memory <command>\` | Read and sort coordinator's notes, and restore a deleted memory |
 | \`hadron log HDN-1 [--kind=warning] "..."\` | Log an event; kind is \`info\` (default), \`warning\`, \`decision\`, \`queue_drop\` or \`flake\` |
 | \`hadron lane new "name" --goal="..."\` | Plan a lane, with the project's default agent cap; also \`ls\`, \`show\`, \`edit\`, \`start\`, \`next\`, \`log\`, \`close\` |
 | \`hadron wave plan HDN-L1 "name" --tickets=HDN-1,HDN-2 --reason="..."\` | Add a wave to a lane; also \`set\`, \`rename\`, \`start\`, \`merged\`, \`close\`, \`cancel\` |

@@ -10,7 +10,7 @@ import (
 // AuditActions lists every action, in the order a message shows them.
 var AuditActions = []AuditAction{
 	AuditSignIn, AuditSignInRefused, AuditSignOut, AuditSessionEnded, AuditAdminRecovered, AuditAdminVisit,
-	AuditGateDecided, AuditTicketReopened, AuditSettings,
+	AuditGateDecided, AuditTicketReopened, AuditNoteErased, AuditSettings,
 	AuditProjectCreated, AuditProjectArchived, AuditProjectRestored, AuditProjectDeleted,
 	AuditMemberAdded, AuditMemberChanged, AuditMemberRemoved,
 	AuditKeyCreated, AuditKeyChanged, AuditKeyRotated, AuditKeyRevoked,

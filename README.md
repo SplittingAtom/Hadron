@@ -274,6 +274,7 @@ of the project, or the web UI:
 |--------|------|
 | Approve or reject a lane's gate | `POST /gates/{id}/decide` |
 | Reopen a `done` or `cancelled` ticket | `POST /tickets/{id}/reopen`, `hadron reopen` |
+| Erase a project memory and its history for good | `POST /memories/{id}/erase`, `hadron memory erase` |
 | Create an owner key; rotate or revoke one | `POST /keys` with `"role": "owner"`, `POST /keys/{id}/rotate`, `DELETE /keys/{id}` |
 | Create a lane with an agent cap other than the project's default | `agent_cap` on `POST /lanes`, `hadron lane new --cap=N` |
 | Change a lane's agent cap | `agent_cap` on `PATCH /lanes/{id}`, `hadron lane edit --cap=N` |
@@ -351,7 +352,7 @@ DATABASE_URL=postgres://... hadron project import my-project.hadron-export.json
 ```
 
 - **What moves:** the project and its settings, sub-projects, specs, tickets, execution logs,
-  dependencies, links, memories, decisions, suggestions, API keys, and its lanes, waves, lane
+  dependencies, links, memories with their history, decisions, suggestions, API keys, and its lanes, waves, lane
   log, agent runs, milestone events, deploy records and gates with their checklist items.
   Every id, display id, ticket and lane counter and
   timestamp is kept. API keys are stored hashed and exported as stored, so existing keys
@@ -561,6 +562,7 @@ Project Settings in the web UI. Only the settings sent change.
 | Setting | Default | What it does | Who may change it |
 |---------|---------|--------------|-------------------|
 | `merged_means_done` | `false` | When on, a `pr_opened` event moves its ticket from `in_progress` to `in_review`, and a `merged` event closes its ticket as `done` with the merge as evidence. When off, events never change a ticket's status | Any key, the web UI |
+| `coordinator_notes` | `false` | When on, the project's memories are [coordinator's notes](#coordinators-notes). Switching it off again loses nothing | Any key, the web UI |
 | `lane_stale_minutes` | `30` | Minutes after a lane's last heartbeat at which an active lane is stale | Any key, the web UI |
 | `run_overdue_minutes` | implementer `120`, reviewer `45`, chore `30`, other `60` | Minutes a run of each role may be running before it is overdue | Any key, the web UI |
 | `default_agent_cap` | `3` | The agent cap a lane gets when it is created (1 to 100). A change applies to lanes created afterwards | An owner key only |
@@ -568,6 +570,29 @@ Project Settings in the web UI. Only the settings sent change.
 
 A threshold is a whole number of minutes from 1 to 10080. With `merged_means_done` on, a
 ticket closed wrongly is opened again with the owner-only reopen.
+
+#### Coordinator's notes
+
+A project's memories are short texts that every session's briefing starts with. With the
+setting `coordinator_notes` on (`hadron settings set coordinator-notes on`) they are notes that
+somebody keeps in order:
+
+- Each has a reference (`HDN-N12`), a title, a type, a status and a history of every version.
+- Any agent suggests a note, and edits its own until it is reviewed. A coordinator, which says
+  so with `"as_coordinator": true` or `--coordinator`, or a person in the web UI accepts, edits,
+  pins (10 at most) and restores any. The claim is a convention that keeps agents from tidying
+  each other's notes by mistake: nobody checks it, and the history keeps it.
+- A note can have a date after which it may be out of date. A plan gets one, 14 days on.
+- An edit that started from an older version is refused with 409 `NOTE_CHANGED`.
+
+A note is information and not the owner's approval. **The code, the spec and the ticket always
+win over a note**, and **no secret belongs in one**: Hadron takes its own API keys out of the
+text and knows no other. `hadron memory` with no arguments lists the commands.
+
+In every project, deleting a memory takes it out of lists, search and briefings and keeps it:
+`GET /memories?status=removed` lists what was deleted and `hadron memory restore` brings one
+back. Erasing it removes the text and the history for good, and is the owner's. A backup or an
+export made before that still has it.
 
 ### CLI
 
@@ -769,7 +794,7 @@ The server describes its own API in two documents, both served without a key:
 | Agent runs | Start, update usage, end, list by status, lane, wave or ticket |
 | Decisions | Ask, answer, supersede, list and search, read with history |
 | Ignite | Agent session briefing |
-| Memories | Store, list, delete durable project notes |
+| Memories | Store, list, delete, restore, erase durable project notes; review, edit, pin and read their history with [coordinator's notes](#coordinators-notes) |
 | Analytics | Overview, velocity, costs, agents, CSV export |
 | Suggestions | Cross-project feedback inbox |
 | Activity | Recent activity across projects: a timeline, stale lanes and overdue runs |
@@ -967,7 +992,7 @@ sessions, keys and roles stay as they are.
 #### The audit log
 
 Where people sign in, Hadron records what they do beyond the work itself: signing in and out and being
-refused; members, API keys and settings changed; gates decided and tickets reopened; projects created,
+refused; members, API keys and settings changed; gates decided, tickets reopened and notes erased; projects created,
 archived, restored and deleted; and a Hadron Admin opening a project they are not a member of. What a
 provisioning key does is there under the key's name. An entry says who, what and when, and holds no key or
 token. The application never changes one.

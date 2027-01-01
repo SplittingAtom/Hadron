@@ -136,7 +136,7 @@ func (t *tools) found(ctx context.Context, c *caller, a findArgs) (string, error
 		}
 		now := time.Now()
 		return rows(cursor, "Notes, newest first", func(p models.PaginationParams) ([]models.ProjectMemory, int, error) {
-			return t.Memories.Page(ctx, project, words, p)
+			return t.Memories.Page(ctx, c.project, models.NoteFilter{Words: words}, p)
 		}, func(m *models.ProjectMemory) string {
 			return fmt.Sprintf("- %s (%s)", strings.TrimSpace(m.Body), joined(", ", m.Author, age(now, m.CreatedAt)))
 		})

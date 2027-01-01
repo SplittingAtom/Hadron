@@ -64,11 +64,13 @@ func Run(args []string) error {
 	case "unblock":
 		return cmdUnblock(client, base, args[1:])
 	case "remember":
-		return cmdRemember(client, base, args[1:])
+		return cmdRemember(client, base, args[1:], os.Stdout)
 	case "memories":
-		return cmdMemories(client, base)
+		return cmdMemories(client, base, args[1:], os.Stdout)
 	case "forget":
-		return cmdForget(client, base, args[1:])
+		return cmdForget(client, base, args[1:], os.Stdout)
+	case "memory":
+		return cmdMemory(client, base, args[1:], os.Stdout)
 	case "ticket":
 		return cmdTicket(client, base, args[1:])
 	case "lane":
@@ -124,7 +126,10 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   unblock <blocker-tid> <blocked-tid> Remove that dependency
   remember "insight"                Store a durable project memory (shown by ignite)
   memories                          List project memories with IDs
-  forget <memory-id>                Delete a project memory
+  forget <memory-id>                Delete a project memory; it can be restored
+  memory show|history|edit|accept|pin|unpin|restore|erase <note>, memory counts
+                                    Read and sort coordinator's notes, where the project uses
+                                    them; restore a deleted memory in any (see: hadron memory)
   note <ticket-id> "message"        Post agent notes
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--measured]
@@ -511,68 +516,6 @@ func cmdUnlink(c *Client, base string, args []string) error {
 	}
 
 	fmt.Printf("Unlinked: %s %s %s\n", args[0], args[1], args[2])
-	return nil
-}
-
-func cmdRemember(c *Client, base string, args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: hadron remember \"insight worth carrying between sessions\"")
-	}
-
-	hostname, _ := os.Hostname()
-	_, err := c.Post(base+"/memories", map[string]string{
-		"body":   strings.Join(args, " "),
-		"author": "claude-code-" + hostname,
-	})
-	if err != nil {
-		return err
-	}
-
-	fmt.Println("Remembered. It will appear in future ignite briefings.")
-	return nil
-}
-
-func cmdMemories(c *Client, base string) error {
-	data, err := c.Get(base + "/memories")
-	if err != nil {
-		return err
-	}
-
-	var memories []struct {
-		ID        string `json:"id"`
-		Body      string `json:"body"`
-		Author    string `json:"author"`
-		CreatedAt string `json:"created_at"`
-	}
-	if err := json.Unmarshal(data, &memories); err != nil {
-		return printJSON(data)
-	}
-
-	if len(memories) == 0 {
-		fmt.Println("No project memories stored.")
-		return nil
-	}
-	fmt.Printf("Project memories (%d, newest first):\n", len(memories))
-	for _, m := range memories {
-		author := ""
-		if m.Author != "" {
-			author = " — " + m.Author
-		}
-		fmt.Printf("  %s%s\n    %s\n", m.ID, author, m.Body)
-	}
-	return nil
-}
-
-func cmdForget(c *Client, base string, args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: hadron forget <memory-id>")
-	}
-
-	if err := c.Delete(base + "/memories/" + args[0]); err != nil {
-		return err
-	}
-
-	fmt.Println("Forgotten.")
 	return nil
 }
 

@@ -80,10 +80,10 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		WithDecisions(decisionRepo).
 		WithDeploys(deployRepo).
 		WithGates(gateRepo)
-	memorySvc := service.NewMemoryService(memoryRepo)
 	telemetrySvc := service.NewTelemetryService(repository.NewTelemetryRepo(pool))
 	shortRefs := service.NewShortReferenceService(repository.NewShortReferenceRepo(pool))
 	tx := repository.NewTransactor(pool)
+	memorySvc := service.NewMemoryService(tx, memoryRepo)
 
 	var directory signin.Directory
 	mode := signin.ModeOff
@@ -136,7 +136,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		TelemetryHandler:  handlers.NewTelemetryHandler(telemetrySvc, laneSvc),
 		MetricsHandler:    handlers.NewMetricsHandler(service.NewMetricsService(repository.NewTelemetryRepo(pool))),
 		IgniteHandler:     handlers.NewIgniteHandler(igniteSvc),
-		MemoryHandler:     handlers.NewMemoryHandler(memorySvc),
+		MemoryHandler:     handlers.NewMemoryHandler(memorySvc, auditSvc),
 		DecisionHandler:   handlers.NewDecisionHandler(decisionSvc),
 		LaneHandler:       handlers.NewLaneHandler(laneSvc),
 		WaveHandler:       handlers.NewWaveHandler(laneSvc),

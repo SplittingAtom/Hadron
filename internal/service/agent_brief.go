@@ -49,10 +49,10 @@ func (s *IgniteService) Brief(ctx context.Context, project *models.Project, agen
 	out := &ProjectBrief{}
 	page := models.PaginationParams{Page: 1, PerPage: limit}
 	var err error
-	if out.Notes, err = s.memoryRepo.List(ctx, project.ID, limit); err != nil {
+	if out.Notes, err = s.memoryRepo.List(ctx, project.ID, models.NoteFilter{}, page); err != nil {
 		return nil, fmt.Errorf("list memories: %w", err)
 	}
-	if out.NotesTotal, err = s.memoryRepo.Count(ctx, project.ID); err != nil {
+	if out.NotesTotal, err = s.memoryRepo.Count(ctx, project.ID, models.NoteFilter{}); err != nil {
 		return nil, fmt.Errorf("count memories: %w", err)
 	}
 	if out.Decisions, err = s.decisionRepo.ListOpen(ctx, project.ID); err != nil {

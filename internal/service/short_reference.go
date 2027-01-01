@@ -12,8 +12,8 @@ import (
 	"github.com/splittingatom/hadron/internal/repository"
 )
 
-// ShortReferenceService turns the short reference of a spec (HDN-S3) or an
-// agent run (HDN-R12) into the UUID the record is stored under.
+// ShortReferenceService turns the short reference of a spec (HDN-S3), an agent
+// run (HDN-R12) or a note (HDN-N12) into the UUID the record is stored under.
 type ShortReferenceService struct {
 	repo *repository.ShortReferenceRepo
 }

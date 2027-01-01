@@ -45,6 +45,7 @@ const (
 	wavePath       = projectPath + "/waves/{waveID}"
 	gatePath       = projectPath + "/gates/{gateID}"
 	acceptancePath = projectPath + "/gate-acceptance/{acceptanceID}"
+	memoryPath     = projectPath + "/memories/{memoryID}"
 )
 
 // routeDoc is what the document says about one route beyond what the router
@@ -118,10 +119,16 @@ var auditQuery = []openapi.Param{
 var auditProjectQuery = openapi.Param{Name: "project", Description: "Entries of this project, which may be deleted: its id, or its slug. Two projects may have had one slug, one after the other; the id tells them apart."}
 
 const (
-	auditSays = "It has what people do beyond the work itself: signing in and out, members, keys, settings, gate decisions, reopening, creating, archiving and deleting projects, and a Hadron Admin's visit to a project they are no member of. " +
+	auditSays = "It has what people do beyond the work itself: signing in and out, members, keys, settings, gate decisions, reopening, erasing notes, creating, archiving and deleting projects, and a Hadron Admin's visit to a project they are no member of. " +
 		"An API key cannot read it. detail has ids, names and codes, and never a key or a token. "
 	auditExportSays = "The columns are named as the fields are, and detail is JSON. A text that a spreadsheet would take for a formula has an apostrophe before it. " +
 		"The entries come as they are read, however many there are; if reading fails half way the connection is cut, so a file that ends without an error is whole."
+)
+
+const (
+	notesSay        = "In a project whose setting coordinator_notes is on, memories are coordinator's notes and carry the fields from display_id on; in any other those are left out. "
+	onlyNotes       = "409 NOTES_OFF in a project whose setting coordinator_notes is off."
+	coordinatorSays = "An API key must say that it is the coordinator's with as_coordinator, or gets 403 COORDINATOR_REQUIRED; a person in the web UI need not. "
 )
 
 // ignoredPageQuery describes page and per_page where the server takes them
@@ -513,17 +520,86 @@ var routeDocs = map[string]routeDoc{
 		Media: []openapi.Media{markdownMedia},
 	},
 	"POST " + projectPath + "/memories": {
-		Summary: "Store a memory: one durable fact, shown in every later briefing",
-		Body:    typeOf[models.CreateMemoryRequest](),
-		Data:    typeOf[models.ProjectMemory](), Status: http.StatusCreated,
+		Summary:     "Store a memory: one durable fact, shown in every later briefing",
+		Description: notesSay + "A new note is unreviewed, and Hadron API keys are taken out of its text. In a project without them body and author are the only fields, and any other is 400.",
+		Body:        typeOf[models.CreateMemoryRequest](),
+		Data:        typeOf[models.ProjectMemory](), Status: http.StatusCreated,
 	},
 	"GET " + projectPath + "/memories": {
-		Summary: "List memories, newest first",
-		Query:   []openapi.Param{{Name: "limit", Description: "How many to return. 50 when left out."}},
-		Data:    typeOf[[]models.ProjectMemory](),
+		Summary:     "List memories, newest first",
+		Description: notesSay + "In a project without them status takes only removed and out_of_date is refused, both with 409 NOTES_OFF.",
+		Query: []openapi.Param{
+			{Name: "limit", Description: "How many to return. 50 when left out."},
+			{Name: "page", Description: "The page to return, of limit memories each. 1 when left out. GET /memories/counts says how many there are."},
+			{Name: "status", Description: "Notes with this status. All but the removed ones when left out."},
+			{Name: "out_of_date", Description: "true for notes past their review date, false for the others."},
+		},
+		Data:   typeOf[[]models.ProjectMemory](),
+		Errors: []int{http.StatusConflict},
 	},
-	"DELETE " + projectPath + "/memories/{memoryID}": {
-		Summary: "Delete a memory",
+	"GET " + projectPath + "/memories/counts": {
+		Summary:     "How many notes there are of each kind",
+		Description: onlyNotes,
+		Data:        typeOf[models.NoteCounts](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"GET " + memoryPath: {
+		Summary:     "One note, a removed one too",
+		Description: onlyNotes,
+		Data:        typeOf[models.ProjectMemory](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"PATCH " + memoryPath: {
+		Summary: "Edit a note",
+		Description: "Takes at least one of title, body, type and review_on. " + coordinatorSays + "An agent needs no such claim to edit its own note, under the name it was suggested with, while that is unreviewed; the note stays so. An edit by a coordinator or a person accepts the note. " +
+			"409 NOTE_CHANGED when the note has another version than the edit started from, and 409 DELETED for a removed note. " + onlyNotes,
+		Body:   typeOf[models.UpdateMemoryRequest](),
+		Data:   typeOf[models.ProjectMemory](),
+		Errors: []int{http.StatusConflict},
+	},
+	"DELETE " + memoryPath: {
+		Summary:     "Delete a memory; it can be restored",
+		Description: "Whoever may work in the project may. The memory leaves lists, search and briefings in every project, and is kept: GET /memories?status=removed lists it. reason and agent_id take coordinator's notes, and are 409 NOTES_OFF without.",
+		Query:       []openapi.Param{{Name: "reason", Description: "Why it is removed."}, actorQuery},
+		Errors:      []int{http.StatusConflict},
+	},
+	"GET " + memoryPath + "/history": {
+		Summary:     "Every version of a note, the one it has now first",
+		Description: "Each says what made it, who did that and when, and whether they said they were the coordinator. " + onlyNotes,
+		Data:        typeOf[[]models.NoteVersion](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + memoryPath + "/accept": {
+		Summary:     "Accept a note",
+		Description: coordinatorSays + onlyNotes,
+		Body:        typeOf[models.NoteActionRequest](),
+		Data:        typeOf[models.ProjectMemory](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + memoryPath + "/pin": {
+		Summary:     "Pin an accepted note",
+		Description: "409 NOTE_NOT_ACCEPTED for any other note, and 409 PIN_LIMIT_REACHED when the project has 10. " + coordinatorSays + onlyNotes,
+		Body:        typeOf[models.NoteActionRequest](),
+		Data:        typeOf[models.ProjectMemory](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + memoryPath + "/unpin": {
+		Summary:     "Unpin a note",
+		Description: coordinatorSays + onlyNotes,
+		Body:        typeOf[models.NoteActionRequest](),
+		Data:        typeOf[models.ProjectMemory](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + memoryPath + "/restore": {
+		Summary:     "Bring a deleted memory back, in any project",
+		Description: "The note has the status it had before, and is not pinned. " + coordinatorSays,
+		Body:        typeOf[models.NoteActionRequest](),
+		Data:        typeOf[models.ProjectMemory](),
+		Errors:      []int{http.StatusConflict},
+	},
+	"POST " + memoryPath + "/erase": {
+		Summary:     "Erase a memory and its history for good, in any project",
+		Description: "For one that holds a secret, say. It cannot be undone. Takes a Project Admin who is signed in, or an owner key where sign-in is not required. The audit log keeps the note's reference and none of its text. A backup or an export made before still has it.",
 	},
 
 	// Decisions.
@@ -1130,7 +1206,7 @@ var pathParams = map[string]string{
 	"subSlug":      "The sub-project's slug.",
 	"keyID":        "The key's UUID.",
 	"memberID":     "The member's UUID, from the list of members.",
-	"memoryID":     "The memory's UUID.",
+	"memoryID":     "The memory's UUID or, in a project with coordinator's notes, its display id, such as HDN-N12.",
 	"runID":        "An agent run of the project: its display id, such as HDN-R12, or its UUID.",
 	"decisionID":   "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
 	"laneID":       "A lane of the project: its display id, such as HDN-L3, or its UUID.",
@@ -1187,6 +1263,11 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "DUPLICATE_DECISION_KEY", Status: http.StatusConflict, Meaning: "Another current decision of the project has this key."},
 	{Code: "DECISION_ANSWERED", Status: http.StatusConflict, Meaning: "The decision already has an answer. The message quotes it; send supersede to replace it."},
 	{Code: "DECISION_SUPERSEDED", Status: http.StatusConflict, Meaning: "The decision record has been replaced by a newer one and cannot be changed."},
+	{Code: "NOTES_OFF", Status: http.StatusConflict, Meaning: "The project does not use coordinator's notes: its setting coordinator_notes is off."},
+	{Code: "COORDINATOR_REQUIRED", Status: http.StatusForbidden, Meaning: "An agent changes a note that is not its own unreviewed suggestion, and did not say that it is the coordinator. The message says how."},
+	{Code: "NOTE_CHANGED", Status: http.StatusConflict, Meaning: "Somebody changed the note since the version the request names. Read it and try again."},
+	{Code: "NOTE_NOT_ACCEPTED", Status: http.StatusConflict, Meaning: "Only an accepted note can be pinned."},
+	{Code: "PIN_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has 10 pinned notes. Unpin one first."},
 	{Code: "METRICS_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "GET /api/v1/metrics could not read its figures from the database in time. Scrape again."},
 	{Code: "INTERNAL_ERROR", Status: http.StatusInternalServerError, Meaning: "The server failed. The cause is in its log, not in the message."},
 }

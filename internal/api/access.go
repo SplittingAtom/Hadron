@@ -73,13 +73,22 @@ var routeActions = map[string]policy.Action{
 	"GET " + projectPath + "/specs/{specID}/tickets":     policy.Read,
 	"DELETE " + projectPath + "/specs/{specID}":          policy.Delete,
 
-	"GET " + projectPath + "/ignite":                 policy.Read,
-	"GET " + projectPath + "/telemetry":              policy.Read,
-	"GET " + projectPath + "/analytics":              policy.Read,
-	"GET " + projectPath + "/analytics/export":       policy.Read,
-	"GET " + projectPath + "/memories":               policy.Read,
-	"POST " + projectPath + "/memories":              policy.Work,
-	"DELETE " + projectPath + "/memories/{memoryID}": policy.Work, // a note is corrected by replacing it
+	"GET " + projectPath + "/ignite":                       policy.Read,
+	"GET " + projectPath + "/telemetry":                    policy.Read,
+	"GET " + projectPath + "/analytics":                    policy.Read,
+	"GET " + projectPath + "/analytics/export":             policy.Read,
+	"GET " + projectPath + "/memories":                     policy.Read,
+	"POST " + projectPath + "/memories":                    policy.Work,
+	"GET " + projectPath + "/memories/counts":              policy.Read,
+	"GET " + projectPath + "/memories/{memoryID}":          policy.Read,
+	"PATCH " + projectPath + "/memories/{memoryID}":        policy.Work, // and who is the coordinator: see service.NoteActor
+	"DELETE " + projectPath + "/memories/{memoryID}":       policy.Work, // it can be restored
+	"GET " + projectPath + "/memories/{memoryID}/history":  policy.Read,
+	"POST " + projectPath + "/memories/{memoryID}/accept":  policy.Work,
+	"POST " + projectPath + "/memories/{memoryID}/pin":     policy.Work,
+	"POST " + projectPath + "/memories/{memoryID}/unpin":   policy.Work,
+	"POST " + projectPath + "/memories/{memoryID}/restore": policy.Work,
+	"POST " + projectPath + "/memories/{memoryID}/erase":   policy.Decide,
 
 	"GET " + projectPath + "/decisions":                      policy.Read,
 	"POST " + projectPath + "/decisions":                     policy.Work,

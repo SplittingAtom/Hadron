@@ -5,11 +5,17 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028 to 033 are additive. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028 to 034 are additive. Reversing 034 keeps the text, author and date of every memory, brings deleted ones back and drops the rest of coordinator's notes. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
 
+- **Coordinator's notes** (HDN-168): with the new setting `coordinator_notes` on, a project's memories have a
+  reference (`HDN-N12`), a title, a type, a status, a pin, a review date and a history. New under `/memories`:
+  `GET /counts`, `GET` and `PATCH /{id}`, `GET /{id}/history`, and `POST /{id}/accept`, `/pin`, `/unpin`,
+  `/restore` and `/erase`. The list takes `status`, `out_of_date` and `page`, and a create `title`, `type` and
+  `review_on`. An agent says that it coordinates with `"as_coordinator": true`. Off by default, and a project
+  without it gets the memories it got. In the CLI, `hadron memory` and flags on `remember`, `memories` and `forget`.
 - **Personal API keys** (HDN-147): with sign-in on, somebody signed in makes keys of their own with
   `POST /keys` and `"personal": true`. Such a key never does more than its person may at that moment, and
   never a Project Admin's work. It is suspended while they have no access (403 `KEY_SUSPENDED`) and expires
@@ -52,6 +58,10 @@ cannot hold to their limits.
 
 ### Changed
 
+- **A deleted memory is kept** (HDN-168), in every project. `DELETE /memories/{id}` answers as it did and the
+  memory is gone from lists, search and briefings, but `GET /memories?status=removed` lists it and
+  `POST /memories/{id}/restore` brings it back. To remove a text for good, such as a secret, a Project Admin
+  or an owner key sends `POST /memories/{id}/erase`.
 - A blank ticket title is refused with 400 (HDN-132): `PATCH /tickets/{id}` took an empty one, and
   `POST /tickets` one of spaces only.
 - **Work done with a personal key is recorded as `agent for Ada`** (HDN-150) wherever a record names the

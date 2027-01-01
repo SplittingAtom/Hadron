@@ -360,6 +360,7 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 | **Ticket** | An atomic unit of work. The unit of execution. |
 | **Execution Log** | Timestamped agent action log per ticket. |
 | **Project Memory** | Durable insight/convention shown at the top of every ignite briefing. |
+| **Coordinator's note** | What a memory is in a project with the setting ` + "`" + `coordinator_notes` + "`" + `: it has a reference (HDN-N12), a status and a history, and a coordinator or a person accepts, edits and pins it. |
 | **Lane** | A planned stretch of work with a goal, made of waves. Run by a coordinator. |
 | **Wave** | A batch of a lane's tickets, in rank order, built and merged together. |
 | **Agent Run** | One launch of a sub-agent: role, model, ticket, outcome and token usage. |
@@ -493,7 +494,9 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | GET | /projects/{slug}/ignite | Agent session briefing |
 | POST | /projects/{slug}/memories | Store a project memory |
 | GET | /projects/{slug}/memories | List project memories |
-| DELETE | /projects/{slug}/memories/{id} | Delete a project memory |
+| DELETE | /projects/{slug}/memories/{id} | Delete a project memory; POST /projects/{slug}/memories/{id}/restore brings it back |
+| PATCH | /projects/{slug}/memories/{id} | Edit a note, where the project uses coordinator's notes; also /accept, /pin, /unpin and /history below it |
+| POST | /projects/{slug}/memories/{id}/erase | Delete a memory and its history for good (owner key) |
 | GET | /projects/{slug}/analytics | Get analytics summary |
 | GET | /projects/{slug}/analytics/export | Export tickets as CSV |
 | GET | /activity | Recent activity across projects: timeline, stale lanes, overdue runs |
@@ -526,14 +529,15 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | ` + "`" + `hadron cost <id> --tokens-in=N --tokens-out=N --dollars=N [--measured]` + "`" + ` | Add a cost report to the ticket's total; --measured says the figures are measured usage, otherwise the report counts as an estimate |
 | ` + "`" + `hadron done <id> --summary="msg" [--commit=SHA] [--verified="how"]` + "`" + ` | Complete with evidence (summary required) |
 | ` + "`" + `hadron reopen <id> --reason="why"` + "`" + ` | Return a done or cancelled ticket to ready (owner key only) |
-| ` + "`" + `hadron settings set <setting> <value>` + "`" + ` | Change a project setting: ` + "`" + `merged-means-done on` + "`" + `, ` + "`" + `lane-stale-minutes 30` + "`" + `, ` + "`" + `run-overdue-minutes reviewer 45` + "`" + `, and ` + "`" + `default-agent-cap 4` + "`" + `, the agent cap of lanes created from now on (owner key only) |
+| ` + "`" + `hadron settings set <setting> <value>` + "`" + ` | Change a project setting: ` + "`" + `merged-means-done on` + "`" + `, ` + "`" + `coordinator-notes on` + "`" + `, ` + "`" + `lane-stale-minutes 30` + "`" + `, ` + "`" + `run-overdue-minutes reviewer 45` + "`" + `, and ` + "`" + `default-agent-cap 4` + "`" + `, the agent cap of lanes created from now on (owner key only) |
 | ` + "`" + `hadron link <id> <duplicates\|supersedes\|related> <target>` + "`" + ` | Link two tickets |
 | ` + "`" + `hadron unlink <id> <type> <target>` + "`" + ` | Remove a link |
 | ` + "`" + `hadron block <blocker> <blocked>` + "`" + ` | The second ticket cannot start until the first is finished |
 | ` + "`" + `hadron unblock <blocker> <blocked>` + "`" + ` | Remove that dependency |
 | ` + "`" + `hadron remember "insight"` + "`" + ` | Store a durable project memory |
 | ` + "`" + `hadron memories` + "`" + ` | List project memories |
-| ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory |
+| ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory; ` + "`" + `hadron memory restore <memory-id> --coordinator` + "`" + ` brings it back |
+| ` + "`" + `hadron memory <command>` + "`" + ` | Read and sort coordinator's notes: show, history, counts, edit, accept, pin, unpin, restore, erase |
 | ` + "`" + `hadron log <id> [--kind=K] "message"` + "`" + ` | Append log entry; kind is info (default), warning, decision, queue_drop or flake |
 | ` + "`" + `hadron close <id>... [--pr N]` + "`" + ` | Close tickets from their merged pull request (needs ` + "`" + `gh` + "`" + `) |
 | ` + "`" + `hadron lane new\|ls\|show\|edit\|start\|next\|log\|close` + "`" + ` | Plan and run a lane; ` + "`" + `lane next <lane> "text"` + "`" + ` says what the coordinator does next |

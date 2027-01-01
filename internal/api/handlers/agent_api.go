@@ -30,7 +30,7 @@ same work as tools at ` + "`" + `/mcp` + "`" + ` on this address, with the same 
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Milestone events and Stage, Decisions, Lane gates (with what a refusal means and the way out of it), Keys and who may do what (agent keys, owner keys, the web UI), Telemetry (with stale lanes and overdue runs, the activity feed, and Prometheus metrics), Errors and strict inputs (with every error code), Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Coordinator's notes, Milestone events and Stage, Decisions, Lane gates (with what a refusal means and the way out of it), Keys and who may do what (agent keys, owner keys, the web UI), Telemetry (with stale lanes and overdue runs, the activity feed, and Prometheus metrics), Errors and strict inputs (with every error code), Status flow
 - Rules
 
 ## Setup
@@ -562,8 +562,8 @@ Bodies shown are complete: every field the endpoint takes. A request without a f
 | POST /tickets/bulk/close | {tickets*, summary, branch, pr_url, commit_sha, verification, evidence, agent_id} | in_progress or in_review -> done, with evidence: every ticket needs pr_url and commit_sha, here or on its own entry, or that ticket is refused in its result |
 | GET /specs/{id} | — | Goals, architecture, constraints, criteria |
 | GET /specs | ?status= | List specs |
-| POST /memories | {body*, author} | Max 4000 chars, one fact each |
-| GET /memories | — | List project memories |
+| POST /memories | {body*, author, title, type, review_on} | Max 4000 chars, one fact each. title, type and review_on take coordinator's notes; see "Coordinator's notes" |
+| GET /memories | ?limit= ?page= ?status= ?out_of_date= | List project memories, newest first, 50 of them unless limit (1 to 200) says otherwise |
 | POST /decisions | {key*, question*, options, ticket_id, spec_id, lane_id, supersedes, chosen, note, decided_by, decided_at, agent_id} | Ask the owner a question, or record a decision with its answer. Exactly one of ticket_id, spec_id, lane_id. See "Decisions" below |
 | GET /decisions | ?q= ?status= ?key= ?ticket_id= ?spec_id= ?lane_id= ?page= ?per_page= | Newest first. q searches key, question, options, chosen and note. status: open, decided, superseded |
 | GET /decisions/{id} | — | One decision by key or UUID, with history: the records it replaced |
@@ -649,7 +649,16 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /specs/{id}/tickets | — | The spec's tickets, as a plain array in data |
 | DELETE /specs/{id} | ?agent_id= | See "Status flow" for what deleting does |
 | DELETE /tickets/{id} | ?agent_id= | See "Status flow" for what deleting does |
-| DELETE /memories/{uuid} | — | Delete a memory |
+| DELETE /memories/{id} | ?reason= ?agent_id= | Delete a memory. It can be restored. Both parameters take coordinator's notes |
+| POST /memories/{id}/restore | {as_coordinator, agent_id, version} | Bring a deleted memory back; 403 COORDINATOR_REQUIRED without as_coordinator |
+| POST /memories/{id}/erase | — | Delete a memory and its history for good. Owner-only |
+| GET /memories/counts | — | {unreviewed, accepted, removed, pinned, out_of_date}. This and the rest below take coordinator's notes |
+| GET /memories/{id} | — | One note, a removed one too |
+| PATCH /memories/{id} | {version*, title, body, type, review_on, agent_id, as_coordinator} | Edit a note; 409 NOTE_CHANGED when version is not the note's |
+| GET /memories/{id}/history | — | Every version of a note, newest first |
+| POST /memories/{id}/accept | {as_coordinator, agent_id, version} | Accept a note |
+| POST /memories/{id}/pin | {as_coordinator, agent_id, version} | Pin an accepted note, at most 10 |
+| POST /memories/{id}/unpin | {as_coordinator, agent_id, version} | Unpin a note |
 | GET /analytics | ?days= | Counts, velocity, cost and agent figures |
 | GET /analytics/export | — | Every ticket as CSV; read it by column name |
 | GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
@@ -862,6 +871,7 @@ curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
 | Setting | Default | What it does |
 |---|---|---|
 | merged_means_done | false | When true, milestone events move tickets; see below |
+| coordinator_notes | false | When true, the project's memories are coordinator's notes; see "Coordinator's notes" below. Switching it off again loses nothing |
 | lane_stale_minutes | 30 | Minutes after a lane's last heartbeat at which its coordinator no longer counts as live and the lane is stale. Ignite's ` + "`" + `Coordinator:` + "`" + ` line uses it |
 | run_overdue_minutes | implementer 120, reviewer 45, chore 30, other 60 | Minutes an agent run may be running before it is overdue, by the run's role. A role with no threshold of its own has that of other |
 | default_agent_cap | 3 | The agent cap a lane gets when it is created: a whole number from 1 to 100. Only an owner key may change it: 403 OWNER_KEY_REQUIRED otherwise. A change applies to the lanes created afterwards, and to no lane that exists |
@@ -869,8 +879,8 @@ curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
 
 - Only the settings sent change. A setting left out is kept, and ` + "`" + `run_overdue_minutes` + "`" + ` is merged role by role, so ` + "`" + `{"settings":{"run_overdue_minutes":{"reviewer":90}}}` + "`" + ` changes one threshold.
 - A threshold is a whole number of minutes from 1 to 10080 (a week). Anything else is 400 and names the setting: ` + "`" + `settings.lane_stale_minutes: expected a whole number of minutes from 1 to 10080, got 0` + "`" + `.
-- An agent key and the web UI may set ` + "`" + `merged_means_done` + "`" + ` and the thresholds; ` + "`" + `default_agent_cap` + "`" + ` is the owner's. A request that sends the cap in effect beside other settings is not refused, so a client may send back what it read. No setting is changed by a request that is refused.
-- ` + "`" + `hadron settings set merged-means-done on|off` + "`" + `, ` + "`" + `lane-stale-minutes N` + "`" + `, ` + "`" + `run-overdue-minutes <role> N` + "`" + ` and ` + "`" + `default-agent-cap N` + "`" + ` set one setting each and print one line naming the setting and the value sent. The CLI has no command that reads the settings: read the project.
+- An agent key and the web UI may set ` + "`" + `merged_means_done` + "`" + `, ` + "`" + `coordinator_notes` + "`" + ` and the thresholds; ` + "`" + `default_agent_cap` + "`" + ` is the owner's. A request that sends the cap in effect beside other settings is not refused, so a client may send back what it read. No setting is changed by a request that is refused.
+- ` + "`" + `hadron settings set merged-means-done on|off` + "`" + `, ` + "`" + `coordinator-notes on|off` + "`" + `, ` + "`" + `lane-stale-minutes N` + "`" + `, ` + "`" + `run-overdue-minutes <role> N` + "`" + ` and ` + "`" + `default-agent-cap N` + "`" + ` set one setting each and print one line naming the setting and the value sent. The CLI has no command that reads the settings: read the project.
 
 With ` + "`" + `merged_means_done` + "`" + ` on:
 
@@ -883,6 +893,34 @@ With ` + "`" + `merged_means_done` + "`" + ` on:
 - ` + "`" + `hadron close` + "`" + ` on a ticket the event already closed prints ` + "`" + `CAT-7 already done, closed by coord-1 (ec639f9a1b2c): nothing to do` + "`" + ` and succeeds.
 
 With it off, no event of any type changes a ticket's status.
+
+## Coordinator's notes
+
+With the setting ` + "`" + `coordinator_notes` + "`" + ` on, a project's memories are notes that somebody keeps in order. Any agent suggests one; a coordinator or a person accepts, edits, pins or removes it. Hadron shows a note with its author and status, as information: it is not the owner's approval of anything.
+
+**What wins.** The code, the spec and the ticket always win over a note. Point to them in a note and do not repeat them. **Never put a secret in a note**: Hadron takes its own API keys out of the text and recognises no other secret.
+
+` + "`" + `` + "`" + `` + "`" + `bash
+# Suggest a note. It is unreviewed, and has a reference such as CAT-N12.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" "$BASE/memories" \
+  -d '{"body": "Migrations run as a job before the rollout", "type": "fact"}' | jq '.data.display_id'
+
+# What a coordinator has to look at.
+curl -s -H "$AUTH" "$BASE/memories/counts"
+curl -s -H "$AUTH" "$BASE/memories?status=unreviewed"
+` + "`" + `` + "`" + `` + "`" + `
+
+- ` + "`" + `title` + "`" + ` is at most 120 characters, and the first line of the text when left out. ` + "`" + `type` + "`" + ` is fact (the default), definition, convention, howto, warning or plan. ` + "`" + `status` + "`" + ` is unreviewed, accepted or removed.
+- ` + "`" + `review_on` + "`" + ` is a date. The day after it the note is ` + "`" + `out_of_date` + "`" + `: it may no longer hold. A plan gets a date 14 days after its creation unless it is given another.
+- **Your own note** you may edit while it is unreviewed: the same key, or the same ` + "`" + `agent_id` + "`" + `, as the ` + "`" + `author` + "`" + ` it was suggested with. It stays unreviewed.
+- **If you coordinate the project's agents**, say so on each request with ` + "`" + `"as_coordinator": true` + "`" + `: to accept, edit, pin, unpin or restore any note. Your edit also accepts the note. Without it the answer is 403 ` + "`" + `COORDINATOR_REQUIRED` + "`" + `. Nobody checks the claim, and the history keeps it: make it only when it is so. A person in the web UI makes none.
+- **An edit** sends the ` + "`" + `version` + "`" + ` it started from. When somebody changed the note since, the answer is 409 ` + "`" + `NOTE_CHANGED` + "`" + `: read the note and decide again. Accept, pin, unpin and restore take a ` + "`" + `version` + "`" + ` too, and do not need one.
+- **Deleting** takes no such claim. A removed note leaves the briefing, lists and search; ` + "`" + `?reason=` + "`" + ` is wrong, out_of_date, duplicate or other. ` + "`" + `GET /memories?status=removed` + "`" + ` lists what was removed. A restored note has the status it had, without its pin.
+- **Erasing** removes a note and its history for good, such as one that held a secret. It is the owner's.
+
+With the setting off, a memory is its text, author and date, and the requests that need notes are 409 ` + "`" + `NOTES_OFF` + "`" + `. Deleting, listing what was deleted (` + "`" + `?status=removed` + "`" + `), restoring and erasing work in every project, by the memory's UUID.
+
+With the CLI: ` + "`" + `hadron remember` + "`" + `, ` + "`" + `hadron memories --status=unreviewed` + "`" + `, ` + "`" + `hadron forget CAT-N12 --reason=wrong` + "`" + `, and ` + "`" + `hadron memory show` + "`" + `, ` + "`" + `history` + "`" + `, ` + "`" + `counts` + "`" + `, ` + "`" + `edit` + "`" + `, ` + "`" + `accept` + "`" + `, ` + "`" + `pin` + "`" + `, ` + "`" + `unpin` + "`" + `, ` + "`" + `restore` + "`" + ` and ` + "`" + `erase` + "`" + `; ` + "`" + `--coordinator` + "`" + ` makes the claim.
 
 ## Milestone events
 
@@ -1076,6 +1114,7 @@ A project has up to 50 API keys of its own, each with a name, a role (` + "`" + 
 - deciding a gate: ` + "`" + `POST /gates/{id}/decide` + "`" + `;
 - marking a gate's user acceptance list: ` + "`" + `PUT /gate-acceptance/{id}/mark` + "`" + ` and ` + "`" + `DELETE /gate-acceptance/{id}/mark` + "`" + `, which somebody signed in as a Contributor may also do;
 - reopening a done or cancelled ticket: ` + "`" + `POST /tickets/{id}/reopen` + "`" + `;
+- erasing a memory for good: ` + "`" + `POST /memories/{id}/erase` + "`" + `;
 - creating a key with ` + "`" + `"role": "owner"` + "`" + `, and rotating or revoking an owner key;
 - an agent cap: ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `POST /lanes` + "`" + ` when it is not the project's default, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `PATCH /lanes/{id}` + "`" + ` when it is not the lane's own, and ` + "`" + `settings.default_agent_cap` + "`" + ` on ` + "`" + `PATCH /api/v1/projects/{slug}` + "`" + ` when it is not the value in effect. ` + "`" + `POST /api/v1/projects` + "`" + ` takes no other default cap either: a new project has no owner key yet.
 
@@ -1269,6 +1308,10 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | LANE_HAS_GATE, GATE_NOT_EDITABLE, GATE_SUBMITTED, GATE_NOT_SUBMITTED, SUBMISSION_CHANGED, ACCEPTANCE_INCOMPLETE | 409 | Gates: see the same table |
 | DUPLICATE_DECISION_KEY, DECISION_ANSWERED, DECISION_SUPERSEDED | 409 | Decisions: see "Decisions" |
 | INTERNAL_ERROR | 500 | The server failed. The cause is in its log with the request id, not in the message |
+| COORDINATOR_REQUIRED | 403 | The note is not your own unreviewed suggestion, and the request did not say ` + "`" + `as_coordinator` + "`" + `. See "Coordinator's notes" |
+| NOTES_OFF | 409 | The project does not use coordinator's notes |
+| NOTE_CHANGED | 409 | Somebody changed the note since the version you sent. Read it and try again |
+| NOTE_NOT_ACCEPTED, PIN_LIMIT_REACHED | 409 | Only an accepted note can be pinned, and at most 10 in a project |
 | METRICS_UNAVAILABLE | 503 | GET /api/v1/metrics could not read its figures in time. Scrape again |
 
 ## Status flow
@@ -1286,7 +1329,7 @@ Any open ticket can be cancelled: ` + "`" + `POST /tickets/{id}/transition` + "`
 
 The one way back is a reopen, and it takes an owner key: ` + "`" + `POST /tickets/{id}/reopen` + "`" + ` with ` + "`" + `{"reason":"why","agent_id":"who"}` + "`" + ` returns a ` + "`" + `done` + "`" + ` or ` + "`" + `cancelled` + "`" + ` ticket to ` + "`" + `ready` + "`" + `. The reason is required. An agent key, and a request with no key, get 403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `; ` + "`" + `transition` + "`" + ` and ` + "`" + `PATCH` + "`" + ` do not reopen for any key. A reopen clears ` + "`" + `closed_at` + "`" + `, ` + "`" + `closed_by` + "`" + `, ` + "`" + `completed_at` + "`" + ` and the assignment, and writes a ` + "`" + `reopened` + "`" + ` log entry holding the reason and the values it cleared. The completion evidence, criteria results, cost, notes and attempt count stay as the record of the earlier attempt; the next ` + "`" + `complete` + "`" + ` replaces the evidence. The ticket is ordinary ready work again, and blocks again whatever waits on it. A deleted ticket cannot be reopened.
 
-Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{id}` + "`" + `) hides a record from lists, search, next and ignite. It can still be read by id, where it carries ` + "`" + `deleted_at` + "`" + `; any change to it is 409 ` + "`" + `DELETED` + "`" + `. Its display id is never reused, and a deleted blocker no longer blocks. To drop work, cancel it rather than delete it.
+Deleting (` + "`" + `DELETE /tickets/{id}` + "`" + `, ` + "`" + `DELETE /specs/{id}` + "`" + `) hides a record from lists, search, next and ignite. It can still be read by id, where it carries ` + "`" + `deleted_at` + "`" + `; any change to it is 409 ` + "`" + `DELETED` + "`" + `. Its display id is never reused, and a deleted blocker no longer blocks. To drop work, cancel it rather than delete it. A deleted memory is kept too, and can be restored: see "Coordinator's notes".
 
 ## Rules
 

@@ -17,6 +17,8 @@ const settingsUsage = `usage: hadron settings set <setting> <value>
   github-sync <on|off>             The GitHub sync job records this project's pull requests
                                    as events. Needs an owner key in HADRON_API_KEY, and a
                                    deployment that runs the job
+  coordinator-notes <on|off>       The project's memories are coordinator's notes, which are
+                                   reviewed, edited and pinned (see: hadron memory)
   lane-stale-minutes <N>           Minutes after its last heartbeat at which a lane is stale
   run-overdue-minutes <role> <N>   Minutes a run of the role (implementer, reviewer, chore,
                                    other) may be running before it is overdue`
@@ -45,13 +47,16 @@ func settingsBody(args []string) (settings map[string]any, name, note string, er
 			return nil, "", "", err
 		}
 		return map[string]any{"lane_stale_minutes": n}, "lane stale minutes", "", nil
-	case len(args) == 2 && (args[0] == "merged-means-done" || args[0] == "github-sync"):
+	case len(args) == 2 && (args[0] == "merged-means-done" || args[0] == "github-sync" || args[0] == "coordinator-notes"):
 		on, known := map[string]bool{"on": true, "true": true, "off": false, "false": false}[strings.ToLower(args[1])]
 		if !known {
 			return nil, "", "", fmt.Errorf("%s: expected on or off, got %q\n%s", args[0], args[1], settingsUsage)
 		}
-		if args[0] == "github-sync" {
+		switch args[0] {
+		case "github-sync":
 			return map[string]any{"github_sync": on}, "GitHub sync", "", nil
+		case "coordinator-notes":
+			return map[string]any{"coordinator_notes": on}, "coordinator's notes", "", nil
 		}
 		return map[string]any{"merged_means_done": on}, "merged means done", "", nil
 	case len(args) == 3 && args[0] == "run-overdue-minutes":
