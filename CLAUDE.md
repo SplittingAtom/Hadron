@@ -16,6 +16,7 @@ git-ignored.
 |---|---|
 | `cmd/hadron` | Entry point: `serve`, `migrate`, and the CLI client |
 | `internal/api` | Router, middleware, handlers, and the integration test suite |
+| `internal/compress` | gzip for large API answers; `compressedRoutes` in `internal/api/compressed.go` lists the routes, and why others are left out |
 | `internal/service` | Business rules |
 | `internal/repository` | Plain SQL through pgx. No ORM |
 | `internal/models` | Structs, enums, allowed status transitions |

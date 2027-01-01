@@ -152,7 +152,8 @@ ingress:
   className: traefik
   # Required, e.g. hadron.example.com.
   host: ""
-  # Extra annotations for the Ingress.
+  # Extra annotations for the Ingress. Do not add a middleware that compresses: Hadron compresses
+  # by itself, and leaves out the answers whose size could give away a secret.
   annotations: {}
   # HTTPS only. Set exactly one of issuer or secretName.
   tls:

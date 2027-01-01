@@ -65,6 +65,12 @@ cannot hold to their limits.
 
 ### Changed
 
+- **Large answers and the web UI's files are sent gzip-encoded** (HDN-178) to a client that sends
+  `Accept-Encoding: gzip`; any other gets what it got. The web UI's script goes from about 1,150 kB to 350 kB,
+  and a page of 200 tickets to about a third. An HTTP client that sets that header itself has to decode the
+  answer; with curl, use `--compressed`. Never compressed: `/mcp`, sign-in, the metrics, the CSV exports, errors,
+  answers to writes, `/tickets/search`, `/ignite`, and the routes about keys, members and the audit log. `size` in
+  the request log is the bytes sent. Take out an ingress middleware that compresses, if you added one.
 - **A deleted memory is kept** (HDN-168), in every project. `DELETE /memories/{id}` answers as it did and the
   memory is gone from lists, search and briefings, but `GET /memories?status=removed` lists it and
   `POST /memories/{id}/restore` brings it back. To remove a text for good, such as a secret, a Project Admin
