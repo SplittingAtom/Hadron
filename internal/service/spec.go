@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/splittingatom/hadron/internal/models"
@@ -18,7 +19,7 @@ func NewSpecService(repo *repository.SpecRepo) *SpecService {
 }
 
 func (s *SpecService) Create(ctx context.Context, projectID uuid.UUID, req models.CreateSpecRequest) (*models.Spec, error) {
-	if req.Title == "" {
+	if strings.TrimSpace(req.Title) == "" {
 		return nil, fmt.Errorf("title is required")
 	}
 	if req.Description == "" {
@@ -58,9 +59,14 @@ func (s *SpecService) List(ctx context.Context, projectID uuid.UUID, filter mode
 	return s.repo.List(ctx, projectID, filter, params)
 }
 
+// Update changes the fields the request names. A spec always has a title, so a
+// blank one is refused.
 func (s *SpecService) Update(ctx context.Context, projectID, specID uuid.UUID, req models.UpdateSpecRequest) (*models.Spec, error) {
 	if _, err := s.live(ctx, projectID, specID); err != nil {
 		return nil, err
+	}
+	if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
+		return nil, &InvalidFieldError{Field: "title", Message: "cannot be empty"}
 	}
 	return s.repo.Update(ctx, projectID, specID, req)
 }

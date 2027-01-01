@@ -645,7 +645,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | PATCH /sub-projects/{slug} | {name, description, path} | Only the fields sent change. The name cannot be emptied; the slug does not change |
 | DELETE /sub-projects/{slug} | — | Delete a sub-project |
 | POST /specs | {title*, description*, author*, sub_project_id, goals, architecture, constraints, acceptance_criteria, reviewers} | Created as draft |
-| PATCH /specs/{id} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change |
+| PATCH /specs/{id} | {title, description, goals, architecture, constraints, acceptance_criteria, reviewers} | Only the fields sent change. An empty title is refused |
 | POST /specs/{id}/transition | {status*, approved_by} | draft -> review -> approved -> in_progress -> complete, and review may go back to draft; approved needs approved_by |
 | GET /specs/{id}/tickets | — | The spec's tickets, as a plain array in data |
 | DELETE /specs/{id} | ?agent_id= | See "Status flow" for what deleting does |

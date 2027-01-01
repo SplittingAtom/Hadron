@@ -110,7 +110,7 @@ func (h *SpecHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	spec, err := h.svc.Update(r.Context(), project.ID, specID, req)
 	if err != nil {
-		if writeDeleted(w, r, err) {
+		if writeDeleted(w, r, err) || writeInvalidField(w, r, err) {
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {

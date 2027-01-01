@@ -84,6 +84,8 @@ cannot hold to their limits.
   or an owner key sends `POST /memories/{id}/erase`.
 - A blank ticket title is refused with 400 (HDN-132): `PATCH /tickets/{id}` took an empty one, and
   `POST /tickets` one of spaces only.
+- A blank spec title is refused with 400 (HDN-167): `PATCH /specs/{id}` took an empty one, and `POST /specs`
+  one of spaces only.
 - **Work done with a personal key is recorded as `agent for Ada`** (HDN-150) wherever a record names the
   agent: assignee, author, coordinator, who asked, closed or submitted. `?assigned_to=agent` and
   `ignite?agent=agent` still find it. Keys of the project record what they did before.

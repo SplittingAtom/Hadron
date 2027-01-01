@@ -89,6 +89,10 @@ describe("SpecListPage new spec form", () => {
 
     // A title alone is not enough: the server requires a description.
     const create = screen.getByRole("button", { name: "Create" });
+    fill("Title", "   ");
+    fill("Description", "Why");
+    expect(create).toHaveProperty("disabled", true);
+    fill("Description", "");
     fill("Title", " Lanes ");
     expect(create).toHaveProperty("disabled", true);
     fill("Description", "   ");
