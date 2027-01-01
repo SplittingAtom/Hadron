@@ -306,7 +306,7 @@ export function DashboardPage() {
                   New Ticket
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-lg">
+              <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Create Ticket</DialogTitle>
                 </DialogHeader>
@@ -412,14 +412,14 @@ export function DashboardPage() {
 
           {/* Search and filters */}
           <div className="flex flex-wrap items-end gap-3 pt-2">
-            <form onSubmit={handleSearch} className="flex items-center gap-2">
-              <div className="relative">
+            <form onSubmit={handleSearch} className="flex max-w-full items-center gap-2">
+              <div className="relative w-64 min-w-0">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder="Search tickets..."
-                  className="pl-9 w-64"
+                  className="pl-9"
                 />
               </div>
               <Button type="submit" size="sm" variant="secondary">Search</Button>
@@ -528,7 +528,7 @@ export function DashboardPage() {
 
               {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-between border-t pt-4 mt-4">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                   <p className="text-sm text-muted-foreground">
                     Page {page} of {totalPages} ({pagination?.total ?? 0} tickets)
                   </p>
@@ -608,7 +608,7 @@ export function DashboardPage() {
                 <TableBody>
                   {specList.map((spec) => (
                     <TableRow key={spec.id} className="cursor-pointer hover:bg-accent">
-                      <TableCell>
+                      <TableCell className="min-w-64 whitespace-normal [overflow-wrap:anywhere]">
                         <Link
                           to={`/projects/${slug}/specs/${spec.id}`}
                           className="text-sm hover:underline"
@@ -716,9 +716,9 @@ function CostTypeBreakdown({ items }: { items: CostBreakdown[] }) {
   return (
     <div className="mt-3 space-y-1">
       {items.map((item) => (
-        <div key={item.label} className="flex items-center justify-between text-xs">
+        <div key={item.label} className="flex items-baseline justify-between gap-2 text-xs">
           <span className="capitalize text-muted-foreground">{item.label}</span>
-          <span className="font-medium">{formatCost(item.dollars, item.tokens)}</span>
+          <span className="text-right font-medium">{formatCost(item.dollars, item.tokens)}</span>
         </div>
       ))}
     </div>

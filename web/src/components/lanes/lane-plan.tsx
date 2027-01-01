@@ -19,7 +19,7 @@ export function PullRequestLink({ pull }: { pull?: WaveTicket["pull_request"] })
       href={pull.url}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+      className="tap inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
     >
       #{pull.number}
       <ExternalLink aria-hidden className="h-3 w-3" />
@@ -32,7 +32,7 @@ export function TicketLink({ slug, id, displayId }: { slug: string; id: string; 
   return (
     <Link
       to={`/projects/${slug}/tickets/${displayId || id}`}
-      className="font-mono text-xs text-primary hover:underline"
+      className="tap font-mono text-xs whitespace-nowrap text-primary hover:underline"
     >
       {displayId || id.slice(0, 8)}
     </Link>

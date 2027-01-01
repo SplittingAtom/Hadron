@@ -115,7 +115,7 @@ export function WhatsNew({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         // The notes scroll between the heading and Got it, which stay in view.
-        className="max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto]"
+        bodyClassName="grid-rows-[auto_minmax(0,1fr)_auto]"
         onOpenAutoFocus={(event) => {
           // Start on Got it, not on the first note's link.
           event.preventDefault();

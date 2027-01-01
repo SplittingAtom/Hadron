@@ -1,4 +1,4 @@
-import { Outlet, NavLink, useParams, Link } from "react-router-dom";
+import { Outlet, NavLink, useLocation, useParams, Link } from "react-router-dom";
 import { useProject } from "@/hooks/use-projects";
 import { useDecisions } from "@/hooks/use-decisions";
 import { useLanes } from "@/hooks/use-lanes";
@@ -11,6 +11,7 @@ import { ApiKeysDialog } from "@/components/shared/api-keys";
 import { AccountMenu } from "@/components/shared/account-menu";
 import { WhatsNewButton } from "@/components/shared/whats-new";
 import { OwnerKeyIndicator } from "@/components/shared/owner-key";
+import { ScrollRow } from "@/components/shared/scroll-row";
 import { PageArea } from "@/components/shared/page-area";
 import { ArchivedNotice } from "@/components/shared/project-archive";
 import { ProjectSettingsDialog } from "@/components/shared/project-settings-dialog";
@@ -44,6 +45,7 @@ const navItems = [
 
 export function ProjectLayout() {
   const { slug } = useParams<{ slug: string }>();
+  const { pathname } = useLocation();
   const { data: project } = useProject(slug!);
   const may = useMay(slug!);
   // The questions waiting for the owner, counted on the Decisions tab.
@@ -58,36 +60,38 @@ export function ProjectLayout() {
     <div className="flex min-h-screen flex-col">
       {/* Header */}
       <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-          <div className="flex items-center gap-3">
-            <Link to="/projects" className="flex items-center gap-2 font-display text-lg font-bold">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+            <Link to="/projects" className="flex shrink-0 items-center gap-2 font-display text-lg font-bold pointer-coarse:min-h-10">
               <Atom className="h-6 w-6 text-primary" />
               Hadron
             </Link>
             {project && (
               <>
                 <span className="text-muted-foreground">/</span>
-                <span className="font-semibold">{project.name}</span>
+                <span title={project.name} className="line-clamp-2 min-w-0 font-semibold [overflow-wrap:anywhere]">
+                  {project.name}
+                </span>
               </>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="-mx-2 flex flex-wrap items-center gap-x-1 sm:mx-0 sm:gap-2">
             <OwnerKeyIndicator slug={slug!} />
             <Link
               to="/activity"
               title="Agent activity across all projects"
-              className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="flex items-center justify-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:min-w-10"
             >
               <Radio className="h-4 w-4" />
-              Live
+              <span className="max-sm:sr-only">Live</span>
             </Link>
-            <Link to="/suggestions" className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+            <Link to="/suggestions" title="Suggestions" className="flex items-center justify-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:min-w-10">
               <Lightbulb className="h-4 w-4" />
-              Suggestions
+              <span className="max-sm:sr-only">Suggestions</span>
             </Link>
-            <Link to="/docs" className="flex items-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+            <Link to="/docs" title="Docs" className="flex items-center justify-center gap-1 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:min-w-10">
               <BookOpen className="h-4 w-4" />
-              Docs
+              <span className="max-sm:sr-only">Docs</span>
             </Link>
             <WhatsNewButton />
             <ThemeToggle />
@@ -98,49 +102,51 @@ export function ProjectLayout() {
         </div>
 
         {/* Navigation tabs */}
-        <nav className="mx-auto max-w-7xl px-6">
-          <div className="flex gap-1">
-            {navItems.filter((item) => item.to !== "notes" || keepsNotes(project?.settings)).map((item) => (
-              <NavLink
-                key={item.label}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? "border-primary text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`
-                }
-              >
-                <item.icon className="h-4 w-4" />
-                {item.label}
-                {item.to === "decisions" && waiting > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className={pill.attention}
-                    aria-label={`${waiting} open ${waiting === 1 ? "question" : "questions"}`}
-                  >
-                    {waiting}
-                  </Badge>
-                )}
-                {item.to === "lanes" && gatesWaiting > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className={pill.attention}
-                    aria-label={`${gatesWaiting} ${gatesWaiting === 1 ? "gate" : "gates"} awaiting the owner`}
-                  >
-                    {gatesWaiting}
-                  </Badge>
-                )}
-              </NavLink>
-            ))}
-          </div>
+        <nav aria-label="Project" className="mx-auto max-w-7xl sm:px-6">
+          <ScrollRow current={pathname}>
+            <div className="flex xl:gap-1">
+              {navItems.filter((item) => item.to !== "notes" || keepsNotes(project?.settings)).map((item) => (
+                <NavLink
+                  key={item.label}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 whitespace-nowrap lg:gap-1.5 lg:px-2.5 xl:gap-2 xl:px-4 text-sm font-medium transition-colors ${
+                      isActive
+                        ? "border-primary text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
+                    }`
+                  }
+                >
+                  <item.icon className="h-4 w-4" />
+                  {item.label}
+                  {item.to === "decisions" && waiting > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className={pill.attention}
+                      aria-label={`${waiting} open ${waiting === 1 ? "question" : "questions"}`}
+                    >
+                      {waiting}
+                    </Badge>
+                  )}
+                  {item.to === "lanes" && gatesWaiting > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className={pill.attention}
+                      aria-label={`${gatesWaiting} ${gatesWaiting === 1 ? "gate" : "gates"} awaiting the owner`}
+                    >
+                      {gatesWaiting}
+                    </Badge>
+                  )}
+                </NavLink>
+              ))}
+            </div>
+          </ScrollRow>
         </nav>
       </header>
 
       {/* Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-6">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
         {project?.archived_at && <ArchivedNotice project={project} />}
         <PageArea>
           <Outlet />

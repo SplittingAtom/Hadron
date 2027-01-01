@@ -52,32 +52,32 @@ export function ProjectListPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-6 py-12">
-      <div className="mb-8 flex items-center justify-between">
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-12">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex items-center gap-3">
           <Atom className="h-8 w-8 text-primary" />
           <h1 className="text-3xl font-bold">Hadron</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 max-sm:-mx-2 max-sm:gap-x-1">
           <WhatsNewButton />
           <ThemeToggle />
           <AccountMenu />
           <Link to="/activity">
             <Button variant="ghost" size="sm" title="Agent activity across all projects">
-              <Radio className="mr-2 h-4 w-4" />
-              Live
+              <Radio className="h-4 w-4 sm:mr-2" />
+              <span className="max-sm:sr-only">Live</span>
             </Button>
           </Link>
           <Link to="/suggestions">
             <Button variant="ghost" size="sm">
-              <Lightbulb className="mr-2 h-4 w-4" />
-              Suggestions
+              <Lightbulb className="h-4 w-4 sm:mr-2" />
+              <span className="max-sm:sr-only">Suggestions</span>
             </Button>
           </Link>
           <Link to="/onboarding">
             <Button variant="ghost" size="sm">
-              <BookOpen className="mr-2 h-4 w-4" />
-              Guide
+              <BookOpen className="h-4 w-4 sm:mr-2" />
+              <span className="max-sm:sr-only">Guide</span>
             </Button>
           </Link>
           {mayCreate && (
@@ -181,8 +181,8 @@ export function ProjectListPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {projectList.map((p) => (
-            <Link key={p.id} to={`/projects/${p.slug}`}>
-              <Card>
+            <Link key={p.id} to={`/projects/${p.slug}`} className="min-w-0">
+              <Card className="h-full">
                 <CardHeader>
                   <CardTitle>{p.name}</CardTitle>
                   {p.no_admin && <p className="text-xs text-status-warning">No Project Admin yet: add one in its settings</p>}

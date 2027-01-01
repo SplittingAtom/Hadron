@@ -120,16 +120,16 @@ function AnswerForm({
   return (
     <form onSubmit={submit} className="space-y-3 rounded-md border p-3" aria-label={`Answer ${decision.key}`}>
       {options.length > 0 && (
-        <fieldset className="space-y-1">
+        <fieldset className="min-w-0 space-y-1">
           <legend className="text-xs font-medium text-muted-foreground">Answer</legend>
           {[...options, OTHER].map((option) => (
-            <label key={option} className="flex items-center gap-2 text-sm">
+            <label key={option} className="flex items-center gap-2 text-sm [overflow-wrap:anywhere] pointer-coarse:min-h-8">
               <input
                 type="radio"
                 name={`${id}-chosen`}
                 checked={picked === option}
                 onChange={() => setPicked(option)}
-                className="accent-primary"
+                className="shrink-0 accent-primary"
               />
               {option === OTHER ? "Another answer" : option}
             </label>
@@ -217,7 +217,7 @@ export function DecisionCard({
   return (
     <article aria-label={`Decision ${decision.key}`} className="space-y-2 rounded-md border p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-xs font-semibold">{decision.key}</span>
+        <span className="min-w-0 font-mono text-xs font-semibold">{decision.key}</span>
         <DecisionStatusBadge status={decision.status} />
         {about}
         <span className="ml-auto text-xs text-muted-foreground">

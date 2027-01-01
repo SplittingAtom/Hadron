@@ -39,7 +39,7 @@ export function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: 
   return (
     <TooltipProvider delayDuration={150}>
       <div className="flex items-center gap-2">
-        <div className="flex max-w-md flex-wrap gap-0.5">
+        <div className="flex max-w-md flex-wrap gap-0.5 pointer-coarse:gap-0">
           {sorted.map((t) => (
             <Tooltip key={t.id}>
               <TooltipTrigger asChild>
@@ -52,7 +52,7 @@ export function TicketStatusStrip({ tickets, slug }: { tickets: Ticket[]; slug: 
                     e.stopPropagation();
                     navigate(`/projects/${slug}/tickets/${t.display_id ?? t.id}`);
                   }}
-                  className={`h-3.5 w-3.5 cursor-pointer rounded-sm transition-shadow hover:ring-2 hover:ring-ring ${swatch[ticketStatusTone[t.status]]}`}
+                  className={`h-3.5 w-3.5 cursor-pointer rounded-sm transition-shadow hover:ring-2 hover:ring-ring pointer-coarse:size-6 pointer-coarse:bg-clip-content pointer-coarse:p-[5px] ${swatch[ticketStatusTone[t.status]]}`}
                 />
               </TooltipTrigger>
               <TooltipContent>

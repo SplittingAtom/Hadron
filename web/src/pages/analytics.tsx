@@ -42,7 +42,7 @@ export function AnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <div className="flex items-center gap-2">
           <BarChart3 className="h-5 w-5" />
           <h2 className="text-xl font-semibold">Analytics</h2>
@@ -249,7 +249,7 @@ export function AnalyticsPage() {
               <div className="space-y-3">
                 {summary.spec_progress.map((sp) => (
                   <div key={sp.spec_id}>
-                    <div className="flex items-center justify-between text-sm">
+                    <div className="flex items-center justify-between gap-3 text-sm">
                       <span className="truncate">{sp.title}</span>
                       <span className="shrink-0 text-muted-foreground">
                         {sp.done}/{sp.total} ({sp.progress.toFixed(0)}%)
@@ -290,11 +290,11 @@ function CostRows({
     <div className="space-y-2">
       {rows.map((item) => (
         <div key={item.label}>
-          <div className="flex items-center justify-between text-sm">
-            <span className={labelClass}>
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <span className={`min-w-0 ${labelClass}`}>
               {label(item.label)} ({item.count})
             </span>
-            <span className="font-mono">{formatCost(item.dollars, item.tokens)}</span>
+            <span className="shrink-0 font-mono">{formatCost(item.dollars, item.tokens)}</span>
           </div>
           <CostSplitBar {...scale.amounts(item)} of={scale.of} color={color} />
           {(item.dollars > 0 || (item.tokens ?? 0) > 0) && (

@@ -14,7 +14,7 @@ export function DocsLayout() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <Link to="/projects" className="flex items-center gap-2 text-lg font-bold">
               <Atom className="h-6 w-6" />
@@ -23,22 +23,22 @@ export function DocsLayout() {
             <span className="text-muted-foreground">/</span>
             <span className="font-semibold">Documentation</span>
           </div>
-          <Link to="/projects" className="text-sm text-muted-foreground hover:text-foreground">
+          <Link to="/projects" className="flex items-center text-sm text-muted-foreground hover:text-foreground pointer-coarse:min-h-10">
             Back to App
           </Link>
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-1 gap-0">
-        <aside className="w-56 shrink-0 border-r px-4 py-6">
-          <nav className="space-y-1">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col md:flex-row">
+        <aside className="shrink-0 border-b px-2 py-2 md:w-56 md:border-r md:border-b-0 md:px-4 md:py-6">
+          <nav aria-label="Documentation" className="flex flex-wrap gap-1 md:flex-col">
             {sidebarItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                  `flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors pointer-coarse:min-h-10 ${
                     isActive
                       ? "bg-accent text-foreground"
                       : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -52,7 +52,7 @@ export function DocsLayout() {
           </nav>
         </aside>
 
-        <main className="flex-1 px-8 py-6">
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-8">
           <PageArea>
             <Outlet />
           </PageArea>

@@ -119,7 +119,7 @@ export function NotesPage() {
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
-              className="accent-primary dark:[color-scheme:dark]"
+              className="accent-primary"
               checked={late}
               onChange={(e) => choose({ out_of_date: e.target.checked ? "true" : "" })}
             />

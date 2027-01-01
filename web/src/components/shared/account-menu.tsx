@@ -57,8 +57,8 @@ export function AccountMenu({ leave = (to: string) => window.location.assign(to)
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={`Account: ${name}, ${ROLE[site_role]}`}>
-          <CircleUser className="mr-2 h-4 w-4" aria-hidden="true" />
-          <span className="max-w-40 truncate">{name}</span>
+          <CircleUser className="h-4 w-4 sm:mr-2" aria-hidden="true" />
+          <span className="max-w-40 truncate max-sm:sr-only">{name}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-w-72">

@@ -33,7 +33,7 @@ export function TagInput({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       {tags.map((tag) => (
         <Badge key={tag} variant="secondary" className="max-w-full">
           <span className="truncate">{tag}</span>
@@ -41,7 +41,7 @@ export function TagInput({
             type="button"
             aria-label={`Remove tag ${tag}`}
             onClick={() => onRemove(tag)}
-            className="-mr-1 rounded-full p-0.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="-mr-1 flex shrink-0 items-center justify-center rounded-full p-0.5 pointer-coarse:size-6 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-3 w-3" />
           </button>

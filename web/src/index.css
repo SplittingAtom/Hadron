@@ -14,6 +14,22 @@
 /* dark: utilities apply in both dark themes. */
 @custom-variant dark (&:is(.dark *, .tokyo-night *));
 
+/* A link or button as low as its text is hard to hit with a finger: on a touch screen it
+   answers over 2rem of height, without moving what is around it. */
+@utility tap {
+  @media (pointer: coarse) {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: max(100%, 2rem);
+      transform: translateY(-50%);
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -68,6 +84,7 @@
    names are the shadcn ones, so components are styled through them and never through a
    fixed colour. */
 :root {
+  color-scheme: light;
   --font-interface: "Inter Variable", ui-sans-serif, system-ui, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-display-family: "Outfit Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
@@ -123,6 +140,8 @@
 }
 
 .dark {
+  /* The browser's own controls: date pickers, checkboxes and scrollbars. */
+  color-scheme: dark;
   --glow-color: rgb(79 195 247 / 0.25);
   --background: #06080e;
   --foreground: #c8d2e0;
@@ -162,6 +181,7 @@
 }
 
 .tokyo-night {
+  color-scheme: dark;
   --glow-color: rgb(122 162 247 / 0.25);
   --background: #0f1019;
   --foreground: #a9b1d6;
@@ -218,6 +238,9 @@
   h3 {
     font-family: var(--font-display);
     letter-spacing: -0.01em;
+    /* A long name or link breaks instead of widening the page. Not set on body: in a
+       narrow row it would break short labels into letters. */
+    overflow-wrap: anywhere;
   }
   /* Data role: figures line up in tables. Outfit's digits are proportional by default,
      so headings that hold counts get the same treatment. */
@@ -282,6 +305,7 @@
   font-weight: 500;
   font-size: 1.0625rem;
   line-height: 1.6;
+  overflow-wrap: anywhere;
   --tw-prose-body: var(--foreground);
   --tw-prose-headings: var(--foreground);
   --tw-prose-lead: var(--muted-foreground);
