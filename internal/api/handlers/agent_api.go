@@ -619,7 +619,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | GET /api/v1/activity | ?limit= ?projects= | Recent events, tickets and active agents across projects, and the feed: ` + "`" + `timeline` + "`" + ` and ` + "`" + `attention` + "`" + ` (below) |
 | GET /api/v1/metrics | — | Every project's figures for a Prometheus scrape, as text and not JSON: no data envelope. See "Prometheus metrics" under "Telemetry" |
 | GET /api/v1/projects | ?page= ?per_page= | List projects |
-| POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once, and its id in key_id. 409 if the slug or code is taken. A provisioning key may call this too |
+| POST /api/v1/projects | {name*, slug*, code*, description, repository, default_branch, settings} | Returns the first key in api_key, once, and its id in key_id. The slug is the project's address: no spaces and no / \ ? # %. 409 if the slug or code is taken. A provisioning key may call this too |
 | GET /api/v1/projects/{slug} | — | One project, with its settings as they are in effect |
 | PATCH /api/v1/projects/{slug} | {name, code, description, repository, default_branch, settings} | The code cannot change once tickets use it (409). Within settings only the settings sent change; see Project settings |
 | DELETE /api/v1/projects/{slug} | ?confirm= | Deletes the project and everything in it, for good. confirm is the project's name: optional with a key, and it must match when sent |

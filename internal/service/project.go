@@ -129,6 +129,9 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	if req.Slug == "" {
 		return nil, invalidProject("slug", "slug is required")
 	}
+	if !models.ValidProjectSlug(req.Slug) {
+		return nil, invalidProject("slug", "slug %q is not valid: %s", req.Slug, models.ProjectSlugRule)
+	}
 	// Tickets take their display ids from the code, so a project needs one
 	// from the start. A project that predates this rule gets its code from
 	// `hadron project import --code`.
