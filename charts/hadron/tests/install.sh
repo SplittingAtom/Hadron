@@ -234,6 +234,43 @@ exercise() {
 		|| { echo "pruning the audit log did not say what it did" >&2; return 1; }
 }
 
+# benchmarks <namespace> <project slug> <helm values args...>: turn the benchmark CronJob on and start
+# it twice at once. One run waits for the other, every benchmark is measured, each run is kept and
+# collected, and the account that keeps them can do nothing else.
+benchmarks() {
+	ns=$1; slug=$2; shift 2
+	# shellcheck disable=SC2046
+	helm upgrade hadron "$CHART" -n "$ns" $(common_args) "$@" \
+		--set bench.enabled=true --set bench.project="$slug" --set bench.pauseMinutes=0 \
+		--set bench.resources.requests.cpu=100m || return 1
+	for run in bench-a bench-b; do kubectl -n "$ns" create job --from=cronjob/hadron-bench "$run"; done
+	for run in bench-a bench-b; do
+		kubectl -n "$ns" wait --for=condition=Complete "job/$run" --timeout=600s && continue
+		kubectl -n "$ns" logs "job/$run" --all-containers --tail=60 >&2 || true
+		return 1
+	done
+	kubectl -n "$ns" get pods -l benchmark-run=true \
+		-o jsonpath='{range .items[*]}{.status.initContainerStatuses[0].state.terminated.startedAt} {.status.containerStatuses[0].state.terminated.finishedAt}{"\n"}{end}' \
+		| sort | awk '{ print "benchmarks: ran", $1, "to", $2 } $1 < last { bad = 1 } { last = $2 } END { exit bad || NR != 2 }' \
+		|| { echo "the two benchmark runs overlapped" >&2; return 1; }
+	sh test/bench/collect.sh --to "$WORK/bench" -n "$ns" || return 1
+	[ "$(ls "$WORK/bench" | wc -l)" -eq 2 ] || { echo "expected 2 collected runs" >&2; return 1; }
+	for file in "$WORK"/bench/*.json; do
+		if grep '"error"' "$file" >&2 || [ "$(grep -c '"first"' "$file")" -ne 8 ]; then
+			cat "$file" >&2; echo "not every benchmark was measured" >&2; return 1
+		fi
+	done
+	[ -z "$(sh test/bench/collect.sh --to "$WORK/bench" -n "$ns")" ] || { echo "runs were collected twice" >&2; return 1; }
+	account="--as=system:serviceaccount:$ns:hadron-bench"
+	[ "$(kubectl -n "$ns" auth can-i create configmaps "$account")" = yes ] || return 1
+	for verb in get list update patch delete; do
+		[ "$(kubectl -n "$ns" auth can-i "$verb" configmaps "$account" || true)" = no ] \
+			|| { echo "the benchmark account may $verb ConfigMaps" >&2; return 1; }
+	done
+	[ "$(kubectl -n "$ns" auth can-i get secrets "$account" || true)" = no ] || return 1
+	echo "benchmarks: two runs, one after the other, were kept and collected"
+}
+
 run_case() { # run_case <namespace> <helm values args...>
 	ns=$1; shift
 	kubectl -n "$ns" create secret tls hadron-tls --cert="$WORK/tls.crt" --key="$WORK/tls.key"
@@ -264,6 +301,10 @@ run_case() { # run_case <namespace> <helm values args...>
 	stop_poll "$ns" || { diagnose "$ns"; exit 1; }
 	exercise "$ns" SMB || { diagnose "$ns"; exit 1; }
 	no_restarts "$ns" || { diagnose "$ns"; exit 1; }
+	if [ -n "${BENCHMARKS:-}" ]; then
+		say "$ns: benchmarks"
+		benchmarks "$ns" smoke-sma "$@" || { diagnose "$ns"; exit 1; }
+	fi
 
 	helm uninstall hadron -n "$ns" --wait > /dev/null
 	kubectl delete namespace "$ns" --wait=false > /dev/null
@@ -307,7 +348,10 @@ spec:
   ports: [{ port: 5432 }]
 YAML
 kubectl -n "$NS" rollout status deploy/postgres --timeout=180s
+BENCHMARKS=1
 run_case "$NS" --set postgres.mode=external --set postgres.external.existingSecret=hadron-db
+
+BENCHMARKS=
 
 # --- postgres.mode: cnpg ---------------------------------------------------------------------
 NS=hadron-test-cnpg

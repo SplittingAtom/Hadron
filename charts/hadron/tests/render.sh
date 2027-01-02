@@ -491,6 +491,47 @@ done
 refuses prune-days-text 'retentionDays' $DIGEST $BASE --set-string auditLog.retentionDays=365
 refuses prune-bad-schedule 'schedule' $DIGEST $BASE --set auditLog.schedule=daily
 
+# --- Benchmarks -----------------------------------------------------------------------------
+BENCH="--set bench.enabled=true --set bench.project=demo"
+lacks defaults 'bench'
+lacks cnpg 'bench'
+# The chart's copies of the scripts are those of test/bench (`make bench-chart` writes them).
+for f in "$CHART"/bench/*; do
+	cmp "$f" "test/bench/$(basename "$f")" || fail "$f is not the file in test/bench: run make bench-chart"
+done
+render bench $DIGEST $BASE $BENCH
+count bench '^kind: CronJob$' 2 # and the one that prunes the audit log
+for f in measure read results browser store; do has bench "^  $f.mjs: |"; done
+awk 'BEGIN { RS = "---\n" } /bench-cronjob/ && /kind: CronJob/' "$OUT/bench.yaml" > "$OUT/bench-job.yaml"
+has bench-job 'schedule: "23 4 \* \* 0"'
+has bench-job 'concurrencyPolicy: Forbid'
+has bench-job 'backoffLimit: 0'
+has bench-job 'topologyKey: kubernetes.io/os'
+has bench-job 'value: "http://hadron:80"'
+grep -A1 'name: BENCH_PAUSE_MINUTES' "$OUT/bench-job.yaml" | grep -q 'value: "30"' || fail "bench: the pause is not 30 minutes"
+count bench-job 'image: mcr.microsoft.com/playwright@sha256:' 2
+count bench-job 'readOnlyRootFilesystem: true' 2
+count bench-job 'limits:' 2
+lacks bench-job 'BENCH_KEY'
+lacks bench-job 'DATABASE_URL'
+# Least privilege: it creates ConfigMaps, and the container that measures has no token.
+grep -A4 '^rules:' "$OUT/bench.yaml" | grep -q 'configmaps' || fail "bench: the Role is not about ConfigMaps"
+count bench 'verbs:' 1
+has bench 'verbs: \["create"\]$'
+sed -n '/initContainers:/,/^          containers:/p' "$OUT/bench-job.yaml" > "$OUT/bench-measure.yaml"
+has bench-measure 'name: measure'
+lacks bench-measure 'serviceaccount'
+render bench-key $DIGEST $BASE $BENCH --set bench.key.existingSecret=hadron-bench-key --set bench.url=https://hadron.example.com
+grep -A4 'name: BENCH_KEY' "$OUT/bench-key.yaml" | grep -q 'name: hadron-bench-key$' || fail "bench: the key is not read from the Secret"
+count bench-key 'name: BENCH_KEY' 1 # the container that stores does not get it
+has bench-key 'value: "https://hadron.example.com"'
+render bench-reused $DIGEST $BASE --set bench=null
+lacks bench-reused 'bench'
+refuses bench-no-project 'bench.project is required' $DIGEST $BASE --set bench.enabled=true
+refuses bench-key-value 'key' $DIGEST $BASE $BENCH --set bench.key.value=abc
+refuses bench-tag 'digest' $DIGEST $BASE $BENCH --set bench.image.digest=latest
+refuses bench-bad-schedule 'schedule' $DIGEST $BASE $BENCH --set bench.schedule=weekly
+
 # --- Sign-in --------------------------------------------------------------------------------
 SIGNIN="--set signIn.mode=optional --set signIn.catalystUrl=https://catalyst-api.example.com --set signIn.clientId=client-1 \
 	--set signIn.adminGroupId=11111111-1111-4111-8111-111111111111 --set signIn.userGroupId=22222222-2222-4222-8222-222222222222 \

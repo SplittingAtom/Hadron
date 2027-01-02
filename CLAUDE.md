@@ -33,6 +33,7 @@ git-ignored.
 | `web/release-notes` | One JSON file per user-visible change, shown in the UI's What's new dialog |
 | `test/mcp` | The MCP conformance run, with the checks that cannot apply and why, and the token measurement |
 | `test/web` | The check that every page of the web UI fits the window, in headless Chrome |
+| `test/bench` | Hadron's benchmarks: the script, which only reads, its definitions, and how results are collected |
 | `charts/hadron` | Helm chart, the only supported deployment |
 | `Specs/`, `docs/` | The release's requirement; operator guides (backup and restore, moving a project) |
 
@@ -73,6 +74,9 @@ git-ignored.
   them to the code (`internal/api/apidoc_*_test.go`, `internal/cli/docs_commands_test.go`,
   `internal/cli/reference_test.go`) and run the reference's walkthroughs against the server:
   fix the document, not the test.
+- **Benchmarks.** `charts/hadron/bench` holds copies of the scripts in `test/bench`: run `make bench-chart`
+  after changing one. A change to what a benchmark measures, the image it runs in included, raises its
+  `method` in `test/bench/benchmarks.json`, which starts a new baseline.
 - **No background workers in the API process.** Scheduled work is a Kubernetes CronJob;
   stale and overdue states are computed when read.
 - **The MCP server follows `Specs/Hadron-MCP-server.md`**: its 15 tools in four sets, its token targets
@@ -92,6 +96,7 @@ cd web && npm ci && npm run lint && npm run test:coverage && npm run build
 sh test/mcp/conformance.sh       # the official MCP suite (needs node, bin/hadron and DATABASE_URL)
 sh test/mcp/measure.sh           # tokens of the MCP server against its targets (needs the same)
 node test/web/fits.mjs http://localhost:18881   # page widths in Chrome, against a throwaway server with the UI
+node --test test/bench/*.test.mjs   # the benchmark script, and that it only reads (needs Chrome)
 sh charts/hadron/tests/render.sh    # chart lint and render checks (needs helm)
 sh charts/hadron/tests/monitoring.sh   # the dashboard and alert rules (helm, python3, Docker)
 ```

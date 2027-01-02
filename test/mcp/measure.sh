@@ -7,6 +7,9 @@
 # Against an instance that is running. This takes the project's next ready task and completes it:
 #   TARGET=https://hadron.example.com SLUG=<project> HADRON_API_KEY=... sh test/mcp/measure.sh
 #
+# The first form also writes its figure as a benchmark result (test/bench/README.md) when BENCH_OUT
+# names a file; BENCH_VERSION is the commit that was built.
+#
 # Needs node, and curl for the first form.
 set -eu
 

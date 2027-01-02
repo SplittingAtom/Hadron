@@ -337,6 +337,9 @@ It writes nothing. Checks that need something Hadron does not offer are listed w
 one task worked from briefing to completion. CI fails when a target of
 [Specs/Hadron-MCP-server.md](Specs/Hadron-MCP-server.md) is exceeded.
 
+`test/bench` measures how fast a running Hadron is, without writing to it: see
+[test/bench/README.md](test/bench/README.md), and [Benchmarks](#benchmarks) for the chart's CronJob.
+
 ## Moving a project between instances
 
 Two commands move one project, with its whole history, from one Hadron instance to another.
@@ -1376,6 +1379,30 @@ names a ticket, against the 5,000 an hour a token has. The command reads its set
 `HADRON_GITHUB_SYNC_MAX_REQUESTS`, `HADRON_GITHUB_SYNC_RATE_RESERVE`,
 `HADRON_GITHUB_SYNC_TIMEOUT` and `HADRON_GITHUB_SYNC_MERGE_QUEUE`, which the chart sets, and
 `DATABASE_URL`.
+
+## Benchmarks
+
+With `bench.enabled` the chart creates a CronJob that measures the release once a week: eight
+numbers, such as how long the board takes to show its tickets, each measured twice. It only reads
+Hadron, and keeps every run as a ConfigMap in the release namespace until somebody removes it. Off by
+default. [test/bench/README.md](test/bench/README.md) says what is measured, how a run is started
+after a deployment and how the results are collected.
+
+| Value | Default | |
+|---|---|---|
+| `bench.enabled` | `false` | Create the CronJob, its account and its scripts |
+| `bench.project` | `""` | Required when enabled: the slug of the project whose data is measured |
+| `bench.ticket` | `""` | The ticket that is read and opened. Empty: the project's oldest |
+| `bench.environment` | `production` | The name the results are compared under |
+| `bench.url` | `""` | The address that is measured. Empty: the release's Service, without the ingress and TLS |
+| `bench.key.existingSecret`, `key` | `""`, `key` | A Secret with a read-only key of the project, where reads need one |
+| `bench.schedule` | `23 4 * * 0` | When it runs, in five-field cron |
+| `bench.pauseMinutes` | `30` | The minutes between the two measurements |
+| `bench.image.repository`, `digest` | Playwright v1.66.1 | An image with Node and Chrome, about 1 GB to pull |
+| `bench.activeDeadlineSeconds` | `7200` | A run is stopped after this long, waiting for another run included |
+| `bench.startingDeadlineSeconds` | `3600` | A run that could not start within this of its time is skipped |
+| `bench.successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | `3`, `3` | Finished Jobs kept, for their logs |
+| `bench.resources` | 500m CPU, 512Mi; limits 2, 1536Mi | Of the container that measures |
 
 ## License
 

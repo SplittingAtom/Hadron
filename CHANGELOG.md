@@ -10,6 +10,9 @@ cannot hold to their limits.
 
 ### Added
 
+- **Hadron's own benchmarks** (HDN-201): `test/bench` measures a running Hadron without writing to it, and the
+  chart's `bench.enabled` creates a CronJob that does so once a week and keeps each run as a ConfigMap. Off by default.
+  CI keeps the tokens of one ticket over MCP as the build artifact `bench-mcp-tokens`.
 - **Coordinator's notes** (HDN-168): with the new setting `coordinator_notes` on, a project's memories have a
   reference (`HDN-N12`), a title, a type, a status, a pin, a review date and a history. New under `/memories`:
   `GET /counts`, `GET` and `PATCH /{id}`, `GET /{id}/history`, and `POST /{id}/accept`, `/pin`, `/unpin`,
