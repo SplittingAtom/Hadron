@@ -17,7 +17,10 @@ import (
 
 // DecisionService holds the rules for decision records.
 //
-//   - A decision is about exactly one of a ticket, a spec or a lane.
+//   - A decision is about exactly one of a ticket, a spec, a lane or a
+//     benchmark.
+//   - The answer about a flag on a benchmark, or to a number proposed for one,
+//     is carried out: see BenchmarkService.answer.
 //   - A key names one current record per project.
 //   - A record is never edited or deleted. An open one is answered once; an
 //     answer is changed, or a question reworded, by a new record that
@@ -29,6 +32,8 @@ type DecisionService struct {
 	tickets  *TicketService
 	specRepo *repository.SpecRepo
 	logRepo  *repository.ExecutionLogRepo
+	// benchmarks is set by BenchmarkService.WithDecisions.
+	benchmarks *BenchmarkService
 }
 
 func NewDecisionService(repo *repository.DecisionRepo, tickets *TicketService, specRepo *repository.SpecRepo, logRepo *repository.ExecutionLogRepo) *DecisionService {
@@ -46,6 +51,12 @@ const (
 	DecisionAnswered
 	// DecisionSuperseded: the record has been replaced by a newer one.
 	DecisionSuperseded
+	// DecisionSettled: what Hadron was to carry out is done, or is not to be
+	// done any more.
+	DecisionSettled
+	// DecisionOutOfDate: the answer names another number than the decision is
+	// about now.
+	DecisionOutOfDate
 )
 
 // DecisionConflictError is the refusal of a write that the state of the
@@ -167,6 +178,9 @@ func (s *DecisionService) Create(ctx context.Context, projectID uuid.UUID, req m
 	if err := s.setTarget(ctx, d, req); err != nil {
 		return nil, err
 	}
+	if err := s.setBenchmark(ctx, d, req); err != nil {
+		return nil, err
+	}
 
 	var old *models.Decision
 	if ref := strings.TrimSpace(req.Supersedes); ref != "" {
@@ -180,6 +194,9 @@ func (s *DecisionService) Create(ctx context.Context, projectID uuid.UUID, req m
 		}
 		if old.SupersededAt != nil {
 			return nil, supersededError(old)
+		}
+		if old.BenchmarkFlagID != nil {
+			return nil, &InvalidFieldError{Field: "supersedes", Message: old.Key + " is a question of Hadron's own, and is answered and not replaced"}
 		}
 		d.SupersedesID = &old.ID
 	}
@@ -225,12 +242,13 @@ func supersededError(d *models.Decision) error {
 		d.Key, d.ID, by, d.SupersededAt.UTC().Format("2006-01-02"))}
 }
 
-// setTarget resolves what the decision is about. Exactly one of the three
-// may be named, and it must be a live record of the project.
+// setTarget resolves what the decision is about. Exactly one of the four may be
+// named, and it must be a live record of the project. A benchmark is left to
+// setBenchmark.
 func (s *DecisionService) setTarget(ctx context.Context, d *models.Decision, req models.CreateDecisionRequest) error {
 	ticket, lane := strings.TrimSpace(req.TicketID), strings.TrimSpace(req.LaneID)
 	named := 0
-	for _, set := range []bool{ticket != "", req.SpecID != nil, lane != ""} {
+	for _, set := range []bool{ticket != "", req.SpecID != nil, lane != "", strings.TrimSpace(req.BenchmarkID) != ""} {
 		if set {
 			named++
 		}
@@ -239,9 +257,12 @@ func (s *DecisionService) setTarget(ctx context.Context, d *models.Decision, req
 		field := "ticket_id"
 		if named > 1 && ticket == "" {
 			field = "spec_id"
+			if req.SpecID == nil {
+				field = "lane_id"
+			}
 		}
 		return &InvalidFieldError{Field: field, Message: fmt.Sprintf(
-			"a decision is about exactly one of a ticket, a spec or a lane: send one of ticket_id, spec_id and lane_id, got %d", named)}
+			"a decision is about exactly one of a ticket, a spec, a lane or a benchmark: send one of ticket_id, spec_id, lane_id and benchmark_id, got %d", named)}
 	}
 
 	switch {
@@ -263,6 +284,7 @@ func (s *DecisionService) setTarget(ctx context.Context, d *models.Decision, req
 			return fmt.Errorf("spec_id: %w", deletedSpec(spec))
 		}
 		d.SpecID = &spec.ID
+	case lane == "":
 	default:
 		id, err := s.laneID(ctx, d.ProjectID, lane)
 		if err != nil {
@@ -271,6 +293,50 @@ func (s *DecisionService) setTarget(ctx context.Context, d *models.Decision, req
 		d.LaneID = id
 	}
 	return nil
+}
+
+// setBenchmark resolves the benchmark the decision is about, and a number that is
+// proposed for it.
+func (s *DecisionService) setBenchmark(ctx context.Context, d *models.Decision, req models.CreateDecisionRequest) error {
+	ref, environment := strings.TrimSpace(req.BenchmarkID), req.BenchmarkEnvironment
+	if ref == "" {
+		if environment != "" || req.BenchmarkProposal != nil {
+			return &InvalidFieldError{Field: "benchmark_id", Message: "is required with benchmark_environment and benchmark_proposal"}
+		}
+		return nil
+	}
+	if err := firstError(cleanText("benchmark_environment", &environment), CheckLength("benchmark_environment", environment, 100)); err != nil {
+		return err
+	}
+	b, err := s.benchmark(ctx, d.ProjectID, ref)
+	if err != nil {
+		return err
+	}
+	d.BenchmarkID, d.BenchmarkEnvironment = &b.ID, environment
+	if req.BenchmarkProposal == nil {
+		return nil
+	}
+	if d.Chosen != "" {
+		return &InvalidFieldError{Field: "chosen", Message: "a proposed number is asked first, and the answer carried out. To enter one that was approved already, change the benchmark with approved_by"}
+	}
+	if len(d.Options) > 0 {
+		return &InvalidFieldError{Field: "options", Message: "leave it out with benchmark_proposal: the options are Approve, with the number, and Reject"}
+	}
+	d.BenchmarkProposal = req.BenchmarkProposal
+	return s.benchmarks.propose(ctx, d, b)
+}
+
+// benchmark finds the benchmark a request names in benchmark_id.
+func (s *DecisionService) benchmark(ctx context.Context, projectID uuid.UUID, ref string) (*models.Benchmark, error) {
+	project, err := s.tickets.projectRepo.GetByID(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	b, err := s.benchmarks.Find(ctx, project, ref)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, &InvalidFieldError{Field: "benchmark_id", Message: "no benchmark " + ref}
+	}
+	return b, err
 }
 
 // laneID finds the lane a request names in lane_id, by UUID or display id.
@@ -317,7 +383,11 @@ func (s *DecisionService) Get(ctx context.Context, projectID uuid.UUID, ref stri
 // target, and the old record is kept, marked superseded. Changing an answer
 // is therefore always deliberate, and two agents answering the same question
 // cannot overwrite one another unnoticed.
-func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref string, req models.AnswerDecisionRequest, actor string) (*models.Decision, bool, error) {
+//
+// approval is why the caller may not give an approval, nil when it may. It
+// counts only for an answer about a benchmark that makes it looser, and refuses
+// that with an ApprovalRefusedError; everybody may answer everything else.
+func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref string, req models.AnswerDecisionRequest, actor string, approval error) (*models.Decision, bool, error) {
 	answer, err := checkAnswer(req.Chosen, req.Note, req.DecidedBy, req.DecidedAt)
 	if err != nil {
 		return nil, false, err
@@ -330,6 +400,15 @@ func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref s
 		return nil, false, err
 	}
 
+	if d.BenchmarkFlagID != nil || d.BenchmarkProposal != nil {
+		return s.benchmarks.answer(ctx, d, answer, req.Supersede, actor, approval)
+	}
+	return s.record(ctx, d, answer, req.Supersede, actor)
+}
+
+// record stores an answer to d: see Answer.
+func (s *DecisionService) record(ctx context.Context, d *models.Decision, answer *decisionAnswer, supersede bool, actor string) (*models.Decision, bool, error) {
+	projectID := d.ProjectID
 	if d.Status == models.DecisionStatusOpen {
 		// The record as it will be, for the lane's log entry.
 		decided := *d
@@ -353,7 +432,7 @@ func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref s
 	if d.SupersededAt != nil {
 		return nil, false, supersededError(d)
 	}
-	if !req.Supersede {
+	if !supersede {
 		return nil, false, &DecisionConflictError{Conflict: DecisionAnswered, Message: fmt.Sprintf(
 			"decision %s was answered on %s by %s: %q. To replace that answer send \"supersede\": true; the old record is kept as history",
 			d.Key, d.DecidedAt.UTC().Format("2006-01-02"), d.DecidedBy, d.Chosen)}
@@ -363,6 +442,7 @@ func (s *DecisionService) Answer(ctx context.Context, projectID uuid.UUID, ref s
 		ProjectID: projectID,
 		Key:       d.Key, Question: d.Question, Options: d.Options,
 		TicketID: d.TicketID, SpecID: d.SpecID, LaneID: d.LaneID,
+		BenchmarkID: d.BenchmarkID, BenchmarkEnvironment: d.BenchmarkEnvironment, BenchmarkFlagID: d.BenchmarkFlagID, BenchmarkProposal: d.BenchmarkProposal,
 		AskedBy:      d.AskedBy,
 		KeepsAsker:   true,
 		SupersedesID: &d.ID,
@@ -438,6 +518,8 @@ type DecisionQuery struct {
 	Ticket string
 	SpecID *uuid.UUID
 	Lane   string
+	// Benchmark is a reference, a key or a UUID.
+	Benchmark string
 }
 
 // List returns the decisions a query selects, newest first, with the total.
@@ -464,6 +546,13 @@ func (s *DecisionService) List(ctx context.Context, projectID uuid.UUID, q Decis
 			return nil, 0, err
 		}
 		filter.LaneID = id
+	}
+	if ref := strings.TrimSpace(q.Benchmark); ref != "" {
+		b, err := s.benchmark(ctx, projectID, ref)
+		if err != nil {
+			return nil, 0, err
+		}
+		filter.BenchmarkID = &b.ID
 	}
 	return s.repo.List(ctx, projectID, filter, params)
 }
@@ -496,7 +585,7 @@ func (s *DecisionService) ListForTicket(ctx context.Context, projectID, ticketID
 func (s *DecisionService) AttachToTicket(ctx context.Context, projectID uuid.UUID, t *models.Ticket) error {
 	decisions, err := s.repo.ListForTicket(ctx, projectID, t.ID)
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "42P01" { // undefined_table
+	if errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "42703") { // undefined_table, undefined_column
 		return nil
 	}
 	if err != nil {

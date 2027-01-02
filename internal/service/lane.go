@@ -24,8 +24,10 @@ type LaneService struct {
 	tickets   *repository.TicketRepo
 	decisions *repository.DecisionRepo
 	// gates is set by WithGates; see lane_gates.go.
-	gates   *repository.GateRepo
-	deploys *repository.DeployRepo
+	gates *repository.GateRepo
+	// benchmarks is set by GateService.WithBenchmarks.
+	benchmarks *BenchmarkService
+	deploys    *repository.DeployRepo
 	// events is set by WithEvents: the milestone events a lane's detail
 	// reads each ticket's stage from.
 	events *repository.TicketEventRepo

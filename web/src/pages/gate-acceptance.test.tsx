@@ -224,3 +224,45 @@ describe("a gate that is not submitted", () => {
     expect(within(region).queryByRole("link")).toBeNull();
   });
 });
+
+describe("what a gate needs of the benchmarks", () => {
+  const none = { environment: "production", version: "abc1234", missing: [], flagged: [] };
+  it("holds Approve back while one is worse, and says where to accept it", async () => {
+    open("admin", [], {
+      benchmarks: { ...none, flagged: [
+        { display_id: "HDN-B1", name: "Read one ticket", environment: "production", worse: true, over_target: true, decision_key: "HDN-B1-F1", ticket_display_id: "HDN-7" },
+        { display_id: "HDN-B2", name: "Script", environment: "ci", worse: false, over_target: true },
+      ] },
+    });
+    expect(await screen.findByText("HDN-B1 Read one ticket: worse and over target in production, decision HDN-B1-F1, ticket HDN-7")).toBeTruthy();
+    expect(screen.getByText("HDN-B2 Script: over target in ci. Nobody was asked yet: the next run there, or a change to the benchmark, asks")).toBeTruthy();
+    expect(approve().disabled).toBe(true);
+    expect(document.getElementById(approve().getAttribute("aria-describedby")!)!.textContent).toContain("Decisions tab");
+  });
+  it("asks why a gate is approved without results, and sends it", async () => {
+    open("admin", [], {
+      benchmarks: { ...none, missing: [{ display_id: "HDN-B1", name: "Read one ticket", error: "no login" }, { display_id: "HDN-B2", name: "Script" }] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Approve..." }));
+    const dialog = await screen.findByRole("dialog", { name: /Approve gate/ });
+    expect(within(dialog).getByText(/no result in production for version abc1234/)).toBeTruthy();
+    expect(within(dialog).getByText("(failed: no login)")).toBeTruthy();
+    const send = within(dialog).getByRole("button", { name: "Approve gate" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Why approve without them (required)"), { target: { value: " documents only " } });
+    fireEvent.click(send);
+    await waitFor(() => expect(server.calls.some((c) => c.route.endsWith("/decide"))).toBe(true));
+    expect(server.calls.find((c) => c.route.endsWith("/decide"))!.body).toEqual({ decision: "approve", without_results: "documents only" });
+  });
+  it("asks a rejection for no such reason, and shows the one that was kept", async () => {
+    open("admin", [], { benchmarks: { environment: "production", missing: [{ display_id: "HDN-B1", name: "Read one ticket" }], flagged: [] } });
+    fireEvent.click(await screen.findByRole("button", { name: "Reject..." }));
+    expect(screen.queryByLabelText("Why approve without them (required)")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve..." }));
+    expect(await screen.findByText(/for this gate, which names no version/)).toBeTruthy();
+    cleanup();
+    open("admin", [], { status: "approved", decided_by: "Ada", decided_at: minutesAgo(1), approved_without_results: "documents only" });
+    expect(await screen.findByText(/Without benchmark results for its version: documents only/)).toBeTruthy();
+  });
+});

@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { paginate, refuse, strictServer, type Answer, type Call } from "@/test/strict-server";
 import { ticket } from "@/test/fixtures";
-import { DECIDED_BY_KEY, readDecidedBy, rememberDecidedBy } from "@/lib/decisions";
+import { DECIDED_BY_KEY, ownerAnswers, readDecidedBy, rememberDecidedBy } from "@/lib/decisions";
 import type { Decision } from "@/lib/types";
 import { DecisionsPage } from "./decisions";
 import { ProjectLayout } from "./project-layout";
@@ -563,5 +563,41 @@ describe("the name offered as who decided", () => {
     });
     expect(readDecidedBy()).toBe("");
     expect(() => rememberDecidedBy("chris")).not.toThrow();
+  });
+});
+
+describe("decisions about a benchmark", () => {
+  const flag = (over: Partial<Decision> = {}) =>
+    decision({
+      key: "HDN-B1-F1", question: "HDN-B1 is worse in production", options: ["File a ticket", "Accept 31 ms for 90 days"],
+      ticket_id: undefined, ticket_display_id: undefined, benchmark_id: "b1", benchmark_display_id: "HDN-B1",
+      benchmark_environment: "production", benchmark_flag_id: "f1", ...over,
+    });
+  async function answer(key: string, name: string) {
+    const question = await card(key);
+    fireEvent.click(within(question).getByRole("radio", { name }));
+    fireEvent.change(within(question).getByLabelText("Decided by"), { target: { value: "Ada" } });
+    fireEvent.click(within(question).getByRole("button", { name: "Record answer" }));
+  }
+
+  it("asks for the owner key before one accepts a slowdown, and for none to file a ticket", async () => {
+    store = [flag(), flag({ id: "d2", key: "HDN-B2-F1", benchmark_environment: undefined, benchmark_ticket: "HDN-7" })];
+    const server = openList();
+    expect(within(await card("HDN-B1-F1")).getByText(/Benchmark HDN-B1 in production/)).toBeTruthy();
+    expect(within(await card("HDN-B2-F1")).getByRole("link", { name: "HDN-7" })).toHaveProperty("pathname", "/projects/p/tickets/HDN-7");
+    await answer("HDN-B2-F1", "File a ticket");
+    await waitFor(() => expect(posts(server)).toHaveLength(1));
+    await answer("HDN-B1-F1", "Accept 31 ms for 90 days");
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(posts(server)).toHaveLength(1);
+  });
+
+  it("knows which answers are the owner's", () => {
+    const proposal = flag({ benchmark_flag_id: undefined, benchmark_proposal: { field: "target", value: 50 } });
+    expect(ownerAnswers(proposal, " approve 50 ms")).toBe(true);
+    expect(ownerAnswers(proposal, "Reject")).toBe(false);
+    expect(ownerAnswers(flag(), "change the target to 5")).toBe(true);
+    expect(ownerAnswers(flag(), "End the acceptance")).toBe(false);
+    expect(ownerAnswers(flag({ benchmark_flag_id: undefined }), "Accept")).toBe(false);
   });
 });

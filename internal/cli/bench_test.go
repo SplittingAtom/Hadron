@@ -129,3 +129,69 @@ func TestBenchUsage(t *testing.T) {
 		}
 	}
 }
+
+// A flag: shown with its question, listed, answered, and in the way of a gate.
+func TestFlagsOnBenchmarks(t *testing.T) {
+	in := newInstance(t)
+	in.ok(cmdBench, "define", "read", "--name=Read", "--area=API", "--unit=ms", "--better=lower", "--kind=timed", "--how=x")
+	in.ok(cmdBench, "define", "size", "--name=Size", "--area=Web", "--unit=kB", "--better=lower", "--kind=exact", "--how=x", "--target=5", "--reason=r", "--approved-by=Ada")
+	for day, value := range []float64{20, 20, 20, 40} {
+		in.ok(cmdBench, "send", runFile(t, day+1, fmt.Sprint("r", day), both(value, value)))
+	}
+	in.post("/benchmark-runs", map[string]any{"run_key": "s", "environment": "production", "version": "v9", "measured_at": "2026-01-09T09:00:00Z",
+		"results": []map[string]any{{"key": "size", "method": 1, "first": map[string]any{"value": 9, "samples": 1}}}})
+	var all struct {
+		Items []struct {
+			ID    string `json:"display_id"`
+			Flags []struct {
+				Key string `json:"decision_key"`
+			} `json:"flags"`
+		} `json:"items"`
+	}
+	in.get("/benchmarks", &all)
+	read, size := all.Items[0], all.Items[1]
+	contains(t, in.ok(cmdBench, "show", "read"), "flag in production: decision "+read.Flags[0].Key+"\n")
+	contains(t, in.ok(cmdDecision, "ls", "--benchmark=read"), read.Flags[0].Key, read.ID+" in production")
+
+	in.ok(cmdLane, "new", "Lane", "--goal=g")
+	var lanes struct {
+		Items []struct {
+			ID string `json:"display_id"`
+		} `json:"items"`
+	}
+	in.get("/lanes", &lanes)
+	lane := lanes.Items[0].ID
+	in.ok(cmdLane, "start", lane)
+	in.ok(cmdGate, "new", lane, "Ready")
+	in.ok(cmdGate, "submit", lane+"-G1", "--evidence=e", "--version=v1")
+	contains(t, in.ok(cmdGate, "show", lane+"-G1"), "benchmarks in production, version v1:\n", "  no result: "+read.ID+" Read\n",
+		"  worse: "+read.ID+" Read in production, decision "+read.Flags[0].Key+"\n", "  over target: "+size.ID+" Size in production, decision "+size.Flags[0].Key+"\n")
+
+	contains(t, in.ok(cmdDecision, "answer", read.Flags[0].Key, "File a ticket", "--by=Ada"), "its ticket is ")
+	in.ok(cmdDecision, "answer", read.Flags[0].Key, "Accept 40 ms until 2126-01-31", "--by=Ada", "--supersede")
+	contains(t, in.ok(cmdBench, "show", "read"), ", ticket ", ", accepted until 2126-01-31 by Ada")
+	in.ok(cmdDecision, "answer", size.Flags[0].Key, "Change the target to 9", "--by=Ada")
+	in.post("/benchmark-runs", map[string]any{"run_key": "t", "environment": "production", "version": "v1", "measured_at": "2026-01-10T09:00:00Z",
+		"results": []map[string]any{{"key": "size", "method": 1, "first": map[string]any{"value": 9, "samples": 1}}, {"key": "read", "method": 1, "error": "no login"}}})
+	contains(t, in.ok(cmdGate, "show", lane+"-G1"), "  no result: "+read.ID+" Read, failed: no login\n")
+	in.post("/benchmark-runs", map[string]any{"run_key": "u", "environment": "production", "version": "v1", "measured_at": "2026-01-11T09:00:00Z",
+		"results": []map[string]any{{"key": "read", "method": 1, "first": map[string]any{"value": 20, "samples": 1}, "second": map[string]any{"value": 20, "samples": 1}}}})
+	contains(t, in.ok(cmdGate, "show", lane+"-G1"), "nothing keeps the gate from being approved")
+}
+
+// A number is put to the owner.
+func TestProposeANumber(t *testing.T) {
+	in := newInstance(t)
+	in.ok(cmdBench, "define", "read", "--name=Read", "--area=API", "--unit=ms", "--better=lower", "--kind=timed", "--how=x")
+	in.ok(cmdDecision, "ask", "T-1", "It is quick", "--benchmark=read", "--target=35")
+	contains(t, in.refused(cmdDecision, "ask", "T-2", "q", "--benchmark=read", "--target=35", "--limit=5"), "one of --target, --limit and --baseline")
+	contains(t, in.refused(cmdDecision, "ask", "T-2", "q", "--benchmark=read", "--target=x"), "target")
+	in.ok(cmdDecision, "answer", "T-1", "approve 35", "--by=Ada")
+	contains(t, in.ok(cmdBench, "show", "read"), "35")
+}
+
+func TestPrintAGateApprovedWithoutResults(t *testing.T) {
+	var out bytes.Buffer
+	printGateBenchmarks(&out, &gateView{WithoutResults: "documents only"})
+	want(t, out.String(), "approved without benchmark results: documents only\n")
+}

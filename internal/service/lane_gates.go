@@ -161,7 +161,13 @@ func (s *LaneService) gateDetails(ctx context.Context, gates []models.Gate) ([]m
 		for j, l := range waiting {
 			unblocks[j] = models.LaneSummary{ID: l.ID, DisplayID: l.DisplayID, Name: l.Name, Status: l.Status}
 		}
-		details[i] = models.GateDetail{Gate: g, Items: items[g.ID], Acceptance: models.NewGateAcceptance(acceptance[g.ID]), Unblocks: unblocks}
+		var need *models.GateBenchmarks
+		if s.benchmarks != nil && g.Status != models.GateStatusApproved {
+			if need, err = s.benchmarks.ForGate(ctx, g.ProjectID, g.LaneID, g.Version); err != nil {
+				return nil, err
+			}
+		}
+		details[i] = models.GateDetail{Benchmarks: need, Gate: g, Items: items[g.ID], Acceptance: models.NewGateAcceptance(acceptance[g.ID]), Unblocks: unblocks}
 	}
 	return details, nil
 }

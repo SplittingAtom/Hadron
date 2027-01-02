@@ -600,6 +600,15 @@ export interface Decision {
   spec_id?: string;
   lane_id?: string;
   lane_display_id?: string;
+  benchmark_id?: string;
+  benchmark_display_id?: string;
+  benchmark_environment?: string;
+  // Set on the question Hadron asks about a flag, whose answer it carries out.
+  benchmark_flag_id?: string;
+  // A number to approve. Hadron puts it in force.
+  benchmark_proposal?: { field: string; value: number };
+  // The ticket that was filed for the flag.
+  benchmark_ticket?: string;
   supersedes_id?: string;
   superseded_by_id?: string;
   superseded_at?: string;
@@ -768,6 +777,7 @@ export interface TicketReopenRequest {
 export interface GateDecideRequest {
   decision: "approve" | "reject";
   notes?: string;
+  without_results?: string;
 }
 
 // The one field of UpdateLaneRequest the web UI sends, with an owner key.
@@ -1258,6 +1268,26 @@ export interface Gate {
   items: GateItem[] | null;
   acceptance: GateAcceptance;
   unblocks: LaneSummary[] | null;
+  // Why it was approved though benchmarks had no result for its version.
+  approved_without_results?: string;
+  // What it needs of the project's benchmarks. Left out of an approved gate,
+  // and in a project without active benchmarks.
+  benchmarks?: GateBenchmarks;
+}
+
+export interface GateBenchmarks {
+  environment: string;
+  version?: string;
+  missing: { display_id: string; name: string; error?: string }[];
+  flagged: {
+    display_id: string;
+    name: string;
+    environment: string;
+    worse: boolean;
+    over_target: boolean;
+    decision_key?: string;
+    ticket_display_id?: string;
+  }[];
 }
 
 export interface Deploy {

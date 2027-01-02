@@ -52,7 +52,10 @@ type BenchmarkStatus struct {
 	Latest       *BenchmarkResult   `json:"latest,omitempty" doc:"The newest result with the current method that is neither voided nor history, compared or not."`
 	// Judged is set when Latest was not compared, and the state comes from an
 	// earlier result.
-	Judged  *BenchmarkResult  `json:"judged,omitempty" doc:"The result the state comes from, when that is not latest, which then had too few samples to be compared."`
+	Judged *BenchmarkResult `json:"judged,omitempty" doc:"The result the state comes from, when that is not latest, which then had too few samples to be compared."`
+	// Flags has one for each environment in worse_in and over_target_in, once a
+	// run or a change has been stored since it is.
+	Flags   []BenchmarkFlag   `json:"flags" doc:"The open flags, one at most for each environment where the benchmark is worse or over target, and whether each is accepted."`
 	Earlier []BenchmarkMethod `json:"earlier_methods,omitempty" doc:"What earlier methods ended with in this environment, the newest method first and at most 20: what each new baseline replaced. Left out of the list of benchmarks."`
 }
 
@@ -85,20 +88,22 @@ const (
 	BenchmarkFieldTarget   BenchmarkField = "target"
 	BenchmarkFieldMethod   BenchmarkField = "method"
 	BenchmarkFieldActive   BenchmarkField = "active"
+	// BenchmarkFieldAcceptance records an acceptance, and its end by an answer.
+	BenchmarkFieldAcceptance BenchmarkField = "acceptance"
 )
 
 func (BenchmarkField) EnumName() string { return "benchmark field" }
 func (BenchmarkField) EnumValues() []string {
 	return enumStrings([]BenchmarkField{BenchmarkFieldBaseline, BenchmarkFieldLimit, BenchmarkFieldTarget,
-		BenchmarkFieldMethod, BenchmarkFieldActive})
+		BenchmarkFieldMethod, BenchmarkFieldActive, BenchmarkFieldAcceptance})
 }
 
 // BenchmarkChange is one change to what a benchmark is held to. Who decided it
 // and who entered it are kept apart: an agent enters what a person decided.
 type BenchmarkChange struct {
 	Field       BenchmarkField `json:"field"`
-	Environment string         `json:"environment,omitempty" doc:"Set for a baseline."`
-	OldValue    any            `json:"old_value" doc:"A number, or true or false for active. null when there was none."`
+	Environment string         `json:"environment,omitempty" doc:"Set for a baseline and an acceptance."`
+	OldValue    any            `json:"old_value" doc:"A number, true or false for active, or the last day of an acceptance. null when there was none."`
 	NewValue    any            `json:"new_value"`
 	Reason      string         `json:"reason"`
 	ApprovedBy  string         `json:"approved_by,omitempty" doc:"Who decided it, as the caller said. Left out when nobody had to."`
@@ -201,6 +206,7 @@ type CreateBenchmarkRequest struct {
 	LimitPercent *float64        `json:"limit_percent,omitempty" doc:"15 for timed and observed and 5 for exact when left out. A wider one needs approval."`
 	Target       *float64        `json:"target,omitempty" doc:"A proposal, with a reason, unless approved_by is sent too."`
 	How          string          `json:"how" openapi:"required" max:"2000" doc:"The command that measures it, and a link to the script."`
+	Method       *int            `json:"method,omitempty" doc:"1 or left out: a new benchmark starts at method 1. It is taken so that a file of definitions can name it."`
 	BenchmarkApproval
 }
 

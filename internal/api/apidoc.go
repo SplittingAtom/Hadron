@@ -137,7 +137,7 @@ const (
 const (
 	looserSays = "Anyone who works in the project may make a baseline, a limit or a target stricter. What makes one looser is 403 APPROVAL_REQUIRED without approved_by, the Project Admin or owner who approved it. " +
 		"The caller is kept beside it as entered_by. Somebody signed in approves in their own name, and has to be a Project Admin; with nobody signed in, a browser needs an owner key; a personal key cannot approve. "
-	standingSays = "How it stands is worked out when it is read, from the benchmark's own newest result in the environment with the current method. A newer run without the benchmark says nothing about it. Voided runs and history are left out, and results with too few samples are passed over. worse_in and over_target_in name every environment where it is worse or over target, so that a newer run in another hides none. "
+	standingSays = "How it stands is worked out when it is read, from the benchmark's own newest result in the environment with the current method. A newer run without the benchmark says nothing about it. Voided runs and history are left out, and results with too few samples are passed over. worse_in and over_target_in name every environment where it is worse or over target, so that a newer run in another hides none; they do so for a benchmark that is switched off too. flags has the open flags of an active one: an environment where it is worse or over target, the decision that asks what to do, and the ticket or the acceptance it was answered with. "
 )
 
 // environmentQuery describes the environment parameter of a benchmark's reads.
@@ -709,6 +709,7 @@ var routeDocs = map[string]routeDoc{
 			openapi.Param{Name: "ticket_id", Description: "Decisions about this ticket: its display id or its UUID."},
 			openapi.Param{Name: "spec_id", Description: "Decisions about this spec: its display id or its UUID."},
 			openapi.Param{Name: "lane_id", Description: "Decisions about this lane: its display id or its UUID."},
+			openapi.Param{Name: "benchmark_id", Description: "Decisions about this benchmark: its reference, its key or its UUID."},
 		),
 		Data: typeOf[models.Decision](), Page: true,
 	},
@@ -722,11 +723,15 @@ var routeDocs = map[string]routeDoc{
 		Description: "decided_by is who made the decision; who entered it is kept beside it as recorded_by (agent_id, or else the key's label or name, or web_ui). " +
 			"An open decision is answered in place: 200. One that already has an answer is 409 DECISION_ANSWERED, quoting it, unless supersede is true: " +
 			"then the answer is written as a new record with the same key, question, options and target, the old record is kept as history, and the status is 201. " +
-			"A record that has itself been superseded is 409 DECISION_SUPERSEDED. Any key may call this, and so may the web UI. An answer to a decision about a lane, in place or superseding, writes an entry of kind decision to the lane's log.",
+			"A record that has itself been superseded is 409 DECISION_SUPERSEDED. Any key may call this, and so may the web UI. An answer to a decision about a lane, in place or superseding, writes an entry of kind decision to the lane's log. " +
+			"Two kinds of decision about a benchmark take a fixed set of answers, which Hadron carries out in the same transaction; anything else is 400 and names them. " +
+			"The question Hadron asks about a flag takes File a ticket; Accept <the result>, with for <n> days or until <YYYY-MM-DD>, for 90 days when it says neither; Change the baseline to <n>; Change the target to <n>; and End the acceptance. " +
+			"A proposed number (benchmark_proposal) takes Approve <the number> or Reject. Accept and Approve name the number that was read: when it is another by now, the answer is 409 ANSWER_OUT_OF_DATE with the new one, and nothing is recorded. What accepts a flag or puts a number in force is a Project Admin's or the owner's: an API key's decided_by is taken for it, somebody signed in has to be a Project Admin, a browser with nobody signed in needs an owner key, and a personal key is 403 SIGN_IN_REQUIRED. " +
+			"Once a flag is closed, its ticket is filed or a proposal is approved, what was carried out cannot be answered anew: 409 DECISION_SETTLED.",
 		Body:        typeOf[models.AnswerDecisionRequest](),
 		Data:        typeOf[models.Decision](),
 		AlsoSuccess: []int{http.StatusCreated},
-		Errors:      []int{http.StatusConflict},
+		Errors:      []int{http.StatusForbidden, http.StatusConflict},
 	},
 
 	// Lanes and waves.
@@ -878,6 +883,7 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Submit a gate: ask the owner to decide",
 		Description: "Refused with 400 while an item is open, naming the open items; while the lane has a wave that is neither closed nor cancelled, an agent run that has not ended, a deploy that is still running, or an open decision about the lane or one of its tickets, naming each; and when the lane is not active. " +
 			"The gate becomes submitted, its round goes up by one and the lane moves to at_gate. A rejected gate is submitted again the same way: it is the same gate, next round. " +
+			"version names the commit or the release the gate is for, where the lane has no succeeded deploy to the project's benchmark_environment. " +
 			"A gate that is already submitted, or approved, is 409 GATE_NOT_EDITABLE. Writes an entry of kind status to the lane log.",
 		Body:   typeOf[models.SubmitGateRequest](),
 		Data:   typeOf[models.GateDetail](),
@@ -895,6 +901,8 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Approve or reject a submitted gate (owner key only)",
 		Description: "Takes an owner key of the project. An agent key and the web UI are refused with 403 OWNER_KEY_REQUIRED. decided_by is the key, and decided_at the time. " +
 			"approve closes the lane and is final; it is refused with 400, naming each, while the lane has a wave that is neither closed nor cancelled, an agent run that has not ended, a deploy that is still running, or an open decision about the lane or one of its tickets. It is refused with 409 ACCEPTANCE_INCOMPLETE, naming them, while an item of the user acceptance list is not marked or failed. " +
+			"In a project with active benchmarks it is also refused with 409 BENCHMARK_FLAGGED while one is worse or over target in the project's benchmark_environment (in any other for one without results there) and not accepted, whether or not a ticket is filed; and with 409 BENCHMARK_RESULTS_MISSING, naming each, while one has no measured result there for the gate's version. " +
+			"without_results, a reason, goes past the second and is kept with the gate; nothing goes past the first. " +
 			"reject needs notes and returns the lane to active; the gate can then be changed and submitted again. " +
 			"A gate that is not submitted is 409 GATE_NOT_SUBMITTED. Writes an entry of kind status to the lane log, with the notes as its reason.",
 		Body:   typeOf[models.DecideGateRequest](),
@@ -1358,6 +1366,10 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "PIN_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has 10 pinned notes. Unpin one first."},
 	{Code: "APPROVAL_REQUIRED", Status: http.StatusForbidden, Meaning: "The change makes a benchmark looser, or voids a run that shows a slowdown or a missed target, and the request does not say which Project Admin or owner approved it. The message says what it is."},
 	{Code: "DUPLICATE_BENCHMARK_KEY", Status: http.StatusConflict, Meaning: "The project already has a benchmark with this key."},
+	{Code: "BENCHMARK_FLAGGED", Status: http.StatusConflict, Meaning: "The gate cannot be approved: a benchmark is worse or over target in the project's benchmark_environment, or elsewhere when it has no results there, and that is not accepted. The message names each with its decision. A filed ticket does not change it."},
+	{Code: "BENCHMARK_RESULTS_MISSING", Status: http.StatusConflict, Meaning: "The gate cannot be approved: an active benchmark has no measured result for the gate's version. The message names each. without_results, a reason, approves all the same."},
+	{Code: "ANSWER_OUT_OF_DATE", Status: http.StatusConflict, Meaning: "The answer accepts a result, or approves a number, other than the one the decision is about now. Nothing was recorded. The message has the new figures: read the question again."},
+	{Code: "DECISION_SETTLED", Status: http.StatusConflict, Meaning: "The decision about a benchmark was carried out, or the flag it was about is closed, so it takes no other answer. The message says which."},
 	{Code: "METRICS_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "GET /api/v1/metrics could not read its figures from the database in time. Scrape again."},
 	{Code: "UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "The key, the project or the ticket could not be looked up, because the database did not answer or for another fault. It says nothing about the key or the record. Try again."},
 	{Code: "INTERNAL_ERROR", Status: http.StatusInternalServerError, Meaning: "The server failed. The cause is in its log, not in the message."},

@@ -188,7 +188,7 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error, fallba
 	case writeInvalidField(w, r, err):
 	case errors.Is(err, service.ErrOwnerKeyForAgentCap):
 		middleware.WriteOwnerRefused(w, r.Context(), err.Error())
-	case errors.Is(err, service.ErrOwnerKeyForGitHubSync):
+	case errors.Is(err, service.ErrOwnerKeyForGitHubSync), errors.Is(err, service.ErrOwnerKeyForBenchmarkEnvironment):
 		middleware.WriteOwnerRefused(w, r.Context(), err.Error())
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "project not found")

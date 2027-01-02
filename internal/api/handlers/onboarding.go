@@ -281,7 +281,8 @@ pipeline:
 - **Gate**: where a lane ends when the owner has to approve it. The coordinator opens the
   gate (` + "`" + `MYP-L1-G1` + "`" + `), resolves its checklist items and submits it with evidence; the lane
   waits as ` + "`" + `at_gate` + "`" + `; the owner approves, which closes the lane, or rejects with notes, which
-  returns it to the coordinator. Only an owner key decides a gate.
+  returns it to the coordinator. Only an owner key decides a gate. In a project with active
+  benchmarks it needs their results for its version, and none that is worse and not accepted.
 - **User acceptance**: a list on the gate of what a person tries in the running application
   before it is approved. Write one when the lane changes something people can see, before you
   submit: ` + "`" + `hadron gate accept add` + "`" + `, ` + "`" + `try` + "`" + ` of the MCP tool ` + "`" + `hadron_gate` + "`" + `, or
@@ -361,13 +362,13 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 | **Execution Log** | Timestamped agent action log per ticket. |
 | **Project Memory** | Durable insight/convention shown at the top of every ignite briefing. |
 | **Coordinator's note** | What a memory is in a project with the setting ` + "`" + `coordinator_notes` + "`" + `: it has a reference (HDN-N12), a status and a history, and a coordinator or a person accepts, edits and pins it, in the web UI on the project's Notes page. Pinned notes open the briefing. |
-| **Benchmark** | One number the project watches, such as the time to read one ticket (HDN-B3). A job measures it and sends runs; Hadron compares them with a fixed baseline and says whether it is steady, better or worse. |
+| **Benchmark** | One number the project watches, such as the time to read one ticket (HDN-B3). A job measures it and sends runs; Hadron compares them with a fixed baseline and says whether it is steady, better or worse. When it is worse or misses its target, Hadron asks the owner what to do. |
 | **Lane** | A planned stretch of work with a goal, made of waves. Run by a coordinator. |
 | **Wave** | A batch of a lane's tickets, in rank order, built and merged together. |
 | **Agent Run** | One launch of a sub-agent: role, model, ticket, outcome and token usage. |
 | **Milestone Event** | A pipeline step a ticket passed (pull request opened, CI, review, merged, deployed). |
 | **Stage** | Where a ticket stands in the pipeline, derived from its events and open decisions. |
-| **Decision** | A question for the owner and its answer, on a ticket, spec or lane. |
+| **Decision** | A question for the owner and its answer, on a ticket, spec, lane or benchmark. |
 | **Deploy Record** | One deploy of a merged wave and how it ended. |
 | **Gate** | A lane's checklist and evidence, submitted to the owner, who approves or rejects it with an owner key. |
 | **Owner Key** | The key of the person who owns the project. Agents never hold one. |

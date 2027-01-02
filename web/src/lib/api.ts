@@ -615,11 +615,14 @@ export const decisions = {
       body: json<DecisionCreateRequest>(data),
     }),
   // The server refuses a second answer unless data.supersede is true.
-  answer: (slug: string, decisionId: string, data: DecisionAnswerRequest) =>
-    request<Decision>(`/projects/${slug}/decisions/${encodeURIComponent(decisionId)}/answer`, {
-      method: "POST",
-      body: json<DecisionAnswerRequest>(data),
-    }),
+  // asOwner sends it with the owner key, which some answers about a benchmark take.
+  answer: (slug: string, decisionId: string, data: DecisionAnswerRequest, asOwner = false) => {
+    const path = `/decisions/${encodeURIComponent(decisionId)}/answer`;
+    const options = { method: "POST", body: json<DecisionAnswerRequest>(data) };
+    return asOwner
+      ? ownerRequest<Decision>(slug, path, options)
+      : request<Decision>(`/projects/${slug}${path}`, options);
+  },
 };
 
 // Coordinator's notes, which the API calls memories. Only a project with the

@@ -33,7 +33,7 @@ const (
 // Decision is a question put to the owner and, once it is answered, the
 // answer. A record with no Chosen is an open question.
 //
-// A decision is about exactly one of a ticket, a spec or a lane. It is never
+// A decision is about exactly one of a ticket, a spec, a lane or a benchmark. It is never
 // edited or deleted: a change is a new record whose SupersedesID names the
 // old one, so the chain of records is the history.
 type Decision struct {
@@ -59,7 +59,7 @@ type Decision struct {
 	// asked the one it supersedes and not who is storing it.
 	KeepsAsker bool `json:"-"`
 
-	// The target: exactly one of the three ids is set.
+	// The target: exactly one of the four ids is set.
 	TicketID        *uuid.UUID `json:"ticket_id,omitempty"`
 	TicketDisplayID string     `json:"ticket_display_id,omitempty"`
 	SpecID          *uuid.UUID `json:"spec_id,omitempty"`
@@ -67,6 +67,15 @@ type Decision struct {
 	SpecTitle       string     `json:"spec_title,omitempty"`
 	LaneID          *uuid.UUID `json:"lane_id,omitempty"`
 	LaneDisplayID   string     `json:"lane_display_id,omitempty"`
+
+	BenchmarkID          *uuid.UUID `json:"benchmark_id,omitempty"`
+	BenchmarkDisplayID   string     `json:"benchmark_display_id,omitempty"`
+	BenchmarkEnvironment string     `json:"benchmark_environment,omitempty"`
+	// The answer to a decision with one of these two is carried out.
+	BenchmarkFlagID   *uuid.UUID         `json:"benchmark_flag_id,omitempty" doc:"Set when Hadron asks about a flag on a benchmark. The answer is carried out, and is one of: File a ticket; Accept and the result, with for N days or until YYYY-MM-DD; Change the baseline to N; Change the target to N; End the acceptance."`
+	BenchmarkProposal *BenchmarkProposal `json:"benchmark_proposal,omitempty" doc:"A number for the benchmark. Approve and the number puts it in force, and Reject leaves it."`
+	// BenchmarkTicket is the flag's ticket.
+	BenchmarkTicket string `json:"benchmark_ticket,omitempty" doc:"The ticket that was filed for the flag."`
 
 	// SupersedesID is the record this one replaced; SupersededByID and
 	// SupersededAt are set on a record that has itself been replaced.
@@ -109,7 +118,8 @@ type DecisionDetail struct {
 }
 
 // CreateDecisionRequest asks a question, or records one together with its
-// answer. Exactly one of TicketID, SpecID and LaneID says what it is about.
+// answer. Exactly one of TicketID, SpecID, LaneID and BenchmarkID says what it is
+// about.
 type CreateDecisionRequest struct {
 	Key      string   `json:"key" max:"64" openapi:"required"`
 	Question string   `json:"question" max:"4000" openapi:"required"`
@@ -118,6 +128,10 @@ type CreateDecisionRequest struct {
 	TicketID string     `json:"ticket_id,omitempty" doc:"The ticket the decision is about: its display id or its UUID."`
 	SpecID   *uuid.UUID `json:"spec_id,omitempty" ref:"spec" doc:"The spec the decision is about."`
 	LaneID   string     `json:"lane_id,omitempty" doc:"The lane the decision is about: its display id, such as HDN-L2, or its UUID."`
+
+	BenchmarkID          string             `json:"benchmark_id,omitempty" doc:"The benchmark the decision is about: its reference, such as HDN-B3, its key or its UUID."`
+	BenchmarkEnvironment string             `json:"benchmark_environment,omitempty" max:"100" doc:"With benchmark_id. Required to propose a baseline."`
+	BenchmarkProposal    *BenchmarkProposal `json:"benchmark_proposal,omitempty" doc:"With benchmark_id: a number to approve, such as a target or a wider limit. Hadron puts what it is at the head of the question, gives the options Approve, with the number, and Reject, and puts the number in force when it is approved."`
 
 	// Supersedes names the record this one replaces, by UUID or key.
 	Supersedes string `json:"supersedes,omitempty" doc:"The decision this one replaces: its key or its UUID."`
@@ -155,4 +169,6 @@ type DecisionFilter struct {
 	TicketID *uuid.UUID
 	SpecID   *uuid.UUID
 	LaneID   *uuid.UUID
+	// BenchmarkID selects those about one benchmark, its flags included.
+	BenchmarkID *uuid.UUID
 }

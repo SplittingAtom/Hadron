@@ -52,22 +52,39 @@ func mayApprove(w http.ResponseWriter, r *http.Request, approvedBy *string) bool
 	if strings.TrimSpace(*approvedBy) == "" {
 		return true
 	}
+	if err := approvalRefusal(r); err != nil {
+		writeApprovalRefused(w, r, err)
+		return false
+	}
+	if signedIn(r) != nil {
+		*approvedBy = requestActor(r, "")
+	}
+	return true
+}
+
+var errOwnerKeyApproves = errors.New("with nobody signed in, an approval takes an owner API key for this project in the X-API-Key header")
+
+// approvalRefusal is why whoever sent the request may not give an approval, or
+// nil when they may.
+func approvalRefusal(r *http.Request) error {
 	key := middleware.GetAPIKey(r.Context())
 	switch {
 	case signedIn(r) != nil:
-		if err := middleware.Allowed(r.Context(), policy.Decide); err != nil {
-			middleware.WriteRefused(w, err)
-			return false
-		}
-		*approvedBy = requestActor(r, "")
+		return middleware.Allowed(r.Context(), policy.Decide)
 	case key == nil:
-		middleware.WriteOwnerRefused(w, r.Context(), "approved_by: with nobody signed in, an approval takes an owner API key for this project in the X-API-Key header")
-		return false
+		return errOwnerKeyApproves
 	case key.Personal():
-		middleware.WriteRefused(w, policy.ErrNoKey)
-		return false
+		return policy.ErrNoKey
 	}
-	return true
+	return nil
+}
+
+func writeApprovalRefused(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errOwnerKeyApproves) {
+		middleware.WriteOwnerRefused(w, r.Context(), err.Error())
+		return
+	}
+	middleware.WriteRefused(w, err)
 }
 
 func (h *BenchmarkHandler) Create(w http.ResponseWriter, r *http.Request) {

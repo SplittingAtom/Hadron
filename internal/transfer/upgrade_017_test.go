@@ -68,6 +68,8 @@ func TestMigration017(t *testing.T) {
 	pool := newDatabase(t, true)
 	project := seed(t, newInstance(t, pool), "m017", "MSV")
 	counts := rowCounts(t, pool)
+	// Decisions about a benchmark go with benchmarks, when 037 is reversed.
+	counts["decisions"] = count(pool, `SELECT count(*) FROM decisions WHERE benchmark_id IS NULL`)
 	for _, name := range tablesOf017 {
 		if counts[name] == 0 {
 			t.Fatalf("the seeded project has no rows in %s", name)
@@ -251,7 +253,7 @@ func TestImportKeepsTheLaneGateCycle(t *testing.T) {
 	// finished; then it is submitted again, approved, and its lane closes.
 	gates := repository.NewGateRepo(target)
 	var unfinished *repository.UnfinishedError
-	if _, err := gates.Submit(ctx, projectID, gateID, "again", "coordinator-1"); !errors.As(err, &unfinished) ||
+	if _, err := gates.Submit(ctx, projectID, gateID, "again", "", "coordinator-1"); !errors.As(err, &unfinished) ||
 		len(unfinished.Waves) != 1 || len(unfinished.Deploys) != 1 {
 		t.Fatalf("the moved gate submitted over an open wave and a running deploy: %v", err)
 	}
@@ -267,7 +269,7 @@ func TestImportKeepsTheLaneGateCycle(t *testing.T) {
 	if _, err := target.Exec(ctx, `UPDATE waves SET status = 'cancelled' WHERE lane_id = $1 AND status = 'planned'`, gateLane); err != nil {
 		t.Fatalf("cancel the moved wave: %v", err)
 	}
-	if _, err := gates.Submit(ctx, projectID, gateID, "again", "coordinator-1"); err != nil {
+	if _, err := gates.Submit(ctx, projectID, gateID, "again", "", "coordinator-1"); err != nil {
 		t.Fatalf("submit the moved gate: %v", err)
 	}
 	// The user acceptance list came with it, with what was found before.

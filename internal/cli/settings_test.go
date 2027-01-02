@@ -46,6 +46,8 @@ func TestSettingsSetWorkflowSettings(t *testing.T) {
 	want(t, in.ok(cmdSettings, "set", "merged-means-done", "on"), "project "+in.slug+": merged means done on\n")
 	want(t, in.ok(cmdSettings, "set", "lane-stale-minutes", "45"), "project "+in.slug+": lane stale minutes 45\n")
 	want(t, in.ok(cmdSettings, "set", "run-overdue-minutes", "reviewer", "20"), "project "+in.slug+": run overdue minutes for reviewer 20\n")
+	want(t, in.ok(cmdSettings, "set", "benchmarks-not-needed", "on"), "project "+in.slug+": benchmarks not needed on\n")
+	contains(t, in.refused(cmdSettings, "set", "benchmark-environment", "live"), "OWNER_KEY_REQUIRED")
 	var project struct {
 		Settings struct {
 			MergedMeansDone   bool           `json:"merged_means_done"`

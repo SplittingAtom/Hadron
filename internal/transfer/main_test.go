@@ -484,7 +484,7 @@ func seedGates(t *testing.T, pool *pgxpool.Pool, project, laneID, waveID, ticket
 	// after the rejection would be.
 	_, err = pool.Exec(ctx, `UPDATE waves SET status = 'cancelled' WHERE id = $1`, waveID)
 	must(err)
-	_, err = gates.Submit(ctx, project, gate.ID, "## Evidence\n\nAll green — ✓", "coordinator-1")
+	_, err = gates.Submit(ctx, project, gate.ID, "## Evidence\n\nAll green — ✓", "", "coordinator-1")
 	must(err)
 	_, err = gates.MarkAcceptance(ctx, project, tried, 1, &models.AcceptanceMark{Result: models.AcceptanceFailed, Note: "Blank page", MarkedBy: "Ada"})
 	must(err)

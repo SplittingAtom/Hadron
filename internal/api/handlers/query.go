@@ -108,7 +108,7 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/benchmark-runs": join(params("environment"), pageParams),
 	"GET " + projectRoute + "/decisions": join([]QueryParam{
 		param("q"), enumParam("status", models.DecisionStatus("")), param("key"),
-		param("ticket_id"), param("spec_id"), param("lane_id"),
+		param("ticket_id"), param("spec_id"), param("lane_id"), param("benchmark_id"),
 	}, pageParams),
 
 	// Lanes and waves.

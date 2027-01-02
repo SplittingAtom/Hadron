@@ -66,6 +66,11 @@ export function GatePanel({ slug, gate, actions }: { slug: string; gate: Gate; a
                     {earlier ? "rejected" : words(gate.status)} by {gate.decided_by || "the owner"},{" "}
                     <When at={gate.decided_at} />
                   </p>
+                  {gate.approved_without_results && (
+                    <p className="break-words text-muted-foreground">
+                      Without benchmark results for its version: {gate.approved_without_results}
+                    </p>
+                  )}
                   {gate.decision_notes && (
                     <p className="whitespace-pre-wrap break-words text-muted-foreground">{gate.decision_notes}</p>
                   )}

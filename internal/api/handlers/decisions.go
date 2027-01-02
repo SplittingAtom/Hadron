@@ -26,18 +26,25 @@ func NewDecisionHandler(svc *service.DecisionService) *DecisionHandler {
 func writeDecisionError(w http.ResponseWriter, r *http.Request, err error, message string) {
 	var conflict *service.DecisionConflictError
 	var invalid *service.InvalidFieldError
+	var approval *service.ApprovalRefusedError
 	switch {
 	case writeDeleted(w, r, err):
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "decision not found")
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.As(err, &approval):
+		writeApprovalRefused(w, r, approval.Err)
 	case errors.As(err, &conflict):
 		switch conflict.Conflict {
 		case service.DecisionKeyTaken:
 			writeError(w, r, http.StatusConflict, "DUPLICATE_DECISION_KEY", err.Error())
 		case service.DecisionAnswered:
 			writeError(w, r, http.StatusConflict, "DECISION_ANSWERED", err.Error())
+		case service.DecisionOutOfDate:
+			writeError(w, r, http.StatusConflict, "ANSWER_OUT_OF_DATE", err.Error())
+		case service.DecisionSettled:
+			writeError(w, r, http.StatusConflict, "DECISION_SETTLED", err.Error())
 		default:
 			writeError(w, r, http.StatusConflict, "DECISION_SUPERSEDED", err.Error())
 		}
@@ -83,6 +90,8 @@ func (h *DecisionHandler) List(w http.ResponseWriter, r *http.Request) {
 		Query:  values.Get("q"),
 		Ticket: values.Get("ticket_id"),
 		Lane:   values.Get("lane_id"),
+
+		Benchmark: values.Get("benchmark_id"),
 	}
 	// StrictQuery has already refused a status that is not one.
 	if v := values.Get("status"); v != "" {
@@ -137,7 +146,7 @@ func (h *DecisionHandler) Answer(w http.ResponseWriter, r *http.Request) {
 	if who := signedIn(r); who != nil {
 		req.DecidedBy = who.RecordName()
 	}
-	decision, created, err := h.svc.Answer(r.Context(), project.ID, chi.URLParam(r, "decisionID"), req, requestActor(r, req.AgentID))
+	decision, created, err := h.svc.Answer(r.Context(), project.ID, chi.URLParam(r, "decisionID"), req, requestActor(r, req.AgentID), approvalRefusal(r))
 	if err != nil {
 		writeDecisionError(w, r, err, "failed to record the answer")
 		return

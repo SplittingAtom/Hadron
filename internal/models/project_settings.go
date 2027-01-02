@@ -3,7 +3,9 @@ package models
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ProjectSettings is what a project stores in projects.settings, a JSON
@@ -34,6 +36,11 @@ type ProjectSettings struct {
 	GitHubSync *bool `json:"github_sync,omitempty" doc:"When true, and the deployment runs the GitHub sync job, the job reads the pull requests of the project's repository and records pr_opened, ci, merge_queued, merge_dropped and merged events on the tickets they name, with source github_sync. With merged_means_done also on, a merge then closes its ticket with no agent call. False by default. Only an owner key may change it."`
 	// CoordinatorNotes makes the project's memories notes: see KeepsNotes.
 	CoordinatorNotes *bool `json:"coordinator_notes,omitempty" doc:"When true, the project's memories are coordinator's notes: each has a reference, a title, a type, a status, a version and a history, and a coordinator accepts, edits and pins them. False by default: memories then work as they do without it. Switching it off loses nothing."`
+	// BenchmarkEnvironment is where gates look: see GateEnvironment. Only an
+	// owner key changes it.
+	BenchmarkEnvironment *string `json:"benchmark_environment,omitempty" doc:"The environment whose benchmark runs and flags a gate needs; production by default. Runs under another name, such as heavy tests, never count for a gate. Only an owner key may change it."`
+	// BenchmarksNotNeeded marks a project that needs none.
+	BenchmarksNotNeeded *bool `json:"benchmarks_not_needed,omitempty" doc:"When true, the project is marked as not needing benchmarks. False by default. It changes no gate: a project that has active benchmarks all the same is held to them."`
 }
 
 type AgentDefaults struct {
@@ -60,6 +67,9 @@ const (
 	// MaxDefaultAgentCap is the most agents default_agent_cap, or a lane's
 	// own agent cap, may allow.
 	MaxDefaultAgentCap = 100
+	// DefaultBenchmarkEnvironment is benchmark_environment until it is set.
+	DefaultBenchmarkEnvironment = "production"
+	maxBenchmarkEnvironment     = 100
 )
 
 // defaultRunOverdueMinutes is each role's overdue threshold in a project that
@@ -106,6 +116,14 @@ func (s *ProjectSettings) SyncsGitHub() bool {
 // are then coordinator's notes. It is off unless the project set it.
 func (s *ProjectSettings) KeepsNotes() bool {
 	return s != nil && s.CoordinatorNotes != nil && *s.CoordinatorNotes
+}
+
+// GateEnvironment is the environment whose benchmarks a gate looks at.
+func (s *ProjectSettings) GateEnvironment() string {
+	if s != nil && s.BenchmarkEnvironment != nil && *s.BenchmarkEnvironment != "" {
+		return *s.BenchmarkEnvironment
+	}
+	return DefaultBenchmarkEnvironment
 }
 
 // LaneStaleAfter is how long after a lane's last heartbeat the lane is stale
@@ -165,6 +183,10 @@ func (s *ProjectSettings) WithDefaults() *ProjectSettings {
 	out.GitHubSync = &sync
 	notes := out.KeepsNotes()
 	out.CoordinatorNotes = &notes
+	environment := out.GateEnvironment()
+	out.BenchmarkEnvironment = &environment
+	notNeeded := s != nil && s.BenchmarksNotNeeded != nil && *s.BenchmarksNotNeeded
+	out.BenchmarksNotNeeded = &notNeeded
 	agentCap := out.NewLaneAgentCap()
 	out.DefaultAgentCap = &agentCap
 	stale := int(out.LaneStaleAfter() / time.Minute)
@@ -216,6 +238,10 @@ func (s *ProjectSettings) Validate() error {
 	if n := s.DefaultAgentCap; n != nil && (*n < 1 || *n > MaxDefaultAgentCap) {
 		return &SettingError{Field: "settings.default_agent_cap", Message: fmt.Sprintf(
 			"expected a whole number of agents from 1 to %d, got %d", MaxDefaultAgentCap, *n)}
+	}
+	if e := s.BenchmarkEnvironment; e != nil && (*e == "" || *e != strings.TrimSpace(*e) || strings.ContainsRune(*e, 0) || utf8.RuneCountInString(*e) > maxBenchmarkEnvironment) {
+		return &SettingError{Field: "settings.benchmark_environment", Message: fmt.Sprintf(
+			"expected the name of an environment, with no space around it and at most %d characters", maxBenchmarkEnvironment)}
 	}
 	return nil
 }

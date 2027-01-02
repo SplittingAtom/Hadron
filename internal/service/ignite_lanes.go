@@ -951,6 +951,8 @@ func decisionTarget(d *models.Decision) string {
 		return fmt.Sprintf("spec %q", oneLine(d.SpecTitle, igniteTitleLength))
 	case d.SpecDisplayID != "":
 		return "spec " + d.SpecDisplayID
+	case d.BenchmarkDisplayID != "":
+		return "benchmark " + d.BenchmarkDisplayID
 	}
 	return "no target"
 }

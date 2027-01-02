@@ -138,6 +138,10 @@ type Gate struct {
 	DecidedBy     string     `json:"decided_by,omitempty"`
 	DecidedAt     *time.Time `json:"decided_at,omitempty"`
 	DecisionNotes string     `json:"decision_notes,omitempty"`
+	// Version and ApprovedWithoutResults are of a gate in a project with active
+	// benchmarks.
+	Version                string `json:"version,omitempty" doc:"The version that was given at the submission, or that was approved."`
+	ApprovedWithoutResults string `json:"approved_without_results,omitempty" doc:"Why decided_by approved the gate while benchmarks had no result for its version."`
 	// OpenItems is how many of the gate's checklist items are neither done
 	// nor waived. A gate with any cannot be submitted.
 	OpenItems int       `json:"open_items"`

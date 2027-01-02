@@ -32,6 +32,15 @@ function Target({ slug, decision, specs }: { slug: string; decision: Decision; s
       </Link>
     );
   }
+  // Benchmarks have no page to link to yet.
+  if (decision.benchmark_id) {
+    return (
+      <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        Benchmark {decision.benchmark_display_id}
+        {decision.benchmark_environment && ` in ${decision.benchmark_environment}`}
+      </span>
+    );
+  }
   const lane = decision.lane_display_id || decision.lane_id;
   return (
     <Link to={`/projects/${slug}/lanes/${lane}?tab=decisions`} className="tap font-mono text-xs text-primary hover:underline">

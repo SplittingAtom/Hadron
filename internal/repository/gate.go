@@ -63,6 +63,7 @@ func NewGateRepo(pool *pgxpool.Pool) *GateRepo {
 const gateSelect = `SELECT g.id, g.project_id, g.lane_id, g.seq, l.number, COALESCE(p.code, ''), g.title, g.status,
 		g.evidence, g.round, g.submission, g.created_by, COALESCE(g.submitted_by, ''), g.submitted_at,
 		COALESCE(g.decided_by, ''), g.decided_at, g.decision_notes,
+		COALESCE(g.version, ''), COALESCE(g.approved_without_results, ''),
 		(SELECT COUNT(*) FROM gate_items i WHERE i.gate_id = g.id AND i.state = 'open'),
 		g.created_at, g.updated_at
 	FROM gates g JOIN lanes l ON l.id = g.lane_id JOIN projects p ON p.id = l.project_id `
@@ -73,7 +74,8 @@ func scanGate(row pgx.Row) (*models.Gate, error) {
 	var code string
 	if err := row.Scan(&g.ID, &g.ProjectID, &g.LaneID, &g.Seq, &laneNumber, &code, &g.Title, &g.Status,
 		&g.Evidence, &g.Round, &g.Submission, &g.CreatedBy, &g.SubmittedBy, &g.SubmittedAt,
-		&g.DecidedBy, &g.DecidedAt, &g.DecisionNotes, &g.OpenItems,
+		&g.DecidedBy, &g.DecidedAt, &g.DecisionNotes,
+		&g.Version, &g.ApprovedWithoutResults, &g.OpenItems,
 		&g.CreatedAt, &g.UpdatedAt); err != nil {
 		return nil, err
 	}
@@ -270,14 +272,14 @@ func gateLogEntry(g *lockedGate, gateID uuid.UUID, event, actor, notes string, r
 }
 
 // Submit asks the owner to decide: an open or a rejected gate becomes
-// submitted with this evidence, its round goes up by one, and its lane moves
+// submitted with this evidence and version, its round goes up by one, and its lane moves
 // to at_gate. A `status` entry in the lane log records it. All or nothing.
 //
 // A submitted or approved gate gives ErrGateNotEditable, so of two
 // submissions sent at once one is refused. A gate with an item that is
 // neither done nor waived gives ErrGateItemsOpen, and a gate whose lane is
 // not active (or at_gate already) ErrLaneNotActive.
-func (r *GateRepo) Submit(ctx context.Context, projectID, id uuid.UUID, evidence, submittedBy string) (*models.Gate, error) {
+func (r *GateRepo) Submit(ctx context.Context, projectID, id uuid.UUID, evidence, version, submittedBy string) (*models.Gate, error) {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		g, err := lockGateTx(ctx, tx, projectID, id)
 		if err != nil {
@@ -305,9 +307,9 @@ func (r *GateRepo) Submit(ctx context.Context, projectID, id uuid.UUID, evidence
 			return ErrGateItemsOpen
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE gates SET status = 'submitted', evidence = $2, submitted_by = $3, submitted_by_id = $4, submitted_at = NOW(), round = round + 1, submission = submission + 1
+			`UPDATE gates SET status = 'submitted', evidence = $2, submitted_by = $3, submitted_by_id = $4, submitted_at = NOW(), round = round + 1, submission = submission + 1, version = $5
 			  WHERE id = $1 AND status IN ('open', 'rejected')`,
-			id, evidence, submittedBy, models.PersonID(ctx)); err != nil {
+			id, evidence, submittedBy, models.PersonID(ctx), nullable(version)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE lanes SET status = 'at_gate' WHERE id = $1`, g.laneID); err != nil {
@@ -380,6 +382,13 @@ func (r *GateRepo) Decide(ctx context.Context, projectID, id uuid.UUID, approve 
 		return nil, err
 	}
 	return r.GetByID(ctx, projectID, id)
+}
+
+// KeepApproval records on an approved gate which version was approved, and why
+// without a result of every benchmark, when some were missing.
+func (r *GateRepo) KeepApproval(ctx context.Context, id uuid.UUID, version, withoutResults string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE gates SET version = $2, approved_without_results = $3 WHERE id = $1`, id, nullable(version), nullable(withoutResults))
+	return err
 }
 
 // itemSelect reads a checklist item with the display id of its source ticket.

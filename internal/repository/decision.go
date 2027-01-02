@@ -25,7 +25,7 @@ var (
 
 // DecisionRepo stores decision records. Nothing here deletes or rewrites a
 // record: an answer fills in an open one, once, and every other change is a
-// new record.
+// new record. The exception is Reword.
 type DecisionRepo struct {
 	pool db
 }
@@ -35,7 +35,7 @@ func NewDecisionRepo(pool *pgxpool.Pool) *DecisionRepo {
 }
 
 // decisionSelect reads a decision with what it takes to show it: the display
-// ids of its ticket and its lane, the title of its spec, and the record that
+// ids of its ticket, its lane and its benchmark, the title of its spec, and the record that
 // replaced it.
 const decisionSelect = `SELECT d.id, d.project_id, d.key, d.question, d.options,
 		COALESCE(d.chosen, ''), COALESCE(d.note, ''), COALESCE(d.decided_by, ''), d.decided_at,
@@ -43,12 +43,17 @@ const decisionSelect = `SELECT d.id, d.project_id, d.key, d.question, d.options,
 		d.ticket_id, COALESCE(t.display_id, ''), d.spec_id, COALESCE(sp.title, ''),
 		CASE WHEN sp.id IS NULL THEN '' ELSE COALESCE(NULLIF(p.code, '') || '-', '') || 'S' || sp.number END,
 		d.lane_id, CASE WHEN l.id IS NULL THEN '' ELSE COALESCE(p.code, '') || '-L' || l.number END,
+		d.benchmark_id, CASE WHEN benchmarks.id IS NULL THEN '' ELSE ` + benchmarkRef + ` END, COALESCE(d.benchmark_environment, ''),
+		d.benchmark_flag_id, d.benchmark_proposal, COALESCE(ft.display_id, ''),
 		d.supersedes_id, n.id, d.superseded_at, d.created_at, d.updated_at
 	 FROM decisions d
 	 JOIN projects p ON p.id = d.project_id
 	 LEFT JOIN tickets t ON t.id = d.ticket_id
 	 LEFT JOIN specs sp ON sp.id = d.spec_id
 	 LEFT JOIN lanes l ON l.id = d.lane_id
+	 LEFT JOIN benchmarks ON benchmarks.id = d.benchmark_id
+	 LEFT JOIN benchmark_flags f ON f.id = d.benchmark_flag_id
+	 LEFT JOIN tickets ft ON ft.id = f.ticket_id
 	 LEFT JOIN decisions n ON n.supersedes_id = d.id `
 
 func scanDecision(row pgx.Row) (*models.Decision, error) {
@@ -59,6 +64,7 @@ func scanDecision(row pgx.Row) (*models.Decision, error) {
 		&d.AskedBy, &d.RecordedBy,
 		&d.TicketID, &d.TicketDisplayID, &d.SpecID, &d.SpecTitle, &d.SpecDisplayID,
 		&d.LaneID, &d.LaneDisplayID,
+		&d.BenchmarkID, &d.BenchmarkDisplayID, &d.BenchmarkEnvironment, &d.BenchmarkFlagID, &d.BenchmarkProposal, &d.BenchmarkTicket,
 		&d.SupersedesID, &d.SupersededByID, &d.SupersededAt, &d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
 		return nil, err
@@ -151,12 +157,15 @@ func (r *DecisionRepo) Create(ctx context.Context, d *models.Decision, laneEntry
 	err = tx.QueryRow(ctx,
 		`INSERT INTO decisions (project_id, key, question, options, chosen, note, decided_by, decided_at,
 		                        asked_by, recorded_by, ticket_id, spec_id, lane_id, supersedes_id,
-		                        asked_by_id, recorded_by_id, decided_by_id)
+		                        asked_by_id, recorded_by_id, decided_by_id,
+		                        benchmark_id, benchmark_environment, benchmark_flag_id, benchmark_proposal)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-		         CASE WHEN $16 THEN (SELECT asked_by_id FROM decisions WHERE id = $14) ELSE $15::uuid END, $17, $18)
+		         CASE WHEN $16 THEN (SELECT asked_by_id FROM decisions WHERE id = $14) ELSE $15::uuid END, $17, $18,
+		         $19, $20, $21, $22)
 		 RETURNING id`,
 		d.ProjectID, d.Key, d.Question, options, nullable(d.Chosen), nullable(d.Note), nullable(d.DecidedBy), d.DecidedAt,
 		d.AskedBy, nullable(d.RecordedBy), d.TicketID, d.SpecID, d.LaneID, d.SupersedesID, who, d.KeepsAsker, recorder, decider,
+		d.BenchmarkID, nullable(d.BenchmarkEnvironment), d.BenchmarkFlagID, d.BenchmarkProposal,
 	).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -244,6 +253,25 @@ func (r *DecisionRepo) Answer(ctx context.Context, projectID, id uuid.UUID, chos
 	return answered, nil
 }
 
+// Reword replaces the question and options of an open decision that Hadron asks
+// about a flag, for later results. Nothing else rewrites a question.
+func (r *DecisionRepo) Reword(ctx context.Context, id uuid.UUID, question string, options []string) error {
+	encoded, _ := json.Marshal(options)
+	_, err := r.pool.Exec(ctx,
+		`UPDATE decisions SET question = $2, options = $3
+		  WHERE id = $1 AND benchmark_flag_id IS NOT NULL AND chosen IS NULL AND superseded_at IS NULL AND (question, options) IS DISTINCT FROM ($2, $3::jsonb)`,
+		id, question, encoded)
+	return err
+}
+
+// Offer replaces the options of a flag's current decision, answered or not: they
+// name the newest result, and the answer can be changed.
+func (r *DecisionRepo) Offer(ctx context.Context, flagID uuid.UUID, options []string) error {
+	encoded, _ := json.Marshal(options)
+	_, err := r.pool.Exec(ctx, `UPDATE decisions SET options = $2 WHERE benchmark_flag_id = $1 AND superseded_at IS NULL AND options IS DISTINCT FROM $2::jsonb`, flagID, encoded)
+	return err
+}
+
 // GetByID returns one decision of the project, superseded or not, or
 // pgx.ErrNoRows.
 func (r *DecisionRepo) GetByID(ctx context.Context, projectID, id uuid.UUID) (*models.Decision, error) {
@@ -302,6 +330,9 @@ func decisionWhere(projectID uuid.UUID, filter models.DecisionFilter) (string, [
 	}
 	if filter.LaneID != nil {
 		where = append(where, "d.lane_id = "+arg(*filter.LaneID))
+	}
+	if filter.BenchmarkID != nil {
+		where = append(where, "d.benchmark_id = "+arg(*filter.BenchmarkID))
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		// The text is matched as written: % and _ are not wildcards.

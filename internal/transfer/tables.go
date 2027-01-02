@@ -90,14 +90,6 @@ var tables = []table{
 		OrderBy: `t.item_id, t.submission`,
 	},
 	{Name: "deploys", Where: `t.project_id = $1`, OrderBy: `t.id`},
-	// A decision is about a ticket, a spec or a lane, so it comes after lanes,
-	// and a lane log entry names a decision, so lane_log comes after it.
-	// supersedes_id points back into this table; see tickets.
-	{Name: "decisions", Where: `t.project_id = $1`, OrderBy: `t.id`},
-	{Name: "lane_log", Where: `t.lane_id IN ` + projectLanes, OrderBy: `t.id`},
-	// parent_run_id and resumed_from point back into this table; see tickets.
-	{Name: "agent_runs", Where: `t.project_id = $1`, OrderBy: `t.id`},
-	{Name: "ticket_events", Where: `t.ticket_id IN ` + projectTickets, OrderBy: `t.id`},
 	// Benchmarks, their runs and results, and what they are compared with
 	// (migration 036).
 	{Name: "benchmarks", Where: `t.project_id = $1`, OrderBy: `t.id`},
@@ -105,4 +97,15 @@ var tables = []table{
 	{Name: "benchmark_results", Where: `t.benchmark_id IN ` + projectBenchmarks, OrderBy: `t.run_id, t.benchmark_id`},
 	{Name: "benchmark_baselines", Where: `t.benchmark_id IN ` + projectBenchmarks, OrderBy: `t.id`},
 	{Name: "benchmark_changes", Where: `t.benchmark_id IN ` + projectBenchmarks, OrderBy: `t.id`},
+	// The flags name the tickets they were filed as, and decisions name the
+	// flags (migration 037).
+	{Name: "benchmark_flags", Where: `t.benchmark_id IN ` + projectBenchmarks, OrderBy: `t.id`},
+	// A decision is about a ticket, a spec, a lane or a benchmark, so it comes
+	// after those, and a lane log entry names a decision, so lane_log comes after it.
+	// supersedes_id points back into this table; see tickets.
+	{Name: "decisions", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	{Name: "lane_log", Where: `t.lane_id IN ` + projectLanes, OrderBy: `t.id`},
+	// parent_run_id and resumed_from point back into this table; see tickets.
+	{Name: "agent_runs", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	{Name: "ticket_events", Where: `t.ticket_id IN ` + projectTickets, OrderBy: `t.id`},
 }

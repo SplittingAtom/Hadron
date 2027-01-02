@@ -135,5 +135,5 @@ func laneState(l *service.LaneState, title int) string {
 
 // decisionAbout names what a decision is about.
 func decisionAbout(d *models.Decision) string {
-	return joined("", d.TicketDisplayID, d.SpecDisplayID, d.LaneDisplayID)
+	return joined("", d.TicketDisplayID, d.SpecDisplayID, d.LaneDisplayID, d.BenchmarkDisplayID)
 }

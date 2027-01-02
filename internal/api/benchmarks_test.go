@@ -123,6 +123,16 @@ func once(key string, value float64) fields {
 	return fields{"key": key, "method": 1, "first": fields{"value": value}}
 }
 
+// A file of definitions may say the method, which a new benchmark starts at.
+func TestDefiningWithAMethod(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	if got := b.define("read", "timed", fields{"method": 1}); got.Method != 1 {
+		t.Errorf("method %d", got.Method)
+	}
+	b.refused(http.MethodPost, "/benchmarks", fields{"key": "size", "name": "N", "area": "A", "unit": "kB", "better": "lower", "kind": "exact", "how": "h", "method": 2},
+		http.StatusBadRequest, "BAD_REQUEST", "method: a new benchmark starts at method 1")
+}
+
 func (b *benches) expect(ref string, state models.BenchmarkState) models.BenchmarkStatus {
 	b.t.Helper()
 	got := b.get(ref)
@@ -408,7 +418,7 @@ func TestARunSentTwiceIsStoredOnce(t *testing.T) {
 	}
 
 	// Again, when the benchmark has gone on to another method, and with other content.
-	b.patch("read", fields{"method": 2, "reason": "another query"})
+	b.patch("read", fields{"method": 2, "reason": "another query", "approved_by": "Ada"})
 	for _, again := range []fields{body, with(body, fields{"version": "other"})} {
 		var stored models.BenchmarkRunDetail
 		b.ok(http.MethodPost, "/benchmark-runs", again, http.StatusOK, &stored)
@@ -923,6 +933,67 @@ func TestVoidingWhatLooksBadNeedsApproval(t *testing.T) {
 	refused(b.run(timed("read", 50, 50), once("size", 1)), "size from before there is a baseline")
 }
 
+// What an earlier method ended with is what shows the decline that a new one
+// hid, so taking it away takes an approval.
+func TestVoidingWhatAnEarlierMethodEndedWithNeedsApproval(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	for range 3 {
+		b.run(timed("read", 100, 100))
+	}
+	last := b.run(timed("read", 114, 114))
+	b.patch("read", fields{"method": 2, "reason": "another query"})
+	void := "/benchmark-runs/" + last.ID.String() + "/void"
+	b.refused(http.MethodPost, void, fields{"reason": "r"}, http.StatusForbidden, "APPROVAL_REQUIRED", "read by its earlier method 1")
+	if got := b.get("read"); math.Abs(*got.Earlier[0].ChangePercent-14) > 1e-6 {
+		t.Errorf("the decline is %v", got.Earlier[0])
+	}
+	b.ok(http.MethodPost, void, fields{"reason": "r", "approved_by": "Ada"}, http.StatusOK, &last)
+}
+
+// Raising the method passes over results that were to make the first baseline.
+func TestANewMethodBeforeABaselineNeedsApproval(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	b.patch("read", fields{"method": 2, "reason": "nothing was measured yet"})
+	b.run(fields{"key": "read", "method": 2, "error": "no login"})
+	b.patch("read", fields{"method": 3, "reason": "nothing was compared yet"})
+	b.run(with(timed("read", 100, 100), fields{"method": 3}))
+	up := fields{"method": 4, "reason": "r"}
+	b.refused(http.MethodPatch, "/benchmarks/read", up, http.StatusForbidden, "APPROVAL_REQUIRED", "results in production from before there is a baseline")
+	b.patch("read", with(up, fields{"approved_by": "Ada"}))
+}
+
+// Of two equally bad runs one may be voided freely, because the other shows the
+// same. Voided at once, one of the two requests has to see that.
+func TestTwoBadRunsVoidedAtOnce(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	for range 3 {
+		b.run(timed("read", 100, 100))
+	}
+	for round := range 8 {
+		runs := []models.BenchmarkRunDetail{b.run(timed("read", 200, 200)), b.run(timed("read", 200, 200))}
+		statuses := make([]int, len(runs))
+		var wait sync.WaitGroup
+		for i, run := range runs {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				statuses[i] = b.send(http.MethodPost, "/benchmark-runs/"+run.ID.String()+"/void", fields{"reason": "r"}).Status
+			}()
+		}
+		wait.Wait()
+		slices.Sort(statuses)
+		if fmt.Sprint(statuses) != "[200 403]" {
+			t.Fatalf("round %d: %v", round, statuses)
+		}
+		for _, run := range runs { // the next round begins without them
+			b.send(http.MethodPost, "/benchmark-runs/"+run.ID.String()+"/void", fields{"reason": "r", "approved_by": "Ada"}).expectStatus(t, http.StatusOK)
+		}
+	}
+}
+
 // Numbers too far apart for a change in percent do not break the answer.
 func TestNumbersFarApart(t *testing.T) {
 	b := newTestServer(t).newBenches()
@@ -1189,6 +1260,7 @@ func TestTextsOfARun(t *testing.T) {
 		b.refused(http.MethodPost, "/benchmark-runs", with(b.runBody(result("x")...), body), http.StatusBadRequest, "BAD_REQUEST", field+": must not contain a NUL")
 	}
 	for _, path := range []string{"/benchmarks", "/benchmarks/read", "/benchmarks/read/history", "/benchmark-runs"} {
+		b.refused(http.MethodGet, path+"?environment=%ff", nil, http.StatusBadRequest, "BAD_REQUEST", "environment: is not valid UTF-8")
 		b.refused(http.MethodGet, path+"?environment=a%00", nil, http.StatusBadRequest, "BAD_REQUEST", "environment: must not contain a NUL")
 	}
 	b.refused(http.MethodGet, "/benchmarks/read%00", nil, http.StatusNotFound, "NOT_FOUND")
