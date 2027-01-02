@@ -11,6 +11,7 @@ import {
   StandingDetails,
   TrendLine,
 } from "@/components/benchmarks/parts";
+import { QuestionRow } from "@/components/benchmarks/question-row";
 import { DecisionCard } from "@/components/shared/decisions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorMessage } from "@/components/shared/error-message";
@@ -105,7 +106,7 @@ export function BenchmarksPage() {
   );
 }
 
-// The flags and proposals: the same cards as on the Decisions tab.
+// The flags and proposals, a row each that opens to the card of the Decisions tab.
 function NeedsTheOwner({
   slug,
   list,
@@ -120,14 +121,39 @@ function NeedsTheOwner({
   loading: boolean;
 }) {
   const [all, setAll] = useState(false);
-  const names = new Map(list.map((b) => [b.id, b.name]));
+  const byID = new Map(list.map((b) => [b.id, b]));
+  const byFlag = new Map(list.flatMap((b) => b.flags.map((f) => [f.decision_key, { b, f }] as const)));
   // Until the open questions are here, every flag would seem to have none.
   const again = loading || error ? [] : waitingAgain(list, open);
+  // A question of a benchmark that was made since the list was read comes with the next one.
+  const about = open.filter((d) => byID.has(d.benchmark_id!));
+  const only = about.length + again.length === 1;
   const cards = [
-    ...open.map((d) => (
-      <DecisionCard key={d.id} slug={slug} decision={d} about={<BenchmarkLink slug={slug} decision={d} name={names.get(d.benchmark_id!)} />} />
-    )),
-    ...again.map((key) => <AskedBefore key={key} slug={slug} decisionKey={key} />),
+    ...about.map((d) => {
+      const b = byID.get(d.benchmark_id!)!;
+      return (
+        <QuestionRow
+          key={d.key}
+          slug={slug}
+          questionKey={d.key}
+          benchmark={b}
+          environment={d.benchmark_environment}
+          proposal={d.benchmark_proposal}
+          since={d.created_at}
+          startOpen={only}
+        >
+          <DecisionCard slug={slug} decision={d} about={<BenchmarkLink slug={slug} decision={d} name={b.name} />} />
+        </QuestionRow>
+      );
+    }),
+    ...again.map((key) => {
+      const { b, f } = byFlag.get(key)!;
+      return (
+        <QuestionRow key={key} slug={slug} questionKey={key} benchmark={b} environment={f.environment} since={f.opened_at} startOpen={only}>
+          <AskedBefore slug={slug} decisionKey={key} name={b.name} />
+        </QuestionRow>
+      );
+    }),
   ];
   return (
     <section aria-label="Needs the owner">
@@ -143,7 +169,7 @@ function NeedsTheOwner({
           {!loading && !error && cards.length === 0 && (
             <p className="text-sm text-muted-foreground">Nothing. No benchmark is flagged, and no number waits for approval.</p>
           )}
-          {all ? cards : cards.slice(0, FIRST_QUESTIONS)}
+          {cards.length > 0 && <ul className="divide-y">{all ? cards : cards.slice(0, FIRST_QUESTIONS)}</ul>}
           {!all && cards.length > FIRST_QUESTIONS && (
             <Button variant="outline" size="sm" onClick={() => setAll(true)}>
               Show all {cards.length}

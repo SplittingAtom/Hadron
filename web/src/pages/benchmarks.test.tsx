@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { paginate, refuse, strictServer, type Answer, type Call } from "@/test/strict-server";
-import {
+import { approvalText,
   changeText,
   chartOf,
   dueText,
@@ -108,6 +108,15 @@ const summary = (over: Partial<BenchmarkSummary> = {}): BenchmarkSummary => ({
 
 const words = (b: Benchmark, newest = run(9)) => standings(b, newest).map((s) => s.words).join(" | ");
 const details = (b: Benchmark) => standings(b, run(9)).map((s) => s.detail).join(" | ");
+
+describe("who approved a change, in words", () => {
+  const change = { field: "baseline", old_value: null, new_value: 100, reason: "r", entered_by: "default", created_at: "2026-12-01T00:00:00Z" };
+  it("says what Hadron did itself, and who entered the rest", () => {
+    expect(approvalText(change)).toBe("No approval needed: Hadron set it from the first 3 runs");
+    expect(approvalText({ ...change, old_value: 110 })).toBe("No approval needed. Entered by default");
+    expect(approvalText({ ...change, approved_by: "Ada" })).toBe("Ada");
+  });
+});
 
 describe("how a benchmark stands, in words", () => {
   it("tells every state apart", () => {
@@ -317,10 +326,43 @@ describe("the Benchmarks page", () => {
     list = Array.from({ length: 40 }, (_, i) => benchmark(i + 1));
     decisions = Array.from({ length: 7 }, (_, i) => question({ id: `d${i}`, key: `HDN-B${i + 1}-F1`, benchmark_id: `b${i + 1}` }));
     openList();
-    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(5));
+    const rows = () => within(screen.getByRole("region", { name: "Needs the owner" })).getAllByRole("button", { expanded: false });
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(screen.queryByRole("article")).toBeNull();
     expect(within(screen.getByRole("region", { name: "API" })).getAllByRole("link")).toHaveLength(40);
     fireEvent.click(screen.getByRole("button", { name: "Show all 7" }));
-    expect(screen.getAllByRole("article")).toHaveLength(7);
+    expect(rows()).toHaveLength(7);
+  });
+
+  it("shows several questions as rows, which open to the whole of each and keep an answer that was begun", async () => {
+    list = [
+      benchmark(1, { state: "worse", change_percent: 35.6, worse_in: ["production"], over_target_in: ["production"], target: 90, latest: result(9, 130), flags: [flag()] }),
+      benchmark(2, { flags: [flag({ id: "f2", environment: "ci", decision_key: "HDN-B2-F1" })] }),
+      benchmark(3),
+    ];
+    decisions = [
+      question({ created_at: new Date(Date.now() - 2 * 24 * 3600_000).toISOString() }),
+      question({ id: "d2", key: "HDN-B2-F1", benchmark_id: "b2", benchmark_display_id: "HDN-B2", benchmark_environment: "ci" }),
+      question({ id: "d3", key: "HDN-B3-T1", benchmark_id: "b3", benchmark_environment: undefined, benchmark_flag_id: undefined, benchmark_proposal: { field: "target", value: 80 } }),
+    ];
+    const server = openList({
+      "GET /projects/{slug}/benchmarks/{benchmarkRef}": () =>
+        benchmark(2, { environment: "ci", state: "worse", change_percent: 20, worse_in: ["ci"], latest: result(9, 120) }),
+    });
+    const row = await screen.findByRole("button", { name: /HDN-B1-F1/ });
+    expect(text(row)).toBe("HDN-B1-F1 Number 1 130 ms: worse, +35.6 % against the baseline and over the target of 90 ms production, 2 d ago");
+    await waitFor(() => expect(text(screen.getByRole("button", { name: /HDN-B2-F1/ }))).toContain("120 ms: worse, +20 % against the baseline ci, "));
+    expect(text(screen.getByRole("button", { name: /HDN-B3-T1/ }))).toContain("Number 3 Proposed target: 80 ms");
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    const note = within(screen.getByRole("article")).getByPlaceholderText(/Why, or anything/) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "begun" } });
+    fireEvent.click(row);
+    expect(screen.queryByRole("article")).toBeNull();
+    fireEvent.click(row);
+    expect((screen.getByPlaceholderText(/Why, or anything/) as HTMLTextAreaElement).value).toBe("begun");
+    expect(server.refusals).toEqual([]);
   });
 
   it("takes the owner key for an answer as the Decisions tab does", async () => {
@@ -439,7 +481,7 @@ describe("the page of one benchmark", () => {
     expect(rows).toHaveLength(8);
     expect(text(rows[3])).toContain("Voided: busy");
     expect(text(screen.getByRole("table", { name: "Changes" }))).toContain("Method: 1 to 2AdaAnother query");
-    expect(text(screen.getByRole("table", { name: "Changes" }))).toContain("Not needed. Entered by bot");
+    expect(text(screen.getByRole("table", { name: "Changes" }))).toContain("No approval needed. Entered by bot");
     expect(text(screen.getByRole("table", { name: "Earlier methods" }))).toContain("1100 ms101 ms+1 %");
     expect(text(screen.getByRole("region", { name: "Now" }))).toContain("Not approved, so it cannot be missed");
     expect(server.refusals).toEqual([]);

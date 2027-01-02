@@ -109,8 +109,8 @@ func TestABadRunOpensOneDecision(t *testing.T) {
 		d.Key != d.BenchmarkDisplayID+"-F1" || fmt.Sprint(d.Options) != "[File a ticket Accept 130 ms for 90 days Change the baseline to 130]" {
 		t.Errorf("asked as %+v", d)
 	}
-	mustContain(t, d.Question, "is worse in production: 130 ms, measured on version commit4", "Baseline: 100 ms", "30.0 % higher", "limit is 15 %",
-		"Data size: 1151 tickets", "Last good result: 100 ms on 2026-01-31 (commit3)", "Versions since then, the newest first: commit4.")
+	mustContain(t, d.Question, "is worse in production: 130 ms, measured on version commit4 on 2026-01-31 (UTC)", "Baseline: 100 ms", "30.0 % higher", "limit is 15 %",
+		"Data size: 1151 tickets", "Last good result: 100 ms on 2026-01-31 UTC (commit3)", "Versions since then, the newest first: commit4.")
 
 	b.run(fields{"key": "read", "method": 1, "error": "no login"}) // which ends nothing
 	b.run(timed("read", 140, 140))
@@ -118,7 +118,7 @@ func TestABadRunOpensOneDecision(t *testing.T) {
 	if again.ID != d.ID || again.Options[2] != "Change the baseline to 140" {
 		t.Errorf("a later result gave %+v", again)
 	}
-	mustContain(t, again.Question, "production: 140 ms", "the newest first: 140 ms on 2026-01-31 (commit6), 130 ms on 2026-01-31 (commit4)", "commit6, commit5, commit4")
+	mustContain(t, again.Question, "production: 140 ms", "the newest first, by UTC date: 140 ms on 2026-01-31 (commit6), 130 ms on 2026-01-31 (commit4)", "commit6, commit5, commit4")
 	b.store(with(b.runBody(timed("read", 90, 90)), fields{"environment": "load test"}))
 	b.patch("read", fields{"target": 80, "reason": "quick", "approved_by": "Ada"})
 	flags := b.get("read").Flags

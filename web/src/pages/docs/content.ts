@@ -447,7 +447,9 @@ A benchmark is one number the project watches, such as the time to read one tick
 - A target is a proposal until it is approved. Hadron asks the owner about each.
 
 **The Benchmarks page**, a tab of every project, starts with what needs the owner: the questions about slower benchmarks
-and the proposed numbers. They are the same as on the Decisions tab, and can be answered in either place. Below are all
+and the proposed numbers. They are the same as on the Decisions tab, and can be answered in either place.
+Each is a row with the figure and what is wrong with it: choose the row to read all of it and answer. The dates inside a
+question are in UTC; the rest of the page uses your time zone. Below are all
 benchmarks by area, for one environment at a time, each with its latest result, its target, how it stands in words and
 a small line of its newest results. These words mean:
 

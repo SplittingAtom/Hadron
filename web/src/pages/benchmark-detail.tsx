@@ -12,6 +12,7 @@ import { useBenchmark, useBenchmarkHistory, useBenchmarkRuns, useBenchmarkSummar
 import { useDecisions } from "@/hooks/use-decisions";
 import { usePageTitle } from "@/hooks/use-page-title";
 import {
+  approvalText,
   changeText,
   chartOf,
   dayOf,
@@ -214,7 +215,7 @@ function Changes({ b, history }: { b: Benchmark; history: BenchmarkHistory }) {
           <td className="min-w-40 px-3 py-1.5">
             {changeText(c, b.unit)}
           </td>
-          <td className="px-3 py-1.5">{c.approved_by ?? `Not needed. Entered by ${c.entered_by}`}</td>
+          <td className="min-w-40 px-3 py-1.5">{approvalText(c)}</td>
           <td className="min-w-48 px-3 py-1.5 [overflow-wrap:anywhere]">{c.reason}</td>
         </tr>
       ))}

@@ -148,6 +148,31 @@ export function waitingAgain(list: Benchmark[], open: Decision[]): string[] {
     .map((f) => f.decision_key);
 }
 
+/** What a question is about, in a few words: the figure and what is wrong with it, or the number proposed. */
+export function problemText(b: Benchmark, proposal?: Decision["benchmark_proposal"]): string {
+  if (proposal) {
+    const names: Record<string, string> = { target: "target", limit: "limit", baseline: "baseline" };
+    return `Proposed ${names[proposal.field] ?? proposal.field}: ${withUnit(proposal.value, proposal.field === "limit" ? "%" : b.unit)}`;
+  }
+  // What it is judged by: the newest result may have failed or have few samples.
+  const value = (b.judged ?? b.latest)?.value;
+  const wrong = [
+    b.worse_in.includes(b.environment) &&
+      (b.change_percent === null ? "worse" : `worse, ${formatChange(b.change_percent)} against the baseline`),
+    b.over_target_in.includes(b.environment) &&
+      `${b.better === "lower" ? "over" : "under"} the target${b.target === null ? "" : ` of ${withUnit(b.target, b.unit)}`}`,
+  ].filter(Boolean);
+  return [value === undefined || value === null ? "" : withUnit(value, b.unit), wrong.join(" and ")].filter(Boolean).join(": ");
+}
+
+/** Whether somebody had to approve a change, and who. */
+export function approvalText(c: BenchmarkChange): string {
+  if (c.approved_by) return c.approved_by;
+  // A first baseline that somebody sets takes an approval; only Hadron makes one without.
+  if (c.field === "baseline" && c.old_value === null) return `No approval needed: Hadron set it from the first ${BASELINE_RUNS} runs`;
+  return `No approval needed. Entered by ${c.entered_by}`;
+}
+
 export function dueText(s: BenchmarkSummary): string {
   if (s.due_reason === "none") return `no results from ${s.environment} yet`;
   if (s.due_reason === "deployment") return `${s.environment} was deployed after the newest results`;

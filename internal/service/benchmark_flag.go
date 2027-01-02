@@ -240,7 +240,7 @@ func (s *BenchmarkService) figures(ctx context.Context, b *models.Benchmark, env
 	baseline := baselineValue(baselines[place])
 
 	var text strings.Builder
-	fmt.Fprintf(&text, "%s (%s) is %s in %s: %s, measured on version %s on %s.", b.Name, b.DisplayID, badness(is.verdict), environment,
+	fmt.Fprintf(&text, "%s (%s) is %s in %s: %s, measured on version %s on %s (UTC).", b.Name, b.DisplayID, badness(is.verdict), environment,
 		measure(*is.result.Value, b.Unit), shortVersion(is.result.Run.Version), is.result.Run.MeasuredAt.UTC().Format(time.DateOnly))
 	if baseline != nil {
 		fmt.Fprintf(&text, "\n- Baseline: %s", measure(*baseline, b.Unit))
@@ -275,14 +275,14 @@ func (s *BenchmarkService) figures(ctx context.Context, b *models.Benchmark, env
 		bad = append(bad, fmt.Sprintf("%s on %s (%s)", measure(*res.Value, b.Unit), res.Run.MeasuredAt.UTC().Format(time.DateOnly), shortVersion(res.Run.Version)))
 	}
 	if len(bad) > 1 {
-		fmt.Fprintf(&text, "\n- Results since it went wrong, the newest first: %s.", firstOf(bad, flagResultsShown))
+		fmt.Fprintf(&text, "\n- Results since it went wrong, the newest first, by UTC date: %s.", firstOf(bad, flagResultsShown))
 	}
 	if good == nil {
 		text.WriteString("\n- No good result is on record.")
 		since = since.Add(-time.Microsecond) // so that the versions have its own
 	} else {
 		since = good.Run.MeasuredAt
-		fmt.Fprintf(&text, "\n- Last good result: %s on %s (%s).", measure(*good.Value, b.Unit), since.UTC().Format(time.DateOnly), shortVersion(good.Run.Version))
+		fmt.Fprintf(&text, "\n- Last good result: %s on %s UTC (%s).", measure(*good.Value, b.Unit), since.UTC().Format(time.DateOnly), shortVersion(good.Run.Version))
 	}
 	versions, err := s.repo.VersionsSince(ctx, b.ProjectID, environment, since)
 	if err != nil {
@@ -470,8 +470,8 @@ func (s *BenchmarkService) flagAnswer(ctx context.Context, d *models.Decision, a
 			return false, nil, &InvalidFieldError{Field: "chosen", Message: fmt.Sprintf("the result is in %s, not %s: it is %s", b.Unit, what.Unit, result)}
 		}
 		if what.Unit = unit; what.Value != *is.result.Value {
-			return false, nil, outOfDate(d, fmt.Sprintf("the result is %s now, measured on version %s on %s, and not the %s that the answer accepts. Read the question again, and have it decided again",
-				result, is.result.Run.Version, is.result.Run.MeasuredAt.UTC().Format(time.DateOnly), measure(what.Value, b.Unit)))
+			return false, nil, outOfDate(d, fmt.Sprintf("the result is %s now, measured on version %s on %s (UTC), and not the %s that the answer accepts. Read the question again, and have it decided again",
+				result, shortVersion(is.result.Run.Version), is.result.Run.MeasuredAt.UTC().Format(time.DateOnly), measure(what.Value, b.Unit)))
 		}
 	}
 	answer.Chosen = what.Text()
