@@ -15,7 +15,12 @@ cannot hold to their limits.
   each benchmark is steady, better, worse or failed, and whether it misses its target. New: `/benchmarks`, with
   `/{ref}`, `/{ref}/history` and `/{ref}/baseline`; `/benchmark-runs`, with `/{id}` and `/{id}/void`; and `hadron bench`.
   A benchmark is named `HDN-B3`, by its key or by its UUID. What makes one looser, and voiding a run that shows one worse, needs `approved_by`, or gets
-  403 `APPROVAL_REQUIRED`. A project export carries all of it. They are not in the web UI, the briefing or MCP yet.
+  403 `APPROVAL_REQUIRED`. A project export carries all of it.
+- **Benchmarks in the web UI, the briefing and MCP** (HDN-200). The web UI has a Benchmarks page, and the dashboard a
+  line when results are due, something waits for the owner or there are no benchmarks. `GET /ignite`, `hadron ignite` and
+  `hadron_brief` have one line when results are due or a benchmark is flagged, and `hadron_read` reads a benchmark by its reference. New:
+  `GET /benchmark-summary`, and `?trend=` on `GET /benchmarks`. **A target that is proposed without an approval now opens a decision**, key
+  `HDN-B3-T1`, answered `Approve 40 ms` or `Reject`; approving the target another way answers it. Targets proposed before this release get one when they are proposed again.
 - **Hadron's own benchmarks** (HDN-201): `test/bench` measures a running Hadron without writing to it, and the
   chart's `bench.enabled` creates a CronJob that does so once a week and keeps each run as a ConfigMap. Off by default.
   CI keeps the tokens of one ticket over MCP as the build artifact `bench-mcp-tokens`.

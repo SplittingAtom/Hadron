@@ -68,18 +68,19 @@ complete responses return the same ticket JSON as get, and are counted at that s
 
 | Measure | Old | Target | Measured |
 |---|---|---|---|
-| Tool definitions for a read-only key, 3 tools | not possible | 350 or less | 328 |
-| Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 997 |
-| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,199 |
+| Tool definitions for a read-only key, 3 tools | not possible | 350 or less | 325 |
+| Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 994 |
+| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,196 |
 | Work loop responses, one ticket (brief, take, three reports, complete) | about 5,800 | 1,500 or less | 937 |
-| Work loop in total | about 8,600 | 2,500 or less | 1,934 |
+| Work loop in total | about 8,600 | 2,500 or less | 1,931 |
 | Resuming a lane (its state, what is next, open runs, open decisions) | about 6,600 over REST | 800 or less | 568 |
 | Calls to run one lane of two tickets | about 40 | 25 or less | 18 |
+| The brief's line about benchmarks, when results are due or one is flagged | none | 40 or less | 24 |
 | Any single response | up to 61,300 | 2,000 or less by default, with a way to ask for more | 1,607, one page of a long spec section |
 
 The measured figures are from `test/mcp/measure.sh` on the project it seeds, with the `o200k_base`
-tokenizer, on 2026-12-28; the coordinator's definitions on 2026-12-29 and the read-only key's on
-2026-12-30. CI measures them again on every change and fails when a target is exceeded.
+tokenizer, on 2026-12-28; the definitions, and the brief's line about benchmarks, on
+2027-01-02. CI measures them again on every change and fails when a target is exceeded.
 
 The definitions target for all tools is a smaller cut than the others on purpose: 15 tools that
 reach nearly all of Hadron, in fewer tokens than the 16 that reach a sixth of it.

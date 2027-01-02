@@ -74,8 +74,10 @@ func (t *tools) decision(ctx context.Context, c *caller, a decisionArgs) (string
 		req.SpecID = &target.Spec.ID
 	case target.Lane != nil:
 		req.LaneID = target.Lane.ID.String()
+	case target.Benchmark != nil:
+		req.BenchmarkID = target.Benchmark.ID.String()
 	default:
-		return "", errors.New("about: a decision is about a task, a spec or a lane")
+		return "", errors.New("about: a decision is about a task, a spec, a lane or a benchmark")
 	}
 	if a.Supersede {
 		req.Supersedes = a.Key

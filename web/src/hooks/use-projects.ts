@@ -54,7 +54,11 @@ export function useUpdateProject(slug: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: ProjectUpdateRequest) => projects.update(slug, data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      // Whether a project needs benchmarks is a setting.
+      qc.invalidateQueries({ queryKey: ["benchmarks", slug] });
+    },
   });
 }
 

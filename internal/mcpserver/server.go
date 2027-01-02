@@ -47,6 +47,8 @@ type Services struct {
 	Decisions *service.DecisionService
 	Telemetry *service.TelemetryService
 	Memories  *service.MemoryService
+
+	Benchmarks *service.BenchmarkService
 }
 
 // How long a client may keep the tool list and the instructions. Both change

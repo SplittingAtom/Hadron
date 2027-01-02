@@ -35,6 +35,8 @@ export const LanesPage = page(() => import("./lanes").then((m) => m.LanesPage));
 export const LaneDetailPage = page(() => import("./lane-detail").then((m) => m.LaneDetailPage));
 export const DecisionsPage = page(() => import("./decisions").then((m) => m.DecisionsPage));
 export const SubProjectsPage = page(() => import("./sub-projects").then((m) => m.SubProjectsPage));
+export const BenchmarksPage = page(() => import("./benchmarks").then((m) => m.BenchmarksPage));
+export const BenchmarkDetailPage = page(() => import("./benchmark-detail").then((m) => m.BenchmarkDetailPage));
 export const NotesPage = page(() => import("./notes").then((m) => m.NotesPage));
 export const ActivityPage = page(() => import("./activity").then((m) => m.ActivityPage));
 export const AnalyticsPage = page(() => import("./analytics").then((m) => m.AnalyticsPage));

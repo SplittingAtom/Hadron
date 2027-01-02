@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -240,7 +241,7 @@ func (s *BenchmarkService) figures(ctx context.Context, b *models.Benchmark, env
 
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s (%s) is %s in %s: %s, measured on version %s on %s.", b.Name, b.DisplayID, badness(is.verdict), environment,
-		measure(*is.result.Value, b.Unit), is.result.Run.Version, is.result.Run.MeasuredAt.UTC().Format(time.DateOnly))
+		measure(*is.result.Value, b.Unit), shortVersion(is.result.Run.Version), is.result.Run.MeasuredAt.UTC().Format(time.DateOnly))
 	if baseline != nil {
 		fmt.Fprintf(&text, "\n- Baseline: %s", measure(*baseline, b.Unit))
 		if change := is.verdict.ChangePercent; change != nil {
@@ -271,7 +272,7 @@ func (s *BenchmarkService) figures(ctx context.Context, b *models.Benchmark, env
 			break
 		}
 		since = res.Run.MeasuredAt
-		bad = append(bad, fmt.Sprintf("%s on %s (%s)", measure(*res.Value, b.Unit), res.Run.MeasuredAt.UTC().Format(time.DateOnly), res.Run.Version))
+		bad = append(bad, fmt.Sprintf("%s on %s (%s)", measure(*res.Value, b.Unit), res.Run.MeasuredAt.UTC().Format(time.DateOnly), shortVersion(res.Run.Version)))
 	}
 	if len(bad) > 1 {
 		fmt.Fprintf(&text, "\n- Results since it went wrong, the newest first: %s.", firstOf(bad, flagResultsShown))
@@ -281,13 +282,16 @@ func (s *BenchmarkService) figures(ctx context.Context, b *models.Benchmark, env
 		since = since.Add(-time.Microsecond) // so that the versions have its own
 	} else {
 		since = good.Run.MeasuredAt
-		fmt.Fprintf(&text, "\n- Last good result: %s on %s (%s).", measure(*good.Value, b.Unit), since.UTC().Format(time.DateOnly), good.Run.Version)
+		fmt.Fprintf(&text, "\n- Last good result: %s on %s (%s).", measure(*good.Value, b.Unit), since.UTC().Format(time.DateOnly), shortVersion(good.Run.Version))
 	}
 	versions, err := s.repo.VersionsSince(ctx, b.ProjectID, environment, since)
 	if err != nil {
 		return "", err
 	}
 	if len(versions) > 0 {
+		for i := range versions {
+			versions[i] = shortVersion(versions[i])
+		}
 		fmt.Fprintf(&text, "\n- Versions since then, the newest first: %s.", firstOf(versions, flagVersionsShown))
 	}
 	return text.String(), nil
@@ -802,4 +806,16 @@ func (s *BenchmarkService) unmeasured(ctx context.Context, projectID uuid.UUID, 
 		}
 	}
 	return missing, nil
+}
+
+// A question names many versions, each a commit as a rule.
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// shortVersion is the version as a question says it: twelve characters of a
+// full commit, which still find it, and any other version whole.
+func shortVersion(version string) string {
+	if fullCommit.MatchString(version) {
+		return version[:12]
+	}
+	return version
 }

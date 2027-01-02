@@ -661,7 +661,8 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /memories/{id}/pin | {as_coordinator, agent_id, version} | Pin an accepted note, at most 10 |
 | POST /memories/{id}/unpin | {as_coordinator, agent_id, version} | Unpin a note |
 | POST /benchmarks | {key*, name*, area*, unit*, better*, kind*, how*, method, limit_percent, target, reason, approved_by, agent_id} | Define a benchmark; see "Benchmarks". method is 1 or left out. 409 DUPLICATE_BENCHMARK_KEY when the key is taken |
-| GET /benchmarks | ?environment= ?page= ?per_page= | The benchmarks by area, each with how it stands |
+| GET /benchmarks | ?environment= ?trend= ?page= ?per_page= | The benchmarks by area, each with how it stands. trend=20 adds its 20 newest values |
+| GET /benchmark-summary | — | Counts, whether results are due and why, and how many flags and proposals wait for the owner |
 | GET /benchmarks/{id} | ?environment= | One benchmark, by reference, key or UUID |
 | PATCH /benchmarks/{id} | {name, area, how, limit_percent, target, method, active, reason, approved_by, agent_id} | Only the fields sent change. 403 APPROVAL_REQUIRED for what is looser |
 | GET /benchmarks/{id}/history | ?environment= ?limit= | {results, baselines, changes}, newest first; 200 results unless limit (1 to 1000) says otherwise |
@@ -973,7 +974,13 @@ curl -s -H "$AUTH" "$BASE/benchmarks?per_page=100" | jq -r '.data.items[] | sele
 
 **Stricter is free, looser takes approval.** You may make a baseline, a limit or a target stricter, with a ` + "`" + `reason` + "`" + `. What makes one looser is 403 ` + "`" + `APPROVAL_REQUIRED` + "`" + `: a worse baseline, or one before the first 3 runs made it; a wider limit, also than the kind's own; an easier target in place of an approved one; switching the benchmark off; and a new method while it is worse or over target, or while it has compared results and no baseline. When a Project Admin or the owner has approved it, send who in ` + "`" + `approved_by` + "`" + `. Hadron keeps that name and yours beside it. **Never enter an approval that nobody gave.** Somebody signed in to the web UI approves in their own name, and has to be a Project Admin. With nobody signed in, the web UI needs the owner key, as for a gate (403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `), and a personal key cannot approve at all (403 ` + "`" + `SIGN_IN_REQUIRED` + "`" + `).
 
-**A target** is a proposal until it is approved, and a proposal cannot be missed. Send one with a ` + "`" + `reason` + "`" + `; to approve it, send the same ` + "`" + `target` + "`" + ` with ` + "`" + `approved_by` + "`" + `. An approved target that is made stricter goes on counting: ` + "`" + `approved_target` + "`" + ` is then still the value that ` + "`" + `target_approved_by` + "`" + ` approved, and ` + "`" + `target_tightened_by` + "`" + ` who made it stricter.
+**A target** is a proposal until it is approved, and a proposal cannot be missed. Send one with a ` + "`" + `reason` + "`" + `. Hadron asks the owner about it with a decision, ` + "`" + `CAT-B3-T1` + "`" + `, whose answer is ` + "`" + `Approve 2000 ms` + "`" + ` or ` + "`" + `Reject` + "`" + `. Sending the same ` + "`" + `target` + "`" + ` with ` + "`" + `approved_by` + "`" + ` approves it too and answers the decision. An approved target that is made stricter goes on counting: ` + "`" + `approved_target` + "`" + ` is then still the value that ` + "`" + `target_approved_by` + "`" + ` approved, and ` + "`" + `target_tightened_by` + "`" + ` who made it stricter.
+
+### When to collect results
+
+Results are **due** when the newest run in the project's ` + "`" + `benchmark_environment` + "`" + ` was measured more than 7 days ago, when a deployment there that Hadron has on record ended after it, or when there is none. ` + "`" + `GET /benchmark-summary` + "`" + ` says so, and so does the project's dashboard. The briefing, over REST, the CLI and MCP, then has one line, as it has when a benchmark is flagged and waits for the owner: **mention it once at the start of the session, and collect nothing until you are asked.** Hadron does not know of deployments that were not recorded: after one of those, say that results will be waiting.
+
+Over MCP, ` + "`" + `hadron_read` + "`" + ` with ` + "`" + `CAT-B3` + "`" + ` gives a benchmark with its newest results and changes, and ` + "`" + `hadron_decision` + "`" + ` records an answer.
 
 ### When one is worse or over target
 
@@ -1106,7 +1113,7 @@ curl -s -H "$AUTH" "$BASE/decisions/CR-4" | jq '.data | {key, status, chosen, hi
 - **On a ticket.** Asking, answering or superseding a decision about a ticket writes an entry of kind ` + "`" + `decision` + "`" + ` to that ticket's log, with ` + "`" + `decision_id` + "`" + ` in its metadata.
 - **On a lane.** Asking, answering or superseding a decision about a lane writes an entry of kind ` + "`" + `decision` + "`" + ` to that lane's log, with ` + "`" + `decision_id` + "`" + ` naming the record, in the same transaction as the decision, and counts as a heartbeat of the lane. You do not need to post one yourself; ` + "`" + `POST /lanes/{id}/log` + "`" + ` still takes a ` + "`" + `decision` + "`" + ` entry, for a decision about a ticket or a spec that matters to the lane.
 - **In a ticket's brief.** ` + "`" + `GET /tickets/{id}` + "`" + ` carries ` + "`" + `decisions` + "`" + `: every current decision, open and decided, about the ticket, about its spec, or about a lane that has the ticket in a wave that was not cancelled, oldest first. Each is the whole record plus ` + "`" + `about` + "`" + `: ` + "`" + `ticket` + "`" + `, ` + "`" + `spec` + "`" + ` or ` + "`" + `lane` + "`" + `. Read the ticket before starting it and you have every decision that bears on it; nobody has to paste them. The lists of tickets do not carry them.
-- **In the briefing.** ` + "`" + `ignite` + "`" + ` lists the open decisions of the project.
+- **In the briefing.** ` + "`" + `ignite` + "`" + ` lists the open decisions of the project, the questions about benchmarks among them.
 
 ## Lane gates
 

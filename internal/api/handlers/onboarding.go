@@ -499,6 +499,7 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | DELETE | /projects/{slug}/memories/{id} | Delete a project memory; POST /projects/{slug}/memories/{id}/restore brings it back |
 | PATCH | /projects/{slug}/memories/{id} | Edit a note, where the project uses coordinator's notes; also /accept, /pin, /unpin and /history below it |
 | POST | /projects/{slug}/benchmarks | Define a benchmark; GET lists them, each with how it stands |
+| GET | /projects/{slug}/benchmark-summary | Whether results are due, and how many flags and proposals wait for the owner |
 | PATCH | /projects/{slug}/benchmarks/{id} | Change one, by reference, key or UUID; also GET, /history and /baseline below it |
 | POST | /projects/{slug}/benchmark-runs | Send a run with its results; GET lists the runs, and /benchmark-runs/{uuid}/void voids one |
 | POST | /projects/{slug}/memories/{id}/erase | Delete a memory and its history for good (owner key) |

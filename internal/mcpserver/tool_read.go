@@ -12,8 +12,8 @@ import (
 )
 
 type readArgs struct {
-	Ref    string `json:"ref" openapi:"required" doc:"Such as HDN-12, HDN-S3, HDN-L1, a decision's key"`
-	Part   string `json:"part" doc:"log, runs, evidence, a lane's telemetry, a spec's section number"`
+	Ref    string `json:"ref" openapi:"required" doc:"HDN-12, HDN-S3, HDN-L1, HDN-B1, decision key"`
+	Part   string `json:"part" doc:"log, runs, evidence, lane telemetry, spec section number"`
 	Cursor string `json:"cursor"`
 }
 
@@ -46,6 +46,12 @@ func (t *tools) read(ctx context.Context, c *caller, a readArgs) (string, error)
 	case found.Run != nil:
 		found.Run.SetHealth(c.project.Settings, r.now)
 		return r.whole("run", runText(found.Run))
+	case found.Benchmark != nil:
+		history, err := t.Benchmarks.History(ctx, c.project, found.Benchmark.DisplayID, "", benchmarkRows)
+		if err != nil {
+			return "", err
+		}
+		return r.whole("benchmark", benchmarkText(found.Benchmark, history))
 	case found.Note != nil:
 		return r.whole("note", noteText(found.Note))
 	}

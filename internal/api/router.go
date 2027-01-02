@@ -309,6 +309,7 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Get("/{benchmarkRef}/history", cfg.BenchmarkHandler.History)
 				r.Post("/{benchmarkRef}/baseline", cfg.BenchmarkHandler.SetBaseline)
 			})
+			r.Get("/benchmark-summary", cfg.BenchmarkHandler.Summary)
 			r.Route("/benchmark-runs", func(r chi.Router) {
 				r.Post("/", cfg.BenchmarkHandler.SendRun)
 				r.Get("/", cfg.BenchmarkHandler.ListRuns)

@@ -69,6 +69,16 @@ await post(`${project}/decisions`, {
 });
 await post(`${project}/memories`, { title: "N".repeat(90), body: link, author: "fits" });
 const lane = await post(`${project}/lanes`, { name: `Lane ${word.slice(0, 80)}`, goal: link });
+const benchmark = await post(`${project}/benchmarks`, {
+  key: "b".repeat(90), name: `Benchmark ${word}`, area: `Area ${word.slice(0, 80)}`, unit: "u".repeat(40),
+  better: "lower", kind: "exact", how: link, target: 123456789, reason: link,
+});
+for (const [i, value] of [100000000, 100000000, 100000000, 987654321].entries()) {
+  await post(`${project}/benchmark-runs`, {
+    run_key: `run-${i}`, environment: "production", version: "v".repeat(200), measured_at: `2026-01-0${i + 1}T00:00:00Z`,
+    results: [{ key: benchmark.key, method: 1, first: { value }, data_size: { count: 1e12, of: "x".repeat(90) } }],
+  });
+}
 await post("/suggestions", { project_slug: slug, body: link, author: "fits" });
 
 const pages = [
@@ -79,10 +89,11 @@ const pages = [
   "/docs/specs-and-tickets",
   project,
   `${project}?search=Ticket`,
-  ...["specs", "board", "lanes", "sub-projects", "decisions", "notes", "activity", "analytics"].map((p) => `${project}/${p}`),
+  ...["specs", "board", "lanes", "sub-projects", "decisions", "benchmarks", "notes", "activity", "analytics"].map((p) => `${project}/${p}`),
   `${project}/specs/${spec.display_id}`,
   `${project}/tickets/${ticket.display_id}`,
   `${project}/lanes/${lane.display_id}`,
+  `${project}/benchmarks/${benchmark.display_id}`,
 ];
 
 // ---- Chrome ----
@@ -159,6 +170,8 @@ function check(ok, what) {
 }
 
 try {
+  // Without this the script below is not run.
+  await page("Page.enable");
   await page("Page.addScriptToEvaluateOnNewDocument", {
     source: `localStorage.setItem("hadron_whats_new", JSON.stringify({ mark: "2099-01-01-0000-z", seen: [] }))`,
   });

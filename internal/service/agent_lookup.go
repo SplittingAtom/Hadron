@@ -23,11 +23,13 @@ type LookupService struct {
 	decisions *DecisionService
 	short     *ShortReferenceService
 	notes     *MemoryService
+
+	benchmarks *BenchmarkService
 }
 
 func NewLookupService(tickets *repository.TicketRepo, specs *repository.SpecRepo, runs *AgentRunService,
-	lanes *LaneService, decisions *DecisionService, short *ShortReferenceService, notes *MemoryService) *LookupService {
-	return &LookupService{tickets: tickets, specs: specs, runs: runs, lanes: lanes, decisions: decisions, short: short, notes: notes}
+	lanes *LaneService, decisions *DecisionService, short *ShortReferenceService, notes *MemoryService, benchmarks *BenchmarkService) *LookupService {
+	return &LookupService{tickets: tickets, specs: specs, runs: runs, lanes: lanes, decisions: decisions, short: short, notes: notes, benchmarks: benchmarks}
 }
 
 // Found is the record a reference names: one of its fields is set.
@@ -40,6 +42,8 @@ type Found struct {
 	Gate     *models.Gate
 	Decision *models.DecisionDetail
 	Note     *models.ProjectMemory
+
+	Benchmark *models.BenchmarkStatus
 }
 
 // NoSuchRecordError says that a reference names nothing in the project.
@@ -60,7 +64,7 @@ func (e *NoSuchRecordError) Error() string {
 		note = ", HDN-N12 (note)"
 	}
 	return fmt.Sprintf("no record %q in this project: a reference looks like HDN-12 (task), HDN-S3 (spec), HDN-L1 (lane), "+
-		"HDN-L1-W2 (wave), HDN-L1-G1 (gate), HDN-R7 (run)%s or is a decision's key", e.Ref, note)
+		"HDN-L1-W2 (wave), HDN-L1-G1 (gate), HDN-R7 (run), HDN-B3 (benchmark)%s or is a decision's key", e.Ref, note)
 }
 
 // Find returns the record ref names, in any case. A decision's key can look
@@ -76,9 +80,8 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 	_, isWave := models.ParseWaveRef(upper)
 	_, isGate := models.ParseGateRef(upper)
 	kind, _, _, isShort := models.ParseShortRef(ref)
-	// A memory has a reference only where the project keeps notes. A benchmark
-	// is not found here yet.
-	isShort = isShort && kind != models.ShortRefBenchmark && (kind != models.ShortRefNote || project.Settings.KeepsNotes())
+	// A memory has a reference only where the project keeps notes.
+	isShort = isShort && (kind != models.ShortRefNote || project.Settings.KeepsNotes())
 
 	var err error
 	switch {
@@ -99,6 +102,8 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 		switch kind {
 		case models.ShortRefSpec:
 			out.Spec, err = s.specs.GetByID(ctx, project.ID, id)
+		case models.ShortRefBenchmark:
+			out.Benchmark, err = s.benchmarks.Get(ctx, project, ref, "")
 		case models.ShortRefNote:
 			out.Note, err = s.notes.Get(ctx, project, id)
 		default:

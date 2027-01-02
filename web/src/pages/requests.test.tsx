@@ -175,6 +175,7 @@ describe("what each page asks the server for", () => {
       [
         ...role,
         "GET /projects/p/analytics",
+        "GET /projects/p/benchmark-summary",
         `GET /projects/p/sub-projects?${everyPage}`,
         // One page of open tickets; the page's controls change the filters.
         "GET /projects/p/tickets?page=1&per_page=25&sort=updated_at&order=desc&status=backlog%2Cready%2Cassigned%2Cin_progress%2Cin_review%2Cblocked%2Cchanges_requested",

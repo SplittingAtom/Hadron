@@ -29,6 +29,8 @@ function useRefresh() {
   return (slug: string) => {
     qc.invalidateQueries({ queryKey: ["decisions", slug] });
     qc.invalidateQueries({ queryKey: ["tickets", slug] });
+    // Hadron carries out an answer about a benchmark.
+    qc.invalidateQueries({ queryKey: ["benchmarks", slug] });
   };
 }
 

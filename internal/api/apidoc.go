@@ -620,7 +620,7 @@ var routeDocs = map[string]routeDoc{
 	// Benchmarks.
 	"POST " + projectPath + "/benchmarks": {
 		Summary: "Define a benchmark: one number the project watches",
-		Description: "key, unit, better and kind never change. A target is a proposal and needs a reason; with approved_by it counts at once. " +
+		Description: "key, unit, better and kind never change. A target is a proposal and needs a reason; with approved_by it counts at once. Without, Hadron asks the owner about it with a decision, key <reference>-T1, which is answered Approve, with the number, or Reject. " +
 			"A limit wider than the kind's default needs approved_by, or gets 403 APPROVAL_REQUIRED. A key that is taken is 409 DUPLICATE_BENCHMARK_KEY.",
 		Body: typeOf[models.CreateBenchmarkRequest](),
 		Data: typeOf[models.BenchmarkStatus](), Status: http.StatusCreated,
@@ -629,8 +629,16 @@ var routeDocs = map[string]routeDoc{
 	"GET " + projectPath + "/benchmarks": {
 		Summary:     "List benchmarks by area, each with how it stands",
 		Description: standingSays + "Those that are switched off are listed too, with active false.",
-		Query:       withPagination(environmentQuery("The environment to say how each stands in. When left out, for each that of its newest run.")),
-		Data:        typeOf[models.BenchmarkStatus](), Page: true,
+		Query: withPagination(environmentQuery("The environment to say how each stands in. When left out, for each that of its newest run."),
+			openapi.Param{Name: "trend", Description: "Adds trend to each: this many of its newest values there, for a small line. Left out when this is."}),
+		Data: typeOf[models.BenchmarkStatus](), Page: true,
+	},
+	"GET " + projectPath + "/benchmark-summary": {
+		Summary: "Whether the project's benchmarks need somebody",
+		Description: "Counts, whether results are due, how many flags and proposed numbers wait for the owner, and whether the project is marked as not needing benchmarks. " +
+			"Results are due when the newest run in the project's benchmark_environment was measured more than 7 days ago, when a deployment there that Hadron has on record ended after it, or when there is none. They are never due without active benchmarks. " +
+			"The briefing has a line from it when results are due or something is flagged.",
+		Data: typeOf[models.BenchmarkSummary](),
 	},
 	"GET " + benchmarkPath: {
 		Summary:     "One benchmark, with how it stands",
@@ -642,7 +650,7 @@ var routeDocs = map[string]routeDoc{
 		Summary: "Change a benchmark's name, area, limit, target, how, method or active state",
 		Description: "Takes at least one of them. A change to the limit, the target, the method or the active state needs a reason, and is kept in the history. " + looserSays +
 			"Looser are a wider limit, an easier target in place of an approved one, switching the benchmark off, and a new method while it is worse or over target. " +
-			"To approve a proposed target, send it again with approved_by. approved_by is for everything in the request.",
+			"To approve a proposed target, answer its decision, or send it again with approved_by, which answers the decision. A target that is proposed anew replaces the question, and switching the benchmark off ends it. approved_by is for everything in the request.",
 		Body: typeOf[models.UpdateBenchmarkRequest](),
 		Data: typeOf[models.BenchmarkStatus](),
 	},

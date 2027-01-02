@@ -21,6 +21,8 @@ type ProjectBrief struct {
 	// the open questions.
 	Gates     []models.Gate
 	Decisions []models.Decision
+	// Benchmarks is the line about benchmarks, empty for nothing to say.
+	Benchmarks string
 	// Mine is what the agent itself has in progress.
 	Mine            []models.Ticket
 	InProgress      []models.Ticket
@@ -48,6 +50,9 @@ func (s *IgniteService) Brief(ctx context.Context, project *models.Project, agen
 	out := &ProjectBrief{}
 	var err error
 	if out.BriefNotes, err = s.briefNotes(ctx, project, limit); err != nil {
+		return nil, err
+	}
+	if out.Benchmarks, err = s.benchmarkLine(ctx, project); err != nil {
 		return nil, err
 	}
 	if out.Decisions, err = s.decisionRepo.ListOpen(ctx, project.ID); err != nil {

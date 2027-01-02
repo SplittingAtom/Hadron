@@ -22,7 +22,7 @@ const { encode } = createRequire(process.env.TOKENIZER_DIR + "/")("gpt-tokenizer
 const { TARGET, HADRON_API_KEY: KEY, SLUG, BENCH_OUT, BENCH_VERSION } = process.env;
 const startedAt = new Date();
 const REVISION = "2026-07-28";
-const TARGETS = { reader: 350, definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25, brief: 800 };
+const TARGETS = { reader: 350, definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25, brief: 800, benchmarks: 40 };
 const tokens = (text) => encode(text).length;
 
 async function rest(method, path, body) {
@@ -187,6 +187,25 @@ async function notesOn() {
   return { brief: tokens(text), largest: Math.max(...others.map(tokens)) };
 }
 
+// What the brief says of a project whose results are due and whose benchmarks are flagged, and what
+// it costs to read one of them.
+async function benchmarksOn() {
+  for (let b = 0; b < 12; b++) {
+    await rest("POST", "/benchmarks", { key: `size-${b}`, name: `Size of page ${b}`, area: "Pages", unit: "KB", better: "lower", kind: "exact", how: "npm run size", target: 120, reason: prose(1) });
+  }
+  for (let run = 1; run <= 12; run++) {
+    await rest("POST", "/benchmark-runs", {
+      run_key: `run-${run}`, environment: "production", version: "abc1234def", measured_at: `2026-01-${String(run + 10)}T09:00:00Z`,
+      results: Array.from({ length: 12 }, (_, b) => ({ key: `size-${b}`, method: 1, first: { value: run < 12 ? 100 : 130 }, data_size: { count: 1151, of: "tickets" } })),
+    });
+  }
+  const text = await call("hadron_brief");
+  const said = text.split("\n").filter((row) => row.startsWith("Benchmarks: "));
+  if (said.length !== 1 || !/due/.test(said[0]) || !/12 flagged/.test(said[0])) throw new Error(`the brief says of benchmarks: ${said}`);
+  const { items } = await rest("GET", "/benchmarks?per_page=1");
+  return { line: tokens(said[0]), read: tokens(await call("hadron_read", { ref: items[0].display_id })) };
+}
+
 const rows = [];
 const record = (name, text) => rows.push([name, tokens(text)]) && text;
 
@@ -239,8 +258,10 @@ if (seeded) {
 }
 
 const lane = seeded && (await runLane());
+const benchmarks = seeded && (await benchmarksOn());
 const noted = seeded && (await notesOn());
-if (noted) largest = Math.max(largest, noted.largest);
+if (noted) largest = Math.max(largest, noted.largest, benchmarks.read);
+if (benchmarks) console.log(`  hadron_read of a benchmark: ${benchmarks.read}`);
 for (const [name, n] of rows) console.log(`  ${name}: ${n}`);
 let failed = false;
 for (const [name, measured, target] of [
@@ -255,6 +276,7 @@ for (const [name, measured, target] of [
         ["Resuming a lane", lane.resume, TARGETS.resume],
         ["Calls to run a lane of two tasks", lane.calls, TARGETS.calls],
         ["The brief with ten pinned notes", noted.brief, TARGETS.brief],
+        ["The brief's line about benchmarks", benchmarks.line, TARGETS.benchmarks],
       ]
     : []),
 ]) {

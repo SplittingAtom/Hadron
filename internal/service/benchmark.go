@@ -101,8 +101,8 @@ func (s *BenchmarkService) status(ctx context.Context, b *models.Benchmark, envi
 }
 
 // List returns a page of the project's benchmarks, each with how it stands, and
-// how many there are.
-func (s *BenchmarkService) List(ctx context.Context, project *models.Project, environment string, page models.PaginationParams) ([]models.BenchmarkStatus, int, error) {
+// how many there are. trend is how many of its newest values each has with it.
+func (s *BenchmarkService) List(ctx context.Context, project *models.Project, environment string, trend int, page models.PaginationParams) ([]models.BenchmarkStatus, int, error) {
 	if err := cleanText("environment", &environment); err != nil {
 		return nil, 0, err
 	}
@@ -111,6 +111,9 @@ func (s *BenchmarkService) List(ctx context.Context, project *models.Project, en
 		return nil, 0, err
 	}
 	statuses, err := s.statuses(ctx, list, environment)
+	if err == nil && trend > 0 {
+		err = s.trends(ctx, statuses, trend)
+	}
 	return statuses, total, err
 }
 
@@ -518,7 +521,10 @@ func (s *BenchmarkService) Define(ctx context.Context, project *models.Project, 
 			return err
 		}
 		b = created
-		return s.record(ctx, b.ID, c)
+		if err := s.record(ctx, b.ID, c); err != nil {
+			return err
+		}
+		return s.followTarget(ctx, b, c)
 	})
 	if err != nil {
 		return nil, err
@@ -620,6 +626,9 @@ func (s *BenchmarkService) change(ctx context.Context, project *models.Project, 
 			return err
 		}
 		if err := s.endAcceptances(ctx, &before, b, c); err != nil {
+			return err
+		}
+		if err := s.followTarget(ctx, b, c); err != nil {
 			return err
 		}
 		return s.followChange(ctx, b, c)

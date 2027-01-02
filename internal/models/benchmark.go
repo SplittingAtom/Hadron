@@ -56,6 +56,7 @@ type BenchmarkStatus struct {
 	// Flags has one for each environment in worse_in and over_target_in, once a
 	// run or a change has been stored since it is.
 	Flags   []BenchmarkFlag   `json:"flags" doc:"The open flags, one at most for each environment where the benchmark is worse or over target, and whether each is accepted."`
+	Trend   []BenchmarkPoint  `json:"trend,omitempty" doc:"Only with ?trend=: the newest values in this environment with the current method, the first measured first. Voided runs, history and failures are left out."`
 	Earlier []BenchmarkMethod `json:"earlier_methods,omitempty" doc:"What earlier methods ended with in this environment, the newest method first and at most 20: what each new baseline replaced. Left out of the list of benchmarks."`
 }
 

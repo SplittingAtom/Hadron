@@ -444,9 +444,27 @@ A benchmark is one number the project watches, such as the time to read one tick
   benchmark is measured twice in a run, and is worse only when both measurements are.
 - Anyone may make a baseline, a limit or a target stricter, with a reason. Anything looser, and voiding a run that shows a slowdown, takes the name of the
   Project Admin or owner who approved it, and the history keeps who entered it.
-- A target is a proposal until it is approved.
+- A target is a proposal until it is approved. Hadron asks the owner about each.
 
-When a benchmark becomes worse or misses its target, a question appears on the project's **Decisions** tab, one for
+**The Benchmarks page**, a tab of every project, starts with what needs the owner: the questions about slower benchmarks
+and the proposed numbers. They are the same as on the Decisions tab, and can be answered in either place. Below are all
+benchmarks by area, for one environment at a time, each with its latest result, its target, how it stands in words and
+a small line of its newest results. These words mean:
+
+- **new**: it has fewer than 3 runs, so there is no baseline. **New method** means that the way of measuring changed and the baseline starts again.
+- **failed**: the newest run could not measure it, with the reason.
+- **few samples**: the newest result is not compared, and an earlier one is judged.
+- **not in the newest run**: that run was partial.
+- **accepted until** a date: it is worse or off target, and somebody accepted that.
+
+Choose one to see its chart, with the baseline, the target, every change to them, and for each result its date, version
+and data size. Voided results and older ones that were measured differently are drawn and named, and never compared.
+
+Results are **due** when the newest run is more than 7 days old or older than the last deployment that Hadron has on record. The
+dashboard then has a line, and the briefing tells an agent to mention it once. Nothing is collected until you ask. A project
+without benchmarks says so on its dashboard; a Project Admin can mark it on the Benchmarks page as needing none.
+
+When a benchmark becomes worse or misses its target, a question appears on both tabs, one for
 each benchmark and environment. Hadron carries out the answer:
 
 - **File a ticket** puts one in the backlog, high priority, with the figures. No ticket is filed without it.
@@ -465,8 +483,7 @@ Accepting and changing a number are for a Project Admin, or take an owner key. W
 the question closes by itself and the ticket's log says so. An agent can also propose a target, a limit or a baseline:
 that question takes **Approve**, with the number, or **Reject**.
 
-\`hadron bench list\` shows how each stands, and \`hadron bench\` lists the commands. There is no page for
-benchmarks yet.
+\`hadron bench list\` shows how each stands, and \`hadron bench\` lists the commands.
 
 ### Duplicate-Aware Search
 
