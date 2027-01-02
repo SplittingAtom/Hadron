@@ -1,8 +1,11 @@
 // Keeps results.json in the cluster: one ConfigMap for each run, which needs no running pod to be
-// read and stays until somebody removes it. It runs in the CronJob's pod after measure.mjs, in a
+// read and stays until somebody removes it. It runs in the CronJob's pod beside measure.mjs, in a
 // container of its own: this one has the Kubernetes token and no way to Hadron's key, the other the
 // reverse. The token may create ConfigMaps and nothing else. collect.sh reads them.
-import { readFileSync } from "node:fs";
+//
+// It starts with measure.mjs and not after it, so that a run that is killed or stopped leaves what it
+// had measured.
+import { readFileSync, statSync } from "node:fs";
 import https from "node:https";
 import { isCommand } from "./read.mjs";
 
@@ -32,6 +35,23 @@ export async function store(body, { send, tries = 5, wait = (ms) => new Promise(
   }
 }
 
+// Waits until the run has ended: `file` says so, or nobody wrote it for `quiet` milliseconds, or this
+// process is told to stop, as when the Job's deadline has passed.
+export async function runEnded(file, { stop, quiet = 120_000, every = 1000 }) {
+  let last = Date.now();
+  while (!stop.aborted) {
+    try {
+      if (readFileSync(file, "utf8") === "ended") return "ended";
+      last = statSync(file).mtimeMs;
+    } catch {
+      // Not there yet.
+    }
+    if (Date.now() - last > quiet) return "silent";
+    await new Promise((done) => setTimeout(done, every));
+  }
+  return "stopped";
+}
+
 function toKubernetes(body) {
   const { KUBERNETES_SERVICE_HOST: host, KUBERNETES_SERVICE_PORT: port } = process.env;
   const read = (name) => readFileSync(`${ACCOUNT}/${name}`, "utf8").trim();
@@ -50,7 +70,10 @@ function toKubernetes(body) {
 }
 
 if (isCommand(import.meta)) {
-  const { BENCH_OUT, STORE_PREFIX, STORE_INSTANCE } = process.env;
+  const { BENCH_OUT, BENCH_ALIVE, STORE_PREFIX, STORE_INSTANCE } = process.env;
+  const stop = new AbortController();
+  process.on("SIGTERM", () => stop.abort());
+  console.log(`the run: ${await runEnded(BENCH_ALIVE, { stop: stop.signal })}`);
   const body = configMap(readFileSync(BENCH_OUT, "utf8"), { prefix: STORE_PREFIX, instance: STORE_INSTANCE });
   console.log(`kept as ConfigMap ${await store(body, { send: toKubernetes })}`);
 }

@@ -109,16 +109,17 @@ test("a page in the browser cannot send a write, by any way a page has", async (
 });
 
 // As much of Hadron as the script asks for. Any method is answered, so that a write would work.
-const ticket = { id: "1", display_id: "DMO-1", title: "A <b>ticket</b>" };
+const tickets = Array.from({ length: 200 }, (_, i) => ({ id: `${i}`, display_id: `DMO-${i + 1}`, title: "A <b>ticket</b>" }));
+const [ticket] = tickets;
 function fakeHadron(req, res) {
-  const { pathname } = new URL(req.url, "http://x");
+  const { pathname, searchParams } = new URL(req.url, "http://x");
   const api = "/api/v1/projects/demo";
   const data = {
     "/api/v1/version": { version: "dev", commit: "abc123" },
     "/api/v1/me": { sign_in: "off" },
-    [`${api}/tickets`]: { items: [ticket] },
-    [`${api}/tickets/count`]: { count: 1 },
-    [`${api}/tickets/DMO-1`]: ticket,
+    [`${api}/tickets`]: { items: tickets.slice(0, Number(searchParams.get("per_page"))) },
+    [`${api}/tickets/count`]: { count: 200 },
+    ...(pathname.startsWith(`${api}/tickets/DMO-`) && { [pathname]: ticket }),
     [`${api}/ignite`]: {},
   }[pathname];
   if (data) return void res.end(JSON.stringify({ data }));

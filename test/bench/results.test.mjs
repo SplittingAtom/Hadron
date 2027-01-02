@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { benchmarks, settings } from "./measure.mjs";
 import { Unmeasured } from "./read.mjs";
-import { definitions, measureTwice, median, summary } from "./results.mjs";
+import { LONGEST_MS, definitions, measureTwice, median, summary } from "./results.mjs";
 
 test("the median, and a summary with the number of samples, the lowest and the highest", () => {
   assert.equal(median([3]), 3);
@@ -109,4 +109,50 @@ test("the settings: an address and a project are required, and the pause is 30 m
   for (const wrong of [{ BENCH_URL: "" }, { BENCH_PROJECT: "" }, { BENCH_URL: "ftp://x" }, { BENCH_PAUSE_MINUTES: "soon" }, { BENCH_PAUSE_MINUTES: "-1" }]) {
     assert.throws(() => settings({ ...env, ...wrong }));
   }
+});
+
+test("when the time of a measurement is used up, what is left is an error and asks nothing more", async () => {
+  assert.equal(LONGEST_MS, 10 * 60_000);
+  let versions = 0;
+  let lists = 0;
+  const run = await go({
+    longest: 80,
+    version: async ({ left }) => (versions++, assert.ok(versions === 1 ? !left : left() > 0, "the version is read in the time of the measurement"), "aaa"),
+    measure: measures({
+      size: async ({ left }) => { while (left() > 0) await new Promise((done) => setTimeout(done, 5)); throw new Unmeasured("cut off"); },
+      list: async () => (lists++, [1]),
+    }),
+  });
+  assert.deepEqual(errors(run), { size: "cut off", list: "the 10 minutes for one measurement were used up" });
+  assert.equal(lists, 0);
+  assert.equal(versions, 6); // the run's, two around read, one before size, and two around read again
+});
+
+test("the second measurement has its own time, and the pause is in neither", async () => {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const run = await go({ longest: 150, pause: () => wait(200), measure: measures({ read: async () => (await wait(90), [1, 1, 1, 1, 1]) }) });
+  assert.deepEqual(errors(run), {});
+});
+
+test("after every benchmark the run is kept as far as it is known, and what is missing is an error", async () => {
+  const kept = [];
+  const all = await go({ keep: (run) => kept.push(structuredClone(run)) });
+  const missing = "the run ended before this was measured";
+  const half = (value) => `the run ended before the second measurement; the first was ${value}`;
+  assert.deepEqual(kept.map(errors), [
+    { read: half(6), size: missing, list: missing },
+    { read: half(6), list: missing },
+    { read: half(6), list: half(1) }, // the first measurement is done
+    { list: half(1) },
+    {},
+    {},
+  ]);
+  for (const run of kept) {
+    assert.equal(run.run_key, all.run_key);
+    assert.equal(run.measured_at, all.measured_at);
+    assert.ok(run.results.every((r) => Boolean(r.error) !== Boolean(r.first)));
+  }
+  assert.equal(kept[0].note, "the run ended early");
+  assert.deepEqual(kept.at(-1), all);
+  assert.equal(all.note, "");
 });

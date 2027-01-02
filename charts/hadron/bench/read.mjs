@@ -19,6 +19,13 @@ export class Unmeasured extends Error {}
 export const reason = (err) =>
   err instanceof Unmeasured ? err.message : `not measured: ${err?.code ?? err?.name ?? "unknown error"}`;
 
+// How many whole milliseconds something may take: `most`, or what the measurement has left.
+export function timeFor(left, most = REQUEST_MS) {
+  const time = Math.ceil(Math.min(most, left()));
+  if (time <= 0) throw new Unmeasured("the 10 minutes for one measurement were used up");
+  return time;
+}
+
 // Is this module the command that was started? In a ConfigMap volume a file is a link, and a module
 // is named by what the link leads to.
 export const isCommand = (meta) => Boolean(process.argv[1]) && meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
@@ -32,7 +39,7 @@ export function mayRead(method, url, base) {
 
 // Reads from one Hadron, at most AT_ONCE requests at a time over connections that are kept. `left`
 // says how many milliseconds the measurement still has.
-export function reader(base, { key = "", left = () => REQUEST_MS } = {}) {
+export function reader(base, { key = "", left = () => REQUEST_MS, most = REQUEST_MS } = {}) {
   const client = new URL(base).protocol === "https:" ? https : http;
   const agent = new client.Agent({ keepAlive: true, maxSockets: AT_ONCE });
 
@@ -42,9 +49,10 @@ export function reader(base, { key = "", left = () => REQUEST_MS } = {}) {
     const url = new URL(path, base);
     if (!mayRead("GET", url, base)) throw new Unmeasured(`${what} is not a read of the Hadron that is measured`);
     const headers = { "Accept-Encoding": "gzip", ...(key && url.pathname.startsWith("/api/") && { "X-API-Key": key }) };
-    const time = Math.min(REQUEST_MS, left());
-    if (time <= 0) throw new Unmeasured("the 10 minutes for one measurement were used up");
-    return new Promise((done, failed) => {
+    const time = timeFor(left, most);
+    return new Promise((done, fail) => {
+      const failed = (err) =>
+        fail(["AbortError", "TimeoutError"].includes(err.name) ? new Unmeasured(`${what} did not answer within ${Math.ceil(time / 1000)} seconds`) : err);
       const start = performance.now();
       const req = client.request(url, { method: "GET", agent, headers, signal: AbortSignal.timeout(time) }, (res) => {
         const parts = [];
@@ -58,9 +66,7 @@ export function reader(base, { key = "", left = () => REQUEST_MS } = {}) {
           done({ ms, size: sent.length, text, data: () => JSON.parse(text()).data });
         });
       });
-      req.on("error", (err) =>
-        failed(err.name === "AbortError" || err.name === "TimeoutError" ? new Unmeasured(`${what} did not answer within ${Math.round(time / 1000)} seconds`) : err),
-      );
+      req.on("error", failed);
       req.end();
     });
   }

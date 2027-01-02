@@ -2,7 +2,7 @@
 // writes results.json. It only reads; see read.mjs. README.md has the settings and what each figure is.
 //
 //   BENCH_URL=https://hadron.example.com BENCH_PROJECT=<slug> node test/bench/measure.mjs
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { browser } from "./browser.mjs";
 import { AT_ONCE, Unmeasured, isCommand, reader, reason } from "./read.mjs";
 import { definitions, measureTwice } from "./results.mjs";
@@ -10,6 +10,7 @@ import { definitions, measureTwice } from "./results.mjs";
 const API_SAMPLES = 20;
 const SLOW_SAMPLES = 10; // for a page, and for 40 reads
 const READS = 40;
+const LISTED = 200;
 // The What's new dialog opens by itself on a first visit, over the page.
 const NO_DIALOG = `localStorage.setItem("hadron_whats_new", JSON.stringify({ mark: "2099-01-01-0000-z", seen: [] }))`;
 
@@ -18,6 +19,16 @@ async function times(n, sample) {
   for (let i = 0; i < n; i++) samples.push(await sample(i));
   return samples;
 }
+
+// Work with a reader of its own, which keeps to the time the measurement has left.
+const reading = ({ base, key }, work) => async ({ left } = {}) => {
+  const client = reader(base, { key, left });
+  try {
+    return await work(client.get);
+  } finally {
+    client.close();
+  }
+};
 
 // Every benchmark as a function that returns its samples. Each asks once before it counts, so that
 // no sample pays for the connection.
@@ -28,23 +39,16 @@ export function benchmarks({ base, project, key, ticket }) {
   // The same tickets in every run, as long as they are not deleted: the oldest.
   async function oldest(get, n) {
     const { items } = (await get(`${api}/tickets?sort=created_at&order=asc&per_page=${n}`, "the list of tickets")).data();
-    if (!items.length) throw new Unmeasured("the project has no tickets");
+    if (items.length < n) throw new Unmeasured(`the project has ${items.length} tickets, and this takes ${n}`);
     return items.map((t) => t.display_id ?? t.id);
   }
   const theTicket = async (get) => encodeURIComponent(ticket || (await oldest(get, 1))[0]);
 
-  const reading = (work) => async ({ left }) => {
-    const client = reader(base, { key, left });
-    try {
-      return await work(client.get);
-    } finally {
-      client.close();
-    }
-  };
-  const one = (pathOf, what) =>
-    reading(async (get) => {
+  const read = (work) => reading({ base, key }, work);
+  const one = (pathOf, what, check = () => {}) =>
+    read(async (get) => {
       const path = await pathOf(get);
-      await get(path, what);
+      check((await get(path, what)).data());
       return times(API_SAMPLES, async () => (await get(path, what)).ms);
     });
 
@@ -57,7 +61,7 @@ export function benchmarks({ base, project, key, ticket }) {
         throw new Unmeasured("this Hadron requires sign-in, and its pages open only for a signed-in person");
       }
       const visit = await open(get);
-      chrome = await browser(base, { key });
+      chrome = await browser(base, { key, left });
       await chrome.firstVisit(...visit(left));
       return await times(SLOW_SAMPLES, () => chrome.firstVisit(...visit(left)));
     } finally {
@@ -81,16 +85,18 @@ export function benchmarks({ base, project, key, ticket }) {
         { left, what: "the ticket page did not show its ticket", before: NO_DIALOG },
       ];
     }),
-    "main-script-size": reading(async (get) => {
+    "main-script-size": read(async (get) => {
       const html = (await get("/", "the start page")).text();
       const src = [...html.matchAll(/<script\b[^>]*>/g)].map(([tag]) => tag).find((tag) => tag.includes('type="module"'))?.match(/src="([^"]+)"/)?.[1];
       if (!src) throw new Unmeasured("the start page names no main script");
       return [(await get(src, "the main script")).size];
     }),
     "ticket-read": one(async (get) => `${api}/tickets/${await theTicket(get)}`, "the ticket"),
-    "ticket-list-200": one(async () => `${api}/tickets?per_page=200`, "the list of 200 tickets"),
+    "ticket-list-200": one(async () => `${api}/tickets?per_page=${LISTED}`, "the list of 200 tickets", ({ items }) => {
+      if (items.length !== LISTED) throw new Unmeasured(`the list has ${items.length} tickets and not ${LISTED}`);
+    }),
     analytics: one(async () => `${api}/analytics`, "analytics"),
-    "reads-40-by-8": reading(async (get) => {
+    "reads-40-by-8": read(async (get) => {
       const ids = await oldest(get, READS);
       return (await times(SLOW_SAMPLES + 1, async () => {
         const start = performance.now();
@@ -118,32 +124,38 @@ export function settings(env) {
 export async function main(env, say = console.error) {
   const { base, project, key, ticket, environment, out, minutes } = settings(env);
   const measure = benchmarks({ base, project, key, ticket });
-  const { get, close } = reader(base, { key });
-  try {
-    const result = await measureTwice({
-      benchmarks: definitions.filter((d) => measure[d.key]),
-      measure,
-      environment,
-      say,
-      version: async () => {
-        const { version, commit } = (await get("/api/v1/version", "the version")).data();
-        return commit && commit !== "unknown" ? commit : version;
-      },
-      dataSize: async () => {
-        const { count } = (await get(`/api/v1/projects/${encodeURIComponent(project)}/tickets/count`, "the number of tickets")).data();
-        if (!Number.isInteger(count)) throw new Unmeasured("the number of tickets is not a number");
-        return { count, of: "tickets" };
-      },
-      pause: () => new Promise((done) => setTimeout(done, minutes * 60_000)),
-    });
-    writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
-    return result;
-  } finally {
-    close();
-  }
+  return measureTwice({
+    benchmarks: definitions.filter((d) => measure[d.key]),
+    measure,
+    environment,
+    say,
+    version: reading({ base, key }, async (get) => {
+      const { version, commit } = (await get("/api/v1/version", "the version")).data();
+      return commit && commit !== "unknown" ? commit : version;
+    }),
+    dataSize: reading({ base, key }, async (get) => {
+      const { count } = (await get(`/api/v1/projects/${encodeURIComponent(project)}/tickets/count`, "the number of tickets")).data();
+      if (!Number.isInteger(count)) throw new Unmeasured("the number of tickets is not a number");
+      return { count, of: "tickets" };
+    }),
+    pause: () => new Promise((done) => setTimeout(done, minutes * 60_000)),
+    // Renamed into place, so that the file is whole whenever this process ends.
+    keep: (run) => {
+      writeFileSync(`${out}.part`, `${JSON.stringify(run, null, 2)}\n`);
+      renameSync(`${out}.part`, out);
+    },
+  });
 }
 
 if (isCommand(import.meta)) {
+  // In the CronJob's pod: store.mjs, in the other container, waits for this file to say that the run
+  // has ended, or to be left alone because this process was killed.
+  const { BENCH_ALIVE } = process.env;
+  const tell = (what) => BENCH_ALIVE && writeFileSync(BENCH_ALIVE, what);
+  tell("running");
+  setInterval(() => tell("running"), 10_000).unref();
+  process.once("exit", () => tell("ended"));
+  process.once("SIGTERM", () => process.exit(143));
   try {
     console.log(JSON.stringify(await main(process.env), null, 2));
   } catch (err) {

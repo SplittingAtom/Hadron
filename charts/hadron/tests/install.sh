@@ -243,6 +243,11 @@ benchmarks() {
 	helm upgrade hadron "$CHART" -n "$ns" $(common_args) "$@" \
 		--set bench.enabled=true --set bench.project="$slug" --set bench.pauseMinutes=0 \
 		--set bench.resources.requests.cpu=100m || return 1
+	# The list of 200 tickets and the 40 reads are errors in a project without them.
+	kubectl -n "$ns" exec "$CLIENT" -- sh -c 'for i in $(seq 200); do
+		curl -fsS -o /dev/null -X POST -H "Content-Type: application/json" -H "Host: $1" -H "Origin: https://$1" \
+			-d "{\"title\":\"Ticket $i\",\"description\":\"One of many\"}" "http://hadron/api/v1/projects/$0/tickets" || exit 1
+	done' "$slug" "$HOST" || { echo "the tickets to measure were not created" >&2; return 1; }
 	for run in bench-a bench-b; do kubectl -n "$ns" create job --from=cronjob/hadron-bench "$run"; done
 	for run in bench-a bench-b; do
 		kubectl -n "$ns" wait --for=condition=Complete "job/$run" --timeout=600s && continue
@@ -250,17 +255,31 @@ benchmarks() {
 		return 1
 	done
 	kubectl -n "$ns" get pods -l benchmark-run=true \
-		-o jsonpath='{range .items[*]}{.status.initContainerStatuses[0].state.terminated.startedAt} {.status.containerStatuses[0].state.terminated.finishedAt}{"\n"}{end}' \
+		-o jsonpath='{range .items[*]}{.status.containerStatuses[?(@.name=="measure")].state.terminated.startedAt} {.status.containerStatuses[?(@.name=="store")].state.terminated.finishedAt}{"\n"}{end}' \
 		| sort | awk '{ print "benchmarks: ran", $1, "to", $2 } $1 < last { bad = 1 } { last = $2 } END { exit bad || NR != 2 }' \
 		|| { echo "the two benchmark runs overlapped" >&2; return 1; }
-	sh test/bench/collect.sh --to "$WORK/bench" -n "$ns" || return 1
+	sh test/bench/collect.sh "$WORK/bench" -n "$ns" || return 1
 	[ "$(ls "$WORK/bench" | wc -l)" -eq 2 ] || { echo "expected 2 collected runs" >&2; return 1; }
 	for file in "$WORK"/bench/*.json; do
 		if grep '"error"' "$file" >&2 || [ "$(grep -c '"first"' "$file")" -ne 8 ]; then
 			cat "$file" >&2; echo "not every benchmark was measured" >&2; return 1
 		fi
 	done
-	[ -z "$(sh test/bench/collect.sh --to "$WORK/bench" -n "$ns")" ] || { echo "runs were collected twice" >&2; return 1; }
+	[ -z "$(sh test/bench/collect.sh "$WORK/bench" -n "$ns")" ] || { echo "runs were collected twice" >&2; return 1; }
+
+	# A run that its Job's deadline stops, here in the pause, leaves what it had measured.
+	kubectl -n "$ns" create job --from=cronjob/hadron-bench bench-late --dry-run=client -o yaml \
+		| sed -e 's/activeDeadlineSeconds: .*/activeDeadlineSeconds: 60/' -e '/name: BENCH_PAUSE_MINUTES/{n;s/value: .*/value: "9"/;}' \
+		| kubectl -n "$ns" create -f - || return 1
+	kubectl -n "$ns" wait --for=condition=Failed job/bench-late --timeout=180s || return 1
+	i=0
+	until file=$(sh test/bench/collect.sh "$WORK/bench" -n "$ns") && [ -n "$file" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || { echo "the run that was stopped left nothing" >&2; return 1; }
+		sleep 2
+	done
+	[ "$(grep -c '"first"' "$file")" -eq 1 ] && [ "$(grep -c 'the run ended before the second measurement; the first was' "$file")" -eq 7 ] \
+		|| { cat "$file" >&2; echo "the run that was stopped did not leave its first measurement" >&2; return 1; }
 	account="--as=system:serviceaccount:$ns:hadron-bench"
 	[ "$(kubectl -n "$ns" auth can-i create configmaps "$account")" = yes ] || return 1
 	for verb in get list update patch delete; do
@@ -268,7 +287,7 @@ benchmarks() {
 			|| { echo "the benchmark account may $verb ConfigMaps" >&2; return 1; }
 	done
 	[ "$(kubectl -n "$ns" auth can-i get secrets "$account" || true)" = no ] || return 1
-	echo "benchmarks: two runs, one after the other, were kept and collected"
+	echo "benchmarks: two runs, one after the other, were kept and collected, and so was one that was stopped"
 }
 
 run_case() { # run_case <namespace> <helm values args...>

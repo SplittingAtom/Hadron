@@ -518,7 +518,7 @@ lacks bench-job 'DATABASE_URL'
 grep -A4 '^rules:' "$OUT/bench.yaml" | grep -q 'configmaps' || fail "bench: the Role is not about ConfigMaps"
 count bench 'verbs:' 1
 has bench 'verbs: \["create"\]$'
-sed -n '/initContainers:/,/^          containers:/p' "$OUT/bench-job.yaml" > "$OUT/bench-measure.yaml"
+sed -n '/^            - name: measure$/,/^            - name: store$/p' "$OUT/bench-job.yaml" > "$OUT/bench-measure.yaml"
 has bench-measure 'name: measure'
 lacks bench-measure 'serviceaccount'
 render bench-key $DIGEST $BASE $BENCH --set bench.key.existingSecret=hadron-bench-key --set bench.url=https://hadron.example.com

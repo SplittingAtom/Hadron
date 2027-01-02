@@ -5,9 +5,25 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AT_ONCE, Unmeasured, mayRead } from "./read.mjs";
+import { AT_ONCE, Unmeasured, mayRead, timeFor } from "./read.mjs";
 
 const PAGE_MS = 30_000;
+const CLEAN_UP_MS = 5000;
+
+// What `work` gives, or an error when it takes longer. Chrome can die or stop answering at any point,
+// so nothing here waits for it without a limit.
+async function within(ms, work, message) {
+  let late;
+  const limit = new Promise((_done, failed) => {
+    late = setTimeout(() => failed(new Unmeasured(message)), ms);
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(late);
+  }
+}
+const seconds = (ms) => `within ${Math.ceil(ms / 1000)} seconds`;
 
 // CHROME, or the one in a Playwright image, or the one that is installed.
 function chromePath() {
@@ -22,7 +38,8 @@ function chromePath() {
   return "google-chrome";
 }
 
-export async function browser(base, { key = "" } = {}) {
+export async function browser(base, { key = "", left = () => PAGE_MS } = {}) {
+  const startTime = timeFor(left, PAGE_MS);
   const host = new URL(base).hostname;
   const profile = mkdtempSync(path.join(tmpdir(), "hadron-bench-"));
   const chrome = spawn(
@@ -42,20 +59,30 @@ export async function browser(base, { key = "" } = {}) {
   });
 
   async function close() {
-    const late = setTimeout(() => chrome.kill("SIGKILL"), 5000);
+    const late = setTimeout(() => chrome.kill("SIGKILL"), CLEAN_UP_MS);
     if (socket?.readyState === WebSocket.OPEN) send("Browser.close").catch(() => {});
     else chrome.kill();
     await gone;
+    chrome.stderr?.destroy(); // a process it left behind may hold the other end
     clearTimeout(late);
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // What is left in the temporary folder says nothing about the pages.
+    }
   }
 
   // ---- the protocol ----
   let socket;
   const waiting = new Map();
   let asked = 0;
+  // Fails when Chrome is gone, and so does every call that still waits for an answer.
+  let lose;
+  const lost = new Promise((_done, failed) => (lose = () => failed(new Unmeasured("Chrome ended"))));
+  lost.catch(() => {});
   const send = (method, params = {}, sessionId) =>
     new Promise((done, failed) => {
+      if (socket?.readyState !== WebSocket.OPEN) return failed(new Unmeasured("Chrome ended"));
       waiting.set(++asked, { done, failed });
       socket.send(JSON.stringify({ id: asked, method, params, sessionId }));
     });
@@ -93,7 +120,7 @@ export async function browser(base, { key = "" } = {}) {
     "Runtime.bindingCalled": ({ payload }) => visit?.ready(Number(payload)),
   };
 
-  try {
+  async function start() {
     const address = await new Promise((found, failed) => {
       let said = "";
       chrome.once("error", () => failed(new Unmeasured("Chrome could not be started")));
@@ -105,10 +132,6 @@ export async function browser(base, { key = "" } = {}) {
       });
     });
     socket = new WebSocket(address);
-    await new Promise((open, failed) => {
-      socket.onopen = open;
-      socket.onerror = () => failed(new Unmeasured("Chrome did not answer"));
-    });
     socket.onmessage = ({ data }) => {
       const message = JSON.parse(data);
       if (message.method) return events[message.method]?.(message.params);
@@ -118,11 +141,19 @@ export async function browser(base, { key = "" } = {}) {
       else wait?.done(message.result);
     };
     socket.onclose = () => {
+      lose();
       for (const { failed } of waiting.values()) failed(new Unmeasured("Chrome ended"));
       waiting.clear();
     };
+    await new Promise((open, failed) => {
+      socket.onopen = open;
+      socket.onerror = () => failed(new Unmeasured("Chrome did not answer"));
+    });
     // On the browser and not on a page, so that frames, workers and pages a page opens are covered.
     await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  }
+  try {
+    await within(startTime, start(), `Chrome was not ready ${seconds(startTime)}`);
   } catch (err) {
     await close();
     throw err;
@@ -131,19 +162,14 @@ export async function browser(base, { key = "" } = {}) {
   // Opens a page as on a first visit, with nothing cached, and returns the milliseconds from the
   // start of the navigation until `ready`, an expression, held and the page was drawn.
   async function firstVisit(route, ready, { what, left = () => PAGE_MS, before = "" }) {
-    const time = Math.min(PAGE_MS, left());
-    if (time <= 0) throw new Unmeasured("the 10 minutes for one measurement were used up");
-    const { browserContextId } = await send("Target.createBrowserContext");
-    let late;
-    try {
+    const time = timeFor(left, PAGE_MS);
+    let browserContextId;
+    const open = async () => {
+      ({ browserContextId } = await send("Target.createBrowserContext"));
       const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId, width: 1440, height: 900 });
       const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
       const page = (method, params) => send(method, params, sessionId);
-      const shown = new Promise((done, failed) => {
-        visit = { queue: [], running: new Set(), ready: done };
-        late = setTimeout(() => failed(new Unmeasured(`${what} within ${Math.round(time / 1000)} seconds`)), time);
-      });
-      shown.catch(() => {}); // awaited below, after the page was told where to go
+      const shown = new Promise((done) => (visit = { queue: [], running: new Set(), ready: done }));
       await page("Page.enable");
       await page("Network.enable");
       await page("Runtime.enable");
@@ -160,15 +186,20 @@ export async function browser(base, { key = "" } = {}) {
             watch.observe(document, { childList: true, subtree: true, characterData: true });
           })()`,
       });
+      // It answers when the server has, which may be never.
       const { errorText } = await page("Page.navigate", { url: new URL(route, base).href });
       if (errorText) throw new Unmeasured(`the page could not be opened: ${errorText}`);
-      return await shown;
+      return shown;
+    };
+    try {
+      return await within(time, Promise.race([open(), lost]), `${what} ${seconds(time)}`);
     } finally {
-      clearTimeout(late);
       visit = null;
-      await send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+      if (browserContextId) {
+        await within(CLEAN_UP_MS, send("Target.disposeBrowserContext", { browserContextId }), "").catch(() => {});
+      }
     }
   }
 
-  return { firstVisit, close, refused, most: () => most };
+  return { firstVisit, close, refused, most: () => most, pid: chrome.pid };
 }

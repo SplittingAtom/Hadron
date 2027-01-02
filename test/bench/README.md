@@ -38,8 +38,12 @@ BENCH_URL=https://hadron.example.com BENCH_PROJECT=demo node test/bench/measure.
 
 - Everything is measured twice. Each measurement takes at most 10 minutes and has at most 8 requests
   open at a time.
-- What cannot be measured is written as an error with the reason, and the rest goes on. The command
-  fails only when there is nothing to write, because the server does not say its version.
+- What cannot be measured is written as an error with the reason, and the rest goes on. So is what is
+  left when the 10 minutes are used up, and a list or the 40 reads in a project with too few tickets:
+  it takes 200. The command fails only when there is nothing to write, because the server does not say
+  its version.
+- The file is written after every benchmark. A run that is stopped leaves what it measured; what it has
+  measured only once is an error that says the figure.
 - The version is read before and after every benchmark. If it changes, what was measured on two
   versions, or on another one than the run is for, is an error: start the run again.
 - The results hold no address, slug, ticket or title.
@@ -64,6 +68,7 @@ Use a read-only key all the same. Hadron itself notes when a key was last used.
 
 ```bash
 # Of several deployments close together only the last is measured: drop a run that has not finished.
+# What it had measured is kept, with an error for the rest.
 kubectl -n <namespace> delete job -l app.kubernetes.io/component=bench --field-selector status.successful=0
 kubectl -n <namespace> create job --from=cronjob/hadron-bench "hadron-bench-$(date +%s)"
 ```
@@ -72,17 +77,22 @@ A run takes about 35 minutes. Only one runs at a time in the whole cluster: its 
 another pod with the label `benchmark-run: "true"` runs in any namespace. Give the benchmark job of
 another project that label and the same `podAntiAffinity`, and they take turns.
 
+A benchmark pod that never ends, on a node that was lost or from a job without a deadline, holds up
+every other one. So the job of every project needs an `activeDeadlineSeconds`, as this one has. To see
+who has the turn: `kubectl get pods -A -l benchmark-run=true`. A pod on a lost node may have to be
+removed by hand, with `kubectl delete pod --force`.
+
 Each run is kept as a ConfigMap of about 3 KB, which is read without a running pod. Nothing removes
-it: not the Job's end, an upgrade or `helm uninstall`. The container that measures has no
+it: not the Job's end, an upgrade or `helm uninstall`. A run that is killed or reaches the Job's
+deadline is kept too, as far as it came; not one whose node is lost. The container that measures has no
 Kubernetes token. The one that keeps the results has no Hadron key, and its account may create
 ConfigMaps in the namespace and do nothing else.
 
 Collect with your own `kubectl` access, which needs `get` and `list` on ConfigMaps:
 
 ```bash
-sh test/bench/collect.sh -n <namespace>                     # print them
-sh test/bench/collect.sh --to ~/hadron-bench -n <namespace>   # save them, and name the new ones
-hadron bench send ~/hadron-bench/<run>.json                 # a run sent twice is stored once
+sh test/bench/collect.sh ~/hadron-bench -n <namespace>   # save them, and name the new ones
+hadron bench send ~/hadron-bench/<run>.json              # a run sent twice is stored once
 ```
 
 To remove the ones older than you need: `kubectl -n <namespace> delete configmap <name>`. Keep them

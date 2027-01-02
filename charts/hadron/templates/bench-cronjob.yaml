@@ -7,7 +7,8 @@ The benchmarks: measures this release on a schedule, or when somebody starts it 
 
 Two containers share nothing but results.json. The first measures: it may hold Hadron's read-only key
 and has no Kubernetes token. The second keeps the file: it has a token that may create ConfigMaps in
-this namespace and nothing else, and no key.
+this namespace and nothing else, and no key. They run side by side, so that a run that is killed, or
+stopped at the Job's deadline, leaves what it had measured.
 
 The scripts are copies of those in test/bench, which `make bench-chart` writes.
 */ -}}
@@ -108,7 +109,7 @@ spec:
                       benchmark-run: "true"
           securityContext:
             {{- include "hadron.podSecurityContext" . | nindent 12 }}
-          initContainers:
+          containers:
             - name: measure
               image: {{ printf "%s@%s" $bench.image.repository $bench.image.digest }}
               imagePullPolicy: IfNotPresent # a digest does not move
@@ -128,6 +129,8 @@ spec:
                   value: {{ $bench.pauseMinutes | quote }}
                 - name: BENCH_OUT
                   value: /results/results.json
+                - name: BENCH_ALIVE
+                  value: /results/alive
                 {{- with $bench.key.existingSecret }}
                 - name: BENCH_KEY
                   valueFrom:
@@ -146,7 +149,6 @@ spec:
                 - { name: tmp, mountPath: /tmp }
               resources:
                 {{- toYaml $bench.resources | nindent 16 }}
-          containers:
             - name: store
               image: {{ printf "%s@%s" $bench.image.repository $bench.image.digest }}
               imagePullPolicy: IfNotPresent # a digest does not move
@@ -156,6 +158,8 @@ spec:
               env:
                 - name: BENCH_OUT
                   value: /results/results.json
+                - name: BENCH_ALIVE
+                  value: /results/alive
                 - name: STORE_PREFIX
                   value: {{ $name }}
                 - name: STORE_INSTANCE
