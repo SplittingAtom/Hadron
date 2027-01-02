@@ -162,6 +162,8 @@ describe("what each page asks the server for", () => {
       // Who is signed in, for the header.
       "GET /me",
       "GET /projects/p",
+      // The number on the Benchmarks tab, which the page and the dashboard read too.
+      "GET /projects/p/benchmark-summary",
       // The count of open questions on the Decisions tab.
       `GET /projects/p/decisions?status=open&${everyPage}`,
       // The count of gates awaiting the owner on the Lanes tab.

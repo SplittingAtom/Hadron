@@ -1410,6 +1410,17 @@ export interface BenchmarkSummary {
   due_reason?: "none" | "week" | "deployment";
   flagged: number;
   proposed: number;
+  // What needs the owner, the one rule for it: flags first, then proposals.
+  waiting: BenchmarkWaiting[];
+}
+
+export interface BenchmarkWaiting {
+  kind: "flagged" | "proposed" | "asked";
+  decision_key: string;
+  benchmark_display_id: string;
+  environment?: string;
+  proposal?: Decision["benchmark_proposal"];
+  since: string;
 }
 
 export interface GateBenchmarks {

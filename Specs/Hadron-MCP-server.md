@@ -69,10 +69,10 @@ complete responses return the same ticket JSON as get, and are counted at that s
 | Measure | Old | Target | Measured |
 |---|---|---|---|
 | Tool definitions for a read-only key, 3 tools | not possible | 350 or less | 325 |
-| Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 994 |
-| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,196 |
+| Tool definitions for a worker key | 1,688 (2,801 by default) | 1,000 or less | 996 |
+| Tool definitions for a coordinator key, every tool | not possible; 2,801 for 16 tools | 2,200 or less for 15 tools | 2,198 |
 | Work loop responses, one ticket (brief, take, three reports, complete) | about 5,800 | 1,500 or less | 937 |
-| Work loop in total | about 8,600 | 2,500 or less | 1,931 |
+| Work loop in total | about 8,600 | 2,500 or less | 1,933 |
 | Resuming a lane (its state, what is next, open runs, open decisions) | about 6,600 over REST | 800 or less | 568 |
 | Calls to run one lane of two tickets | about 40 | 25 or less | 18 |
 | The brief's line about benchmarks, when results are due or one is flagged | none | 40 or less | 24 |
@@ -144,7 +144,7 @@ Names keep the `hadron_` prefix so they stay distinct beside other servers' tool
 | Core | `hadron_complete` | Summary, evidence items, criteria results and cost; the task moves to review. | One line |
 | Reader | `hadron_read` | Reads a task, spec, lane, wave, gate, decision or coordinator's note by reference. A `part` argument asks for one piece: a spec section, a log, runs, telemetry. A spec answers with its outline first. | Compact text |
 | Reader | `hadron_find` | Free text and filters together, over tasks by default, or decisions, lanes, specs, notes. 20 rows by default, with a cursor. | One line a row |
-| Core | `hadron_decision` | Asks a question about a task, spec or lane; records the answer with who decided; supersedes an answer. | One line with the decision's key |
+| Core | `hadron_decision` | Asks a question about a task, spec, lane or benchmark; records the answer with who decided; supersedes an answer. | One line with the decision's key |
 | Core | `hadron_remember` | Stores a project note. | One line |
 | Planner | `hadron_file` | Creates a task. If a close match exists it returns the matches and creates only when told to. Takes links, blockers and a spec. | One line, or the matches |
 | Planner | `hadron_update` | For one task or several: a status change with its reason and evidence (which is how merged tasks are closed), field edits, labels, links, blockers. | One line a task |

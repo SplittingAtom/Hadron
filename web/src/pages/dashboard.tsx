@@ -5,6 +5,7 @@ import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom"
 import { useAnalytics } from "@/hooks/use-analytics";
 import { useBenchmarkSummary } from "@/hooks/use-benchmarks";
 import { dueText } from "@/lib/benchmarks";
+import { count } from "@/lib/telemetry";
 import { useAllTickets, useTicketsPaginated } from "@/hooks/use-tickets";
 import { useSubProjects } from "@/hooks/use-sub-projects";
 import { useSpecs } from "@/hooks/use-specs";
@@ -61,7 +62,12 @@ const PER_PAGE = 25;
 function BenchmarkLine({ slug }: { slug: string }) {
   const { data } = useBenchmarkSummary(slug);
   if (!data) return null;
-  const waiting = [data.flagged > 0 && `${data.flagged} flagged`, data.proposed > 0 && `${data.proposed} proposed`].filter(Boolean);
+  const asked = data.waiting.length - data.flagged - data.proposed;
+  const waiting = [
+    data.flagged > 0 && `${data.flagged} flagged`,
+    data.proposed > 0 && `${data.proposed} proposed`,
+    asked > 0 && count(asked, "question"),
+  ].filter(Boolean);
   const says = [
     data.results_due && `Benchmark results are due: ${dueText(data)}.`,
     waiting.length > 0 && `Benchmarks wait for the owner: ${waiting.join(", ")}.`,
@@ -73,7 +79,7 @@ function BenchmarkLine({ slug }: { slug: string }) {
       <Gauge aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
       <span>
         {says.join(" ")}{" "}
-        <Link to={`/projects/${slug}/benchmarks`} className="tap text-primary hover:underline">
+        <Link to={`/projects/${slug}/benchmarks`} className="tap text-primary underline">
           Open Benchmarks
         </Link>
       </span>

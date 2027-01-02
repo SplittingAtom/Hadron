@@ -1,15 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AskedBefore, EnvironmentSelect, StandingBadges, StandingDetails } from "@/components/benchmarks/parts";
-import { DecisionCard } from "@/components/shared/decisions";
+import { OwnQuestions } from "@/components/benchmarks/needs-owner";
+import { EnvironmentSelect, StaleLine, StandingBadges, StandingDetails } from "@/components/benchmarks/parts";
 import { ErrorMessage } from "@/components/shared/error-message";
 import { Loading } from "@/components/shared/loading";
 import { Empty, Panel, Stat, Stats } from "@/components/telemetry/parts";
 import { TimeChart, type ChartMark, type TimeSeries } from "@/components/telemetry/time-chart";
 import { useBenchmark, useBenchmarkHistory, useBenchmarkRuns, useBenchmarkSummary, useEnvironment } from "@/hooks/use-benchmarks";
-import { useDecisions } from "@/hooks/use-decisions";
+import { useKept } from "@/hooks/use-kept";
 import { usePageTitle } from "@/hooks/use-page-title";
 import {
   approvalText,
@@ -22,10 +22,8 @@ import {
   resultState,
   shortVersion,
   standings,
-  waitingAgain,
   withUnit,
 } from "@/lib/benchmarks";
-import { openFirst } from "@/lib/decisions";
 import { keyboardScroll } from "@/lib/keyboard-scroll";
 import { formatMoment } from "@/lib/telemetry";
 import type { Benchmark, BenchmarkHistory } from "@/lib/types";
@@ -40,19 +38,20 @@ export function BenchmarkDetailPage() {
   const one = useBenchmark(slug!, benchmarkRef!, environment);
   const history = useBenchmarkHistory(slug!, benchmarkRef!, environment);
   const runs = useBenchmarkRuns(slug!, environment);
-  const open = useDecisions(slug!, { status: "open" });
-  const b = one.data;
+  // Both of one environment, and the earlier ones while another is read.
+  const pair = useMemo(() => (one.data && history.data ? { b: one.data, history: history.data } : undefined), [one.data, history.data]);
+  const shown = useKept(pair, `${slug}/${benchmarkRef}`);
+  const b = shown?.b;
   usePageTitle(b ? `${b.display_id} ${b.name}` : "Benchmark");
 
-  const error = one.error ?? history.error ?? (environment ? null : summary.error);
-  if (error) {
-    return <ErrorMessage message={error.message} onRetry={() => void Promise.all([summary.refetch(), one.refetch(), history.refetch()])} />;
+  const error = one.error ?? history.error ?? summary.error;
+  const retry = () => void Promise.all([summary.refetch(), one.refetch(), history.refetch(), runs.refetch()]);
+  if (!shown || !b || !environment) {
+    return error ? <ErrorMessage message={error.message} onRetry={retry} /> : <Loading message="Loading the benchmark..." />;
   }
-  if (!b || !environment) return <Loading message="Loading the benchmark..." />;
 
   const says = standings(b, newestRuns(runs.data ?? []).counts);
-  const questions = openFirst((open.data ?? []).filter((d) => d.benchmark_id === b.id));
-  const again = open.data ? waitingAgain([b], questions) : [];
+  const waiting = (summary.data?.waiting ?? []).filter((w) => w.benchmark_display_id === b.display_id);
   return (
     <div className="space-y-6">
       <div className="space-y-2">
@@ -71,21 +70,17 @@ export function BenchmarkDetailPage() {
         </div>
       </div>
 
-      {(questions.length > 0 || again.length > 0) && (
-        <Panel title="Needs the owner">
-          {questions.map((d) => (
-            <DecisionCard key={d.id} slug={slug!} decision={d} about={d.benchmark_environment && <span className="text-xs text-muted-foreground">in {d.benchmark_environment}</span>} />
-          ))}
-          {again.map((key) => (
-            <AskedBefore key={key} slug={slug!} decisionKey={key} />
-          ))}
-        </Panel>
-      )}
+      {error && <StaleLine message={error.message} shown={b.environment} chosen={environment} onRetry={retry} />}
+      {!pair && !error && <p role="status" className="text-sm text-muted-foreground">Loading {environment}...</p>}
+      <Panel level="h2" title="Needs the owner">
+        {summary.data ? waiting.length === 0 && <Empty>Nothing.</Empty> : !error && <Empty>Loading...</Empty>}
+        <OwnQuestions slug={slug!} waiting={waiting} />
+      </Panel>
 
       <Figures b={b} />
-      {history.data ? <History b={b} history={history.data} /> : <Loading message="Loading its results..." />}
+      <History b={b} history={shown.history} />
 
-      <Panel title="How it is measured">
+      <Panel level="h2" title="How it is measured">
         <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{b.how}</p>
       </Panel>
     </div>
@@ -96,7 +91,7 @@ function Figures({ b }: { b: Benchmark }) {
   const latest = b.latest;
   const better = b.better === "lower" ? "Lower is better" : "Higher is better";
   return (
-    <Panel title="Now" note={`${better}. Worse means more than ${formatNumber(b.limit_percent)} % from the baseline.${b.target_reason ? ` Why this target: ${b.target_reason}` : ""}`}>
+    <Panel level="h2" title="Now" note={`${better}. Worse means more than ${formatNumber(b.limit_percent)} % from the baseline.${b.target_reason ? ` Why this target: ${b.target_reason}` : ""}`}>
       <Stats>
         <Stat
           label="Latest"
@@ -127,7 +122,7 @@ function History({ b, history }: { b: Benchmark; history: BenchmarkHistory }) {
   const [rows, setRows] = useState(ROWS);
   if (history.results.length === 0) {
     return (
-      <Panel title="Results">
+      <Panel level="h2" title="Results">
         <Empty>No result in {b.environment} yet.</Empty>
         <Changes b={b} history={history} />
       </Panel>
@@ -159,6 +154,7 @@ function History({ b, history }: { b: Benchmark; history: BenchmarkHistory }) {
   return (
     <>
       <Panel
+        level="h2"
         title={`Results in ${b.environment}`}
         note={chart.breaks.length > 0 ? "The line is broken where the way of measuring changed: results on either side are not compared." : undefined}
       >
@@ -196,7 +192,7 @@ function History({ b, history }: { b: Benchmark; history: BenchmarkHistory }) {
         )}
       </Panel>
       {(history.changes.length > 0 || b.earlier_methods) && (
-        <Panel title="What was changed">
+        <Panel level="h2" title="What was changed">
           <Changes b={b} history={history} />
           <EarlierMethods b={b} />
         </Panel>

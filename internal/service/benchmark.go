@@ -202,6 +202,8 @@ func (s *BenchmarkService) statuses(ctx context.Context, list []models.Benchmark
 type stand struct {
 	verdict models.BenchmarkVerdict
 	result  *models.BenchmarkResult
+	// baseline is what the result is compared with, nil for none yet.
+	baseline *float64
 }
 
 // standing says how the benchmarks stand in the places, for the rules that a
@@ -221,7 +223,8 @@ func (s *BenchmarkService) standing(ctx context.Context, benchmarks []models.Ben
 	}
 	out := make(map[repository.BenchmarkPlace]stand, len(places))
 	for _, place := range places {
-		out[place] = stand{models.JudgeBenchmark(byID[place.BenchmarkID], baselineValue(baselines[place]), newest[place]), newest[place]}
+		baseline := baselineValue(baselines[place])
+		out[place] = stand{models.JudgeBenchmark(byID[place.BenchmarkID], baseline, newest[place]), newest[place], baseline}
 	}
 	return out, nil
 }

@@ -9,13 +9,23 @@ import (
 	"github.com/splittingatom/hadron/internal/models"
 )
 
-// Counts returns how many benchmarks a project has, how many of them are
-// switched on, and how many proposed numbers wait for an answer.
-func (r *BenchmarkRepo) Counts(ctx context.Context, projectID uuid.UUID) (total, active, proposed int, err error) {
-	err = r.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE active),
-		(SELECT count(*) FROM decisions WHERE project_id = $1 AND benchmark_proposal IS NOT NULL AND chosen IS NULL AND superseded_at IS NULL)
-		FROM benchmarks WHERE project_id = $1`, projectID).Scan(&total, &active, &proposed)
-	return total, active, proposed, err
+// Counts returns how many benchmarks a project has, and how many of them are
+// switched on.
+func (r *BenchmarkRepo) Counts(ctx context.Context, projectID uuid.UUID) (total, active int, err error) {
+	err = r.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE active) FROM benchmarks WHERE project_id = $1`, projectID).Scan(&total, &active)
+	return total, active, err
+}
+
+// OpenQuestions returns the open decisions about the benchmarks. A flag's is as
+// old as the flag, however often it was asked.
+func (r *BenchmarkRepo) OpenQuestions(ctx context.Context, benchmarks []uuid.UUID) ([]models.BenchmarkWaiting, error) {
+	rows, _ := r.pool.Query(ctx, `SELECT d.key, d.benchmark_id, COALESCE(d.benchmark_environment, ''), d.benchmark_proposal, COALESCE(f.opened_at, d.created_at),
+		CASE WHEN f.id IS NOT NULL THEN 'flagged' WHEN d.benchmark_proposal IS NOT NULL THEN 'proposed' ELSE 'asked' END
+		FROM decisions d LEFT JOIN benchmark_flags f ON f.id = d.benchmark_flag_id
+		WHERE d.benchmark_id = ANY($1) AND d.chosen IS NULL AND d.superseded_at IS NULL`, benchmarks)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (w models.BenchmarkWaiting, err error) {
+		return w, row.Scan(&w.DecisionKey, &w.BenchmarkID, &w.Environment, &w.Proposal, &w.Since, &w.Kind)
+	})
 }
 
 // NewestRunAndDeploy returns when the newest run that counts was measured in an

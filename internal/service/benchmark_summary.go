@@ -1,9 +1,13 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,10 +17,10 @@ import (
 
 // Summary says whether the project's benchmarks need somebody.
 func (s *BenchmarkService) Summary(ctx context.Context, project *models.Project) (*models.BenchmarkSummary, error) {
-	out := &models.BenchmarkSummary{Environment: project.Settings.GateEnvironment(),
+	out := &models.BenchmarkSummary{Waiting: []models.BenchmarkWaiting{}, Environment: project.Settings.GateEnvironment(),
 		NotNeeded: project.Settings != nil && project.Settings.BenchmarksNotNeeded != nil && *project.Settings.BenchmarksNotNeeded}
 	var err error
-	if out.Total, out.Active, out.Proposed, err = s.repo.Counts(ctx, project.ID); err != nil || out.Total == 0 {
+	if out.Total, out.Active, err = s.repo.Counts(ctx, project.ID); err != nil || out.Active == 0 {
 		return out, err
 	}
 	var deployed *time.Time
@@ -29,34 +33,58 @@ func (s *BenchmarkService) Summary(ctx context.Context, project *models.Project)
 	if err != nil {
 		return nil, err
 	}
+	out.Waiting, err = s.waiting(ctx, active)
+	for _, w := range out.Waiting {
+		switch w.Kind {
+		case models.BenchmarkWaitsFlagged:
+			out.Flagged++
+		case models.BenchmarkWaitsProposed:
+			out.Proposed++
+		}
+	}
+	return out, err
+}
+
+// waiting is the one rule for what needs the owner: every open question about a
+// benchmark that is switched on, and every flag whose acceptance no longer
+// counts and that has no ticket, which Hadron asks about with the next run. What
+// is wrong comes first, then the proposals, each the oldest first.
+func (s *BenchmarkService) waiting(ctx context.Context, active []models.Benchmark) ([]models.BenchmarkWaiting, error) {
+	byID := make(map[uuid.UUID]*models.Benchmark, len(active))
 	ids := make([]uuid.UUID, len(active))
 	for i, b := range active {
-		ids[i] = b.ID
+		byID[b.ID], ids[i] = &active[i], b.ID
 	}
-	open, err := s.repo.OpenFlags(ctx, ids)
-	if err != nil || len(open) == 0 {
-		return out, err
+	open, err := s.repo.OpenQuestions(ctx, ids)
+	if err != nil {
+		return nil, err
 	}
-	places := make([]repository.BenchmarkPlace, 0, len(open))
-	for place := range open {
-		places = append(places, place)
+	asked := make(map[string]bool, len(open))
+	for i := range open {
+		asked[open[i].DecisionKey] = true
+		open[i].BenchmarkDisplayID = byID[open[i].BenchmarkID].DisplayID
 	}
+	found, err := s.repo.OpenFlags(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	places := slices.Collect(maps.Keys(found))
 	standing, err := s.standing(ctx, active, places)
 	if err != nil {
 		return nil, err
 	}
-	flags, err := s.openFlags(ctx, active, standing)
-	if err != nil {
-		return nil, err
-	}
-	for _, of := range flags {
-		for _, f := range of {
-			if !f.Accepted && f.TicketID == nil {
-				out.Flagged++
-			}
+	for place, f := range found {
+		accepted(f, byID[place.BenchmarkID], standing[place])
+		if !f.Accepted && f.TicketID == nil && !asked[f.DecisionKey] {
+			open = append(open, models.BenchmarkWaiting{Kind: models.BenchmarkWaitsFlagged, DecisionKey: f.DecisionKey, BenchmarkID: place.BenchmarkID,
+				BenchmarkDisplayID: byID[place.BenchmarkID].DisplayID, Environment: f.Environment, Since: f.OpenedAt})
 		}
 	}
-	return out, nil
+	order := []models.BenchmarkWaits{models.BenchmarkWaitsFlagged, models.BenchmarkWaitsProposed, models.BenchmarkWaitsAsked}
+	slices.SortFunc(open, func(a, b models.BenchmarkWaiting) int {
+		return cmp.Or(cmp.Compare(slices.Index(order, a.Kind), slices.Index(order, b.Kind)), a.Since.Compare(b.Since), strings.Compare(a.DecisionKey, b.DecisionKey))
+	})
+	return open, nil
 }
 
 // trends gives each of the statuses its newest n values.
@@ -90,7 +118,14 @@ func (s *BenchmarkService) followTarget(ctx context.Context, b *models.Benchmark
 	}
 	var asked *models.Decision
 	for i, d := range open {
-		if d.AskedBy == hadronItself && d.BenchmarkProposal != nil {
+		switch {
+		case d.BenchmarkProposal == nil:
+		case !b.Active: // nothing is held to a number any more, whoever proposed it
+			if _, err := s.decisions.repo.Answer(ctx, b.ProjectID, d.ID, "No longer asked: the benchmark was switched off", c.approval.Reason,
+				c.approval.ApprovedBy, time.Now(), c.by, nil); err != nil {
+				return err
+			}
+		case d.AskedBy == hadronItself:
 			asked = &open[i]
 		}
 	}
@@ -100,14 +135,12 @@ func (s *BenchmarkService) followTarget(ctx context.Context, b *models.Benchmark
 	if asked == nil {
 		return nil
 	}
-	answer, by := "No longer asked: the benchmark was switched off", c.approval.ApprovedBy
-	if b.TargetApproved {
-		answer = "No longer asked: a target of " + measure(*b.Target, b.Unit) + " was approved"
-		if *b.Target == asked.BenchmarkProposal.Value {
-			answer = approval(asked.BenchmarkProposal, b.Unit)
-		}
+	// It was approved some other way: nothing else takes a proposed target away.
+	answer := "No longer asked: a target of " + measure(*b.Target, b.Unit) + " was approved"
+	if *b.Target == asked.BenchmarkProposal.Value {
+		answer = approval(asked.BenchmarkProposal, b.Unit)
 	}
-	_, err = s.decisions.repo.Answer(ctx, b.ProjectID, asked.ID, answer, c.approval.Reason, by, time.Now(), c.by, nil)
+	_, err = s.decisions.repo.Answer(ctx, b.ProjectID, asked.ID, answer, c.approval.Reason, c.approval.ApprovedBy, time.Now(), c.by, nil)
 	return err
 }
 

@@ -6,7 +6,7 @@ import type {
   BenchmarkResult,
   BenchmarkRun,
   BenchmarkSummary,
-  Decision,
+  BenchmarkWaiting,
 } from "@/lib/types";
 
 // What the benchmark pages say, worked out from what the server sends. The
@@ -103,8 +103,10 @@ export function standings(b: Benchmark, newestRun?: BenchmarkRun): Standing[] {
     const judged = b.judged?.run ? ` It is judged by the result of ${dayOf(b.judged.run.measured_at)}.` : "";
     out.push({ words: "few samples", tone: "warning", detail: `The newest result has ${many}, so it is not compared.${judged}` });
   }
-  if (b.active && newestRun && b.latest?.run?.id !== newestRun.id) {
-    out.push({ words: "not in the newest run", tone: "warning", detail: b.latest?.run ? `Last measured on ${dayOf(b.latest.run.measured_at)}.` : undefined });
+  // Groups of benchmarks may be measured at different times, and a run does not
+  // say its group, so this is no fault of the run.
+  if (b.active && newestRun?.environment === b.environment && b.latest?.run && b.latest.run.id !== newestRun.id) {
+    out.push({ words: `last measured ${dayOf(b.latest.run.measured_at)}`, tone: "neutral" });
   }
   const miss = b.better === "lower" ? "over target" : "under target";
   for (const [word, where] of [["worse", b.worse_in], [miss, b.over_target_in]] as const) {
@@ -130,30 +132,10 @@ export function newestRuns(runs: BenchmarkRun[]): { counts?: BenchmarkRun; voide
   return { counts: runs[at], voided: before.find((r) => r.voided_at) };
 }
 
-/** The active benchmarks of an environment that its newest run has no result for. */
-export function notInRun(list: Benchmark[], run: BenchmarkRun): Benchmark[] {
-  return list.filter((b) => b.active && b.environments.includes(run.environment) && b.latest?.run?.id !== run.id);
-}
-
-/**
- * The keys of answered questions that wait again: a flag that is neither
- * accepted now nor has a ticket, and has no open question. Hadron asks anew with
- * the next run.
- */
-export function waitingAgain(list: Benchmark[], open: Decision[]): string[] {
-  const asked = new Set(open.map((d) => d.key));
-  return list
-    .filter((b) => b.active)
-    .flatMap((b) => b.flags.filter((f) => !f.accepted && !f.ticket_display_id && !asked.has(f.decision_key)))
-    .map((f) => f.decision_key);
-}
-
 /** What a question is about, in a few words: the figure and what is wrong with it, or the number proposed. */
-export function problemText(b: Benchmark, proposal?: Decision["benchmark_proposal"]): string {
-  if (proposal) {
-    const names: Record<string, string> = { target: "target", limit: "limit", baseline: "baseline" };
-    return `Proposed ${names[proposal.field] ?? proposal.field}: ${withUnit(proposal.value, proposal.field === "limit" ? "%" : b.unit)}`;
-  }
+export function problemText(b: Benchmark, { kind, proposal }: Pick<BenchmarkWaiting, "kind" | "proposal">): string {
+  if (proposal) return `Proposed ${proposal.field}: ${withUnit(proposal.value, proposal.field === "limit" ? "%" : b.unit)}`;
+  if (kind === "asked") return "A question about it";
   // What it is judged by: the newest result may have failed or have few samples.
   const value = (b.judged ?? b.latest)?.value;
   const wrong = [

@@ -11,14 +11,12 @@ import { approvalText,
   dueText,
   formatNumber,
   newestRuns,
-  notInRun,
   resultState,
   shortVersion,
   standings,
-  waitingAgain,
   withUnit,
 } from "@/lib/benchmarks";
-import type { Benchmark, BenchmarkChange, BenchmarkFlag, BenchmarkHistory, BenchmarkResult, BenchmarkRun, BenchmarkSummary, Decision } from "@/lib/types";
+import type { Benchmark, BenchmarkChange, BenchmarkFlag, BenchmarkHistory, BenchmarkResult, BenchmarkRun, BenchmarkSummary, BenchmarkWaiting, Decision } from "@/lib/types";
 import { BenchmarkDetailPage } from "./benchmark-detail";
 import { BenchmarksPage } from "./benchmarks";
 import { DashboardPage } from "./dashboard";
@@ -103,7 +101,17 @@ const summary = (over: Partial<BenchmarkSummary> = {}): BenchmarkSummary => ({
   results_due: false,
   flagged: 0,
   proposed: 0,
+  waiting: [],
   ...over,
+});
+// What the server lists for a question.
+const waits = (d: Decision): BenchmarkWaiting => ({
+  kind: d.benchmark_flag_id ? "flagged" : d.benchmark_proposal ? "proposed" : "asked",
+  decision_key: d.key,
+  benchmark_display_id: d.benchmark_display_id!,
+  environment: d.benchmark_environment,
+  proposal: d.benchmark_proposal,
+  since: d.created_at,
 });
 
 const words = (b: Benchmark, newest = run(9)) => standings(b, newest).map((s) => s.words).join(" | ");
@@ -136,7 +144,11 @@ describe("how a benchmark stands, in words", () => {
     expect(words(few)).toBe("steady | few samples");
     expect(details(few)).toContain("only 3 samples, so it is not compared. It is judged by the result of Dec 8, 2026.");
 
-    expect(words(benchmark(1), run(10))).toBe("steady | not in the newest run");
+    expect(words(benchmark(1), run(10))).toBe("steady | last measured Dec 9, 2026");
+    // The list of another environment, while this one is read.
+    expect(words(benchmark(1), run(10, { environment: "ci" }))).toBe("steady");
+    // Measured in that run, with the method before.
+    expect(words(benchmark(1, { state: "new", method: 2, compared_runs: 0, latest: undefined }), run(10))).toBe("new method 2, 0 of 3 runs");
     const elsewhere = benchmark(1, { environments: ["ci"], latest: undefined });
     expect(words(elsewhere)).toBe("not measured here");
     expect(details(elsewhere)).toBe("No result in production yet. It has results in ci.");
@@ -152,16 +164,6 @@ describe("how a benchmark stands, in words", () => {
     const off = benchmark(1, { active: false, state: "worse", worse_in: ["production", "ci"], flags: [flag()] });
     expect(words(off, run(10))).toBe("switched off | worse");
     expect(standings(off).every((s) => s.tone === "neutral")).toBe(true);
-    expect(waitingAgain([off], [])).toEqual([]);
-    expect(notInRun([off], run(10))).toEqual([]);
-  });
-
-  it("finds the answered questions that wait again", () => {
-    const of = (f: BenchmarkFlag) => waitingAgain([benchmark(1, { flags: [f] })], []);
-    expect(of(flag())).toEqual(["HDN-B1-F1"]);
-    expect(of(flag({ accepted: true }))).toEqual([]);
-    expect(of(flag({ ticket_display_id: "HDN-7" }))).toEqual([]);
-    expect(waitingAgain([benchmark(1, { flags: [flag()] })], [question()])).toEqual([]);
   });
 
   it("tells results apart", () => {
@@ -248,6 +250,12 @@ let decisions: Decision[];
 let said: BenchmarkSummary;
 let client: QueryClient;
 
+/** The questions that the server has, and lists as what needs the owner. */
+function ask(...of: Decision[]) {
+  decisions = of;
+  said = { ...said, waiting: of.map(waits) };
+}
+
 function open(path: string, pattern: string, page: ReactElement, extra: Record<string, Answer> = {}) {
   const server = strictServer({
     "GET /projects/{slug}": { id: "p", name: "Demo", slug: "p", code: "HDN", default_branch: "main" },
@@ -300,8 +308,9 @@ describe("the Benchmarks page", () => {
       benchmark(3, { area: "Pages", latest: result(9, null, { error: "down" }), state: "failed", change_percent: null }),
       benchmark(4, { area: "Pages", latest: undefined, environments: [], change_percent: null }),
     ];
-    decisions = [question(), question({ id: "d9", key: "CR-1", benchmark_id: undefined, question: "Another matter" })];
     said = summary({ results_due: true, due_reason: "week" });
+    ask(question());
+    decisions.push(question({ id: "d9", key: "CR-1", benchmark_id: undefined, question: "Another matter" }));
     const server = openList();
 
     const needs = await screen.findByRole("region", { name: "Needs the owner" });
@@ -311,12 +320,12 @@ describe("the Benchmarks page", () => {
     expect(needs.compareDocumentPosition(screen.getByRole("region", { name: "API" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     const pages = screen.getByRole("region", { name: "Pages" });
     expect(text(pages)).toContain("Proposed target90 ms");
-    expect(text(pages)).toContain("not in the newest run");
+    expect(text(pages)).toContain("last measured Dec 8, 2026");
     expect(text(pages)).toContain("Not measured");
     expect(screen.getByRole("link", { name: "Number 2" }).getAttribute("href")).toBe("/projects/p/benchmarks/HDN-B2?env=production");
     expect(screen.getByRole("img", { name: "The last 2 results, from 1 to 2 ms" })).toBeTruthy();
-    await waitFor(() => expect(text(document.body)).toContain("That run was partial: 1 benchmark not in it."));
-    expect(text(document.body)).toContain("Newest run in production: Dec 9, 2026, version v9, 1 result, 1 failed.");
+    await waitFor(() => expect(text(document.body)).toContain("That run was partial: 1 benchmark could not be measured."));
+    expect(text(document.body)).toContain("Newest run in production: Dec 9, 2026, version v9, 1 result.");
     expect(text(document.body)).toContain("Results are due: the newest are more than 7 days old.");
     expect(server.calls.find((c) => c.path === "/projects/p/benchmarks")!.query.get("environment")).toBe("production");
     expect(server.refusals).toEqual([]);
@@ -324,7 +333,7 @@ describe("the Benchmarks page", () => {
 
   it("shows forty, and the questions after the fifth when asked", async () => {
     list = Array.from({ length: 40 }, (_, i) => benchmark(i + 1));
-    decisions = Array.from({ length: 7 }, (_, i) => question({ id: `d${i}`, key: `HDN-B${i + 1}-F1`, benchmark_id: `b${i + 1}` }));
+    ask(...Array.from({ length: 7 }, (_, i) => question({ id: `d${i}`, key: `HDN-B${i + 1}-F1`, benchmark_display_id: `HDN-B${i + 1}` })));
     openList();
     const rows = () => within(screen.getByRole("region", { name: "Needs the owner" })).getAllByRole("button", { expanded: false });
     await waitFor(() => expect(rows()).toHaveLength(5));
@@ -340,11 +349,11 @@ describe("the Benchmarks page", () => {
       benchmark(2, { flags: [flag({ id: "f2", environment: "ci", decision_key: "HDN-B2-F1" })] }),
       benchmark(3),
     ];
-    decisions = [
+    ask(
       question({ created_at: new Date(Date.now() - 2 * 24 * 3600_000).toISOString() }),
       question({ id: "d2", key: "HDN-B2-F1", benchmark_id: "b2", benchmark_display_id: "HDN-B2", benchmark_environment: "ci" }),
-      question({ id: "d3", key: "HDN-B3-T1", benchmark_id: "b3", benchmark_environment: undefined, benchmark_flag_id: undefined, benchmark_proposal: { field: "target", value: 80 } }),
-    ];
+      question({ id: "d3", key: "HDN-B3-T1", benchmark_id: "b3", benchmark_display_id: "HDN-B3", benchmark_environment: undefined, benchmark_flag_id: undefined, benchmark_proposal: { field: "target", value: 80 } }),
+    );
     const server = openList({
       "GET /projects/{slug}/benchmarks/{benchmarkRef}": () =>
         benchmark(2, { environment: "ci", state: "worse", change_percent: 20, worse_in: ["ci"], latest: result(9, 120) }),
@@ -356,7 +365,7 @@ describe("the Benchmarks page", () => {
     expect(row.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(row);
     expect(row.getAttribute("aria-expanded")).toBe("true");
-    const note = within(screen.getByRole("article")).getByPlaceholderText(/Why, or anything/) as HTMLTextAreaElement;
+    const note = within(await screen.findByRole("article")).getByPlaceholderText(/Why, or anything/) as HTMLTextAreaElement;
     fireEvent.change(note, { target: { value: "begun" } });
     fireEvent.click(row);
     expect(screen.queryByRole("article")).toBeNull();
@@ -366,7 +375,7 @@ describe("the Benchmarks page", () => {
   });
 
   it("takes the owner key for an answer as the Decisions tab does", async () => {
-    decisions = [question()];
+    ask(question());
     const server = openList();
     fireEvent.click(await screen.findByLabelText("Accept 31 ms for 90 days"));
     fireEvent.change(screen.getByPlaceholderText(/Who decided/), { target: { value: "Ada" } });
@@ -377,14 +386,14 @@ describe("the Benchmarks page", () => {
 
   it("asks again about an acceptance that has ended", async () => {
     list = [benchmark(1, { state: "worse", flags: [flag({ accepted_until: "2026-01-01" })] })];
-    decisions = [question({ status: "decided", chosen: "Accept 31 ms until 2026-01-01", decided_by: "Ada" })];
+    ask(question({ status: "decided", chosen: "Accept 31 ms until 2026-01-01", decided_by: "Ada" }));
     openList();
     expect(await screen.findByText(/Its acceptance has ended/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Change the answer" })).toBeTruthy();
   });
 
   it("says when that question cannot be read", async () => {
-    list = [benchmark(1, { state: "worse", flags: [flag()] })];
+    ask(question());
     openList({ "GET /projects/{slug}/decisions/{decisionID}": () => refuse(500, "INTERNAL_ERROR", "broken") });
     expect(text(await screen.findByRole("alert"))).toBe("HDN-B1-F1: broken");
   });
@@ -406,6 +415,106 @@ describe("the Benchmarks page", () => {
     await waitFor(() =>
       expect(server.calls.filter((c) => c.path === "/projects/p/benchmarks").map((c) => c.query.get("environment"))).toEqual(["ci", "production"]),
     );
+  });
+
+  const choose = async (label: string) => {
+    fireEvent.click(await screen.findByLabelText(label));
+    fireEvent.change(screen.getByPlaceholderText(/Who decided/), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record answer" }));
+  };
+  const answered = (chosen: string, by: string): Decision => question({ status: "decided", chosen, decided_by: by });
+
+  it("says what was recorded, where the question was, and takes the focus there", async () => {
+    ask(question());
+    openList({
+      "POST /projects/{slug}/decisions/{decisionID}/answer": () => {
+        ask();
+        return { ...answered("File a ticket", "Ada"), benchmark_ticket: "HDN-7" };
+      },
+    });
+    await choose("File a ticket");
+    const line = await screen.findByText("HDN-B1-F1 is answered: File a ticket. Its ticket is HDN-7.");
+    await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
+    expect(line.isConnected && line.getAttribute("role")).toBe("status");
+    expect(document.activeElement).toBe(line);
+  });
+
+  it("says that an answer was not recorded, and who was first", async () => {
+    ask(question());
+    openList({
+      "POST /projects/{slug}/decisions/{decisionID}/answer": () => {
+        ask();
+        decisions = [answered("Accept 31 ms until 2031-01-01", "Grace")];
+        return refuse(409, "DECISION_DECIDED", "decided already");
+      },
+    });
+    await choose("File a ticket");
+    const line = await screen.findByText('Your answer to HDN-B1-F1, "File a ticket", was not recorded: Grace had answered "Accept 31 ms until 2031-01-01".');
+    await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
+    expect(document.activeElement).toBe(line);
+  });
+
+  it("keeps the question, without the old choice, when it has changed meanwhile", async () => {
+    ask(question());
+    openList({
+      "POST /projects/{slug}/decisions/{decisionID}/answer": () => {
+        ask(question({ id: "d2", options: ["File a ticket", "Accept 45 ms for 90 days"] }));
+        return refuse(409, "ANSWER_OUT_OF_DATE", "it is 45 ms now");
+      },
+    });
+    await choose("File a ticket");
+    expect(text(await screen.findByRole("alert"))).toBe("it is 45 ms now");
+    await screen.findByLabelText("Accept 45 ms for 90 days");
+    expect((screen.getByLabelText("File a ticket") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("button", { name: "Record answer" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/was not recorded/)).toBeNull();
+  });
+
+  it("keeps what was typed when a refresh fails, and while another environment is read", async () => {
+    list = [benchmark(1, { environments: ["ci", "heavy", "production"] })];
+    ask(question());
+    let broken = false;
+    let release = () => {};
+    openList({
+      "GET /projects/{slug}/benchmarks": async ({ query }: Call) => {
+        if (broken) return refuse(500, "INTERNAL_ERROR", "broken");
+        if (query.get("environment") === "ci") await new Promise<void>((done) => (release = done));
+        return paginate([{ ...list[0], environment: query.get("environment")! }], query);
+      },
+    });
+    const note = (await screen.findByPlaceholderText(/Why, or anything/)) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "begun" } });
+    broken = true;
+    await client.refetchQueries({ queryKey: ["benchmarks", "p", "list"] });
+    expect(text(await screen.findByRole("alert"))).toContain("Could not be read again, so this may be out of date: broken");
+    expect(note.isConnected && note.value).toBe("begun");
+    broken = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Environment" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "ci" }));
+    expect(await screen.findByText("Loading ci...")).toBeTruthy();
+    expect(note.isConnected).toBe(true);
+    release();
+    await waitFor(() => expect(screen.queryByText("Loading ci...")).toBeNull());
+    expect(note.isConnected && note.value).toBe("begun");
+    // And it says of which environment the figures are when the other cannot be read.
+    broken = true;
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Environment" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "heavy" }));
+    expect(text(await screen.findByRole("alert"))).toContain("heavy could not be read, and this is still ci: broken");
+    expect(note.isConnected && note.value).toBe("begun");
+  });
+
+  it("calls a run partial only for what it could not measure", async () => {
+    // One of another group, measured the day before, and one whose method changed after the run.
+    list = [benchmark(1, { latest: result(8, 95) }), benchmark(2, { state: "new", method: 2, compared_runs: 0, latest: undefined, change_percent: null })];
+    openList({ "GET /projects/{slug}/benchmark-runs": ({ query }: Call) => paginate([run(9, { result_count: 1 })], query) });
+    await screen.findByText(/Newest run in production: Dec 9, 2026/);
+    expect(screen.queryByText(/partial/)).toBeNull();
+    expect(screen.getByText("last measured Dec 8, 2026")).toBeTruthy();
+    expect(screen.queryByText(/not in the newest run/)).toBeNull();
   });
 
   it("shows that there are none, and marks the project as not needing them", async () => {
@@ -432,10 +541,8 @@ describe("the Benchmarks page", () => {
     cleanup();
     openList({
       "GET /projects/{slug}/benchmark-runs": () => refuse(500, "INTERNAL_ERROR", "no runs"),
-      "GET /projects/{slug}/decisions": () => refuse(500, "INTERNAL_ERROR", "no questions"),
     });
     expect(await screen.findByText("no runs")).toBeTruthy();
-    expect(await screen.findByText("no questions")).toBeTruthy();
   });
 });
 
@@ -453,7 +560,7 @@ describe("the page of one benchmark", () => {
         earlier_methods: [{ method: 1, baseline: history.baselines[1], last: history.results[4], change_percent: 1 }],
       }),
     ];
-    decisions = [question()];
+    ask(question());
     const server = openOne();
     expect(await screen.findByRole("article", { name: "Decision HDN-B1-F1" })).toBeTruthy();
     const chart = await screen.findByRole("group", { name: /Number 1 over time, in ms/ });
@@ -502,9 +609,64 @@ describe("the page of one benchmark", () => {
     expect(screen.getByRole("table", { name: "Changes" })).toBeTruthy();
   });
 
+  it("keeps what was typed when a refresh fails, and while another environment is read", async () => {
+    list = [benchmark(1, { environments: ["ci", "production"] })];
+    ask(question());
+    let broken = false;
+    openOne("HDN-B1", {
+      "GET /projects/{slug}/benchmarks/{benchmarkRef}": ({ query }: Call) =>
+        broken ? refuse(500, "INTERNAL_ERROR", "broken") : { ...list[0], environment: query.get("environment")! },
+    });
+    const note = (await screen.findByPlaceholderText(/Why, or anything/)) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "begun" } });
+    broken = true;
+    await client.refetchQueries({ queryKey: ["benchmarks", "p", "one"] });
+    expect(text(await screen.findByRole("alert"))).toContain("so this may be out of date: broken");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Environment" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "ci" }));
+    await waitFor(() => expect(text(screen.getByRole("alert"))).toContain("ci could not be read, and this is still production: broken"));
+    expect(screen.getByRole("region", { name: "Results in production" })).toBeTruthy();
+    broken = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("region", { name: "Results in ci" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(note.isConnected && note.value).toBe("begun");
+  });
+
+  it("does not say that nothing waits before it knows", async () => {
+    let release = () => {};
+    open("/projects/p/benchmarks/HDN-B1?env=production", "/projects/:slug/benchmarks/:benchmarkRef", <BenchmarkDetailPage />, {
+      "GET /projects/{slug}/benchmark-summary": async () => {
+        await new Promise<void>((done) => (release = done));
+        return said;
+      },
+    });
+    const needs = await screen.findByRole("region", { name: "Needs the owner" });
+    expect(text(needs)).toContain("Loading...");
+    expect(text(needs)).not.toContain("Nothing.");
+    release();
+    await waitFor(() => expect(text(needs)).toContain("Nothing."));
+  });
+
+  it("has its headings in order, and so has the list", async () => {
+    const levels = () => screen.getAllByRole("heading").map((h) => Number(h.tagName[1]));
+    const inOrder = (of: number[]) => of[0] === 1 && of.every((l, i) => i === 0 || (l > 1 && l <= of[i - 1] + 1));
+    openOne();
+    await screen.findByRole("heading", { level: 1, name: /Number 1/ });
+    expect(inOrder(levels()), String(levels())).toBe(true);
+    cleanup();
+    openList();
+    expect(await screen.findByRole("heading", { level: 1, name: "Benchmarks" })).toBeTruthy();
+    expect(inOrder(levels()), String(levels())).toBe(true);
+    cleanup();
+    list = [];
+    openList();
+    expect(await screen.findByRole("heading", { level: 1, name: "Benchmarks" })).toBeTruthy();
+  });
+
   it("asks again there, and says when there is no such benchmark", async () => {
     list = [benchmark(1, { flags: [flag()] })];
-    decisions = [question({ status: "decided", chosen: "Accept 31 ms until 2031-01-01", decided_by: "Ada" })];
+    ask(question({ status: "decided", chosen: "Accept 31 ms until 2031-01-01", decided_by: "Ada" }));
     openOne();
     expect(await screen.findByText(/Its acceptance has ended/)).toBeTruthy();
     cleanup();
@@ -523,6 +685,8 @@ describe("the dashboard's line", () => {
     await waitFor(() => expect(client.isFetching()).toBe(0));
     const link = screen.queryByRole("link", { name: "Open Benchmarks" });
     const out = link && text(link.parentElement!);
+    // Told from the text around it by more than its colour.
+    if (link) expect(link.className.split(" ")).toContain("underline");
     cleanup();
     return out;
   };
@@ -530,15 +694,20 @@ describe("the dashboard's line", () => {
     expect(await line(summary())).toBeNull();
     expect(await line(summary({ total: 0, active: 0 }))).toBe("No benchmarks yet. Open Benchmarks");
     expect(await line(summary({ total: 0, active: 0, not_needed: true }))).toBeNull();
-    expect(await line(summary({ results_due: true, due_reason: "deployment", flagged: 2, proposed: 1 }))).toBe(
-      "Benchmark results are due: production was deployed after the newest results. Benchmarks wait for the owner: 2 flagged, 1 proposed. Open Benchmarks",
+    expect(await line(summary({ results_due: true, due_reason: "deployment", flagged: 2, proposed: 1, waiting: [question(), question(), question(), question()].map(waits) }))).toBe(
+      "Benchmark results are due: production was deployed after the newest results. Benchmarks wait for the owner: 2 flagged, 1 proposed, 1 question. Open Benchmarks",
     );
   });
 });
 
-it("the tab counts the open questions about benchmarks", async () => {
-  decisions = [question(), question({ id: "d2", key: "CR-1", benchmark_id: undefined })];
+it("the tab counts what the page lists, by the server's rule", async () => {
+  // The acceptance of one has ended; the other question is about something else.
+  ask(question({ status: "decided", chosen: "Accept 31 ms until 2026-01-01", decided_by: "Ada" }));
+  decisions.push(question({ id: "d2", key: "CR-1", benchmark_id: undefined }));
   open("/projects/p", "/projects/:slug", <ProjectLayout />);
-  expect(await screen.findByLabelText("1 open question about benchmarks")).toBeTruthy();
-  expect(screen.getByLabelText("2 open questions")).toBeTruthy();
+  expect(await screen.findByLabelText("1 about benchmarks waits for the owner")).toBeTruthy();
+  expect(screen.getByLabelText("1 open question")).toBeTruthy();
+  cleanup();
+  openList();
+  expect(await screen.findByRole("heading", { name: "Needs the owner (1)" })).toBeTruthy();
 });

@@ -1,8 +1,6 @@
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DecisionCard } from "@/components/shared/decisions";
-import { BenchmarkLink } from "@/components/benchmarks/link";
-import { useDecision } from "@/hooks/use-decisions";
 import { formatNumber, type Standing } from "@/lib/benchmarks";
 import { pill } from "@/lib/tones";
 import type { BenchmarkPoint } from "@/lib/types";
@@ -62,21 +60,15 @@ export function EnvironmentSelect({
   );
 }
 
-/** A question that was answered and waits again, by its key. */
-export function AskedBefore({ slug, decisionKey, name }: { slug: string; decisionKey: string; name?: string }) {
-  const { data, error } = useDecision(slug, decisionKey);
-  if (error) {
-    return (
-      <p role="alert" className="text-sm text-status-error">
-        {decisionKey}: {error.message}
-      </p>
-    );
-  }
-  if (!data) return <p className="text-sm text-muted-foreground">Loading {decisionKey}...</p>;
+/**
+ * That what was asked for could not be read. What is on the page stays, and the
+ * line says of which environment it is when another was chosen.
+ */
+export function StaleLine({ message, shown, chosen, onRetry }: { message: string; shown: string; chosen: string; onRetry: () => void }) {
   return (
-    <div className="space-y-1">
-      <p className="text-sm">Its acceptance has ended, and it is still worse or off target. Change the answer below.</p>
-      <DecisionCard slug={slug} decision={data} about={<BenchmarkLink slug={slug} decision={data} name={name} />} />
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-status-error/50 px-3 py-2 text-sm">
+      <span className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]">{shown === chosen ? "Could not be read again, so this may be out of date" : `${chosen} could not be read, and this is still ${shown}`}: {message}</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>Retry</Button>
     </div>
   );
 }

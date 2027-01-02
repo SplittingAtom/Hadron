@@ -12,20 +12,23 @@ export function Panel({
   note,
   children,
   className,
+  level: Heading = "h3",
 }: {
   title: string;
   // Definitions the reader needs to read the figures correctly.
   note?: ReactNode;
   children: ReactNode;
   className?: string;
+  // The heading that fits where the panel is.
+  level?: "h2" | "h3";
 }) {
   const id = useId();
   return (
     <Card role="region" aria-labelledby={id} className={cn("gap-4 py-5", className)}>
       <CardHeader>
-        <h3 id={id} className="text-base font-semibold">
+        <Heading id={id} className="text-base font-semibold">
           {title}
-        </h3>
+        </Heading>
       </CardHeader>
       <CardContent className="space-y-4">
         {children}

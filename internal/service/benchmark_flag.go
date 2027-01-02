@@ -111,7 +111,7 @@ func (s *BenchmarkService) keepFlag(ctx context.Context, b *models.Benchmark, pl
 		return s.ask(ctx, b, &models.BenchmarkFlag{ID: id, Environment: place.Environment}, is, nil, number)
 	}
 	if flag.AcceptedUntil != "" {
-		ended := flag.AcceptanceEnded(b, *is.result.Value, time.Now())
+		ended := flag.AcceptanceEnded(b, is.baseline, *is.result.Value, time.Now())
 		if ended == "" {
 			return s.offer(ctx, b, flag, is)
 		}
@@ -576,6 +576,9 @@ func (s *BenchmarkService) fileTicket(ctx context.Context, b *models.Benchmark, 
 // question, so that nobody approves another number than they read.
 func (s *BenchmarkService) propose(ctx context.Context, d *models.Decision, b *models.Benchmark) error {
 	p := d.BenchmarkProposal
+	if !b.Active {
+		return &InvalidFieldError{Field: "benchmark_id", Message: fmt.Sprintf("%s is switched off, and is held to no number. Switch it on again first, with PATCH /benchmarks/%s and active true", b.DisplayID, b.DisplayID)}
+	}
 	if p.Method != 0 {
 		return &InvalidFieldError{Field: "benchmark_proposal.method", Message: "leave it out: Hadron sets it"}
 	}
@@ -662,6 +665,9 @@ func (s *BenchmarkService) proposalAnswer(ctx context.Context, d *models.Decisio
 		return false, nil, outOfDate(d, fmt.Sprintf("it proposes %s, and not the %s that the answer approves. Read the question again, and have it decided again",
 			measure(number, unit), measure(value, unit)))
 	}
+	if !b.Active {
+		return false, nil, settled(d, b.DisplayID+" is switched off, and is held to no number")
+	}
 	if method := p.Method; method != 0 && method != b.Method {
 		return false, nil, settled(d, fmt.Sprintf("the baseline was proposed for method %d, and the benchmark is at method %d, which measures something else. Reject it, and propose another", method, b.Method))
 	}
@@ -695,14 +701,18 @@ func (s *BenchmarkService) openFlags(ctx context.Context, list []models.Benchmar
 	}
 	out := make(map[uuid.UUID][]models.BenchmarkFlag, len(list))
 	for place, f := range flags {
-		res := standing[place].result
-		f.Accepted = f.AcceptedUntil != "" && res != nil && f.AcceptanceEnded(byID[place.BenchmarkID], *res.Value, time.Now()) == ""
+		accepted(f, byID[place.BenchmarkID], standing[place])
 		out[place.BenchmarkID] = append(out[place.BenchmarkID], *f)
 	}
 	for _, of := range out {
 		slices.SortFunc(of, func(a, b models.BenchmarkFlag) int { return strings.Compare(a.Environment, b.Environment) })
 	}
 	return out, nil
+}
+
+// accepted sets whether the flag's acceptance counts now.
+func accepted(f *models.BenchmarkFlag, b *models.Benchmark, is stand) {
+	f.Accepted = f.AcceptedUntil != "" && is.result != nil && f.AcceptanceEnded(b, is.baseline, *is.result.Value, time.Now()) == ""
 }
 
 // ForGate says what a gate needs of the project's benchmarks, or nil in a

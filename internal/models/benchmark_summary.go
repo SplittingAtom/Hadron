@@ -3,6 +3,8 @@ package models
 import (
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // BenchmarkSummary says in a few numbers whether a project's benchmarks need
@@ -17,8 +19,34 @@ type BenchmarkSummary struct {
 	// ResultsDue is never set without active benchmarks.
 	ResultsDue bool                `json:"results_due" doc:"Whether somebody should collect results."`
 	DueReason  BenchmarksDueReason `json:"due_reason,omitempty" doc:"Why, when they are due: none (no run yet), week (the newest was measured more than 7 days ago) or deployment (one that Hadron has on record ended after it)."`
-	Flagged    int                 `json:"flagged" doc:"How many open flags wait for the owner, in any environment: those that are neither accepted now nor have a ticket."`
-	Proposed   int                 `json:"proposed" doc:"How many proposed numbers wait for the owner."`
+	Flagged    int                 `json:"flagged" doc:"How many of those that wait are flags."`
+	Proposed   int                 `json:"proposed" doc:"How many of those that wait are proposed numbers."`
+	Waiting    []BenchmarkWaiting  `json:"waiting" doc:"What needs the owner, in any environment: each open question about a benchmark that is switched on, and each flag whose acceptance no longer counts and that has no ticket. Flags come first, then proposals, each the oldest first."`
+}
+
+// BenchmarkWaits is what kind of answer is waited for.
+type BenchmarkWaits string
+
+const (
+	BenchmarkWaitsFlagged  BenchmarkWaits = "flagged"
+	BenchmarkWaitsProposed BenchmarkWaits = "proposed"
+	BenchmarkWaitsAsked    BenchmarkWaits = "asked"
+)
+
+func (BenchmarkWaits) EnumName() string { return "kind" }
+func (BenchmarkWaits) EnumValues() []string {
+	return enumStrings([]BenchmarkWaits{BenchmarkWaitsFlagged, BenchmarkWaitsProposed, BenchmarkWaitsAsked})
+}
+
+// BenchmarkWaiting is one thing about a benchmark that waits for the owner.
+type BenchmarkWaiting struct {
+	Kind               BenchmarkWaits     `json:"kind" doc:"flagged (worse or over target), proposed (a number to approve) or asked (another question)."`
+	DecisionKey        string             `json:"decision_key" doc:"The decision to answer. One of a flag whose acceptance has ended is answered with supersede until Hadron asks anew with the next run."`
+	BenchmarkID        uuid.UUID          `json:"-"`
+	BenchmarkDisplayID string             `json:"benchmark_display_id"`
+	Environment        string             `json:"environment,omitempty" doc:"Left out when it is not about one."`
+	Proposal           *BenchmarkProposal `json:"proposal,omitempty"`
+	Since              time.Time          `json:"since" doc:"When the flag was opened, or the question asked."`
 }
 
 // BenchmarksDueReason is why results are due.

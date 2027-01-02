@@ -635,9 +635,9 @@ var routeDocs = map[string]routeDoc{
 	},
 	"GET " + projectPath + "/benchmark-summary": {
 		Summary: "Whether the project's benchmarks need somebody",
-		Description: "Counts, whether results are due, how many flags and proposed numbers wait for the owner, and whether the project is marked as not needing benchmarks. " +
+		Description: "Counts, whether results are due, what waits for the owner, which is the list on the Benchmarks page and the number on its tab, and whether the project is marked as not needing benchmarks. " +
 			"Results are due when the newest run in the project's benchmark_environment was measured more than 7 days ago, when a deployment there that Hadron has on record ended after it, or when there is none. They are never due without active benchmarks. " +
-			"The briefing has a line from it when results are due or something is flagged.",
+			"A benchmark that is switched off is in none of it but total. The briefing has a line from it when results are due or something is flagged.",
 		Data: typeOf[models.BenchmarkSummary](),
 	},
 	"GET " + benchmarkPath: {

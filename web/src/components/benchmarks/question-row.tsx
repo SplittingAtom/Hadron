@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useBenchmark } from "@/hooks/use-benchmarks";
 import { problemText } from "@/lib/benchmarks";
 import { ago } from "@/lib/lanes";
-import type { Benchmark, Decision } from "@/lib/types";
+import type { Benchmark, BenchmarkWaiting } from "@/lib/types";
 
 /**
  * A question about a benchmark in one row, that opens to all of it: what is
@@ -11,25 +11,19 @@ import type { Benchmark, Decision } from "@/lib/types";
  */
 export function QuestionRow({
   slug,
-  questionKey,
+  waiting,
   benchmark,
-  environment,
-  proposal,
-  since,
   startOpen,
   children,
 }: {
   slug: string;
-  questionKey: string;
+  waiting: BenchmarkWaiting;
   benchmark: Benchmark;
-  // Left out for a proposal that is not about one environment.
-  environment?: string;
-  proposal?: Decision["benchmark_proposal"];
-  since: string;
   startOpen: boolean;
   children: ReactNode;
 }) {
   const id = useId();
+  const { environment } = waiting;
   const [open, setOpen] = useState(startOpen);
   const [opened, setOpened] = useState(startOpen);
   // The page lists one environment; the question may be about another.
@@ -51,12 +45,12 @@ export function QuestionRow({
       >
         <Chevron aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 [overflow-wrap:anywhere]">
-          <span className="font-mono text-xs font-semibold">{questionKey}</span>{" "}
+          <span className="font-mono text-xs font-semibold">{waiting.decision_key}</span>{" "}
           <span className="font-medium">{benchmark.name}</span>{" "}
-          <span className="tabular-nums">{about ? problemText(about, proposal) : other.error ? "" : "Loading..."}</span>{" "}
+          <span className="tabular-nums">{about ? problemText(about, waiting) : other.error ? "" : "Loading..."}</span>{" "}
           <span className="text-xs text-muted-foreground md:ml-auto">
             {environment && `${environment}, `}
-            {ago(since)}
+            {ago(waiting.since)}
           </span>
         </span>
       </button>
