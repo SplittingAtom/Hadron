@@ -192,9 +192,9 @@ func TestReadingABenchmarkOverMCP(t *testing.T) {
 		b.run(timed("read", 100, 100))
 	}
 	b.run(with(timed("read", 130, 131), fields{"data_size": fields{"count": 1151, "of": "tickets"}}))
+	b.answer(id+"-T1", "Approve 50 ms")
 	b.answer(b.flag("read").DecisionKey, "File a ticket")
 	b.accept(b.flag("read").DecisionKey, "until 2126-01-31", fields{"supersede": true})
-	b.answer(id+"-T1", "Approve 50 ms")
 	b.run(fields{"key": "read", "method": 1, "first": samples(7, 1), "second": samples(7, 1)})
 	bad := b.run(timed("read", 140, 140))
 	b.ok(http.MethodPost, "/benchmark-runs/"+bad.ID.String()+"/void", fields{"reason": "another test ran", "approved_by": "Ada"}, http.StatusOK, &bad)
