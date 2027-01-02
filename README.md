@@ -353,7 +353,8 @@ DATABASE_URL=postgres://... hadron project import my-project.hadron-export.json
 
 - **What moves:** the project and its settings, sub-projects, specs, tickets, execution logs,
   dependencies, links, memories with their history, decisions, suggestions, API keys, and its lanes, waves, lane
-  log, agent runs, milestone events, deploy records and gates with their checklist items.
+  log, agent runs, milestone events, deploy records, gates with their checklist items, and benchmarks with
+  their runs, baselines and changes.
   Every id, display id, ticket and lane counter and
   timestamp is kept. API keys are stored hashed and exported as stored, so existing keys
   keep working against the target and the file never holds a usable key.
@@ -389,6 +390,8 @@ Project
 │   ├── Lane Log (plan changes, next, status changes, decisions)
 │   └── Agent Runs (one per sub-agent launch: role, model, usage)
 ├── Memories (durable notes agents carry between sessions)
+├── Benchmarks (numbers the project watches, each with its baselines and changes)
+│   └── Benchmark Runs (what a job measured, one result per benchmark)
 ├── Settings (close on merge, stale and overdue thresholds, default agent cap)
 └── API Keys (up to 10 per project, each an agent key or an owner key)
 ```
@@ -598,6 +601,34 @@ In every project, deleting a memory takes it out of lists, search and briefings 
 `GET /memories?status=removed` lists what was deleted and `hadron memory restore` brings one
 back. Erasing it removes the text and the history for good, and is the owner's. A backup or an
 export made before that still has it.
+
+#### Benchmarks
+
+A benchmark is one number a project watches, such as the time to read one ticket or the size of a
+page's script. The project measures itself and sends the results; Hadron stores them, compares them
+and says which are worse. It measures nothing, in this project or another.
+
+- A benchmark has a reference (`HDN-B3`), a key for the script, a unit, a direction and a kind.
+  A **timed** one is measured twice and is worse only when both measurements are, an **exact** one
+  (a size, a count) once, and an **observed** one is read from records of normal use.
+- The **baseline** is the median of the benchmark's own first 3 results, per environment and method, and
+  stays where it is, so that a decline of 2 % a run ends as worse. Worse is more than the limit from it: 15 %, and
+  5 % for an exact number.
+- Making a baseline, a limit or a target stricter takes a reason. Making one looser, switching a
+  benchmark off, or giving it a new method while it is worse takes the name of the Project Admin or
+  owner who approved it, or the answer is 403 `APPROVAL_REQUIRED`. Both that name and the one that
+  entered it are kept. An API key's word is taken for it; somebody signed in approves as themselves.
+- A target is a proposal until it is approved, and a proposal is not missed.
+- A run is sent once: its key makes a retry harmless. It is never changed, only voided with a reason.
+
+```bash
+hadron bench define ticket-read --name="Read one ticket" --area=API --unit=ms --better=lower --kind=timed --how="bench/run.sh ticket-read"
+hadron bench send run.json         # the body of POST /benchmark-runs, for a scheduled job
+hadron bench list                  # HDN-B1 [worse] API: Read one ticket (ticket-read) 31 ms, +24.0 % from 25
+```
+
+A project can be shown to everyone who signs in, so keep hostnames, addresses and secrets out of
+names, notes and errors. The agent API reference has the format of a run.
 
 ### CLI
 
@@ -810,6 +841,7 @@ in front of Hadron; the chart sets up none. The `size` in the request log is the
 | Decisions | Ask, answer, supersede, list and search, read with history |
 | Ignite | Agent session briefing |
 | Memories | Store, list, delete, restore, erase durable project notes; review, edit, pin and read their history with [coordinator's notes](#coordinators-notes) |
+| Benchmarks | Define, change, set the baseline, read with the state and history; send, list and void runs (see [Benchmarks](#benchmarks)) |
 | Analytics | Overview, velocity, costs, agents, CSV export |
 | Suggestions | Cross-project feedback inbox |
 | Activity | Recent activity across projects: a timeline, stale lanes and overdue runs |

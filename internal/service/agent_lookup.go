@@ -76,8 +76,9 @@ func (s *LookupService) Find(ctx context.Context, project *models.Project, ref s
 	_, isWave := models.ParseWaveRef(upper)
 	_, isGate := models.ParseGateRef(upper)
 	kind, _, _, isShort := models.ParseShortRef(ref)
-	// A memory has a reference only where the project keeps notes.
-	isShort = isShort && (kind != models.ShortRefNote || project.Settings.KeepsNotes())
+	// A memory has a reference only where the project keeps notes. A benchmark
+	// is not found here yet.
+	isShort = isShort && kind != models.ShortRefBenchmark && (kind != models.ShortRefNote || project.Settings.KeepsNotes())
 
 	var err error
 	switch {

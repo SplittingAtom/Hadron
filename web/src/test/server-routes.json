@@ -241,6 +241,47 @@
       "person": true
     }
   },
+  "GET /projects/{slug}/benchmark-runs": {
+    "query": {
+      "environment": true,
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ]
+    }
+  },
+  "GET /projects/{slug}/benchmark-runs/{benchmarkRunID}": {},
+  "GET /projects/{slug}/benchmarks": {
+    "query": {
+      "environment": true,
+      "page": [
+        1,
+        10000000
+      ],
+      "per_page": [
+        1,
+        200
+      ]
+    }
+  },
+  "GET /projects/{slug}/benchmarks/{benchmarkRef}": {
+    "query": {
+      "environment": true
+    }
+  },
+  "GET /projects/{slug}/benchmarks/{benchmarkRef}/history": {
+    "query": {
+      "environment": true,
+      "limit": [
+        1,
+        1000
+      ]
+    }
+  },
   "GET /projects/{slug}/decisions": {
     "query": {
       "key": true,
@@ -788,6 +829,20 @@
       }
     }
   },
+  "PATCH /projects/{slug}/benchmarks/{benchmarkRef}": {
+    "body": {
+      "active": true,
+      "agent_id": true,
+      "approved_by": true,
+      "area": true,
+      "how": true,
+      "limit_percent": true,
+      "method": true,
+      "name": true,
+      "reason": true,
+      "target": true
+    }
+  },
   "PATCH /projects/{slug}/gate-acceptance/{acceptanceID}": {
     "body": {
       "expect": true,
@@ -938,6 +993,72 @@
     }
   },
   "POST /projects/{slug}/archive": {},
+  "POST /projects/{slug}/benchmark-runs": {
+    "body": {
+      "agent_id": true,
+      "environment": true,
+      "history": true,
+      "measured_at": true,
+      "note": true,
+      "results": [
+        {
+          "data_size": {
+            "count": true,
+            "of": true
+          },
+          "error": true,
+          "first": {
+            "high": true,
+            "low": true,
+            "samples": true,
+            "value": true
+          },
+          "key": true,
+          "method": true,
+          "second": {
+            "high": true,
+            "low": true,
+            "samples": true,
+            "value": true
+          }
+        }
+      ],
+      "run_key": true,
+      "version": true
+    }
+  },
+  "POST /projects/{slug}/benchmark-runs/{benchmarkRunID}/void": {
+    "body": {
+      "agent_id": true,
+      "reason": true
+    }
+  },
+  "POST /projects/{slug}/benchmarks": {
+    "body": {
+      "agent_id": true,
+      "approved_by": true,
+      "area": true,
+      "better": true,
+      "how": true,
+      "key": true,
+      "kind": true,
+      "limit_percent": true,
+      "name": true,
+      "reason": true,
+      "target": true,
+      "unit": true
+    }
+  },
+  "POST /projects/{slug}/benchmarks/{benchmarkRef}/baseline": {
+    "body": {
+      "agent_id": true,
+      "approved_by": true,
+      "environment": true,
+      "reason": true,
+      "run_id": true,
+      "value": true
+    }
+  },
   "POST /projects/{slug}/decisions": {
     "body": {
       "agent_id": true,

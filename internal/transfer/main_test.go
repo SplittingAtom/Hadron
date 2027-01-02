@@ -345,6 +345,7 @@ func seed(t *testing.T, in *instance, slug, code string) seeded {
 		t.Fatalf("delete a memory: %d %v", status, body)
 	}
 	in.must("POST", memory+"/restore", key, map[string]any{"as_coordinator": true})
+	seedBenchmarks(in, base, key)
 	in.must("POST", base+"/keys", key, map[string]any{"name": "second-key", "tool_set": "coordinator"})
 
 	// Decisions: an open question on the spec, and one on a ticket that was

@@ -17,6 +17,11 @@ import (
 // most of these requests can be made only once against the same record.
 type bodySample func(ts *testServer, p testProject) (path string, body map[string]any)
 
+// sampleRun is a run of a benchmark, measured a moment ago.
+func sampleRun(results ...fields) fields {
+	return fields{"run_key": unique("job"), "environment": "production", "version": "abc1234", "measured_at": time.Now(), "results": results}
+}
+
 // bodySamples has a working request for every operation that takes a body.
 // TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires fails for an
 // operation with a request body that is not here.
@@ -81,6 +86,16 @@ func bodySamples() map[string]bodySample {
 			}
 			return path + "/" + action, map[string]any{"as_coordinator": true, "agent_id": "sampler"}
 		}
+	}
+	// benchmark makes one with a baseline and returns its path and the run that
+	// was better than it.
+	benchmark := func(ts *testServer, p testProject) (path, better string) {
+		key := unique("bench")
+		path = base(p) + "/benchmarks/" + created(ts, p, "/benchmarks", benchmarkBody(key, "exact"), "id")
+		for _, value := range []float64{10, 10, 10, 9} {
+			better = created(ts, p, "/benchmark-runs", sampleRun(once(key, value)), "id")
+		}
+		return path, better
 	}
 	specBody := map[string]any{"title": "A spec", "description": "d", "author": "sampler", "goals": []string{"g"}}
 
@@ -211,6 +226,27 @@ func bodySamples() map[string]bodySample {
 		"POST /api/v1/projects/{slug}/memories/{memoryID}/pin":     noteAction("pin"),
 		"POST /api/v1/projects/{slug}/memories/{memoryID}/unpin":   noteAction("unpin"),
 		"POST /api/v1/projects/{slug}/memories/{memoryID}/restore": noteAction("restore"),
+		"POST /api/v1/projects/{slug}/benchmarks": func(ts *testServer, p testProject) (string, map[string]any) {
+			return base(p) + "/benchmarks", benchmarkBody(unique("bench"), "timed", fields{"limit_percent": 20, "target": 5,
+				"reason": "r", "approved_by": "Ada", "agent_id": "sampler"})
+		},
+		"PATCH /api/v1/projects/{slug}/benchmarks/{benchmarkRef}": func(ts *testServer, p testProject) (string, map[string]any) {
+			path, _ := benchmark(ts, p)
+			return path, map[string]any{"name": "Renamed", "limit_percent": 50, "reason": "r", "approved_by": "Ada"}
+		},
+		"POST /api/v1/projects/{slug}/benchmarks/{benchmarkRef}/baseline": func(ts *testServer, p testProject) (string, map[string]any) {
+			path, run := benchmark(ts, p)
+			return path + "/baseline", map[string]any{"run_id": run, "environment": "production", "reason": "r"}
+		},
+		"POST /api/v1/projects/{slug}/benchmark-runs": func(ts *testServer, p testProject) (string, map[string]any) {
+			key := unique("bench")
+			created(ts, p, "/benchmarks", benchmarkBody(key, "exact"), "id")
+			return base(p) + "/benchmark-runs", with(sampleRun(once(key, 1)), fields{"note": "n", "history": false, "agent_id": "sampler"})
+		},
+		"POST /api/v1/projects/{slug}/benchmark-runs/{benchmarkRunID}/void": func(ts *testServer, p testProject) (string, map[string]any) {
+			_, run := benchmark(ts, p)
+			return base(p) + "/benchmark-runs/" + run + "/void", map[string]any{"reason": "r", "agent_id": "sampler"}
+		},
 		"POST /api/v1/projects/{slug}/decisions": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/decisions", map[string]any{
 				"key": unique("D"), "question": "Which?", "options": []string{"a", "b"}, "ticket_id": ts.newTicket(p, "A ticket with a decision"),
@@ -347,8 +383,10 @@ var oneOfThese = map[string][]string{
 	"PATCH /api/v1/projects/{slug}/gate-items/{itemID}":              {"state", "text", "kind"},
 	"PATCH /api/v1/projects/{slug}/gate-acceptance/{acceptanceID}":   {"step", "expect", "url"},
 	"PATCH /api/v1/projects/{slug}/memories/{memoryID}":              {"title", "body", "type", "review_on"},
+	"PATCH /api/v1/projects/{slug}/benchmarks/{benchmarkRef}":        {"name", "area", "how", "limit_percent", "target", "method", "active"},
 	// Exactly one of them, which the server checks and the description says.
-	"POST /api/v1/projects/{slug}/decisions": {"ticket_id", "spec_id", "lane_id"},
+	"POST /api/v1/projects/{slug}/benchmarks/{benchmarkRef}/baseline": {"run_id", "value"},
+	"POST /api/v1/projects/{slug}/decisions":                          {"ticket_id", "spec_id", "lane_id"},
 }
 
 // TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires sends requests to

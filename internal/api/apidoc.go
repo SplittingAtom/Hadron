@@ -46,6 +46,9 @@ const (
 	gatePath       = projectPath + "/gates/{gateID}"
 	acceptancePath = projectPath + "/gate-acceptance/{acceptanceID}"
 	memoryPath     = projectPath + "/memories/{memoryID}"
+
+	benchmarkPath    = projectPath + "/benchmarks/{benchmarkRef}"
+	benchmarkRunPath = projectPath + "/benchmark-runs/{benchmarkRunID}"
 )
 
 // routeDoc is what the document says about one route beyond what the router
@@ -130,6 +133,17 @@ const (
 	onlyNotes       = "409 NOTES_OFF in a project whose setting coordinator_notes is off."
 	coordinatorSays = "An API key must say that it is the coordinator's with as_coordinator, or gets 403 COORDINATOR_REQUIRED; a person in the web UI need not. "
 )
+
+const (
+	looserSays = "Anyone who works in the project may make a baseline, a limit or a target stricter. What makes one looser is 403 APPROVAL_REQUIRED without approved_by, the Project Admin or owner who approved it. " +
+		"The caller is kept beside it as entered_by. Somebody signed in approves in their own name, and has to be a Project Admin. "
+	standingSays = "How it stands is worked out when it is read, from the benchmark's own newest result in the environment with the current method. A newer run without the benchmark says nothing about it. Voided runs and history are left out, and results with too few samples are passed over. "
+)
+
+// environmentQuery describes the environment parameter of a benchmark's reads.
+func environmentQuery(says string) openapi.Param {
+	return openapi.Param{Name: "environment", Description: says}
+}
 
 // ignoredPageQuery describes page and per_page where the server takes them
 // and they change nothing.
@@ -601,6 +615,76 @@ var routeDocs = map[string]routeDoc{
 	"POST " + memoryPath + "/erase": {
 		Summary:     "Erase a memory and its history for good, in any project",
 		Description: "For one that holds a secret, say. It cannot be undone. Takes a Project Admin who is signed in, or an owner key where sign-in is not required. The audit log keeps the note's reference and none of its text. A backup or an export made before still has it.",
+	},
+
+	// Benchmarks.
+	"POST " + projectPath + "/benchmarks": {
+		Summary: "Define a benchmark: one number the project watches",
+		Description: "key, unit, better and kind never change. A target is a proposal and needs a reason; with approved_by it counts at once. " +
+			"A limit wider than the kind's default needs approved_by, or gets 403 APPROVAL_REQUIRED. A key that is taken is 409 DUPLICATE_BENCHMARK_KEY.",
+		Body: typeOf[models.CreateBenchmarkRequest](),
+		Data: typeOf[models.BenchmarkStatus](), Status: http.StatusCreated,
+		Errors: []int{http.StatusConflict},
+	},
+	"GET " + projectPath + "/benchmarks": {
+		Summary:     "List benchmarks by area, each with how it stands",
+		Description: standingSays + "Those that are switched off are listed too, with active false.",
+		Query:       withPagination(environmentQuery("The environment to say how each stands in. When left out, for each that of its newest run.")),
+		Data:        typeOf[models.BenchmarkStatus](), Page: true,
+	},
+	"GET " + benchmarkPath: {
+		Summary:     "One benchmark, with how it stands",
+		Description: standingSays,
+		Query:       []openapi.Param{environmentQuery("The environment to say how it stands in. That of its newest run when left out.")},
+		Data:        typeOf[models.BenchmarkStatus](),
+	},
+	"PATCH " + benchmarkPath: {
+		Summary: "Change a benchmark's name, area, limit, target, how, method or active state",
+		Description: "Takes at least one of them. A change to the limit, the target, the method or the active state needs a reason, and is kept in the history. " + looserSays +
+			"Looser are a wider limit, an easier target in place of an approved one, switching the benchmark off, and a new method while it is worse or over target. " +
+			"To approve a proposed target, send it again with approved_by. approved_by is for everything in the request.",
+		Body: typeOf[models.UpdateBenchmarkRequest](),
+		Data: typeOf[models.BenchmarkStatus](),
+	},
+	"GET " + benchmarkPath + "/history": {
+		Summary:     "A benchmark's results with their runs, its baselines and its changes",
+		Description: "What a chart is drawn from. Results of voided runs, history and earlier methods are there too, with compared false or their method.",
+		Query: []openapi.Param{
+			environmentQuery("Results and baselines of this environment. Of all when left out."),
+			{Name: "limit", Description: "How many results, the newest measured first. 200 when left out."},
+		},
+		Data: typeOf[models.BenchmarkHistory](),
+	},
+	"POST " + benchmarkPath + "/baseline": {
+		Summary: "Put another baseline in force, from a run or a value",
+		Description: "Takes at least one of run_id and value, and not both, with a reason. It is for the benchmark's current method in one environment; the earlier baseline is kept. " + looserSays +
+			"So is a baseline where there is none yet: the median of the first 3 runs makes that.",
+		Body: typeOf[models.SetBenchmarkBaselineRequest](),
+		Data: typeOf[models.BenchmarkStatus](),
+	},
+	"POST " + projectPath + "/benchmark-runs": {
+		Summary: "Send a run: what a job measured",
+		Description: "All or nothing. A run_key the project has already is 200 with the stored run, and stores nothing. An unknown key, or a method that is not the benchmark's current one, refuses the whole run with 400, naming each. " +
+			"The result that counts is the better of first and second. A timed result with fewer than 5 samples in either, and an observed one with fewer than 5 events, is stored and not compared. " +
+			"The third compared run of a benchmark in an environment makes its baseline, the median of the first 3 by the time they were measured, which then stays: send runs in the order they were measured.",
+		Body: typeOf[models.SendBenchmarkRunRequest](),
+		Data: typeOf[models.BenchmarkRunDetail](), Status: http.StatusCreated, AlsoSuccess: []int{http.StatusOK},
+	},
+	"GET " + projectPath + "/benchmark-runs": {
+		Summary:     "List runs, the newest measured first",
+		Description: "Voided ones and history too. GET /benchmark-runs/{id} has the results.",
+		Query:       withPagination(environmentQuery("Runs of this environment. Of all when left out.")),
+		Data:        typeOf[models.BenchmarkRun](), Page: true,
+	},
+	"GET " + benchmarkRunPath: {
+		Summary: "One run with its results, a voided one too",
+		Data:    typeOf[models.BenchmarkRunDetail](),
+	},
+	"POST " + benchmarkRunPath + "/void": {
+		Summary:     "Void a bad run",
+		Description: "It stays to be seen, with the reason, and is not compared from now on. A baseline that was made from it stays. Voiding cannot be undone; a run that is voided already stays as it is, with 200.",
+		Body:        typeOf[models.VoidBenchmarkRunRequest](),
+		Data:        typeOf[models.BenchmarkRunDetail](),
 	},
 
 	// Decisions.
@@ -1198,23 +1282,25 @@ var customSchemas = map[reflect.Type]func(fields *openapi.Schema) *openapi.Schem
 
 // pathParams describes the path parameters by the name the router gives them.
 var pathParams = map[string]string{
-	"slug":         "The project's slug.",
-	"ticketID":     "A ticket of the project: its display id, such as HDN-12, or its UUID.",
-	"targetID":     "The ticket at the other end of the link: its display id or its UUID.",
-	"linkType":     "duplicates, supersedes or related.",
-	"criterionID":  "The id of one of the ticket's acceptance criteria, such as ac-1.",
-	"specID":       "A spec of the project: its display id, such as HDN-S3, or its UUID.",
-	"subSlug":      "The sub-project's slug.",
-	"keyID":        "The key's UUID.",
-	"memberID":     "The member's UUID, from the list of members.",
-	"memoryID":     "The memory's UUID or, in a project with coordinator's notes, its display id, such as HDN-N12.",
-	"runID":        "An agent run of the project: its display id, such as HDN-R12, or its UUID.",
-	"decisionID":   "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
-	"laneID":       "A lane of the project: its display id, such as HDN-L3, or its UUID.",
-	"waveID":       "A wave of the project: its display id, such as HDN-L3-W2, or its UUID.",
-	"gateID":       "A gate of the project: its display id, such as HDN-L3-G1, or its UUID.",
-	"acceptanceID": "The UUID of a user acceptance item, as GET /gates/{id} lists it.",
-	"itemID":       "The UUID of a gate's checklist item, as GET /gates/{id} lists it.",
+	"slug":           "The project's slug.",
+	"ticketID":       "A ticket of the project: its display id, such as HDN-12, or its UUID.",
+	"targetID":       "The ticket at the other end of the link: its display id or its UUID.",
+	"linkType":       "duplicates, supersedes or related.",
+	"criterionID":    "The id of one of the ticket's acceptance criteria, such as ac-1.",
+	"specID":         "A spec of the project: its display id, such as HDN-S3, or its UUID.",
+	"subSlug":        "The sub-project's slug.",
+	"keyID":          "The key's UUID.",
+	"memberID":       "The member's UUID, from the list of members.",
+	"memoryID":       "The memory's UUID or, in a project with coordinator's notes, its display id, such as HDN-N12.",
+	"benchmarkRef":   "A benchmark of the project: its display id, such as HDN-B3, its key or its UUID.",
+	"benchmarkRunID": "The UUID of a benchmark run.",
+	"runID":          "An agent run of the project: its display id, such as HDN-R12, or its UUID.",
+	"decisionID":     "A decision of the project: its UUID, or its key, such as CR-4, which names the current record of that key.",
+	"laneID":         "A lane of the project: its display id, such as HDN-L3, or its UUID.",
+	"waveID":         "A wave of the project: its display id, such as HDN-L3-W2, or its UUID.",
+	"gateID":         "A gate of the project: its display id, such as HDN-L3-G1, or its UUID.",
+	"acceptanceID":   "The UUID of a user acceptance item, as GET /gates/{id} lists it.",
+	"itemID":         "The UUID of a gate's checklist item, as GET /gates/{id} lists it.",
 }
 
 // errorCodes are the values of error.code. A test reads the handlers and the
@@ -1270,6 +1356,8 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "NOTE_CHANGED", Status: http.StatusConflict, Meaning: "Somebody changed the note since the version the request names. Read it and try again."},
 	{Code: "NOTE_NOT_ACCEPTED", Status: http.StatusConflict, Meaning: "Only an accepted note can be pinned."},
 	{Code: "PIN_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has 10 pinned notes. Unpin one first."},
+	{Code: "APPROVAL_REQUIRED", Status: http.StatusForbidden, Meaning: "The change makes a benchmark looser, and the request does not say which Project Admin or owner approved it. The message says what is looser."},
+	{Code: "DUPLICATE_BENCHMARK_KEY", Status: http.StatusConflict, Meaning: "The project already has a benchmark with this key."},
 	{Code: "METRICS_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "GET /api/v1/metrics could not read its figures from the database in time. Scrape again."},
 	{Code: "UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "The key, the project or the ticket could not be looked up, because the database did not answer or for another fault. It says nothing about the key or the record. Try again."},
 	{Code: "INTERNAL_ERROR", Status: http.StatusInternalServerError, Meaning: "The server failed. The cause is in its log, not in the message."},

@@ -30,8 +30,8 @@ const (
 	Delete Action = "delete"
 	// ApproveSpec is moving a spec to approved.
 	ApproveSpec Action = "approve_spec"
-	// Decide is deciding a gate, reopening a ticket, changing an agent cap and
-	// erasing a note.
+	// Decide is deciding a gate, reopening a ticket, changing an agent cap,
+	// erasing a note and approving what makes a benchmark looser.
 	Decide Action = "decide"
 	// OwnKeys is what everyone with a role does with API keys of their own. The
 	// project's keys, and other people's, take Manage.
