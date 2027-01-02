@@ -74,6 +74,13 @@ var ErrOwnerKeyForGitHubSync = errors.New("settings.github_sync: an owner API ke
 	"because with merged_means_done it lets merges on GitHub close this project's tickets; " +
 	"an agent key and the web UI cannot change it. The owner changes it with `hadron settings set github-sync on`")
 
+// ErrOwnerKeyForBenchmarkEnvironment is returned when benchmark_environment is
+// changed by anyone but an owner key of the project. Handlers answer it with
+// 403.
+var ErrOwnerKeyForBenchmarkEnvironment = errors.New("settings.benchmark_environment: an owner API key for this project is required to change the environment that gates look at, " +
+	"because a gate is approved on the benchmarks measured there; " +
+	"an agent key and the web UI cannot change it. The owner changes it with `hadron settings set benchmark-environment NAME`")
+
 // ownerSettings is what checkProjectSettings needs to know about the caller
 // and the project when a request names a setting that is the owner's: whether
 // the key is an owner key of the project, and what each such setting is now.
@@ -83,6 +90,7 @@ type ownerSettings struct {
 	owner      bool
 	agentCap   int
 	githubSync bool
+	gatesLook  string
 }
 
 // checkProjectSettings checks the settings a create or update request sent:
@@ -117,6 +125,12 @@ func checkProjectSettings(settings *models.ProjectSettings, now ownerSettings) e
 		}
 		settings.GitHubSync = nil
 	}
+	if settings.BenchmarkEnvironment != nil && !owner {
+		if *settings.BenchmarkEnvironment != now.gatesLook {
+			return ErrOwnerKeyForBenchmarkEnvironment
+		}
+		settings.BenchmarkEnvironment = nil
+	}
 	return nil
 }
 
@@ -149,7 +163,7 @@ func (s *ProjectService) Create(ctx context.Context, req models.CreateProjectReq
 	}
 	// A project has no owner key until one is created on the server, so
 	// nobody creating it can set what only an owner key may.
-	if err := checkProjectSettings(req.Settings, ownerSettings{agentCap: models.DefaultAgentCap}); err != nil {
+	if err := checkProjectSettings(req.Settings, ownerSettings{agentCap: models.DefaultAgentCap, gatesLook: models.DefaultBenchmarkEnvironment}); err != nil {
 		return nil, err
 	}
 
@@ -212,12 +226,12 @@ func (s *ProjectService) Update(ctx context.Context, slug string, req models.Upd
 	}
 	if req.Settings != nil {
 		now := ownerSettings{agentCap: models.DefaultAgentCap}
-		if req.Settings.DefaultAgentCap != nil || req.Settings.GitHubSync != nil {
+		if req.Settings.DefaultAgentCap != nil || req.Settings.GitHubSync != nil || req.Settings.BenchmarkEnvironment != nil {
 			p, err := s.repo.GetBySlug(ctx, slug)
 			if err != nil {
 				return nil, err
 			}
-			now = ownerSettings{owner: owner, agentCap: p.Settings.NewLaneAgentCap(), githubSync: p.Settings.SyncsGitHub()}
+			now = ownerSettings{owner: owner, agentCap: p.Settings.NewLaneAgentCap(), githubSync: p.Settings.SyncsGitHub(), gatesLook: p.Settings.GateEnvironment()}
 		}
 		// The request's settings are checked on a copy: the check drops a
 		// cap that changes nothing.

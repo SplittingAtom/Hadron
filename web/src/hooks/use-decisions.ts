@@ -48,11 +48,13 @@ export function useAnswerDecision() {
       slug,
       decisionId,
       data,
+      asOwner,
     }: {
       slug: string;
       decisionId: string;
       data: DecisionAnswerRequest;
-    }) => decisions.answer(slug, decisionId, data),
+      asOwner?: boolean;
+    }) => decisions.answer(slug, decisionId, data, asOwner),
     onSettled: (_d, _e, vars) => refresh(vars.slug),
   });
 }

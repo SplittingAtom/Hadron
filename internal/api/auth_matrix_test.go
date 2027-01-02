@@ -364,7 +364,7 @@ func TestAuthMatrix(t *testing.T) {
 		}{
 			{http.MethodPost, base + "/memories/" + memory.ID + "/erase", nil},
 			{http.MethodPost, base + "/tickets/" + closed + "/reopen", map[string]any{"reason": "reopened by the auth matrix"}},
-			{http.MethodPost, base + "/gates/" + gate.DisplayID + "/decide", map[string]any{"decision": "approve"}},
+			{http.MethodPost, base + "/gates/" + gate.DisplayID + "/decide", map[string]any{"decision": "approve", "without_results": "other rows made benchmarks"}},
 		}
 		for _, rt := range ownerOnly {
 			expectOwnerKeyRequired(t, ts.do(rt.method, rt.path, project.APIKey, rt.body))

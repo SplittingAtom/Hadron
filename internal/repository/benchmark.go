@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -363,6 +364,12 @@ func (r *BenchmarkRepo) SetBaseline(ctx context.Context, benchmarkID uuid.UUID, 
 
 // AddChange records a change to a benchmark.
 func (r *BenchmarkRepo) AddChange(ctx context.Context, benchmarkID uuid.UUID, c models.BenchmarkChange) error {
+	// pgx takes a text for JSON that is written already.
+	for _, value := range []*any{&c.OldValue, &c.NewValue} {
+		if text, ok := (*value).(string); ok {
+			*value, _ = json.Marshal(text)
+		}
+	}
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO benchmark_changes (benchmark_id, field, environment, old_value, new_value, reason, approved_by, entered_by, entered_by_id)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,

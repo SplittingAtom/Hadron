@@ -1,13 +1,16 @@
 import { useMay } from "@/hooks/use-role";
 import { useMe } from "@/hooks/use-session";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { OwnerKeyDialog } from "@/components/shared/owner-key";
+import { useOwnerPrompt } from "@/hooks/use-owner-key";
 import { useAnswerDecision, useAskDecision, useDecision, useDecisions } from "@/hooks/use-decisions";
-import { openFirst, readDecidedBy, rememberDecidedBy } from "@/lib/decisions";
+import { openFirst, ownerAnswers, readDecidedBy, rememberDecidedBy } from "@/lib/decisions";
 import { decisionStatusTone, pill } from "@/lib/tones";
 import type { Decision, DecisionAnswerRequest, DecisionCreateRequest, DecisionStatus } from "@/lib/types";
 
@@ -194,6 +197,7 @@ export function DecisionCard({
 }) {
   const may = useMay(slug);
   const mutation = useAnswerDecision();
+  const owner = useOwnerPrompt(slug);
   const [showHistory, setShowHistory] = useState(historyOpen);
   const [changing, setChanging] = useState(false);
   const options = decision.options ?? [];
@@ -203,15 +207,19 @@ export function DecisionCard({
     const data: DecisionAnswerRequest = { chosen, decided_by: decidedBy };
     if (note) data.note = note;
     if (!open) data.supersede = true;
-    mutation.mutate(
-      { slug, decisionId: decision.id, data },
-      {
-        onSuccess: () => {
-          rememberDecidedBy(decidedBy);
-          setChanging(false);
+    const asOwner = ownerAnswers(decision, chosen);
+    const send = () =>
+      mutation.mutate(
+        { slug, decisionId: decision.id, data, asOwner },
+        {
+          onSuccess: () => {
+            rememberDecidedBy(decidedBy);
+            setChanging(false);
+          },
         },
-      },
-    );
+      );
+    if (asOwner) owner.withKey(send);
+    else send();
   }
 
   return (
@@ -229,6 +237,18 @@ export function DecisionCard({
         <p className="text-xs text-muted-foreground">Options: {options.join(" / ")}</p>
       )}
       <DecisionAnswer decision={decision} />
+      {decision.benchmark_ticket && (
+        <p className="text-sm">
+          <span className="text-muted-foreground">Ticket: </span>
+          <Link
+            to={`/projects/${slug}/tickets/${decision.benchmark_ticket}`}
+            className="tap font-mono text-xs text-primary hover:underline"
+          >
+            {decision.benchmark_ticket}
+          </Link>
+        </p>
+      )}
+      <OwnerKeyDialog {...owner.prompt} />
 
       {open && may.work && <AnswerForm decision={decision} pending={mutation.isPending} onAnswer={answer} />}
       {decision.status === "decided" && may.work &&

@@ -5,7 +5,7 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028 to 036 are additive. Reversing 036 drops all benchmark data. 035 changes indexes only, and blocks writes to tickets and their log while it builds them. Reversing 034 keeps the text, author and date of every memory, brings deleted ones back and drops the rest of coordinator's notes. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028 to 037 are additive. Reversing 037 drops the flags of benchmarks and every decision about a benchmark, and the version and override of gates. Reversing 036 drops all benchmark data. 035 changes indexes only, and blocks writes to tickets and their log while it builds them. Reversing 034 keeps the text, author and date of every memory, brings deleted ones back and drops the rest of coordinator's notes. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
@@ -19,6 +19,15 @@ cannot hold to their limits.
 - **Hadron's own benchmarks** (HDN-201): `test/bench` measures a running Hadron without writing to it, and the
   chart's `bench.enabled` creates a CronJob that does so once a week and keeps each run as a ConfigMap. Off by default.
   CI keeps the tokens of one ticket over MCP as the build artifact `bench-mcp-tokens`.
+- **Flags on benchmarks, and benchmarks at gates** (HDN-199). When a run leaves a benchmark worse or over target,
+  Hadron asks with a decision, key `HDN-B3-F1`, and carries out the answer to `POST /decisions/{id}/answer`: `File a ticket`,
+  `Accept` (for 90 days, `for N days` or `until YYYY-MM-DD`), `Change the baseline to N`, `Change the target to N` or `End the acceptance`.
+  Those and the answers to a proposal are the only decisions with a fixed set of answers. New: `benchmark_id`, `benchmark_environment` and `benchmark_proposal` on
+  a decision, `benchmark_id` on `GET /decisions`, `flags` on a benchmark, and 409 `DECISION_SETTLED`.
+  **In a project with active benchmarks, approving a gate can now be refused** with 409 `BENCHMARK_FLAGGED` or
+  `BENCHMARK_RESULTS_MISSING`; `without_results` on `decide` goes past the second. `version` on `submit` says what the gate is for, and `GET /gates/{id}` has `benchmarks`.
+  Other projects' gates are as before. New settings: `benchmark_environment` (owner key) and `benchmarks_not_needed`.
+  Raising the method of a benchmark that has compared results and no baseline, and voiding the last result of an earlier method, now need `approved_by`.
 - **Coordinator's notes** (HDN-168): with the new setting `coordinator_notes` on, a project's memories have a
   reference (`HDN-N12`), a title, a type, a status, a pin, a review date and a history. New under `/memories`:
   `GET /counts`, `GET` and `PATCH /{id}`, `GET /{id}/history`, and `POST /{id}/accept`, `/pin`, `/unpin`,

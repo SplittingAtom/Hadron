@@ -29,10 +29,19 @@ type GateService struct {
 	waves *repository.WaveRepo
 	runs  *repository.AgentRunRepo
 	log   *repository.LaneLogRepo
+
+	tx         *repository.Transactor
+	benchmarks *BenchmarkService
 }
 
 func NewGateService(lanes *LaneService, gates *repository.GateRepo, waves *repository.WaveRepo, runs *repository.AgentRunRepo, log *repository.LaneLogRepo) *GateService {
 	return &GateService{lanes: lanes, gates: gates, waves: waves, runs: runs, log: log}
+}
+
+// WithBenchmarks makes gates look at the project's benchmarks.
+func (s *GateService) WithBenchmarks(tx *repository.Transactor, benchmarks *BenchmarkService) *GateService {
+	s.tx, s.benchmarks, s.lanes.benchmarks = tx, benchmarks, benchmarks
+	return s
 }
 
 // Why a gate refuses a write because of the state it is in. Handlers answer
@@ -46,6 +55,11 @@ const (
 	// GateRefusalAcceptance: an approval while the user acceptance list is
 	// not complete.
 	GateRefusalAcceptance = "ACCEPTANCE_INCOMPLETE"
+	// GateRefusalBenchmarkFlagged: an approval while a benchmark is worse or
+	// over target and not accepted. GateRefusalBenchmarksMissing: one while a
+	// benchmark has no result for the version, and no reason is given.
+	GateRefusalBenchmarkFlagged  = "BENCHMARK_FLAGGED"
+	GateRefusalBenchmarksMissing = "BENCHMARK_RESULTS_MISSING"
 )
 
 // GateStateError reports that a gate, or its lane, is not in a state that
@@ -312,11 +326,11 @@ func unfinishedRefusal(gate *models.Gate, verb, after string, u repository.Unfin
 // running, or a decision about the lane or its tickets is open. The lane
 // moves to at_gate.
 func (s *GateService) Submit(ctx context.Context, gate *models.Gate, req models.SubmitGateRequest, actor string) (*models.GateDetail, error) {
-	evidence := strings.TrimSpace(req.Evidence)
+	evidence, version := strings.TrimSpace(req.Evidence), strings.TrimSpace(req.Version)
 	if evidence == "" {
 		return nil, &InvalidFieldError{Field: "evidence", Message: "a gate is submitted with evidence: Markdown that says what the owner should look at to decide"}
 	}
-	if err := CheckActor(actor); err != nil {
+	if err := firstError(checkLengths(models.SubmitGateRequest{Version: version}), CheckActor(actor)); err != nil {
 		return nil, err
 	}
 	if !gate.Status.Editable() {
@@ -333,7 +347,7 @@ func (s *GateService) Submit(ctx context.Context, gate *models.Gate, req models.
 	// What the lane still has going on is read by the repository, in the
 	// transaction of the submission.
 	var unfinished *repository.UnfinishedError
-	_, err = s.gates.Submit(ctx, gate.ProjectID, gate.ID, evidence, actor)
+	_, err = s.gates.Submit(ctx, gate.ProjectID, gate.ID, evidence, version, actor)
 	switch {
 	case errors.As(err, &unfinished):
 		return nil, unfinishedRefusal(gate, "submitted", "", unfinished.Unfinished)
@@ -390,12 +404,17 @@ func (s *GateService) Withdraw(ctx context.Context, gate *models.Gate, req model
 // to change, and the reason of the lane log entry.
 func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.DecideGateRequest, decidedBy string) (*models.GateDetail, error) {
 	approve := req.Decision == models.GateDecisionApprove
-	notes := strings.TrimSpace(req.Notes)
+	notes, withoutResults := strings.TrimSpace(req.Notes), strings.TrimSpace(req.WithoutResults)
+	if err := checkLengths(models.DecideGateRequest{WithoutResults: withoutResults}); err != nil {
+		return nil, err
+	}
 	switch {
 	case req.Decision == "":
 		return nil, &InvalidFieldError{Field: "decision", Message: models.EnumMessage(req.Decision, "")}
 	case !approve && notes == "":
 		return nil, &InvalidFieldError{Field: "notes", Message: "a rejection needs notes: say what has to change before the gate is submitted again"}
+	case !approve && withoutResults != "":
+		return nil, &InvalidFieldError{Field: "without_results", Message: "goes with approve"}
 	case gate.Status != models.GateStatusSubmitted:
 		return nil, notSubmitted(gate, "decided")
 	}
@@ -404,7 +423,7 @@ func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.
 	// the transaction of the decision.
 	var unfinished *repository.UnfinishedError
 	var incomplete *repository.AcceptanceIncompleteError
-	_, err := s.gates.Decide(ctx, gate.ProjectID, gate.ID, approve, decidedBy, notes)
+	err := s.decide(ctx, gate, approve, decidedBy, notes, withoutResults)
 	switch {
 	case errors.As(err, &unfinished):
 		return nil, unfinishedRefusal(gate, "approved", ", or reject the gate with notes", unfinished.Unfinished)
@@ -418,4 +437,100 @@ func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.
 		return nil, err
 	}
 	return s.read(ctx, gate.ProjectID, gate.ID)
+}
+
+// decide stores the decision. In a project with active benchmarks an approval
+// also needs what BenchmarkService.ForGate says, read under the lock that runs
+// and changes to benchmarks are stored under.
+func (s *GateService) decide(ctx context.Context, gate *models.Gate, approve bool, decidedBy, notes, withoutResults string) error {
+	plain := func(ctx context.Context) error {
+		_, err := s.gates.Decide(ctx, gate.ProjectID, gate.ID, approve, decidedBy, notes)
+		return err
+	}
+	if !approve {
+		return plain(ctx)
+	}
+	need, err := s.benchmarks.ForGate(ctx, gate.ProjectID, gate.LaneID, gate.Version)
+	if err != nil {
+		return err
+	}
+	if need == nil {
+		return plain(ctx)
+	}
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.benchmarks.repo.LockProject(ctx, gate.ProjectID); err != nil {
+			return err
+		}
+		// What refuses any gate comes first.
+		if err := plain(ctx); err != nil {
+			return err
+		}
+		now, err := s.gates.GetByID(ctx, gate.ProjectID, gate.ID)
+		if err != nil {
+			return err
+		}
+		need, err := s.benchmarks.ForGate(ctx, gate.ProjectID, gate.LaneID, now.Version)
+		if err != nil || need == nil {
+			return err
+		}
+		if len(need.Flagged) > 0 {
+			return benchmarksFlagged(gate, need)
+		}
+		if len(need.Missing) == 0 {
+			return s.gates.KeepApproval(ctx, gate.ID, need.Version, "")
+		}
+		if withoutResults == "" {
+			return benchmarksMissing(gate, need)
+		}
+		if err := s.gates.KeepApproval(ctx, gate.ID, need.Version, withoutResults); err != nil {
+			return err
+		}
+		return s.note(ctx, gate, "gate_approved_without_results",
+			fmt.Sprintf("Gate %s was approved without benchmark results%s: %s", gate.DisplayID, ofVersion(need), missingNames(need)),
+			withoutResults, decidedBy, nil)
+	})
+}
+
+func ofVersion(need *models.GateBenchmarks) string {
+	if need.Version == "" {
+		return ""
+	}
+	return " of version " + need.Version
+}
+
+func missingNames(need *models.GateBenchmarks) string {
+	names := make([]string, len(need.Missing))
+	for i, m := range need.Missing {
+		names[i] = fmt.Sprintf("%s (%s)", m.DisplayID, m.Name)
+		if m.Error != "" {
+			names[i] += " failed: " + clipRunes(m.Error, 200)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+func benchmarksMissing(gate *models.Gate, need *models.GateBenchmarks) error {
+	why := fmt.Sprintf("version %s has no result in %s of %s", need.Version, need.Environment, missingNames(need))
+	if need.Version == "" {
+		why = fmt.Sprintf("nothing names the version being approved: no succeeded deploy of lane %s to %s is recorded with one, and none was given when the gate was submitted. Results are missing of %s",
+			gate.LaneDisplayID, need.Environment, missingNames(need))
+	}
+	return &GateStateError{Refusal: GateRefusalBenchmarksMissing, Message: fmt.Sprintf(
+		"gate %s cannot be approved yet: %s. Send the results, or approve with without_results, the reason to go without them", gate.DisplayID, why)}
+}
+
+func benchmarksFlagged(gate *models.Gate, need *models.GateBenchmarks) error {
+	names := make([]string, len(need.Flagged))
+	for i, f := range need.Flagged {
+		names[i] = fmt.Sprintf("%s (%s) is %s", f.DisplayID, f.Name, badness(models.BenchmarkVerdict{State: map[bool]models.BenchmarkState{true: models.BenchmarkWorse}[f.Worse], OverTarget: f.OverTarget}))
+		if f.DecisionKey != "" {
+			names[i] += ", decision " + f.DecisionKey
+		}
+		if f.TicketDisplayID != "" {
+			names[i] += ", ticket " + f.TicketDisplayID
+		}
+	}
+	return &GateStateError{Refusal: GateRefusalBenchmarkFlagged, Message: fmt.Sprintf(
+		"gate %s cannot be approved while a benchmark in %s is worse or over target and not accepted: %s. Each has to recover, or be accepted or given another number by answering its decision",
+		gate.DisplayID, need.Environment, strings.Join(names, "; "))}
 }

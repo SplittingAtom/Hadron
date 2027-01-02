@@ -19,6 +19,9 @@ const settingsUsage = `usage: hadron settings set <setting> <value>
                                    deployment that runs the job
   coordinator-notes <on|off>       The project's memories are coordinator's notes, which are
                                    reviewed, edited and pinned (see: hadron memory)
+  benchmark-environment <name>     The environment whose benchmarks a gate looks at, production
+                                   by default. Needs an owner key in HADRON_API_KEY
+  benchmarks-not-needed <on|off>   Mark the project as not needing benchmarks
   lane-stale-minutes <N>           Minutes after its last heartbeat at which a lane is stale
   run-overdue-minutes <role> <N>   Minutes a run of the role (implementer, reviewer, chore,
                                    other) may be running before it is overdue`
@@ -47,7 +50,7 @@ func settingsBody(args []string) (settings map[string]any, name, note string, er
 			return nil, "", "", err
 		}
 		return map[string]any{"lane_stale_minutes": n}, "lane stale minutes", "", nil
-	case len(args) == 2 && (args[0] == "merged-means-done" || args[0] == "github-sync" || args[0] == "coordinator-notes"):
+	case len(args) == 2 && (args[0] == "merged-means-done" || args[0] == "github-sync" || args[0] == "coordinator-notes" || args[0] == "benchmarks-not-needed"):
 		on, known := map[string]bool{"on": true, "true": true, "off": false, "false": false}[strings.ToLower(args[1])]
 		if !known {
 			return nil, "", "", fmt.Errorf("%s: expected on or off, got %q\n%s", args[0], args[1], settingsUsage)
@@ -55,10 +58,14 @@ func settingsBody(args []string) (settings map[string]any, name, note string, er
 		switch args[0] {
 		case "github-sync":
 			return map[string]any{"github_sync": on}, "GitHub sync", "", nil
+		case "benchmarks-not-needed":
+			return map[string]any{"benchmarks_not_needed": on}, "benchmarks not needed", "", nil
 		case "coordinator-notes":
 			return map[string]any{"coordinator_notes": on}, "coordinator's notes", "", nil
 		}
 		return map[string]any{"merged_means_done": on}, "merged means done", "", nil
+	case len(args) == 2 && args[0] == "benchmark-environment":
+		return map[string]any{"benchmark_environment": args[1]}, "benchmark environment", "", nil
 	case len(args) == 3 && args[0] == "run-overdue-minutes":
 		n, err := number(args[2])
 		if err != nil {
@@ -70,8 +77,8 @@ func settingsBody(args []string) (settings map[string]any, name, note string, er
 	return nil, "", "", errors.New(settingsUsage)
 }
 
-// cmdSettings changes one setting of the project. default-agent-cap and
-// github-sync are the owner's: the server accepts them only from an owner
+// cmdSettings changes one setting of the project. default-agent-cap,
+// github-sync and benchmark-environment are the owner's: the server accepts them only from an owner
 // key, so HADRON_API_KEY must be one, and its refusal says so.
 func cmdSettings(c *Client, base string, args []string, out io.Writer) error {
 	if len(args) < 1 || args[0] != "set" {

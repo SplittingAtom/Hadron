@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/splittingatom/hadron/internal/models"
+	"github.com/splittingatom/hadron/internal/policy"
 	"github.com/splittingatom/hadron/internal/service"
 )
 
@@ -33,18 +34,29 @@ func (t *tools) decision(ctx context.Context, c *caller, a decisionArgs) (string
 		if a.About != "" || len(a.Options) > 0 {
 			return "", errors.New("about and options go with a question; an answer keeps those of the question")
 		}
+		var approval error
+		if c.key.Personal() {
+			approval = policy.ErrNoKey
+		}
 		d, replaced, err := t.Decisions.Answer(ctx, project, a.Key, models.AnswerDecisionRequest{
-			Chosen: a.Chosen, DecidedBy: a.DecidedBy, Note: a.Note, Supersede: a.Supersede}, c.agent)
+			Chosen: a.Chosen, DecidedBy: a.DecidedBy, Note: a.Note, Supersede: a.Supersede}, c.agent, approval)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", fmt.Errorf("key: no decision %s in this project; send question and about as well to record a new one", clip(a.Key, 80))
 		}
 		if err != nil {
 			return "", err
 		}
+		text := d.Key + " answered."
 		if replaced {
-			return d.Key + " answered anew; the earlier answer is kept as history.", nil
+			text = d.Key + " answered anew; the earlier answer is kept as history."
 		}
-		return d.Key + " answered.", nil
+		if d.BenchmarkFlagID != nil || d.BenchmarkProposal != nil {
+			text += " Hadron carried it out: " + d.Chosen + "."
+		}
+		if d.BenchmarkTicket != "" {
+			text += " Its ticket is " + d.BenchmarkTicket + "."
+		}
+		return text, nil
 	}
 
 	req := models.CreateDecisionRequest{Key: a.Key, Question: a.Question, Options: a.Options, Chosen: a.Chosen, DecidedBy: a.DecidedBy, Note: a.Note}

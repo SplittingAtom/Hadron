@@ -9,10 +9,15 @@ import (
 )
 
 const decisionUsage = `usage: hadron decision <command>
-  ask <key> "question" (--ticket=<ticket> | --lane=<lane> | --spec=<spec-uuid>) [--option=A --option=B ...]
+  ask <key> "question" (--ticket=<ticket> | --lane=<lane> | --spec=<spec-uuid> | --benchmark=<benchmark>) [--option=A --option=B ...]
         [--supersedes=<key>] [--chosen="..." --by=<who> [--note="..."]]
+  ask <key> "why" --benchmark=<benchmark> (--target=N | --limit=PERCENT | --baseline=N --environment=E)
+        Ask the owner to approve a number for a benchmark. Approve puts it in force
   answer <key> "chosen" --by=<who decided> [--note="..."] [--supersede]
-  ls [--status=open|decided|superseded] [--q="text"] [--key=K] [--ticket=<ticket>] [--lane=<lane>] [--spec=<spec-uuid>] [--page=N]`
+  ls [--status=open|decided|superseded] [--q="text"] [--key=K] [--ticket=<ticket>] [--lane=<lane>] [--spec=<spec-uuid>] [--benchmark=<benchmark>] [--page=N]
+Hadron asks about each flag on a benchmark (key CODE-Bn-Fn) and carries out the answer: "File a ticket",
+"Accept for 90 days", "Accept until YYYY-MM-DD", "Change the baseline to N", "Change the target to N",
+"End the acceptance" (with --supersede). Never enter an answer that nobody gave.`
 
 // decisionView is the part of a decision the CLI prints.
 type decisionView struct {
@@ -27,6 +32,9 @@ type decisionView struct {
 	LaneDisplayID   string   `json:"lane_display_id"`
 	LaneID          string   `json:"lane_id"`
 	SpecID          string   `json:"spec_id"`
+	BenchmarkID     string   `json:"benchmark_display_id"`
+	Environment     string   `json:"benchmark_environment"`
+	BenchmarkTicket string   `json:"benchmark_ticket"`
 }
 
 // target is what the decision is about: a ticket or a lane by display id, or
@@ -43,6 +51,10 @@ func (d *decisionView) target() string {
 		return d.LaneID
 	case d.SpecID != "":
 		return "spec " + d.SpecID
+	case d.Environment != "":
+		return d.BenchmarkID + " in " + d.Environment
+	case d.BenchmarkID != "":
+		return d.BenchmarkID
 	}
 	return ""
 }
@@ -81,12 +93,13 @@ func cmdDecision(c *Client, base string, args []string, out io.Writer) error {
 // decisionAskBody builds the body of POST /decisions. The API checks that
 // the decision has exactly one target and says so when it has not.
 func decisionAskBody(args []string) (map[string]any, error) {
-	a, err := parseArgs(args, []string{"ticket", "lane", "spec", "option", "options", "supersedes", "chosen", "by", "note"}, nil)
+	a, err := parseArgs(args, []string{"ticket", "lane", "spec", "option", "options", "supersedes", "chosen", "by", "note",
+		"benchmark", "environment", "target", "limit", "baseline"}, nil)
 	if err != nil {
 		return nil, err
 	}
 	if len(a.pos) < 2 {
-		return nil, errors.New(`usage: hadron decision ask <key> "question" (--ticket=<ticket> | --lane=<lane> | --spec=<spec-uuid>) [--option=A --option=B ...] [--supersedes=<key>] [--chosen="..." --by=<who> [--note="..."]]`)
+		return nil, errors.New(`usage: hadron decision ask <key> "question" (--ticket=<ticket> | --lane=<lane> | --spec=<spec-uuid> | --benchmark=<benchmark>) [--option=A --option=B ...] [--supersedes=<key>] [--chosen="..." --by=<who> [--note="..."]]`)
 	}
 	body := map[string]any{"key": a.pos[0], "question": strings.Join(a.pos[1:], " ")}
 	// --option repeats, and keeps an option that holds a comma whole;
@@ -98,6 +111,21 @@ func decisionAskBody(args []string) (map[string]any, error) {
 	a.setString(body, "ticket", "ticket_id")
 	a.setString(body, "lane", "lane_id")
 	a.setString(body, "spec", "spec_id")
+	a.setString(body, "benchmark", "benchmark_id")
+	a.setString(body, "environment", "benchmark_environment")
+	for _, field := range []string{"target", "limit", "baseline"} {
+		if _, sent := a.value(field); !sent {
+			continue
+		}
+		if body["benchmark_proposal"] != nil {
+			return nil, errors.New("send one of --target, --limit and --baseline")
+		}
+		proposal := map[string]any{"field": field}
+		if err := a.setFloat(proposal, field, "value"); err != nil {
+			return nil, err
+		}
+		body["benchmark_proposal"] = proposal
+	}
 	a.setString(body, "supersedes", "supersedes")
 	a.setString(body, "chosen", "chosen")
 	a.setString(body, "by", "decided_by")
@@ -154,20 +182,23 @@ func decisionAnswer(c *Client, base string, args []string, out io.Writer) error 
 	if status == http.StatusCreated {
 		suffix = ", replacing the earlier answer"
 	}
+	if d.BenchmarkTicket != "" {
+		suffix += "; its ticket is " + d.BenchmarkTicket
+	}
 	fmt.Fprintf(out, "decision %s decided: %s%s\n", d.Key, d.answered(), suffix)
 	return nil
 }
 
 func decisionList(c *Client, base string, args []string, out io.Writer) error {
-	a, err := parseArgs(args, []string{"status", "q", "key", "ticket", "lane", "spec", "page"}, nil)
+	a, err := parseArgs(args, []string{"status", "q", "key", "ticket", "lane", "spec", "benchmark", "page"}, nil)
 	if err != nil {
 		return err
 	}
 	if len(a.pos) > 0 {
-		return errors.New(`usage: hadron decision ls [--status=open|decided|superseded] [--q="text"] [--key=K] [--ticket=<ticket>] [--lane=<lane>] [--spec=<spec-uuid>] [--page=N]`)
+		return errors.New(`usage: hadron decision ls [--status=open|decided|superseded] [--q="text"] [--key=K] [--ticket=<ticket>] [--lane=<lane>] [--spec=<spec-uuid>] [--benchmark=<benchmark>] [--page=N]`)
 	}
 	data, err := c.Get(base + "/decisions" + a.query("status", "status", "q", "q", "key", "key",
-		"ticket", "ticket_id", "lane", "lane_id", "spec", "spec_id", "page", "page"))
+		"ticket", "ticket_id", "lane", "lane_id", "spec", "spec_id", "benchmark", "benchmark_id", "page", "page"))
 	if err != nil {
 		return err
 	}

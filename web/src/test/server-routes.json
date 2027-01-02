@@ -284,6 +284,7 @@
   },
   "GET /projects/{slug}/decisions": {
     "query": {
+      "benchmark_id": true,
       "key": true,
       "lane_id": true,
       "page": [
@@ -813,6 +814,8 @@
           "provider": true,
           "timeout_minutes": true
         },
+        "benchmark_environment": true,
+        "benchmarks_not_needed": true,
         "coordinator_notes": true,
         "default_agent_cap": true,
         "default_branch": true,
@@ -975,6 +978,8 @@
           "provider": true,
           "timeout_minutes": true
         },
+        "benchmark_environment": true,
+        "benchmarks_not_needed": true,
         "coordinator_notes": true,
         "default_agent_cap": true,
         "default_branch": true,
@@ -1063,6 +1068,12 @@
   "POST /projects/{slug}/decisions": {
     "body": {
       "agent_id": true,
+      "benchmark_environment": true,
+      "benchmark_id": true,
+      "benchmark_proposal": {
+        "field": true,
+        "value": true
+      },
       "chosen": true,
       "decided_at": true,
       "decided_by": true,
@@ -1110,7 +1121,8 @@
   "POST /projects/{slug}/gates/{gateID}/decide": {
     "body": {
       "decision": true,
-      "notes": true
+      "notes": true,
+      "without_results": true
     }
   },
   "POST /projects/{slug}/gates/{gateID}/items": {
@@ -1124,7 +1136,8 @@
   "POST /projects/{slug}/gates/{gateID}/submit": {
     "body": {
       "agent_id": true,
-      "evidence": true
+      "evidence": true,
+      "version": true
     }
   },
   "POST /projects/{slug}/gates/{gateID}/withdraw": {

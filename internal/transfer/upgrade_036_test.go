@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // seedBenchmarks gives a project two benchmarks, four runs of them of which one
@@ -35,7 +37,21 @@ func seedBenchmarks(in *instance, base, key string) {
 	in.must("POST", base+"/benchmark-runs/"+run["id"].(string)+"/void", key, map[string]any{"reason": "another test ran", "approved_by": "Ada"})
 }
 
-var benchmarkTables = []string{"benchmarks", "benchmark_runs", "benchmark_results", "benchmark_baselines", "benchmark_changes"}
+var benchmarkTables = []string{"benchmarks", "benchmark_runs", "benchmark_results", "benchmark_baselines", "benchmark_changes", "benchmark_flags"}
+
+// seedFlags answers the question about the flag that seedBenchmarks leaves
+// open, twice, proposes a number, and has a gate name a version.
+func seedFlags(in *instance, pool *pgxpool.Pool, base, key string) {
+	in.t.Helper()
+	answer := base + "/decisions/MSR-B1-F1/answer"
+	in.must("POST", answer, key, map[string]any{"chosen": "File a ticket", "decided_by": "Ada"})
+	in.must("POST", answer, key, map[string]any{"chosen": "Accept", "decided_by": "Ada", "supersede": true})
+	in.must("POST", base+"/decisions", key, map[string]any{"key": "P-1", "question": "why", "benchmark_id": "read",
+		"benchmark_environment": "production", "benchmark_proposal": map[string]any{"field": "baseline", "value": 40}})
+	if _, err := pool.Exec(context.Background(), `UPDATE gates SET version = 'abc1234', approved_without_results = 'documents only'`); err != nil {
+		in.t.Fatal(err)
+	}
+}
 
 // benchmarkRows is everything in a table, to the last column.
 func benchmarkRows(table string) string {
@@ -49,23 +65,30 @@ func TestMigration036(t *testing.T) {
 	pool := newDatabase(t, true)
 	in := newInstance(t, pool)
 	project := seed(t, in, "measured", "MSR")
-	run := func(direction string) {
+	seedFlags(in, pool, "/api/v1/projects/measured", project.Key)
+	run := func(name string) {
 		t.Helper()
-		sql, err := os.ReadFile(filepath.Join("migrations", "036_benchmarks"+direction))
+		sql, err := os.ReadFile(filepath.Join("migrations", name+".sql"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, string(sql)); err != nil {
-			t.Fatalf("%s: %v", direction, err)
+			t.Fatalf("%s: %v", name, err)
 		}
 	}
 	schema := strings.Join(schemaSnapshot(t, pool), "\n")
-	run(".down.sql")
+	run("037_benchmark_flags.down")
+	in.must("GET", "/api/v1/projects/measured", project.Key, nil)
+	if got := text(t, pool, `SELECT count(*)::text FROM decisions WHERE key LIKE 'MSR-B%' OR key = 'P-1'`); got != "0" {
+		t.Errorf("down left %s decisions about a benchmark", got)
+	}
+	run("036_benchmarks.down")
 	if got := strings.Join(schemaSnapshot(t, pool), "\n"); strings.Contains(got, "benchmark") {
 		t.Error("down left something of benchmarks")
 	}
 	in.must("GET", "/api/v1/projects/measured", project.Key, nil)
-	run(".up.sql")
+	run("036_benchmarks.up")
+	run("037_benchmark_flags.up")
 	if got := strings.Join(schemaSnapshot(t, pool), "\n"); got != schema {
 		t.Error("the schema after down and up is not what it was")
 	}
@@ -77,7 +100,9 @@ func TestMigration036(t *testing.T) {
 func TestBenchmarksMove(t *testing.T) {
 	ctx := context.Background()
 	source, target := newDatabase(t, true), newDatabase(t, true)
-	project := seed(t, newInstance(t, source), "measured", "MSR")
+	before := newInstance(t, source)
+	project := seed(t, before, "measured", "MSR")
+	seedFlags(before, source, "/api/v1/projects/measured", project.Key)
 	doc, err := Export(ctx, source, "measured")
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +110,7 @@ func TestBenchmarksMove(t *testing.T) {
 	if _, err := Import(ctx, target, doc, Options{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range benchmarkTables {
+	for _, table := range append(benchmarkTables, "decisions", "gates") {
 		if was, is := text(t, source, benchmarkRows(table)), text(t, target, benchmarkRows(table)); was != is || was == "" {
 			t.Errorf("%s:\n%s\nbecame:\n%s", table, was, is)
 		}
@@ -95,6 +120,10 @@ func TestBenchmarksMove(t *testing.T) {
 	if got["state"] != "steady" || got["compared_runs"] != 3.0 || got["baseline"].(map[string]any)["value"] != 26.0 {
 		t.Errorf("on the target it is %v", got)
 	}
+	if flags := got["flags"].([]any); len(flags) != 1 || flags[0].(map[string]any)["accepted"] != true || flags[0].(map[string]any)["ticket_display_id"] == nil {
+		t.Errorf("its flags are %v", flags)
+	}
+	in.must("POST", "/api/v1/projects/measured/decisions/P-1/answer", project.Key, map[string]any{"chosen": "Approve", "decided_by": "Ada"})
 	next := in.must("POST", "/api/v1/projects/measured/benchmarks", project.Key, map[string]any{"key": "next", "name": "N", "area": "A",
 		"unit": "ms", "better": "lower", "kind": "timed", "how": "h"})
 	if next["display_id"] != "MSR-B3" {
@@ -112,6 +141,21 @@ func TestImportFromBeforeBenchmarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(doc.Table("projects").Rows[0], "benchmark_seq")
+	decisions := doc.Table("decisions")
+	rows := decisions.Rows[:0]
+	for _, row := range decisions.Rows {
+		if string(row["benchmark_id"]) == "null" {
+			for _, column := range []string{"benchmark_id", "benchmark_environment", "benchmark_flag_id", "benchmark_proposal"} {
+				delete(row, column)
+			}
+			rows = append(rows, row)
+		}
+	}
+	decisions.Rows, doc.Counts["decisions"] = rows, len(rows)
+	for _, gate := range doc.Table("gates").Rows {
+		delete(gate, "version")
+		delete(gate, "approved_without_results")
+	}
 	tables := doc.Tables[:0]
 	for _, table := range doc.Tables {
 		if strings.HasPrefix(table.Name, "benchmark") {

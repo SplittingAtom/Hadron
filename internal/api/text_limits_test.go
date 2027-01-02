@@ -47,10 +47,14 @@ var columnFields = map[string]struct {
 	"benchmark_runs.void_approved_by": {as: "approved_by", in: []any{models.VoidBenchmarkRunRequest{}}},
 	"benchmark_runs.voided_by":        {as: "agent_id", in: []any{models.VoidBenchmarkRunRequest{}}},
 
-	"decisions.asked_by":    {as: "agent_id", in: []any{models.CreateDecisionRequest{}}},
-	"decisions.decided_by":  {as: "decided_by", in: []any{models.CreateDecisionRequest{}, models.AnswerDecisionRequest{}}},
-	"decisions.key":         {as: "key", in: []any{models.CreateDecisionRequest{}}},
-	"decisions.recorded_by": {as: "agent_id", in: []any{models.CreateDecisionRequest{}, models.AnswerDecisionRequest{}}},
+	"decisions.asked_by":              {as: "agent_id", in: []any{models.CreateDecisionRequest{}}},
+	"decisions.benchmark_environment": {as: "benchmark_environment", in: []any{models.CreateDecisionRequest{}}},
+	"benchmark_flags.accepted_by":     {why: personColumn},
+	"benchmark_flags.environment":     {why: "copied from benchmark_runs.environment"},
+	"gates.version":                   {as: "version", in: []any{models.SubmitGateRequest{}}},
+	"decisions.decided_by":            {as: "decided_by", in: []any{models.CreateDecisionRequest{}, models.AnswerDecisionRequest{}}},
+	"decisions.key":                   {as: "key", in: []any{models.CreateDecisionRequest{}}},
+	"decisions.recorded_by":           {as: "agent_id", in: []any{models.CreateDecisionRequest{}, models.AnswerDecisionRequest{}}},
 
 	"deploys.commit_sha":  {as: "commit_sha", in: []any{models.StartDeployRequest{}, models.FinishDeployRequest{}}},
 	"deploys.environment": {as: "environment", in: []any{models.StartDeployRequest{}}},

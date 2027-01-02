@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -27,6 +28,9 @@ type BenchmarkService struct {
 	tx    *repository.Transactor
 	repo  *repository.BenchmarkRepo
 	short *ShortReferenceService
+	// For flags: see WithDecisions.
+	decisions *DecisionService
+	tickets   *TicketService
 }
 
 func NewBenchmarkService(tx *repository.Transactor, repo *repository.BenchmarkRepo, short *ShortReferenceService) *BenchmarkService {
@@ -113,8 +117,8 @@ func (s *BenchmarkService) List(ctx context.Context, project *models.Project, en
 // statuses says how each benchmark stands.
 //
 // It reads every result of the benchmarks that are listed to find their
-// environments, and what it costs grows with them: about 0.1 s at 40,000
-// results. Whoever has to make it faster should begin with
+// environments, and what it costs grows with them: about 200 ms for 40
+// benchmarks with 1,000 results each in two environments. Whoever has to make it faster should begin with
 // BenchmarkRepo.Environments, by keeping the environments of a benchmark in a
 // table of their own, written when a run is stored or voided.
 func (s *BenchmarkService) statuses(ctx context.Context, list []models.Benchmark, environment string) ([]models.BenchmarkStatus, error) {
@@ -122,7 +126,7 @@ func (s *BenchmarkService) statuses(ctx context.Context, list []models.Benchmark
 	at := make(map[uuid.UUID]int, len(list))
 	ids := make([]uuid.UUID, len(list))
 	for i, b := range list {
-		out[i] = models.BenchmarkStatus{Benchmark: b, Environment: environment, Environments: []string{}, WorseIn: []string{}, OverTargetIn: []string{}}
+		out[i] = models.BenchmarkStatus{Benchmark: b, Environment: environment, Environments: []string{}, WorseIn: []string{}, OverTargetIn: []string{}, Flags: []models.BenchmarkFlag{}}
 		at[b.ID], ids[i] = i, b.ID
 	}
 	environments, err := s.repo.Environments(ctx, ids)
@@ -144,6 +148,13 @@ func (s *BenchmarkService) statuses(ctx context.Context, list []models.Benchmark
 	standing, err := s.standing(ctx, list, everywhere)
 	if err != nil {
 		return nil, err
+	}
+	flags, err := s.openFlags(ctx, list, standing)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Flags = append(out[i].Flags, flags[out[i].ID]...)
 	}
 	for _, place := range everywhere {
 		b, verdict := &out[at[place.BenchmarkID]], standing[place].verdict
@@ -301,7 +312,8 @@ func prepare(request any, by *string) error {
 
 // cleanTexts cleans every text of a request for a benchmark, those inside its
 // results too: Hadron's own keys are taken out, as they are of a note, and the
-// space around it. A NUL character, which the database cannot hold, is refused.
+// space around it. A NUL character, which the database cannot hold, is refused, and
+// so is what is not UTF-8.
 // request is a pointer. It comes before the lengths are checked, since a key that
 // is taken out leaves a mark that may be longer.
 func cleanTexts(request any) error { return cleanValue("", reflect.ValueOf(request)) }
@@ -340,6 +352,9 @@ func cleanValue(name string, v reflect.Value) error {
 	case reflect.String:
 		if strings.ContainsRune(v.String(), 0) {
 			return &InvalidFieldError{Field: name, Message: "must not contain a NUL character"}
+		}
+		if !utf8.ValidString(v.String()) {
+			return &InvalidFieldError{Field: name, Message: "is not valid UTF-8"}
 		}
 		v.SetString(noteText(v.String()))
 	}
@@ -597,7 +612,10 @@ func (s *BenchmarkService) change(ctx context.Context, project *models.Project, 
 		if err := s.repo.Save(ctx, b); err != nil {
 			return err
 		}
-		return s.record(ctx, b.ID, c)
+		if err := s.record(ctx, b.ID, c); err != nil || len(c.changes) == 0 {
+			return err
+		}
+		return s.followChange(ctx, b, c)
 	})
 	if err != nil {
 		return nil, err
@@ -605,9 +623,31 @@ func (s *BenchmarkService) change(ctx context.Context, project *models.Project, 
 	return s.repo.Find(ctx, project.ID, &b.ID, "")
 }
 
+// followChange lets the flags of b follow what was changed about it.
+func (s *BenchmarkService) followChange(ctx context.Context, b *models.Benchmark, c *changeSet) error {
+	environments, err := s.repo.Environments(ctx, []uuid.UUID{b.ID})
+	if err != nil {
+		return err
+	}
+	var places []repository.BenchmarkPlace
+	for _, e := range environments {
+		places = append(places, repository.BenchmarkPlace{BenchmarkID: b.ID, Environment: e.Environment})
+	}
+	fields := make([]string, len(c.changes))
+	for i, change := range c.changes {
+		fields[i] = string(change.Field)
+	}
+	why := cause{by: c.by, decidedBy: c.approval.ApprovedBy, what: "a change of its " + strings.Join(fields, " and ")}
+	if why.decidedBy == "" {
+		why.decidedBy = c.by
+	}
+	return s.followUp(ctx, b.ProjectID, places, why)
+}
+
 // raiseMethod gives b a higher method, with which a new baseline starts. That
 // needs approval while b is worse or over target anywhere, by its newest result
-// that was measured: a failed run does not hide a slowdown.
+// that was measured: a failed run does not hide a slowdown. It needs approval too
+// where there are results and no baseline yet, which it would pass over.
 func (s *BenchmarkService) raiseMethod(ctx context.Context, c *changeSet, b *models.Benchmark, method int) error {
 	if method < b.Method || method > models.MaxBenchmarkMethod {
 		return &InvalidFieldError{Field: "method", Message: fmt.Sprintf("only goes up: it is %d now, and the most is %d", b.Method, models.MaxBenchmarkMethod)}
@@ -624,15 +664,28 @@ func (s *BenchmarkService) raiseMethod(ctx context.Context, c *changeSet, b *mod
 	if err != nil {
 		return err
 	}
-	var bad []string
-	for _, place := range places {
+	baselines, err := s.repo.BaselinesInForce(ctx, places)
+	if err != nil {
+		return err
+	}
+	var bad, early, why []string
+	for i, place := range places {
 		if standing[place].verdict.Bad() {
 			bad = append(bad, place.Environment)
 		}
+		if environments[i].Compared > 0 && baselines[place] == nil {
+			early = append(early, place.Environment)
+		}
+	}
+	if len(bad) > 0 {
+		why = append(why, "the benchmark is worse or over target in "+strings.Join(bad, ", "))
+	}
+	if len(early) > 0 {
+		why = append(why, "its results in "+strings.Join(early, ", ")+" from before there is a baseline would count for none")
 	}
 	looser := ""
-	if len(bad) > 0 {
-		looser = "a new method starts a new baseline, and the benchmark is worse or over target in " + strings.Join(bad, ", ")
+	if len(why) > 0 {
+		looser = "a new method starts a new baseline, and " + strings.Join(why, ", and ")
 	}
 	c.add(models.BenchmarkFieldMethod, "", b.Method, method, looser)
 	b.Method = method

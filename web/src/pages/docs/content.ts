@@ -446,6 +446,18 @@ A benchmark is one number the project watches, such as the time to read one tick
   Project Admin or owner who approved it, and the history keeps who entered it.
 - A target is a proposal until it is approved.
 
+When a benchmark becomes worse or misses its target, a question appears on the project's **Decisions** tab, one for
+each benchmark and environment. Hadron carries out the answer:
+
+- **File a ticket** puts one in the backlog, high priority, with the figures. No ticket is filed without it.
+- **Accept for 90 days** lets it be. *Accept for 30 days* or *Accept until 2031-01-31* works too. It ends early
+  when the result gets worse than the accepted one by more than the limit.
+- **Change the baseline to** or **Change the target to** the number shown, or another that you type.
+
+Accepting and changing a number are for a Project Admin, or take an owner key. When the benchmark recovers,
+the question closes by itself and the ticket's log says so. An agent can also propose a target, a limit or a baseline:
+that question takes **Approve** or **Reject**.
+
 \`hadron bench list\` shows how each stands, and \`hadron bench\` lists the commands. There is no page for
 benchmarks yet.
 
@@ -806,6 +818,8 @@ Hadron holds a lane to what has been recorded. A step the record does not bear o
 | Changing the checklist | The gate is submitted or approved | The gate is withdrawn. An approved gate is final |
 | Submitting a gate | A checklist item is open, a wave is not finished, an agent or a deploy is running, or a question is open | Each thing the refusal names is dealt with, then the gate is submitted again |
 | Approving a gate | The same check is made again when you approve: a question asked since the gate was submitted is enough | The dialog shows what is in the way. Answer the question, then approve; or reject |
+| Approving a gate | A benchmark is worse or over target in production, and that is not accepted. A filed ticket does not change it | It is fixed and measured again, or you accept it on the **Decisions** tab |
+| Approving a gate | A benchmark has no measured result for the version the gate is for | The job measures that version. Or you write in the dialog why you approve without it, and the gate keeps that |
 | Closing a lane by hand | The lane has a gate | The gate is submitted, and your approval closes the lane |
 | Abandoning a lane | No reason was given, a wave is neither closed nor cancelled, an agent or a deploy is still running, or another lane waits on this lane's gate | The reason is given, the waves are closed or cancelled, the work is ended, the other lane's requirement is lifted |
 | Changing an agent cap, deciding a gate, reopening a ticket | The request came without an owner key | These are yours: do them in the web UI with your owner key |

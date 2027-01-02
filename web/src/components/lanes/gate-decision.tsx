@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,7 +9,7 @@ import { useOwnerPrompt } from "@/hooks/use-owner-key";
 import { useMay } from "@/hooks/use-role";
 import { acceptanceMissing, acceptanceProgress, rejectionDraft } from "@/lib/acceptance";
 import { ago } from "@/lib/lanes";
-import type { Gate, GateItem, Lane } from "@/lib/types";
+import type { Gate, GateDecideRequest, GateItem, Lane } from "@/lib/types";
 
 type Choice = "approve" | "reject";
 
@@ -30,7 +31,9 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
   const decide = useDecideGate(slug);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [notes, setNotes] = useState("");
+  const [without, setWithout] = useState("");
   const missingId = useId();
+  const flaggedId = useId();
 
   if (gate.status !== "submitted") {
     const why =
@@ -59,6 +62,7 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
     owner.withKey(() => {
       decide.reset();
       setNotes(next === "reject" ? rejectionDraft(gate.acceptance) : "");
+      setWithout("");
       setChoice(next);
     });
   }
@@ -76,12 +80,19 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
   const skipped = gate.acceptance.items.filter((i) => i.mark?.result === "skipped");
   const approving = choice === "approve";
   const comment = notes.trim();
+  const flagged = gate.benchmarks?.flagged ?? [];
+  const unmeasured = gate.benchmarks?.missing ?? [];
+  const reason = without.trim();
+  const needsReason = choice === "approve" && unmeasured.length > 0 && reason === "";
   const needsComment = choice === "reject" && comment === "";
 
   function confirm() {
-    if (!choice || needsComment) return;
+    if (!choice || needsComment || needsReason) return;
+    const data: GateDecideRequest = { decision: choice };
+    if (comment) data.notes = comment;
+    if (approving && reason) data.without_results = reason;
     decide.mutate(
-      { gateId: gate.id, data: comment ? { decision: choice, notes: comment } : { decision: choice } },
+      { gateId: gate.id, data },
       { onSuccess: () => setChoice(null) },
     );
   }
@@ -101,8 +112,8 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
       <div className="flex flex-wrap gap-2">
         <Button
           onClick={() => start("approve")}
-          disabled={missing !== ""}
-          aria-describedby={missing ? missingId : undefined}
+          disabled={missing !== "" || flagged.length > 0}
+          aria-describedby={[missing && missingId, flagged.length > 0 && flaggedId].filter(Boolean).join(" ") || undefined}
         >
           Approve...
         </Button>
@@ -115,6 +126,28 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
         <p id={missingId} className="text-sm">
           Approving waits for the user acceptance list: {missing}.
         </p>
+      )}
+
+      {flagged.length > 0 && (
+        <div id={flaggedId} className="text-sm">
+          <p>
+            Approving waits for these benchmarks in {gate.benchmarks?.environment}. Each has to be fixed and
+            measured again, or accepted on the{" "}
+            <Link to={`/projects/${slug}/decisions`} className="tap text-primary hover:underline">
+              Decisions
+            </Link>{" "}
+            tab. A filed ticket does not change it.
+          </p>
+          <ul className="list-disc pl-5">
+            {flagged.map((f) => (
+              <li key={f.display_id} className="break-words">
+                {f.display_id} {f.name}: {[f.worse && "worse", f.over_target && "over target"].filter(Boolean).join(" and ")}
+                {f.decision_key && `, decision ${f.decision_key}`}
+                {f.ticket_display_id && `, ticket ${f.ticket_display_id}`}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <OwnerKeyDialog {...owner.prompt} />
@@ -211,6 +244,35 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
             )}
           </dl>
 
+          {approving && unmeasured.length > 0 && (
+            <div className="space-y-2 text-sm">
+              <p>
+                These benchmarks have no result in {gate.benchmarks?.environment}{" "}
+                {gate.benchmarks?.version ? `for version ${gate.benchmarks.version}` : "for this gate, which names no version"}:
+              </p>
+              <ul className="max-h-40 list-disc overflow-y-auto pl-5">
+                {unmeasured.map((m) => (
+                  <li key={m.display_id} className="break-words">
+                    {m.display_id} {m.name}
+                    {m.error && <span className="text-muted-foreground"> (failed: {m.error})</span>}
+                  </li>
+                ))}
+              </ul>
+              <label htmlFor="gate-without-results" className="block font-medium">
+                Why approve without them (required)
+              </label>
+              <Textarea
+                id="gate-without-results"
+                value={without}
+                onChange={(e) => setWithout(e.target.value)}
+                maxLength={2000}
+                rows={2}
+                aria-required
+                placeholder="Kept with the gate, in your name"
+              />
+            </div>
+          )}
+
           <div>
             <label htmlFor="gate-decision-notes" className="mb-1 block text-sm font-medium">
               {approving ? "Comment (optional)" : "What has to change (required)"}
@@ -257,7 +319,7 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
               <Button
                 variant={approving ? "default" : "destructive"}
                 onClick={confirm}
-                disabled={needsComment || decide.isPending}
+                disabled={needsComment || needsReason || decide.isPending}
               >
                 {decide.isPending
                   ? approving

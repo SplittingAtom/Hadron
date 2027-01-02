@@ -207,13 +207,17 @@ func bodySamples() map[string]bodySample {
 			return base(p) + "/gate-acceptance/" + item + "/mark", map[string]any{"submission": 1, "result": "passed", "note": "fine"}
 		},
 		"POST /api/v1/projects/{slug}/gates/{gateID}/submit": func(ts *testServer, p testProject) (string, map[string]any) {
-			return gate(ts, p, "open") + "/submit", map[string]any{"evidence": "## Evidence", "agent_id": "sampler"}
+			return gate(ts, p, "open") + "/submit", map[string]any{"evidence": "## Evidence", "version": "v1", "agent_id": "sampler"}
 		},
 		"POST /api/v1/projects/{slug}/gates/{gateID}/withdraw": func(ts *testServer, p testProject) (string, map[string]any) {
 			return gate(ts, p, "submitted") + "/withdraw", map[string]any{"reason": "one more item", "agent_id": "sampler"}
 		},
 		"POST /api/v1/projects/{slug}/gates/{gateID}/decide": func(ts *testServer, p testProject) (string, map[string]any) {
-			return gate(ts, p, "submitted") + "/decide", map[string]any{"decision": "approve", "notes": "good"}
+			// The samples before this one made benchmarks, which a gate waits for.
+			if _, err := testPool.Exec(context.Background(), `UPDATE benchmarks SET active = FALSE WHERE project_id = (SELECT id FROM projects WHERE slug = $1)`, p.Slug); err != nil {
+				ts.t.Fatal(err)
+			}
+			return gate(ts, p, "submitted") + "/decide", map[string]any{"decision": "approve", "notes": "good", "without_results": "documents only"}
 		},
 		"POST /api/v1/projects/{slug}/memories": func(ts *testServer, p testProject) (string, map[string]any) {
 			ts.setNotes(p, true)
@@ -386,7 +390,7 @@ var oneOfThese = map[string][]string{
 	"PATCH /api/v1/projects/{slug}/benchmarks/{benchmarkRef}":        {"name", "area", "how", "limit_percent", "target", "method", "active"},
 	// Exactly one of them, which the server checks and the description says.
 	"POST /api/v1/projects/{slug}/benchmarks/{benchmarkRef}/baseline": {"run_id", "value"},
-	"POST /api/v1/projects/{slug}/decisions":                          {"ticket_id", "spec_id", "lane_id"},
+	"POST /api/v1/projects/{slug}/decisions":                          {"ticket_id", "spec_id", "lane_id", "benchmark_id"},
 }
 
 // TestOpenAPIRequiredFieldsAreTheOnesTheServerRequires sends requests to

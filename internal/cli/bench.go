@@ -231,6 +231,16 @@ func benchStatus(c *Client, method, path string, body any, out io.Writer) error 
 	if b.Latest != nil {
 		fmt.Fprintln(out, "latest: "+benchResultLine(b.Latest))
 	}
+	for _, f := range b.Flags {
+		fmt.Fprintf(out, "flag in %s: decision %s", f.Environment, f.DecisionKey)
+		if f.TicketDisplayID != "" {
+			fmt.Fprintf(out, ", ticket %s", f.TicketDisplayID)
+		}
+		if f.Accepted {
+			fmt.Fprintf(out, ", accepted until %s by %s", f.AcceptedUntil, oneLine(f.AcceptedBy))
+		}
+		fmt.Fprintln(out)
+	}
 	for _, m := range b.Earlier {
 		fmt.Fprintf(out, "earlier method %d:", m.Method)
 		if m.Last != nil {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/splittingatom/hadron/internal/models"
 )
 
 const gateUsage = `usage: hadron gate <command>
@@ -21,7 +22,7 @@ const gateUsage = `usage: hadron gate <command>
   item reopen <gate> <item>
   accept add <gate> --expect="what they should see" [--url=<address>] [--ticket=<ticket>] "what a person does"
   accept remove <gate> <item>
-  submit <gate> (--evidence="markdown" | --evidence-file=<path>)
+  submit <gate> (--evidence="markdown" | --evidence-file=<path>) [--version=<commit>]
   withdraw <gate> [--reason="..."]
 "accept" is the user acceptance list: what a person tries before the gate is
 approved. Only a person marks it, in the web UI.
@@ -41,21 +42,24 @@ type gateItemView struct {
 
 // gateView is the part of a gate the CLI prints.
 type gateView struct {
-	DisplayID     string         `json:"display_id"`
-	LaneDisplayID string         `json:"lane_display_id"`
-	Title         string         `json:"title"`
-	Status        string         `json:"status"`
-	Evidence      string         `json:"evidence"`
-	Round         int            `json:"round"`
-	SubmittedBy   string         `json:"submitted_by"`
-	SubmittedAt   *time.Time     `json:"submitted_at"`
-	DecidedBy     string         `json:"decided_by"`
-	DecidedAt     *time.Time     `json:"decided_at"`
-	DecisionNotes string         `json:"decision_notes"`
-	OpenItems     int            `json:"open_items"`
-	Items         []gateItemView `json:"items"`
-	Acceptance    acceptanceView `json:"acceptance"`
-	Unblocks      []struct {
+	DisplayID      string                 `json:"display_id"`
+	LaneDisplayID  string                 `json:"lane_display_id"`
+	Title          string                 `json:"title"`
+	Status         string                 `json:"status"`
+	Evidence       string                 `json:"evidence"`
+	Round          int                    `json:"round"`
+	SubmittedBy    string                 `json:"submitted_by"`
+	SubmittedAt    *time.Time             `json:"submitted_at"`
+	DecidedBy      string                 `json:"decided_by"`
+	DecidedAt      *time.Time             `json:"decided_at"`
+	DecisionNotes  string                 `json:"decision_notes"`
+	OpenItems      int                    `json:"open_items"`
+	Items          []gateItemView         `json:"items"`
+	Acceptance     acceptanceView         `json:"acceptance"`
+	Version        string                 `json:"version"`
+	WithoutResults string                 `json:"approved_without_results"`
+	Benchmarks     *models.GateBenchmarks `json:"benchmarks"`
+	Unblocks       []struct {
 		DisplayID string `json:"display_id"`
 		Status    string `json:"status"`
 	} `json:"unblocks"`
@@ -134,6 +138,45 @@ func itemCount(gate *gateView) string {
 	return fmt.Sprintf("%d of %d items open", gate.OpenItems, len(gate.Items))
 }
 
+// printGateBenchmarks prints what the gate needs of the project's benchmarks, or
+// what it was approved without.
+func printGateBenchmarks(out io.Writer, gate *gateView) {
+	if gate.WithoutResults != "" {
+		fmt.Fprintf(out, "approved without benchmark results: %s\n", oneLine(gate.WithoutResults))
+	}
+	need := gate.Benchmarks
+	if need == nil {
+		return
+	}
+	fmt.Fprintf(out, "benchmarks in %s, version %s:", need.Environment, orDash(need.Version))
+	if len(need.Missing)+len(need.Flagged) == 0 {
+		fmt.Fprintln(out, " nothing keeps the gate from being approved")
+		return
+	}
+	fmt.Fprintln(out)
+	for _, m := range need.Missing {
+		line := "  no result: " + m.DisplayID + " " + oneLine(m.Name)
+		if m.Error != "" {
+			line += ", failed: " + oneLine(m.Error)
+		}
+		fmt.Fprintln(out, line)
+	}
+	for _, f := range need.Flagged {
+		line := "  worse: "
+		if !f.Worse {
+			line = "  over target: "
+		}
+		line += f.DisplayID + " " + oneLine(f.Name)
+		if f.DecisionKey != "" {
+			line += ", decision " + f.DecisionKey
+		}
+		if f.TicketDisplayID != "" {
+			line += ", ticket " + f.TicketDisplayID
+		}
+		fmt.Fprintln(out, line)
+	}
+}
+
 // printGate prints a gate with its checklist, its last decision and its
 // evidence.
 func printGate(out io.Writer, gate *gateView) {
@@ -154,6 +197,7 @@ func printGate(out io.Writer, gate *gateView) {
 		}
 		fmt.Fprintln(out, line)
 	}
+	printGateBenchmarks(out, gate)
 	for _, lane := range gate.Unblocks {
 		fmt.Fprintf(out, "unblocks: lane %s (%s)\n", lane.DisplayID, lane.Status)
 	}
@@ -289,8 +333,8 @@ func gateItemAdd(c *Client, base string, args []string, out io.Writer) error {
 }
 
 func gateSubmit(c *Client, base string, args []string, out io.Writer) error {
-	const usage = `usage: hadron gate submit <gate> (--evidence="markdown" | --evidence-file=<path>)`
-	a, err := parseArgs(args, []string{"evidence", "evidence-file"}, nil)
+	const usage = `usage: hadron gate submit <gate> (--evidence="markdown" | --evidence-file=<path>) [--version=<commit>]`
+	a, err := parseArgs(args, []string{"evidence", "evidence-file", "version"}, nil)
 	if err != nil {
 		return err
 	}
@@ -306,7 +350,9 @@ func gateSubmit(c *Client, base string, args []string, out io.Writer) error {
 		}
 		evidence = string(raw)
 	}
-	data, err := c.Post(base+"/gates/"+seg(a.pos[0])+"/submit", map[string]any{"evidence": evidence})
+	body := map[string]any{"evidence": evidence}
+	a.setString(body, "version", "version")
+	data, err := c.Post(base+"/gates/"+seg(a.pos[0])+"/submit", body)
 	if err != nil {
 		return err
 	}

@@ -60,6 +60,7 @@ type UpdateGateItemRequest struct {
 // SubmitGateRequest is the body of POST /gates/{id}/submit.
 type SubmitGateRequest struct {
 	Evidence string `json:"evidence" openapi:"required" doc:"Markdown: what the owner should look at to decide. It replaces the evidence of an earlier round."`
+	Version  string `json:"version,omitempty" max:"255" doc:"The commit or release being approved. It is used only to look for benchmark results, and only when no succeeded deploy of the lane to the project's benchmark_environment names one."`
 	// AgentID names who submitted the gate. Left out, it is the key's agent
 	// label or name.
 	AgentID string `json:"agent_id,omitempty" max:"255"`
@@ -76,8 +77,9 @@ type WithdrawGateRequest struct {
 // DecideGateRequest is the body of POST /gates/{id}/decide. Who decided is
 // the owner key the request carries: the body cannot name someone else.
 type DecideGateRequest struct {
-	Decision GateDecision `json:"decision" openapi:"required"`
-	Notes    string       `json:"notes,omitempty" doc:"The owner's notes. Required with reject: they tell the coordinator what to change, and are kept in the lane log."`
+	Decision       GateDecision `json:"decision" openapi:"required"`
+	Notes          string       `json:"notes,omitempty" doc:"The owner's notes. Required with reject: they tell the coordinator what to change, and are kept in the lane log."`
+	WithoutResults string       `json:"without_results,omitempty" max:"2000" doc:"With approve, in a project with active benchmarks: why the gate is approved though benchmarks have no result for its version. It is kept with who decided. It does not pass a benchmark that is worse or over target. Not kept when no result is missing."`
 }
 
 // GateSummary is a gate as another record refers to it: the gate a lane
@@ -111,6 +113,8 @@ type GateDetail struct {
 	Items []GateItem `json:"items"`
 	// Acceptance is what people try before the gate is approved.
 	Acceptance GateAcceptance `json:"acceptance"`
+	// Benchmarks is left out of a gate that is approved.
+	Benchmarks *GateBenchmarks `json:"benchmarks,omitempty" doc:"What the gate needs of the benchmarks before it can be approved. Left out once it is, and in a project without active benchmarks."`
 	// Unblocks lists the lanes that require this gate: the lanes approving
 	// it lets start.
 	Unblocks []LaneSummary `json:"unblocks"`

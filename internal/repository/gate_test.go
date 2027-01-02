@@ -117,10 +117,10 @@ func TestGateLists(t *testing.T) {
 	a, b := newGate(t, project.ID, first.ID), newGate(t, project.ID, second.ID)
 	newGate(t, other.ID, newLane(t, other.ID).ID)
 
-	if _, err := repo.Submit(ctx, project.ID, b.ID, "b first", "coord"); err != nil {
+	if _, err := repo.Submit(ctx, project.ID, b.ID, "b first", "", "coord"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Submit(ctx, project.ID, a.ID, "a second", "coord"); err != nil {
+	if _, err := repo.Submit(ctx, project.ID, a.ID, "a second", "", "coord"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -216,7 +216,7 @@ func TestGateItems(t *testing.T) {
 	}
 
 	// A gate with an open item cannot be submitted.
-	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "coord"); !errors.Is(err, repository.ErrGateItemsOpen) {
+	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "", "coord"); !errors.Is(err, repository.ErrGateItemsOpen) {
 		t.Fatalf("submit with open items: %v", err)
 	}
 	if laneStatus(t, lane.ID) != "active" {
@@ -272,7 +272,7 @@ func TestGateItems(t *testing.T) {
 		State: ptr(models.GateItemStateWaived), WaiveNote: "decided in SD-3", ResolvedBy: "coord"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "coord"); err != nil {
+	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "", "coord"); err != nil {
 		t.Fatalf("submit with every item resolved: %v", err)
 	}
 	// A gate the owner is looking at does not change under them.
@@ -310,7 +310,7 @@ func TestGateSubmitAndDecide(t *testing.T) {
 	logCount := func() int { return count(t, `SELECT count(*) FROM lane_log WHERE lane_id = $1`, lane.ID) }
 
 	// Only a lane that is being worked reaches its gate.
-	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "coord"); !errors.Is(err, repository.ErrLaneNotActive) {
+	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "", "coord"); !errors.Is(err, repository.ErrLaneNotActive) {
 		t.Fatalf("submit the gate of a planned lane: %v", err)
 	}
 	// A gate that was not submitted is not decided.
@@ -321,14 +321,14 @@ func TestGateSubmitAndDecide(t *testing.T) {
 		t.Error("a refused write left a lane log entry")
 	}
 	exec(t, `UPDATE lanes SET status = 'active', started_at = NOW() WHERE id = $1`, lane.ID)
-	if _, err := repo.Submit(ctx, other.ID, gate.ID, "e", "x"); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err := repo.Submit(ctx, other.ID, gate.ID, "e", "", "x"); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("another project submitted the gate: %v", err)
 	}
 	if _, err := repo.Decide(ctx, other.ID, gate.ID, true, "x", ""); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("another project decided the gate: %v", err)
 	}
 
-	submitted, err := repo.Submit(ctx, project.ID, gate.ID, "## Evidence\n\nAll green.", "coord")
+	submitted, err := repo.Submit(ctx, project.ID, gate.ID, "## Evidence\n\nAll green.", "", "coord")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestGateSubmitAndDecide(t *testing.T) {
 	if laneStatus(t, lane.ID) != "at_gate" {
 		t.Errorf("the lane is %s after its gate was submitted, want at_gate", laneStatus(t, lane.ID))
 	}
-	if _, err := repo.Submit(ctx, project.ID, gate.ID, "again", "coord"); !errors.Is(err, repository.ErrGateNotEditable) {
+	if _, err := repo.Submit(ctx, project.ID, gate.ID, "again", "", "coord"); !errors.Is(err, repository.ErrGateNotEditable) {
 		t.Errorf("a second submission: %v", err)
 	}
 
@@ -360,7 +360,7 @@ func TestGateSubmitAndDecide(t *testing.T) {
 	}
 
 	// The same gate is submitted again. It still says how the last round ended.
-	again, err := repo.Submit(ctx, project.ID, gate.ID, "Fixed.", "coord-2")
+	again, err := repo.Submit(ctx, project.ID, gate.ID, "Fixed.", "", "coord-2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestGateSubmitAndDecide(t *testing.T) {
 		t.Errorf("the lane is %s after its gate was approved, want closed with closed_at", laneStatus(t, lane.ID))
 	}
 	// Approved is final.
-	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "coord"); !errors.Is(err, repository.ErrGateNotEditable) {
+	if _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "", "coord"); !errors.Is(err, repository.ErrGateNotEditable) {
 		t.Errorf("submit an approved gate: %v", err)
 	}
 	if _, err := repo.Decide(ctx, project.ID, gate.ID, false, "owner", ""); !errors.Is(err, repository.ErrGateNotSubmitted) {
@@ -443,7 +443,7 @@ func TestGateSubmitAtGate(t *testing.T) {
 	lane := activeLane(t, project.ID)
 	exec(t, `UPDATE lanes SET status = 'at_gate' WHERE id = $1`, lane.ID)
 	gate := newGate(t, project.ID, lane.ID)
-	if _, err := repo.Submit(ctx, project.ID, gate.ID, "", ""); err != nil {
+	if _, err := repo.Submit(ctx, project.ID, gate.ID, "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	var message string
@@ -501,7 +501,7 @@ func TestGateConcurrentWrites(t *testing.T) {
 	gates, _ := repo.ListByLane(ctx, lane.ID)
 	gate := gates[0]
 
-	won, refusals = race(func(int) error { _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "c"); return err })
+	won, refusals = race(func(int) error { _, err := repo.Submit(ctx, project.ID, gate.ID, "e", "", "c"); return err })
 	if won != 1 || !allAre(refusals, repository.ErrGateNotEditable) {
 		t.Fatalf("%d submissions won: %v", won, refusals)
 	}
@@ -526,7 +526,7 @@ func TestGateConcurrentWrites(t *testing.T) {
 			if i%2 == 0 {
 				return repo.AddItem(ctx, project.ID, gate.ID, &models.GateItem{Text: "late"})
 			}
-			_, err := repo.Submit(ctx, project.ID, gate.ID, "e", "c")
+			_, err := repo.Submit(ctx, project.ID, gate.ID, "e", "", "c")
 			return err
 		})
 		if n := count(t, `SELECT count(*) FROM gates g WHERE g.id = $1 AND g.status = 'submitted'
@@ -639,7 +639,7 @@ func TestLaneRequiredGate(t *testing.T) {
 	if err != nil || required.Status == models.GateStatusApproved {
 		t.Fatalf("the required gate: %+v, %v", required, err)
 	}
-	if _, err := gates.Submit(ctx, project.ID, gate.ID, "e", "c"); err != nil {
+	if _, err := gates.Submit(ctx, project.ID, gate.ID, "e", "", "c"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gates.Decide(ctx, project.ID, gate.ID, true, "owner", ""); err != nil {
@@ -673,7 +673,7 @@ func TestGateDatabaseFailures(t *testing.T) {
 		"ListByLanes": errOf(gates.ListByLanes(ctx, []uuid.UUID{id})),
 		"List":        errOf(gates.List(ctx, id, nil)),
 		"Awaiting":    errOf(gates.ListAwaitingOwner(ctx, id)),
-		"Submit":      errOf(gates.Submit(ctx, id, id, "", "")),
+		"Submit":      errOf(gates.Submit(ctx, id, id, "", "", "")),
 		"Decide":      errOf(gates.Decide(ctx, id, id, true, "", "")),
 		"GetItem":     errOf(gates.GetItem(ctx, id, id)),
 		"ListItems":   errOf(gates.ListItems(ctx, id)),

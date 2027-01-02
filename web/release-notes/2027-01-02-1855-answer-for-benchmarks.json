@@ -1,0 +1,7 @@
+{
+  "title": "Answer for a slower benchmark, and see it at the gate",
+  "summary": "When a benchmark gets worse, a question on the Decisions tab lets you file a ticket, accept it for a time or change the number. A gate shows what is worse or not measured, and takes your reason to go without a result.",
+  "area": "Decisions",
+  "link": "/docs/specs-and-tickets",
+  "icon": "question"
+}

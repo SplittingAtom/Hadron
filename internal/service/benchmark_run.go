@@ -57,8 +57,10 @@ func (s *BenchmarkService) SendRun(ctx context.Context, project *models.Project,
 			return err
 		}
 		stored = true
-		id, err = s.storeRun(ctx, project, req, by)
-		return err
+		if id, err = s.storeRun(ctx, project, req, by); err != nil || req.History {
+			return err
+		}
+		return s.followRun(ctx, project, id, req.Environment, by)
 	})
 	if err != nil {
 		return nil, false, err
@@ -69,6 +71,24 @@ func (s *BenchmarkService) SendRun(ctx context.Context, project *models.Project,
 			"send a new measurement under a run_key of its own", req.RunKey)
 	}
 	return run, stored, err
+}
+
+// followRun lets the flags follow a run that was stored: of what it measured, and
+// of everything else that has one in the environment, whose acceptance may have
+// passed its last day.
+func (s *BenchmarkService) followRun(ctx context.Context, project *models.Project, id uuid.UUID, environment, by string) error {
+	places, err := s.repo.OpenFlagsIn(ctx, project.ID, environment)
+	if err != nil {
+		return err
+	}
+	results, err := s.repo.RunResults(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, res := range results {
+		places = append(places, repository.BenchmarkPlace{BenchmarkID: res.BenchmarkID, Environment: environment})
+	}
+	return s.followUp(ctx, project.ID, places, cause{by: by, decidedBy: hadronItself, what: "how it stands now", runID: &id})
 }
 
 // sameRun reports whether a run that is sent again says what the stored one
@@ -308,8 +328,22 @@ func (s *BenchmarkService) VoidRun(ctx context.Context, project *models.Project,
 			return err
 		}
 		void := func() error { return s.repo.VoidRun(ctx, id, req.Reason, by, req.ApprovedBy) }
+		follow := func() error {
+			places := make([]repository.BenchmarkPlace, len(run.Results))
+			for i, res := range run.Results {
+				places[i] = repository.BenchmarkPlace{BenchmarkID: res.BenchmarkID, Environment: run.Environment}
+			}
+			decidedBy := req.ApprovedBy
+			if decidedBy == "" {
+				decidedBy = by
+			}
+			return s.followUp(ctx, project.ID, places, cause{by: by, decidedBy: decidedBy, what: "the run of version " + run.Version + " was voided"})
+		}
 		if req.ApprovedBy != "" {
-			return void()
+			if err := void(); err != nil {
+				return err
+			}
+			return follow()
 		}
 		cleared, err := s.clears(ctx, project, run, void)
 		if err != nil {
@@ -318,7 +352,7 @@ func (s *BenchmarkService) VoidRun(ctx context.Context, project *models.Project,
 		if len(cleared) > 0 {
 			return &ApprovalRequiredError{What: cleared} // which undoes the voiding
 		}
-		return nil
+		return follow()
 	})
 	if err != nil {
 		return nil, err
@@ -327,8 +361,9 @@ func (s *BenchmarkService) VoidRun(ctx context.Context, project *models.Project,
 }
 
 // clears voids the run and says what that makes look better than it was: a
-// benchmark that was worse or over target and is less so or no longer, or a
-// result that would have gone into a first baseline. Without this rule a
+// benchmark that was worse or over target and is less so or no longer, a result
+// that would have gone into a first baseline, or one of an earlier method, which
+// shows what a new baseline hid. Without this rule a
 // slowdown could be voided away and become the baseline of the next method.
 func (s *BenchmarkService) clears(ctx context.Context, project *models.Project, run *models.BenchmarkRunDetail, void func() error) ([]string, error) {
 	var cleared, keys []string
@@ -350,6 +385,13 @@ func (s *BenchmarkService) clears(ctx context.Context, project *models.Project, 
 	benchmarks, err := s.repo.ByKeys(ctx, project.ID, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, b := range benchmarks {
+		for _, res := range run.Results {
+			if res.BenchmarkID == b.ID && res.Compared && res.Method < b.Method {
+				cleared = append(cleared, fmt.Sprintf("the run has a result of %s by its earlier method %d, which shows what that method ended with", b.Key, res.Method))
+			}
+		}
 	}
 	before, err := s.standing(ctx, benchmarks, places)
 	if err != nil {

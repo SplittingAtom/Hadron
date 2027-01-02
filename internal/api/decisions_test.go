@@ -360,7 +360,7 @@ func TestDecisionCreateRules(t *testing.T) {
 			{"a long key", with(map[string]any{"key": strings.Repeat("k", 65)}), "key: must be 64 characters or fewer"},
 			{"no question", with(map[string]any{"question": nil}), "question: is required"},
 			{"a long question", with(map[string]any{"question": strings.Repeat("q", 4001)}), "question: must be 4000 characters or fewer"},
-			{"no target", with(map[string]any{"ticket_id": nil}), "ticket_id: a decision is about exactly one of a ticket, a spec or a lane"},
+			{"no target", with(map[string]any{"ticket_id": nil}), "ticket_id: a decision is about exactly one of a ticket, a spec, a lane or a benchmark"},
 			{"two targets", with(map[string]any{"spec_id": specID}), "ticket_id: a decision is about exactly one"},
 			{"a spec and a lane", with(map[string]any{"ticket_id": nil, "spec_id": specID, "lane_id": laneID}), "spec_id: a decision is about exactly one"},
 			{"an unknown ticket", with(map[string]any{"ticket_id": "NOPE-999"}), "ticket_id: no ticket NOPE-999"},
@@ -564,7 +564,7 @@ func TestDecisionSearchAndFilters(t *testing.T) {
 			"?spec_id=spec-1":    `spec_id: expected a spec's display id (such as HDN-S3) or UUID, got "spec-1"`,
 			"?ticket_id=NOPE-99": "ticket_id: no ticket NOPE-99",
 			"?lane_id=NOPE-L99":  "lane_id: no lane NOPE-L99",
-			"?superseded=true":   "superseded: unknown query parameter; accepted parameters are q, status, key, ticket_id, spec_id, lane_id, page, per_page",
+			"?superseded=true":   "superseded: unknown query parameter; accepted parameters are q, status, key, ticket_id, spec_id, lane_id, benchmark_id, page, per_page",
 		} {
 			if msg := refusal(t, query, ts.do(http.MethodGet, decisionsPath(p)+query, p.APIKey, nil)); msg != want {
 				t.Errorf("GET /decisions%s: message = %q, want %q", query, msg, want)
