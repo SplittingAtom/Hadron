@@ -30,7 +30,7 @@ same work as tools at ` + "`" + `/mcp` + "`" + ` on this address, with the same 
 - Coordinating a lane: lanes, waves, agent runs, milestone events, ` + "`" + `next` + "`" + `, heartbeat and decisions in the order of the calls, with curl and with the CLI; resuming in a fresh session
 - Endpoint reference: every endpoint of the work loop and of lanes, with its body
 - Everything else: projects, keys, sub-projects, specs, analytics
-- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Coordinator's notes, Milestone events and Stage, Decisions, Lane gates (with what a refusal means and the way out of it), Keys and who may do what (agent keys, owner keys, the web UI), Telemetry (with stale lanes and overdue runs, the activity feed, and Prometheus metrics), Errors and strict inputs (with every error code), Status flow
+- By topic: The briefing, Creating a ticket, Listing tickets, Dependencies, Ticket references, Bulk operations, Project settings, Coordinator's notes, Benchmarks, Milestone events and Stage, Decisions, Lane gates (with what a refusal means and the way out of it), Keys and who may do what (agent keys, owner keys, the web UI), Telemetry (with stale lanes and overdue runs, the activity feed, and Prometheus metrics), Errors and strict inputs (with every error code), Status flow
 - Rules
 
 ## Setup
@@ -50,7 +50,7 @@ Every request: ` + "`" + `curl -s -H "$AUTH" ...` + "`" + `; POSTs also need ` +
 - Success responses: ` + "`" + `{"data": <result>, "meta": {...}}` + "`" + `. List endpoints wrap further: ` + "`" + `{"data": {"items": [...], "pagination": {...}}}` + "`" + `. Two do not: ` + "`" + `GET /tickets/search` + "`" + ` answers ` + "`" + `{"data": {"query": "...", "results": [...]}}` + "`" + `, and ` + "`" + `GET /specs/{id}/tickets` + "`" + ` a plain array in ` + "`" + `data` + "`" + `.
 - Errors: non-2xx with ` + "`" + `{"error": {"code": "...", "message": "..."}}` + "`" + ` — the message states what to fix (e.g. names the blockers preventing a claim).
 - Auth: send the key as ` + "`" + `X-API-Key` + "`" + ` and nothing else. Every write (POST, PATCH, PUT, DELETE) without a valid key is 401; the one writer with no key is the web UI in a browser. A credential in any other header, such as ` + "`" + `Authorization: Bearer` + "`" + `, is 401 too. Reads work without a key, unless the server runs with ` + "`" + `REQUIRE_API_KEY=true` + "`" + `. A key belongs to one project (403 ` + "`" + `FORBIDDEN` + "`" + ` on another's address) and is an agent key or an owner key: yours is an agent key, and "Keys and who may do what" lists what only an owner key does. Records name the agent you send in ` + "`" + `agent_id` + "`" + `, ` + "`" + `author` + "`" + ` or ` + "`" + `coordinator` + "`" + `; with a personal key they add whose it is, ` + "`" + `impl-1 for Ada` + "`" + `, and you go on sending ` + "`" + `impl-1` + "`" + `.
-- Ids: a ticket's display id (` + "`" + `CAT-7` + "`" + `), a lane's (` + "`" + `CAT-L1` + "`" + `), a wave's (` + "`" + `CAT-L1-W1` + "`" + `), a spec's (` + "`" + `CAT-S3` + "`" + `) and an agent run's (` + "`" + `CAT-R12` + "`" + `) work wherever the UUID does, in paths and in bodies. ` + "`" + `{id}` + "`" + ` in a path below takes either (for a decision, its key or its UUID); ` + "`" + `{uuid}` + "`" + ` takes a UUID only.
+- Ids: a ticket's display id (` + "`" + `CAT-7` + "`" + `), a lane's (` + "`" + `CAT-L1` + "`" + `), a wave's (` + "`" + `CAT-L1-W1` + "`" + `), a spec's (` + "`" + `CAT-S3` + "`" + `), an agent run's (` + "`" + `CAT-R12` + "`" + `) and a benchmark's (` + "`" + `CAT-B3` + "`" + `) work wherever the UUID does, in paths and in bodies. ` + "`" + `{id}` + "`" + ` in a path below takes either (for a decision, its key or its UUID); ` + "`" + `{uuid}` + "`" + ` takes a UUID only.
 - Schemas: ` + "`" + `GET /api/v1/openapi.json` + "`" + ` is the OpenAPI 3.0 description of every endpoint, generated from the server's own router and structs: the exact request and response fields, the enum values, the status codes and who may call what. This reference is checked against it.
 - Compression: a large ` + "`" + `GET` + "`" + ` answer comes gzip-encoded to a client that sends ` + "`" + `Accept-Encoding: gzip` + "`" + `. With curl use ` + "`" + `--compressed` + "`" + `, which also decodes it; do not set the header by hand.
 - Ticket JSON is large. Trim with jq to keep your context lean:
@@ -660,6 +660,16 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /memories/{id}/accept | {as_coordinator, agent_id, version} | Accept a note |
 | POST /memories/{id}/pin | {as_coordinator, agent_id, version} | Pin an accepted note, at most 10 |
 | POST /memories/{id}/unpin | {as_coordinator, agent_id, version} | Unpin a note |
+| POST /benchmarks | {key*, name*, area*, unit*, better*, kind*, how*, limit_percent, target, reason, approved_by, agent_id} | Define a benchmark; see "Benchmarks". 409 DUPLICATE_BENCHMARK_KEY when the key is taken |
+| GET /benchmarks | ?environment= ?page= ?per_page= | The benchmarks by area, each with how it stands |
+| GET /benchmarks/{id} | ?environment= | One benchmark, by reference, key or UUID |
+| PATCH /benchmarks/{id} | {name, area, how, limit_percent, target, method, active, reason, approved_by, agent_id} | Only the fields sent change. 403 APPROVAL_REQUIRED for what is looser |
+| GET /benchmarks/{id}/history | ?environment= ?limit= | {results, baselines, changes}, newest first; 200 results unless limit (1 to 1000) says otherwise |
+| POST /benchmarks/{id}/baseline | {run_id, value, environment, reason*, approved_by, agent_id} | Take the baseline from a run, or give a value for an environment |
+| POST /benchmark-runs | {run_key*, environment*, version*, measured_at*, results*, note, history, agent_id} | Send a run, all or nothing; 200 with the stored one when it was sent before |
+| GET /benchmark-runs | ?environment= ?page= ?per_page= | Runs, the newest measured first |
+| GET /benchmark-runs/{uuid} | — | One run with its results |
+| POST /benchmark-runs/{uuid}/void | {reason*, approved_by, agent_id} | Take a bad run out of every comparison. Cannot be undone. 403 APPROVAL_REQUIRED when it would clear a slowdown or a missed target |
 | GET /analytics | ?days= | Counts, velocity, cost and agent figures |
 | GET /analytics/export | — | Every ticket as CSV; read it by column name |
 | GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
@@ -927,6 +937,44 @@ With the setting off, a memory is its text, author and date, and the requests th
 
 With the CLI: ` + "`" + `hadron remember` + "`" + `, ` + "`" + `hadron memories --status=unreviewed` + "`" + `, ` + "`" + `hadron forget CAT-N12 --reason=wrong` + "`" + `, and ` + "`" + `hadron memory show` + "`" + `, ` + "`" + `history` + "`" + `, ` + "`" + `counts` + "`" + `, ` + "`" + `edit` + "`" + `, ` + "`" + `accept` + "`" + `, ` + "`" + `pin` + "`" + `, ` + "`" + `unpin` + "`" + `, ` + "`" + `restore` + "`" + ` and ` + "`" + `erase` + "`" + `; ` + "`" + `--coordinator` + "`" + ` makes the claim.
 
+## Benchmarks
+
+A benchmark is one number the project watches, such as the time to read one ticket. A job measures, and sends a run with a result for each benchmark; Hadron compares and says which are worse. Hadron measures nothing itself. A benchmark is named by its reference (` + "`" + `CAT-B3` + "`" + `), its key or its UUID.
+
+` + "`" + `` + "`" + `` + "`" + `bash
+# Define one. Every name in it, and each run, may be shown to everybody: no secrets, hostnames or addresses.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" "$BASE/benchmarks" \
+  -d '{"key": "ticket-read", "name": "Read one ticket", "area": "API", "unit": "ms", "better": "lower", "kind": "timed", "how": "bench/run.sh ticket-read"}'
+
+# Send a run. The second pass measured everything again.
+curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" "$BASE/benchmark-runs" \
+  -d '{"run_key": "job-20260131-0900", "environment": "production", "version": "abc1234", "measured_at": "2026-01-31T09:00:00Z",
+       "results": [{"key": "ticket-read", "method": 1, "first": {"value": 31.2, "samples": 20, "low": 24, "high": 61},
+                    "second": {"value": 29.8, "samples": 20}, "data_size": {"count": 1151, "of": "tickets"}}]}'
+
+# Which are worse, or over target, and where? state is about one environment; these are about all.
+curl -s -H "$AUTH" "$BASE/benchmarks?per_page=100" | jq -r '.data.items[] | select(.worse_in + .over_target_in != []) | "\(.display_id) worse in \(.worse_in), over target in \(.over_target_in)"'
+` + "`" + `` + "`" + `` + "`" + `
+
+| ` + "`" + `kind` + "`" + ` | Use it for | Measured | Limit | Compared when |
+|---|---|---|---|---|
+| timed | A time that is measured on purpose | twice, ` + "`" + `first` + "`" + ` and ` + "`" + `second` + "`" + ` | 15 % | both have 5 samples or more |
+| exact | A size or a count that does not vary | once, ` + "`" + `first` + "`" + ` | 5 % | always |
+| observed | A time read from records of normal use | once, ` + "`" + `first` + "`" + `, with the events as samples | 15 % | it has 5 events or more |
+
+- **What counts** is the better of ` + "`" + `first` + "`" + ` and ` + "`" + `second` + "`" + `, in ` + "`" + `value` + "`" + `. A result is worse only when every measurement is over the limit, so one slow moment does not make it so.
+- **The baseline** is the median of the benchmark's own first 3 results that are compared, for each environment and method. A run may hold only some of the benchmarks, and says nothing about the others. It then stays, so that a slow decline adds up; send runs in the order they were measured. A run of one environment is never compared with another's.
+- **` + "`" + `state` + "`" + `** is new (no baseline yet), steady, better, worse or failed (the newest run could not measure it, and its ` + "`" + `error` + "`" + ` says why). ` + "`" + `over_target` + "`" + ` is beside it: a benchmark can be steady and over target. All of that is about one ` + "`" + `environment` + "`" + `: the one you ask for, or that of the newest run. ` + "`" + `worse_in` + "`" + ` and ` + "`" + `over_target_in` + "`" + ` name every environment where the benchmark is worse or over target, by the newest result there that was measured; look at them to find a slowdown. A run with too few samples changes neither, and ` + "`" + `judged` + "`" + ` then has the result they come from.
+- **A run is sent once.** A ` + "`" + `run_key` + "`" + ` the project has is 200 with the stored run, and with a ` + "`" + `warning` + "`" + `, also in ` + "`" + `meta.warnings` + "`" + `, when what you sent differs from it. An unknown key, or a ` + "`" + `method` + "`" + ` that is not the benchmark's current one, refuses the whole run with 400 that names each. A benchmark that could not be measured goes in with ` + "`" + `error` + "`" + ` in place of the measurements. With ` + "`" + `"history": true` + "`" + ` a run is shown and never compared, and may have any method.
+- **A bad run is voided** with a ` + "`" + `reason` + "`" + ` and stays to be seen. It takes ` + "`" + `approved_by` + "`" + ` too, or is 403 ` + "`" + `APPROVAL_REQUIRED` + "`" + `, when that would end or ease that a benchmark is worse or over target, or would remove a compared result before there is a baseline. Nothing of a run is ever changed or deleted. A baseline that was made from it stays: set another when it is wrong.
+- **When the script, or what it measures, changes**, raise ` + "`" + `method` + "`" + `. A new baseline starts from the next 3 runs. ` + "`" + `earlier_methods` + "`" + ` on a benchmark says what each method before ended with, against its baseline: several in a row that ended higher are a decline that the new baselines hid.
+
+**Stricter is free, looser takes approval.** You may make a baseline, a limit or a target stricter, with a ` + "`" + `reason` + "`" + `. What makes one looser is 403 ` + "`" + `APPROVAL_REQUIRED` + "`" + `: a worse baseline, or one before the first 3 runs made it; a wider limit, also than the kind's own; an easier target in place of an approved one; switching the benchmark off; and a new method while it is worse or over target. When a Project Admin or the owner has approved it, send who in ` + "`" + `approved_by` + "`" + `. Hadron keeps that name and yours beside it. **Never enter an approval that nobody gave.** Somebody signed in to the web UI approves in their own name, and has to be a Project Admin. With nobody signed in, the web UI needs the owner key, as for a gate (403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `), and a personal key cannot approve at all (403 ` + "`" + `SIGN_IN_REQUIRED` + "`" + `).
+
+**A target** is a proposal until it is approved, and a proposal cannot be missed. Send one with a ` + "`" + `reason` + "`" + `; to approve it, send the same ` + "`" + `target` + "`" + ` with ` + "`" + `approved_by` + "`" + `. An approved target that is made stricter goes on counting: ` + "`" + `approved_target` + "`" + ` is then still the value that ` + "`" + `target_approved_by` + "`" + ` approved, and ` + "`" + `target_tightened_by` + "`" + ` who made it stricter.
+
+With the CLI: ` + "`" + `hadron bench list` + "`" + `, ` + "`" + `show` + "`" + `, ` + "`" + `history` + "`" + `, ` + "`" + `define` + "`" + `, ` + "`" + `edit` + "`" + `, ` + "`" + `baseline` + "`" + `, ` + "`" + `send <file>...` + "`" + `, ` + "`" + `runs` + "`" + ` and ` + "`" + `void` + "`" + `. ` + "`" + `send` + "`" + ` takes files with the body of ` + "`" + `POST /benchmark-runs` + "`" + ` and sends the first measured first.
+
 ## Milestone events
 
 A milestone event records a pipeline stage a ticket passed through. It changes the ticket's status only in a project that has the ` + "`" + `merged_means_done` + "`" + ` setting on, which is off by default; see "Project settings" above.
@@ -1120,6 +1168,7 @@ A project has up to 50 API keys of its own, each with a name, a role (` + "`" + 
 - marking a gate's user acceptance list: ` + "`" + `PUT /gate-acceptance/{id}/mark` + "`" + ` and ` + "`" + `DELETE /gate-acceptance/{id}/mark` + "`" + `, which somebody signed in as a Contributor may also do;
 - reopening a done or cancelled ticket: ` + "`" + `POST /tickets/{id}/reopen` + "`" + `;
 - erasing a memory for good: ` + "`" + `POST /memories/{id}/erase` + "`" + `;
+- approving what makes a benchmark looser, in the web UI or with a personal key. An agent key may enter what the owner approved, in ` + "`" + `approved_by` + "`" + `;
 - creating a key with ` + "`" + `"role": "owner"` + "`" + `, and rotating or revoking an owner key;
 - an agent cap: ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `POST /lanes` + "`" + ` when it is not the project's default, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `PATCH /lanes/{id}` + "`" + ` when it is not the lane's own, and ` + "`" + `settings.default_agent_cap` + "`" + ` on ` + "`" + `PATCH /api/v1/projects/{slug}` + "`" + ` when it is not the value in effect. ` + "`" + `POST /api/v1/projects` + "`" + ` takes no other default cap either: a new project has no owner key yet.
 
@@ -1321,6 +1370,8 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | NOTES_OFF | 409 | The project does not use coordinator's notes |
 | NOTE_CHANGED | 409 | Somebody changed the note since the version you sent. Read it and try again |
 | NOTE_NOT_ACCEPTED, PIN_LIMIT_REACHED | 409 | Only an accepted note can be pinned, and at most 10 in a project |
+| APPROVAL_REQUIRED | 403 | The change makes a benchmark looser, or voids a run that shows it worse or over target, and names nobody who approved it. See "Benchmarks" |
+| DUPLICATE_BENCHMARK_KEY | 409 | The project has a benchmark with this key |
 | METRICS_UNAVAILABLE | 503 | GET /api/v1/metrics could not read its figures in time. Scrape again |
 
 ## Status flow

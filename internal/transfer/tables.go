@@ -21,6 +21,8 @@ const projectLanes = `(SELECT id FROM lanes WHERE project_id = $1)`
 
 const projectWaves = `(SELECT w.id FROM waves w JOIN lanes l ON l.id = w.lane_id WHERE l.project_id = $1)`
 
+const projectBenchmarks = `(SELECT id FROM benchmarks WHERE project_id = $1)`
+
 // tables lists everything a project owns, in the order it must be inserted:
 // a table comes after every table it references. The one exception is a
 // reference whose foreign key is deferrable, which the import checks at
@@ -96,4 +98,11 @@ var tables = []table{
 	// parent_run_id and resumed_from point back into this table; see tickets.
 	{Name: "agent_runs", Where: `t.project_id = $1`, OrderBy: `t.id`},
 	{Name: "ticket_events", Where: `t.ticket_id IN ` + projectTickets, OrderBy: `t.id`},
+	// Benchmarks, their runs and results, and what they are compared with
+	// (migration 036).
+	{Name: "benchmarks", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	{Name: "benchmark_runs", Where: `t.project_id = $1`, OrderBy: `t.id`},
+	{Name: "benchmark_results", Where: `t.benchmark_id IN ` + projectBenchmarks, OrderBy: `t.run_id, t.benchmark_id`},
+	{Name: "benchmark_baselines", Where: `t.benchmark_id IN ` + projectBenchmarks, OrderBy: `t.id`},
+	{Name: "benchmark_changes", Where: `t.benchmark_id IN ` + projectBenchmarks, OrderBy: `t.id`},
 }

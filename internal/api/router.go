@@ -36,6 +36,7 @@ type RouterConfig struct {
 	IgniteHandler     *handlers.IgniteHandler
 	MemoryHandler     *handlers.MemoryHandler
 	DecisionHandler   *handlers.DecisionHandler
+	BenchmarkHandler  *handlers.BenchmarkHandler
 	LaneHandler       *handlers.LaneHandler
 	WaveHandler       *handlers.WaveHandler
 	DeployHandler     *handlers.DeployHandler
@@ -295,6 +296,24 @@ func NewRouter(cfg RouterConfig) *chi.Mux {
 				r.Post("/{memoryID}/unpin", cfg.MemoryHandler.Unpin)
 				r.Post("/{memoryID}/restore", cfg.MemoryHandler.Restore)
 				r.With(middleware.RequireOwnerKey).Post("/{memoryID}/erase", cfg.MemoryHandler.Erase)
+			})
+
+			// Benchmarks: the numbers the project watches, and the runs that
+			// measured them. A benchmark is named by its reference (HDN-B3), its
+			// key or its UUID, and a run by its UUID.
+			r.Route("/benchmarks", func(r chi.Router) {
+				r.Post("/", cfg.BenchmarkHandler.Create)
+				r.Get("/", cfg.BenchmarkHandler.List)
+				r.Get("/{benchmarkRef}", cfg.BenchmarkHandler.Get)
+				r.Patch("/{benchmarkRef}", cfg.BenchmarkHandler.Update)
+				r.Get("/{benchmarkRef}/history", cfg.BenchmarkHandler.History)
+				r.Post("/{benchmarkRef}/baseline", cfg.BenchmarkHandler.SetBaseline)
+			})
+			r.Route("/benchmark-runs", func(r chi.Router) {
+				r.Post("/", cfg.BenchmarkHandler.SendRun)
+				r.Get("/", cfg.BenchmarkHandler.ListRuns)
+				r.Get("/{benchmarkRunID}", cfg.BenchmarkHandler.GetRun)
+				r.Post("/{benchmarkRunID}/void", cfg.BenchmarkHandler.VoidRun)
 			})
 
 			// Decision records: questions for the owner and their answers.

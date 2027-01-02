@@ -90,6 +90,17 @@ var routeActions = map[string]policy.Action{
 	"POST " + projectPath + "/memories/{memoryID}/restore": policy.Work,
 	"POST " + projectPath + "/memories/{memoryID}/erase":   policy.Decide,
 
+	"GET " + projectPath + "/benchmarks":                            policy.Read,
+	"POST " + projectPath + "/benchmarks":                           policy.Work,
+	"GET " + projectPath + "/benchmarks/{benchmarkRef}":             policy.Read,
+	"PATCH " + projectPath + "/benchmarks/{benchmarkRef}":           policy.Work, // approving takes Decide
+	"GET " + projectPath + "/benchmarks/{benchmarkRef}/history":     policy.Read,
+	"POST " + projectPath + "/benchmarks/{benchmarkRef}/baseline":   policy.Work,
+	"GET " + projectPath + "/benchmark-runs":                        policy.Read,
+	"POST " + projectPath + "/benchmark-runs":                       policy.Work,
+	"GET " + projectPath + "/benchmark-runs/{benchmarkRunID}":       policy.Read,
+	"POST " + projectPath + "/benchmark-runs/{benchmarkRunID}/void": policy.Work, // the run stays to be seen
+
 	"GET " + projectPath + "/decisions":                      policy.Read,
 	"POST " + projectPath + "/decisions":                     policy.Work,
 	"GET " + projectPath + "/decisions/{decisionID}":         policy.Read,

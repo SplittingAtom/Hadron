@@ -433,6 +433,22 @@ Admin, or the owner key where nobody signs in. The switch for the setting is in 
 A note is information, not the owner's approval: the code, the spec and the ticket always win over it.
 Never put a secret in a note. \`hadron memory\` lists the commands.
 
+### Benchmarks
+
+A benchmark is one number the project watches, such as the time to read one ticket, with a reference
+(HDN-B3). Your own job measures it and sends each run with \`hadron bench send run.json\` or
+\`POST /projects/{slug}/benchmark-runs\`; Hadron compares and says which are worse.
+
+- The first 3 runs make the baseline, their median. It stays there, so that a slow decline adds up.
+- Worse is more than the limit from the baseline: 15 %, and 5 % for an exact number such as a size. A timed
+  benchmark is measured twice in a run, and is worse only when both measurements are.
+- Anyone may make a baseline, a limit or a target stricter, with a reason. Anything looser, and voiding a run that shows a slowdown, takes the name of the
+  Project Admin or owner who approved it, and the history keeps who entered it.
+- A target is a proposal until it is approved.
+
+\`hadron bench list\` shows how each stands, and \`hadron bench\` lists the commands. There is no page for
+benchmarks yet.
+
 ### Duplicate-Aware Search
 
 Before creating a ticket, search for existing ones that may already cover
@@ -697,6 +713,7 @@ Any open ticket can also be cancelled, with a reason. \`done\` and \`cancelled\`
 | \`hadron link HDN-2 duplicates HDN-1\` | Link two tickets |
 | \`hadron block HDN-1 HDN-2\` | HDN-2 cannot start until HDN-1 is finished (\`hadron unblock\` removes it) |
 | \`hadron remember "..."\` | Store project memory |
+| \`hadron bench <command>\` | Define benchmarks, send runs, and see which are worse |
 | \`hadron memory <command>\` | Read and sort coordinator's notes, and restore a deleted memory |
 | \`hadron log HDN-1 [--kind=warning] "..."\` | Log an event; kind is \`info\` (default), \`warning\`, \`decision\`, \`queue_drop\` or \`flake\` |
 | \`hadron lane new "name" --goal="..."\` | Plan a lane, with the project's default agent cap; also \`ls\`, \`show\`, \`edit\`, \`start\`, \`next\`, \`log\`, \`close\` |

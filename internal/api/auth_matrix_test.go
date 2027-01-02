@@ -82,7 +82,7 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	}
 	// Guard against the walk silently finding nothing.
-	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "decisions", "lanes", "waves", "gates", "gate-items", "gate-acceptance", "tickets", "analytics", "ignite"} {
+	for _, want := range []string{"global", "project", "keys", "sub-projects", "specs", "memories", "benchmarks", "benchmark-runs", "decisions", "lanes", "waves", "gates", "gate-items", "gate-acceptance", "tickets", "analytics", "ignite"} {
 		if !groups[want] {
 			t.Fatalf("route walk found no %q routes; groups: %v", want, groups)
 		}
@@ -201,6 +201,8 @@ func TestAuthMatrix(t *testing.T) {
 	}
 	ts.do(http.MethodPost, base+"/lanes/"+matrixLane.DisplayID+"/gates", project.APIKey, map[string]any{"title": "Auth matrix gate"}).
 		expectStatus(t, http.StatusCreated).decodeData(t, &matrixGate)
+	matrixBenchmark := unique("matrix")
+	ts.do(http.MethodPost, base+"/benchmarks", project.APIKey, benchmarkBody(matrixBenchmark, "exact")).expectStatus(t, http.StatusCreated)
 	var matrixItem struct {
 		ID string `json:"id"`
 	}
@@ -237,6 +239,12 @@ func TestAuthMatrix(t *testing.T) {
 		}},
 		{"memories", http.MethodPost, base + "/memories", func() map[string]any {
 			return map[string]any{"body": "a memory", "author": "matrix"}
+		}},
+		{"benchmarks", http.MethodPost, base + "/benchmarks", func() map[string]any {
+			return benchmarkBody(unique("matrix"), "exact")
+		}},
+		{"benchmark-runs", http.MethodPost, base + "/benchmark-runs", func() map[string]any {
+			return sampleRun(once(matrixBenchmark, 1))
 		}},
 		{"decisions", http.MethodPost, base + "/decisions", func() map[string]any {
 			return map[string]any{"key": unique("M"), "question": "Asked by the auth matrix?", "ticket_id": ticketID}
