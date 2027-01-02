@@ -626,7 +626,7 @@ func TestWhichVersionAGateIsFor(t *testing.T) {
 	// Measured before it was deployed again, it says nothing of what came with v1.3.
 	g.on("v1.4", timed("read", 1, 1))
 	g.exec(t, `INSERT INTO deploys (project_id, wave_id, environment, version, status, started_at, finished_at)
-		SELECT l.project_id, w.id, 'production', 'v1.4', 'succeeded', NOW(), NOW() FROM waves w JOIN lanes l ON l.id = w.lane_id WHERE w.id = $1`, other)
+		SELECT l.project_id, w.id, 'production', 'v1.4', 'succeeded', NOW(), NOW() + interval '1 hour' FROM waves w JOIN lanes l ON l.id = w.lane_id WHERE w.id = $1`, other)
 	if need := g.need().Benchmarks; len(need.Missing) != 1 {
 		t.Errorf("a result from before the deploy counts: %+v", need)
 	}
@@ -825,6 +825,94 @@ func TestAnAcceptanceOutlastsAGoodRun(t *testing.T) {
 	}
 	if b.flag("read").Accepted {
 		t.Error("accepted with another method")
+	}
+}
+
+// What was accepted is gone with its run: another bad result is a new question.
+func TestVoidingTheAcceptedRunEndsTheAcceptance(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	for range 3 {
+		b.run(timed("read", 100, 100))
+	}
+	void := func(run models.BenchmarkRunDetail) {
+		t.Helper()
+		b.ok(http.MethodPost, "/benchmark-runs/"+run.ID.String()+"/void", fields{"reason": "r", "approved_by": "Grace"}, http.StatusOK, &run)
+	}
+	faulty := b.run(timed("read", 900, 900))
+	key := b.flag("read").DecisionKey
+	b.accept(key, "")
+	void(b.run(timed("read", 900, 900))) // another than the accepted one
+	if !b.flag("read").Accepted {
+		t.Error("voiding another run ended the acceptance")
+	}
+	void(faulty)
+	b.noFlag("read")
+	if c := b.history("read").Changes[0]; c.Field != models.BenchmarkFieldAcceptance || c.NewValue != nil || c.ApprovedBy != "Grace" || !strings.Contains(c.Reason, "was voided") {
+		t.Errorf("recorded as %+v", c)
+	}
+	b.run(timed("read", 800, 800))
+	if flag := b.flag("read"); flag.Accepted || b.decision(flag.DecisionKey).Status != models.DecisionStatusOpen {
+		t.Errorf("nobody is asked about the next: %+v", flag)
+	}
+
+	// With a bad result behind it, which the flag is then about.
+	b.accept(b.flag("read").DecisionKey, "")
+	last := b.run(timed("read", 850, 850))
+	b.accept(b.flag("read").DecisionKey, "", fields{"supersede": true})
+	void(last)
+	if flag := b.flag("read"); flag.Accepted || !strings.Contains(b.decision(flag.DecisionKey).Question, "That has ended: the run it was given for was voided.") {
+		t.Errorf("the one before is %+v", flag)
+	}
+}
+
+// What is stricter than when a result was accepted makes another problem of it.
+// What is looser does not.
+func TestWhatIsStricterEndsAnAcceptance(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	flag := b.slow("read")
+	approved := fields{"reason": "r", "approved_by": "Ada"}
+	b.accept(flag.DecisionKey, "")
+	b.run(timed("read", 100, 100))
+	b.patch("read", fields{"target": 50, "reason": "only proposed"})
+	b.run(timed("read", 130, 130))
+	if !b.flag("read").Accepted {
+		t.Error("a proposal ended the acceptance")
+	}
+	b.run(timed("read", 100, 100))
+	b.patch("read", with(approved, fields{"target": 50}))
+	if flag = b.flag("read"); flag.Accepted || b.decision(flag.DecisionKey).Status != models.DecisionStatusOpen {
+		t.Errorf("the missed target is hidden: %+v", flag)
+	}
+	for i, c := range []struct {
+		change fields
+		keeps  bool
+	}{
+		{fields{"target": 60}, true}, {fields{"target": 55}, false}, {fields{"limit_percent": 20}, true}, {fields{"limit_percent": 10}, false}, {fields{"name": "Another"}, true},
+	} {
+		b.accept(b.flag("read").DecisionKey, "")
+		b.patch("read", with(approved, c.change))
+		if got := b.flag("read"); got.Accepted != c.keeps {
+			t.Errorf("%d: after %v it is %+v", i, c.change, got)
+		}
+		if c.keeps {
+			b.answer(b.flag("read").DecisionKey, "End the acceptance", fields{"supersede": true})
+		} else {
+			mustContain(t, b.decision(b.flag("read").DecisionKey).Question, "stricter.")
+		}
+	}
+
+	// A miss that is accepted before there is a baseline, and is worse than that.
+	b.define("size", "exact", fields{"target": 10, "reason": "r", "approved_by": "Ada"})
+	b.run(once("size", 90))
+	b.accept(b.flag("size").DecisionKey, "")
+	b.run(once("size", 50))
+	if !b.flag("size").Accepted {
+		t.Error("it ended before there was a baseline")
+	}
+	b.run(once("size", 50))
+	if flag = b.flag("size"); flag.Accepted {
+		t.Error("accepted though worse than the first baseline")
 	}
 }
 

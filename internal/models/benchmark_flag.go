@@ -27,7 +27,7 @@ type BenchmarkFlag struct {
 	// TicketClosed says whether another may be filed.
 	TicketClosed  bool     `json:"-"`
 	AcceptedUntil string   `json:"accepted_until,omitempty" doc:"The last day, in UTC, that an acceptance counts."`
-	AcceptedValue *float64 `json:"accepted_value,omitempty" doc:"The result that was accepted. The acceptance ends when a later one is worse than it by more than the limit."`
+	AcceptedValue *float64 `json:"accepted_value,omitempty" doc:"The result that was accepted. The acceptance ends when a later one is worse than it by more than the limit, when its run is voided, and when the benchmark is held to another baseline or method or to something stricter."`
 	AcceptedBy    string   `json:"accepted_by,omitempty"`
 	Accepted      bool     `json:"accepted" doc:"Whether an acceptance counts now, by the day and the newest result."`
 

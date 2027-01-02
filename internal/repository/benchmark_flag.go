@@ -85,23 +85,27 @@ func (r *BenchmarkRepo) ReopenFlag(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-// EndAcceptances takes the acceptances of a benchmark away that have days left,
-// those of closed flags too, in one environment or, for none, in all. why ends
-// the sentence that says so. It returns the last day of each by environment.
-func (r *BenchmarkRepo) EndAcceptances(ctx context.Context, benchmarkID uuid.UUID, environment, why string) (map[string]string, error) {
+// EndedAcceptance is an acceptance that was taken away: until when it was.
+type EndedAcceptance struct {
+	BenchmarkPlace
+	Until string
+}
+
+// EndAcceptances takes the acceptances away that have days left, those of closed
+// flags too: of the place's benchmark, in its environment or, when that is
+// empty, in all. With a run it is those given for a result of it, whichever the
+// benchmark. why ends the sentence that says so.
+func (r *BenchmarkRepo) EndAcceptances(ctx context.Context, place BenchmarkPlace, runID *uuid.UUID, why string) ([]EndedAcceptance, error) {
 	rows, _ := r.pool.Query(ctx, `WITH held AS (
-		     SELECT id, environment, to_char(accepted_until, 'YYYY-MM-DD') AS until, accepted_by FROM benchmark_flags
-		      WHERE benchmark_id = $1 AND ($2 = '' OR environment = $2) AND accepted_until >= (NOW() AT TIME ZONE 'UTC')::date FOR UPDATE)
-		 UPDATE benchmark_flags f SET accepted_until = NULL, accepted_value = NULL, accepted_by = NULL,
-		        asked_again = 'It was accepted until ' || held.until || ' by ' || held.accepted_by || '. That has ended: ' || $3::text || '.'
-		   FROM held WHERE f.id = held.id RETURNING held.environment, held.until`, benchmarkID, environment, why)
-	ended := map[string]string{}
-	var where, until string
-	_, err := pgx.ForEachRow(rows, []any{&where, &until}, func() error {
-		ended[where] = until
-		return nil
+		     SELECT id, to_char(accepted_until, 'YYYY-MM-DD') AS until, accepted_by FROM benchmark_flags
+		      WHERE accepted_until >= (NOW() AT TIME ZONE 'UTC')::date
+		        AND CASE WHEN $3::uuid IS NOT NULL THEN accepted_run_id = $3 ELSE benchmark_id = $1 AND ($2 = '' OR environment = $2) END FOR UPDATE)
+		 UPDATE benchmark_flags f SET accepted_until = NULL, accepted_value = NULL, accepted_by = NULL, accepted_run_id = NULL,
+		        asked_again = 'It was accepted until ' || held.until || ' by ' || held.accepted_by || '. That has ended: ' || $4::text || '.'
+		   FROM held WHERE f.id = held.id RETURNING f.benchmark_id, f.environment, held.until`, place.BenchmarkID, place.Environment, runID, why)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (e EndedAcceptance, err error) {
+		return e, row.Scan(&e.BenchmarkID, &e.Environment, &e.Until)
 	})
-	return ended, err
 }
 
 // CloseFlag closes a flag. It is opened again only for an acceptance that still
@@ -117,17 +121,17 @@ func (r *BenchmarkRepo) SetFlagTicket(ctx context.Context, id, ticketID uuid.UUI
 	return err
 }
 
-// Accept records that a result is accepted until a day.
-func (r *BenchmarkRepo) Accept(ctx context.Context, id uuid.UUID, until string, value float64, by string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE benchmark_flags SET accepted_until = $2::text::date, accepted_value = $3, accepted_by = $4, asked_again = '' WHERE id = $1`,
-		id, until, value, by)
+// Accept records that the result of a run is accepted until a day.
+func (r *BenchmarkRepo) Accept(ctx context.Context, id uuid.UUID, until string, value float64, runID uuid.UUID, by string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE benchmark_flags SET accepted_until = $2::text::date, accepted_value = $3, accepted_by = $4, accepted_run_id = $5, asked_again = '' WHERE id = $1`,
+		id, until, value, by, runID)
 	return err
 }
 
 // EndAcceptance takes an acceptance away. why is kept for the question that is
 // asked again.
 func (r *BenchmarkRepo) EndAcceptance(ctx context.Context, id uuid.UUID, why string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE benchmark_flags SET accepted_until = NULL, accepted_value = NULL, accepted_by = NULL, asked_again = $2 WHERE id = $1`, id, why)
+	_, err := r.pool.Exec(ctx, `UPDATE benchmark_flags SET accepted_until = NULL, accepted_value = NULL, accepted_by = NULL, accepted_run_id = NULL, asked_again = $2 WHERE id = $1`, id, why)
 	return err
 }
 
@@ -168,8 +172,8 @@ type BenchmarkAttempt struct {
 
 // AttemptsOn returns the benchmarks that runs in an environment measured, or
 // tried to, on a version. With a deploy the versions that were deployed there
-// after it count too, each from when its deploy ended: a result it had before
-// says nothing of what the deploy brought. Commits are the same when one is the
+// after it count too, each from when its deploy started, since the end is when
+// somebody recorded it: a result it had before says nothing of what the deploy brought. Commits are the same when one is the
 // beginning of the other. A result with too few samples to be compared was
 // measured.
 func (r *BenchmarkRepo) AttemptsOn(ctx context.Context, projectID uuid.UUID, environment, version string, deployID *uuid.UUID) ([]BenchmarkAttempt, error) {
@@ -177,7 +181,7 @@ func (r *BenchmarkRepo) AttemptsOn(ctx context.Context, projectID uuid.UUID, env
 		`WITH wanted AS (
 		     SELECT lower($3::text) AS version, '-infinity'::timestamptz AS since
 		     UNION ALL
-		     SELECT lower(named), d.finished_at FROM deploys d CROSS JOIN LATERAL (VALUES (d.commit_sha), (d.version)) AS v(named)
+		     SELECT lower(named), d.started_at FROM deploys d CROSS JOIN LATERAL (VALUES (d.commit_sha), (d.version)) AS v(named)
 		      WHERE d.project_id = $1 AND d.environment = $2 AND d.status = 'succeeded' AND named <> ''
 		        AND d.finished_at >= (SELECT finished_at FROM deploys WHERE id = $4))
 		 SELECT res.benchmark_id, bool_or(res.error IS NULL),

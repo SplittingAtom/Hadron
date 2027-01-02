@@ -166,7 +166,7 @@ func (s *BenchmarkService) storeRun(ctx context.Context, project *models.Project
 	for i := range results {
 		place := repository.BenchmarkPlace{BenchmarkID: results[i].BenchmarkID, Environment: run.Environment}
 		if results[i].Compared && baselines[place] == nil {
-			if err := s.firstBaseline(ctx, place, results[i].Method, by); err != nil {
+			if err := s.firstBaseline(ctx, project.ID, place, results[i].Method, by); err != nil {
 				return uuid.Nil, err
 			}
 		}
@@ -264,8 +264,10 @@ func valueInRange(value *float64) bool {
 
 // firstBaseline makes the baseline from the median of the first runs, once
 // there are enough. It is fixed from then on: a run that arrives later with an
-// earlier time, or the voiding of one of these, does not move it.
-func (s *BenchmarkService) firstBaseline(ctx context.Context, place repository.BenchmarkPlace, method int, by string) error {
+// earlier time, or the voiding of one of these, does not move it. A result that
+// was accepted, over its target, before there was a baseline may be worse than
+// this one, which nobody has accepted.
+func (s *BenchmarkService) firstBaseline(ctx context.Context, projectID uuid.UUID, place repository.BenchmarkPlace, method int, by string) error {
 	benchmarkID, environment := place.BenchmarkID, place.Environment
 	first, err := s.repo.FirstCompared(ctx, benchmarkID, environment, method, models.BaselineRuns)
 	if err != nil || len(first) < models.BaselineRuns {
@@ -280,8 +282,23 @@ func (s *BenchmarkService) firstBaseline(ctx context.Context, place repository.B
 	if err := s.repo.SetBaseline(ctx, benchmarkID, baseline); err != nil {
 		return err
 	}
-	return s.repo.AddChange(ctx, benchmarkID, models.BenchmarkChange{Field: models.BenchmarkFieldBaseline, Environment: environment,
-		NewValue: baseline.Value, Reason: fmt.Sprintf("The median of the first %d runs", models.BaselineRuns), EnteredBy: by})
+	if err := s.repo.AddChange(ctx, benchmarkID, models.BenchmarkChange{Field: models.BenchmarkFieldBaseline, Environment: environment,
+		NewValue: baseline.Value, Reason: fmt.Sprintf("The median of the first %d runs", models.BaselineRuns), EnteredBy: by}); err != nil {
+		return err
+	}
+	last, err := s.repo.LastFlag(ctx, place)
+	if err != nil || last == nil || !acceptanceLeft(last) {
+		return err
+	}
+	b, err := s.repo.Find(ctx, projectID, &benchmarkID, "")
+	if err != nil {
+		return err
+	}
+	accepted := &models.BenchmarkResult{First: &models.BenchmarkMeasurement{Value: *last.AcceptedValue}}
+	if models.JudgeBenchmark(b, &baseline.Value, accepted).State != models.BenchmarkWorse {
+		return nil
+	}
+	return s.endAccepted(ctx, place, nil, "the result is worse than its first baseline too", "", by)
 }
 
 // Runs returns a page of the project's runs, the newest measured first, in one
@@ -336,6 +353,9 @@ func (s *BenchmarkService) VoidRun(ctx context.Context, project *models.Project,
 			decidedBy := req.ApprovedBy
 			if decidedBy == "" {
 				decidedBy = by
+			}
+			if err := s.endAccepted(ctx, repository.BenchmarkPlace{}, &id, "the run it was given for was voided", req.ApprovedBy, by); err != nil {
+				return err
 			}
 			return s.followUp(ctx, project.ID, places, cause{by: by, decidedBy: decidedBy, what: "the run of version " + run.Version + " was voided"})
 		}

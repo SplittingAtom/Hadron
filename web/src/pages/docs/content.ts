@@ -451,8 +451,10 @@ each benchmark and environment. Hadron carries out the answer:
 
 - **File a ticket** puts one in the backlog, high priority, with the figures. No ticket is filed without it.
 - **Accept 31 ms for 90 days** lets that result be. *Accept 31 ms for 30 days* or *Accept 31 ms until 2031-01-31*
-  works too. It ends early when the result gets worse than the accepted one by more than the limit, or when the
-  baseline or the method changes. A good run in between does not end it.
+  works too. It ends early when the result gets worse than the accepted one by more than the limit, when the
+  baseline or the method changes, when the target is new or stricter or the limit stricter, when the first baseline
+  is made and the accepted result is worse than it, and when the run you accepted is voided. Hadron then asks again.
+  A good run in between, or a looser target or limit, does not end it.
 - **Change the baseline to** or **Change the target to** the number shown, or another that you type.
 - **End the acceptance** takes one back. It is offered while there is one: change the answer to choose it.
 

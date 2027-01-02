@@ -489,7 +489,7 @@ func (s *BenchmarkService) flagAnswer(ctx context.Context, d *models.Decision, a
 
 	case models.AnswerAccept:
 		return true, func(ctx context.Context) error {
-			if err := s.repo.Accept(ctx, flag.ID, what.Until, *is.result.Value, approved.ApprovedBy); err != nil {
+			if err := s.repo.Accept(ctx, flag.ID, what.Until, *is.result.Value, is.result.Run.ID, approved.ApprovedBy); err != nil {
 				return err
 			}
 			var old any

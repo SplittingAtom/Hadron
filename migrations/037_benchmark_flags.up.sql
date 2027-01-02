@@ -5,7 +5,7 @@
 -- one for each benchmark and environment at most. Whoever decides answers the
 -- flag's decision. ticket_id is the ticket an answer asked for. accepted_until
 -- is the last day an acceptance counts and accepted_value the result that was
--- accepted; whether it still counts is worked out when it is read, and the next
+-- accepted, with accepted_run_id the run it is of; whether it still counts is worked out when it is read, and the next
 -- run or change asks again once it does not. asked_again says why that was.
 CREATE TABLE benchmark_flags (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -18,6 +18,7 @@ CREATE TABLE benchmark_flags (
     accepted_until DATE,
     accepted_value DOUBLE PRECISION,
     accepted_by    VARCHAR(255),
+    accepted_run_id UUID REFERENCES benchmark_runs(id) ON DELETE SET NULL,
     asked_again    TEXT NOT NULL DEFAULT '',
     CHECK (num_nonnulls(accepted_until, accepted_value, accepted_by) IN (0, 3)),
     CHECK ((closed_at IS NULL) = (closed_reason IS NULL))

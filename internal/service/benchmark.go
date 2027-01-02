@@ -605,6 +605,7 @@ func (s *BenchmarkService) change(ctx context.Context, project *models.Project, 
 		if b, err = s.Find(ctx, project, ref); err != nil {
 			return err
 		}
+		before := *b
 		c, err := edit(ctx, b)
 		if err != nil {
 			return err
@@ -618,7 +619,7 @@ func (s *BenchmarkService) change(ctx context.Context, project *models.Project, 
 		if err := s.record(ctx, b.ID, c); err != nil || len(c.changes) == 0 {
 			return err
 		}
-		if err := s.endAcceptances(ctx, b, c); err != nil {
+		if err := s.endAcceptances(ctx, &before, b, c); err != nil {
 			return err
 		}
 		return s.followChange(ctx, b, c)
@@ -629,23 +630,41 @@ func (s *BenchmarkService) change(ctx context.Context, project *models.Project, 
 	return s.repo.Find(ctx, project.ID, &b.ID, "")
 }
 
-// endAcceptances ends what was accepted against a baseline or a method that is
-// no longer the one in force.
-func (s *BenchmarkService) endAcceptances(ctx context.Context, b *models.Benchmark, c *changeSet) error {
+// endAcceptances ends what was accepted when b is held to something else or
+// stricter than it was, as before has it: what was accepted may be a problem now
+// that nobody has seen. What is looser makes nothing worse, and ends none.
+func (s *BenchmarkService) endAcceptances(ctx context.Context, before, b *models.Benchmark, c *changeSet) error {
+	stricterTarget := b.TargetApproved && (!before.TargetApproved || b.Better.Looser(*b.Target, *before.Target))
 	for _, change := range c.changes {
-		if change.Field != models.BenchmarkFieldBaseline && change.Field != models.BenchmarkFieldMethod {
+		why := "its " + string(change.Field) + " was changed"
+		switch {
+		case change.Field == models.BenchmarkFieldBaseline || change.Field == models.BenchmarkFieldMethod:
+		case change.Field == models.BenchmarkFieldTarget && stricterTarget:
+			why = "its target is new or stricter"
+		case change.Field == models.BenchmarkFieldLimit && b.LimitPercent < before.LimitPercent:
+			why = "its limit is stricter"
+		default:
 			continue
 		}
-		why := "its " + string(change.Field) + " was changed"
-		ended, err := s.repo.EndAcceptances(ctx, b.ID, change.Environment, why)
-		if err != nil {
+		place := repository.BenchmarkPlace{BenchmarkID: b.ID, Environment: change.Environment}
+		if err := s.endAccepted(ctx, place, nil, why, c.approval.ApprovedBy, c.by); err != nil {
 			return err
 		}
-		for environment, until := range ended {
-			if err := s.repo.AddChange(ctx, b.ID, models.BenchmarkChange{Field: models.BenchmarkFieldAcceptance, Environment: environment,
-				OldValue: until, Reason: "It ended: " + why, ApprovedBy: c.approval.ApprovedBy, EnteredBy: c.by}); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+// endAccepted ends the acceptances of a place, or those given for a run, and
+// records each.
+func (s *BenchmarkService) endAccepted(ctx context.Context, place repository.BenchmarkPlace, runID *uuid.UUID, why, approvedBy, by string) error {
+	ended, err := s.repo.EndAcceptances(ctx, place, runID, why)
+	if err != nil {
+		return err
+	}
+	for _, e := range ended {
+		if err := s.repo.AddChange(ctx, e.BenchmarkID, models.BenchmarkChange{Field: models.BenchmarkFieldAcceptance, Environment: e.Environment,
+			OldValue: e.Until, Reason: "It ended: " + why, ApprovedBy: approvedBy, EnteredBy: by}); err != nil {
+			return err
 		}
 	}
 	return nil
