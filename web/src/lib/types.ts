@@ -1282,6 +1282,7 @@ export interface GateBenchmarks {
   flagged: {
     display_id: string;
     name: string;
+    environment: string;
     worse: boolean;
     over_target: boolean;
     decision_key?: string;

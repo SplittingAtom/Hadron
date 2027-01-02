@@ -41,6 +41,8 @@ func writeDecisionError(w http.ResponseWriter, r *http.Request, err error, messa
 			writeError(w, r, http.StatusConflict, "DUPLICATE_DECISION_KEY", err.Error())
 		case service.DecisionAnswered:
 			writeError(w, r, http.StatusConflict, "DECISION_ANSWERED", err.Error())
+		case service.DecisionOutOfDate:
+			writeError(w, r, http.StatusConflict, "ANSWER_OUT_OF_DATE", err.Error())
 		case service.DecisionSettled:
 			writeError(w, r, http.StatusConflict, "DECISION_SETTLED", err.Error())
 		default:

@@ -26,10 +26,22 @@ const (
 // CheckLength refuses a text of more than max characters, with an
 // InvalidFieldError that names the field and the limit. It counts as Postgres
 // does for a varchar(n): characters and not bytes, and no space at the end
-// that is over the limit, since the database cuts those off.
+// that is over the limit, since the database cuts those off. It refuses a NUL
+// character too.
 func CheckLength(field, value string, max int) error {
+	if err := checkNUL(field, value); err != nil {
+		return err
+	}
 	if n := utf8.RuneCountInString(value); n > max && utf8.RuneCountInString(strings.TrimRight(value, " ")) > max {
 		return &InvalidFieldError{Field: field, Message: fmt.Sprintf("must be %d characters or fewer, got %d", max, n)}
+	}
+	return nil
+}
+
+// checkNUL refuses a text with a NUL character, which Postgres cannot store.
+func checkNUL(field, value string) error {
+	if strings.ContainsRune(value, 0) {
+		return &InvalidFieldError{Field: field, Message: "must not contain a NUL character"}
 	}
 	return nil
 }

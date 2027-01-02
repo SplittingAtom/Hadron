@@ -72,8 +72,8 @@ type Decision struct {
 	BenchmarkDisplayID   string     `json:"benchmark_display_id,omitempty"`
 	BenchmarkEnvironment string     `json:"benchmark_environment,omitempty"`
 	// The answer to a decision with one of these two is carried out.
-	BenchmarkFlagID   *uuid.UUID         `json:"benchmark_flag_id,omitempty" doc:"Set when Hadron asks about a flag on a benchmark. The answer is carried out, and is one of: File a ticket; Accept, with for N days or until YYYY-MM-DD; Change the baseline to N; Change the target to N; End the acceptance."`
-	BenchmarkProposal *BenchmarkProposal `json:"benchmark_proposal,omitempty" doc:"A number for the benchmark. Approve puts it in force, and Reject leaves it."`
+	BenchmarkFlagID   *uuid.UUID         `json:"benchmark_flag_id,omitempty" doc:"Set when Hadron asks about a flag on a benchmark. The answer is carried out, and is one of: File a ticket; Accept and the result, with for N days or until YYYY-MM-DD; Change the baseline to N; Change the target to N; End the acceptance."`
+	BenchmarkProposal *BenchmarkProposal `json:"benchmark_proposal,omitempty" doc:"A number for the benchmark. Approve and the number puts it in force, and Reject leaves it."`
 	// BenchmarkTicket is the flag's ticket.
 	BenchmarkTicket string `json:"benchmark_ticket,omitempty" doc:"The ticket that was filed for the flag."`
 
@@ -131,7 +131,7 @@ type CreateDecisionRequest struct {
 
 	BenchmarkID          string             `json:"benchmark_id,omitempty" doc:"The benchmark the decision is about: its reference, such as HDN-B3, its key or its UUID."`
 	BenchmarkEnvironment string             `json:"benchmark_environment,omitempty" max:"100" doc:"With benchmark_id. Required to propose a baseline."`
-	BenchmarkProposal    *BenchmarkProposal `json:"benchmark_proposal,omitempty" doc:"With benchmark_id: a number to approve, such as a target or a wider limit. Hadron puts what it is at the head of the question, gives the options Approve and Reject, and puts the number in force when it is approved."`
+	BenchmarkProposal    *BenchmarkProposal `json:"benchmark_proposal,omitempty" doc:"With benchmark_id: a number to approve, such as a target or a wider limit. Hadron puts what it is at the head of the question, gives the options Approve, with the number, and Reject, and puts the number in force when it is approved."`
 
 	// Supersedes names the record this one replaces, by UUID or key.
 	Supersedes string `json:"supersedes,omitempty" doc:"The decision this one replaces: its key or its UUID."`

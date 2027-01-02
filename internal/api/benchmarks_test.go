@@ -123,6 +123,16 @@ func once(key string, value float64) fields {
 	return fields{"key": key, "method": 1, "first": fields{"value": value}}
 }
 
+// A file of definitions may say the method, which a new benchmark starts at.
+func TestDefiningWithAMethod(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	if got := b.define("read", "timed", fields{"method": 1}); got.Method != 1 {
+		t.Errorf("method %d", got.Method)
+	}
+	b.refused(http.MethodPost, "/benchmarks", fields{"key": "size", "name": "N", "area": "A", "unit": "kB", "better": "lower", "kind": "exact", "how": "h", "method": 2},
+		http.StatusBadRequest, "BAD_REQUEST", "method: a new benchmark starts at method 1")
+}
+
 func (b *benches) expect(ref string, state models.BenchmarkState) models.BenchmarkStatus {
 	b.t.Helper()
 	got := b.get(ref)

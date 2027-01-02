@@ -330,7 +330,7 @@ func (s *GateService) Submit(ctx context.Context, gate *models.Gate, req models.
 	if evidence == "" {
 		return nil, &InvalidFieldError{Field: "evidence", Message: "a gate is submitted with evidence: Markdown that says what the owner should look at to decide"}
 	}
-	if err := firstError(checkLengths(models.SubmitGateRequest{Version: version}), CheckActor(actor)); err != nil {
+	if err := firstError(checkNUL("evidence", evidence), checkLengths(models.SubmitGateRequest{Version: version}), CheckActor(actor)); err != nil {
 		return nil, err
 	}
 	if !gate.Status.Editable() {
@@ -405,7 +405,7 @@ func (s *GateService) Withdraw(ctx context.Context, gate *models.Gate, req model
 func (s *GateService) Decide(ctx context.Context, gate *models.Gate, req models.DecideGateRequest, decidedBy string) (*models.GateDetail, error) {
 	approve := req.Decision == models.GateDecisionApprove
 	notes, withoutResults := strings.TrimSpace(req.Notes), strings.TrimSpace(req.WithoutResults)
-	if err := checkLengths(models.DecideGateRequest{WithoutResults: withoutResults}); err != nil {
+	if err := firstError(checkNUL("notes", notes), checkLengths(models.DecideGateRequest{WithoutResults: withoutResults})); err != nil {
 		return nil, err
 	}
 	switch {
@@ -522,15 +522,17 @@ func benchmarksMissing(gate *models.Gate, need *models.GateBenchmarks) error {
 func benchmarksFlagged(gate *models.Gate, need *models.GateBenchmarks) error {
 	names := make([]string, len(need.Flagged))
 	for i, f := range need.Flagged {
-		names[i] = fmt.Sprintf("%s (%s) is %s", f.DisplayID, f.Name, badness(models.BenchmarkVerdict{State: map[bool]models.BenchmarkState{true: models.BenchmarkWorse}[f.Worse], OverTarget: f.OverTarget}))
+		names[i] = fmt.Sprintf("%s (%s) is %s in %s", f.DisplayID, f.Name, badness(models.BenchmarkVerdict{State: map[bool]models.BenchmarkState{true: models.BenchmarkWorse}[f.Worse], OverTarget: f.OverTarget}), f.Environment)
 		if f.DecisionKey != "" {
 			names[i] += ", decision " + f.DecisionKey
+		} else {
+			names[i] += ", and nobody was asked yet: the next run there, or a change to the benchmark, asks"
 		}
 		if f.TicketDisplayID != "" {
 			names[i] += ", ticket " + f.TicketDisplayID
 		}
 	}
 	return &GateStateError{Refusal: GateRefusalBenchmarkFlagged, Message: fmt.Sprintf(
-		"gate %s cannot be approved while a benchmark in %s is worse or over target and not accepted: %s. Each has to recover, or be accepted or given another number by answering its decision",
-		gate.DisplayID, need.Environment, strings.Join(names, "; "))}
+		"gate %s cannot be approved while a benchmark is worse or over target and not accepted: %s. Each has to recover, or be accepted or given another number by answering its decision",
+		gate.DisplayID, strings.Join(names, "; "))}
 }

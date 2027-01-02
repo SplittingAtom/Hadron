@@ -45,7 +45,7 @@ func seedFlags(in *instance, pool *pgxpool.Pool, base, key string) {
 	in.t.Helper()
 	answer := base + "/decisions/MSR-B1-F1/answer"
 	in.must("POST", answer, key, map[string]any{"chosen": "File a ticket", "decided_by": "Ada"})
-	in.must("POST", answer, key, map[string]any{"chosen": "Accept", "decided_by": "Ada", "supersede": true})
+	in.must("POST", answer, key, map[string]any{"chosen": "Accept 27", "decided_by": "Ada", "supersede": true})
 	in.must("POST", base+"/decisions", key, map[string]any{"key": "P-1", "question": "why", "benchmark_id": "read",
 		"benchmark_environment": "production", "benchmark_proposal": map[string]any{"field": "baseline", "value": 40}})
 	if _, err := pool.Exec(context.Background(), `UPDATE gates SET version = 'abc1234', approved_without_results = 'documents only'`); err != nil {
@@ -76,8 +76,26 @@ func TestMigration036(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
+	// Questions about a ticket that decisions about a benchmark replaced: C-1 by
+	// two in a row, C-2 by one that another about the ticket replaced, and C-3 by
+	// one after which its key was used again.
+	ask := func(key, supersedes, about string) {
+		t.Helper()
+		in.must("POST", "/api/v1/projects/measured/decisions", project.Key, map[string]any{"key": key, "question": "q", "supersedes": supersedes, about: map[string]string{
+			"ticket_id": text(t, pool, `SELECT min(display_id) FROM tickets`), "benchmark_id": "read"}[about]})
+	}
+	for _, c := range [][3]string{{"C-1", "", "ticket_id"}, {"C-1", "C-1", "benchmark_id"}, {"C-1", "C-1", "benchmark_id"},
+		{"C-2", "", "ticket_id"}, {"C-2", "C-2", "benchmark_id"}, {"C-2", "C-2", "ticket_id"},
+		{"C-3", "", "ticket_id"}, {"C-4", "C-3", "benchmark_id"}, {"C-3", "", "ticket_id"}} {
+		ask(c[0], c[1], c[2])
+	}
 	schema := strings.Join(schemaSnapshot(t, pool), "\n")
 	run("037_benchmark_flags.down")
+	if got := text(t, pool, `SELECT string_agg(d.key || ' ' || CASE WHEN d.superseded_at IS NULL THEN 'counts' ELSE 'replaced' END
+		|| CASE WHEN o.id IS NULL THEN '' ELSE ' after ' || o.key END, ', ' ORDER BY d.key, d.created_at)
+		FROM decisions d LEFT JOIN decisions o ON o.id = d.supersedes_id WHERE d.key LIKE 'C-%'`); got != "C-1 counts, C-2 replaced, C-2 counts after C-2, C-3 replaced, C-3 counts" {
+		t.Errorf("the questions about a ticket: %s", got)
+	}
 	in.must("GET", "/api/v1/projects/measured", project.Key, nil)
 	if got := text(t, pool, `SELECT count(*)::text FROM decisions WHERE key LIKE 'MSR-B%' OR key = 'P-1'`); got != "0" {
 		t.Errorf("down left %s decisions about a benchmark", got)
@@ -123,7 +141,7 @@ func TestBenchmarksMove(t *testing.T) {
 	if flags := got["flags"].([]any); len(flags) != 1 || flags[0].(map[string]any)["accepted"] != true || flags[0].(map[string]any)["ticket_display_id"] == nil {
 		t.Errorf("its flags are %v", flags)
 	}
-	in.must("POST", "/api/v1/projects/measured/decisions/P-1/answer", project.Key, map[string]any{"chosen": "Approve", "decided_by": "Ada"})
+	in.must("POST", "/api/v1/projects/measured/decisions/P-1/answer", project.Key, map[string]any{"chosen": "Approve 40 ms", "decided_by": "Ada"})
 	next := in.must("POST", "/api/v1/projects/measured/benchmarks", project.Key, map[string]any{"key": "next", "name": "N", "area": "A",
 		"unit": "ms", "better": "lower", "kind": "timed", "how": "h"})
 	if next["display_id"] != "MSR-B3" {

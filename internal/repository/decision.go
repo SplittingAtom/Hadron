@@ -264,6 +264,14 @@ func (r *DecisionRepo) Reword(ctx context.Context, id uuid.UUID, question string
 	return err
 }
 
+// Offer replaces the options of a flag's current decision, answered or not: they
+// name the newest result, and the answer can be changed.
+func (r *DecisionRepo) Offer(ctx context.Context, flagID uuid.UUID, options []string) error {
+	encoded, _ := json.Marshal(options)
+	_, err := r.pool.Exec(ctx, `UPDATE decisions SET options = $2 WHERE benchmark_flag_id = $1 AND superseded_at IS NULL AND options IS DISTINCT FROM $2::jsonb`, flagID, encoded)
+	return err
+}
+
 // GetByID returns one decision of the project, superseded or not, or
 // pgx.ErrNoRows.
 func (r *DecisionRepo) GetByID(ctx context.Context, projectID, id uuid.UUID) (*models.Decision, error) {

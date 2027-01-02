@@ -131,7 +131,7 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
       {flagged.length > 0 && (
         <div id={flaggedId} className="text-sm">
           <p>
-            Approving waits for these benchmarks in {gate.benchmarks?.environment}. Each has to be fixed and
+            Approving waits for these benchmarks. Each has to be fixed and
             measured again, or accepted on the{" "}
             <Link to={`/projects/${slug}/decisions`} className="tap text-primary hover:underline">
               Decisions
@@ -141,8 +141,8 @@ export function GateDecision({ slug, lane, gate }: { slug: string; lane: Lane; g
           <ul className="list-disc pl-5">
             {flagged.map((f) => (
               <li key={f.display_id} className="break-words">
-                {f.display_id} {f.name}: {[f.worse && "worse", f.over_target && "over target"].filter(Boolean).join(" and ")}
-                {f.decision_key && `, decision ${f.decision_key}`}
+                {f.display_id} {f.name}: {[f.worse && "worse", f.over_target && "over target"].filter(Boolean).join(" and ")} in {f.environment}
+                {f.decision_key ? `, decision ${f.decision_key}` : ". Nobody was asked yet: the next run there, or a change to the benchmark, asks"}
                 {f.ticket_display_id && `, ticket ${f.ticket_display_id}`}
               </li>
             ))}

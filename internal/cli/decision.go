@@ -12,11 +12,11 @@ const decisionUsage = `usage: hadron decision <command>
   ask <key> "question" (--ticket=<ticket> | --lane=<lane> | --spec=<spec-uuid> | --benchmark=<benchmark>) [--option=A --option=B ...]
         [--supersedes=<key>] [--chosen="..." --by=<who> [--note="..."]]
   ask <key> "why" --benchmark=<benchmark> (--target=N | --limit=PERCENT | --baseline=N --environment=E)
-        Ask the owner to approve a number for a benchmark. Approve puts it in force
+        Ask the owner to approve a number for a benchmark. "Approve N" puts it in force
   answer <key> "chosen" --by=<who decided> [--note="..."] [--supersede]
   ls [--status=open|decided|superseded] [--q="text"] [--key=K] [--ticket=<ticket>] [--lane=<lane>] [--spec=<spec-uuid>] [--benchmark=<benchmark>] [--page=N]
 Hadron asks about each flag on a benchmark (key CODE-Bn-Fn) and carries out the answer: "File a ticket",
-"Accept for 90 days", "Accept until YYYY-MM-DD", "Change the baseline to N", "Change the target to N",
+"Accept 31 ms for 90 days", "Accept 31 ms until YYYY-MM-DD" (the result you read: another is refused), "Change the baseline to N", "Change the target to N",
 "End the acceptance" (with --supersede). Never enter an answer that nobody gave.`
 
 // decisionView is the part of a decision the CLI prints.

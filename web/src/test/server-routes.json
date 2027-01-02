@@ -1049,6 +1049,7 @@
       "key": true,
       "kind": true,
       "limit_percent": true,
+      "method": true,
       "name": true,
       "reason": true,
       "target": true,
@@ -1072,6 +1073,7 @@
       "benchmark_id": true,
       "benchmark_proposal": {
         "field": true,
+        "method": true,
         "value": true
       },
       "chosen": true,

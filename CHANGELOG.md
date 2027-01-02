@@ -21,13 +21,15 @@ cannot hold to their limits.
   CI keeps the tokens of one ticket over MCP as the build artifact `bench-mcp-tokens`.
 - **Flags on benchmarks, and benchmarks at gates** (HDN-199). When a run leaves a benchmark worse or over target,
   Hadron asks with a decision, key `HDN-B3-F1`, and carries out the answer to `POST /decisions/{id}/answer`: `File a ticket`,
-  `Accept` (for 90 days, `for N days` or `until YYYY-MM-DD`), `Change the baseline to N`, `Change the target to N` or `End the acceptance`.
+  `Accept 31 ms` (for 90 days, `for N days` or `until YYYY-MM-DD`), `Change the baseline to N`, `Change the target to N` or `End the acceptance`.
   Those and the answers to a proposal are the only decisions with a fixed set of answers. New: `benchmark_id`, `benchmark_environment` and `benchmark_proposal` on
-  a decision, `benchmark_id` on `GET /decisions`, `flags` on a benchmark, and 409 `DECISION_SETTLED`.
+  a decision, `benchmark_id` on `GET /decisions`, `flags` on a benchmark, and 409 `DECISION_SETTLED`. Accepting, and approving a
+  proposal (`Approve 40 ms`), name the number that was read; when it is another by then, 409 `ANSWER_OUT_OF_DATE`.
   **In a project with active benchmarks, approving a gate can now be refused** with 409 `BENCHMARK_FLAGGED` or
   `BENCHMARK_RESULTS_MISSING`; `without_results` on `decide` goes past the second. `version` on `submit` says what the gate is for, and `GET /gates/{id}` has `benchmarks`.
   Other projects' gates are as before. New settings: `benchmark_environment` (owner key) and `benchmarks_not_needed`.
   Raising the method of a benchmark that has compared results and no baseline, and voiding the last result of an earlier method, now need `approved_by`.
+  `POST /benchmarks` takes `method`, which can only be 1. A NUL character in an answer to a decision, or in a gate's texts, is 400 and no longer 500.
 - **Coordinator's notes** (HDN-168): with the new setting `coordinator_notes` on, a project's memories have a
   reference (`HDN-N12`), a title, a type, a status, a pin, a review date and a history. New under `/memories`:
   `GET /counts`, `GET` and `PATCH /{id}`, `GET /{id}/history`, and `POST /{id}/accept`, `/pin`, `/unpin`,

@@ -472,6 +472,9 @@ func (s *BenchmarkService) Define(ctx context.Context, project *models.Project, 
 	if err := prepare(&req, &by); err != nil {
 		return nil, err
 	}
+	if req.Method != nil && *req.Method != 1 {
+		return nil, &InvalidFieldError{Field: "method", Message: "a new benchmark starts at method 1: send 1 or leave it out"}
+	}
 	b := &models.Benchmark{ProjectID: project.ID, Key: req.Key, Better: req.Better, Kind: req.Kind, CreatedBy: by}
 	var errs [4]error
 	b.Name, errs[0] = requiredText("name", req.Name)
@@ -615,12 +618,37 @@ func (s *BenchmarkService) change(ctx context.Context, project *models.Project, 
 		if err := s.record(ctx, b.ID, c); err != nil || len(c.changes) == 0 {
 			return err
 		}
+		if err := s.endAcceptances(ctx, b, c); err != nil {
+			return err
+		}
 		return s.followChange(ctx, b, c)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.repo.Find(ctx, project.ID, &b.ID, "")
+}
+
+// endAcceptances ends what was accepted against a baseline or a method that is
+// no longer the one in force.
+func (s *BenchmarkService) endAcceptances(ctx context.Context, b *models.Benchmark, c *changeSet) error {
+	for _, change := range c.changes {
+		if change.Field != models.BenchmarkFieldBaseline && change.Field != models.BenchmarkFieldMethod {
+			continue
+		}
+		why := "its " + string(change.Field) + " was changed"
+		ended, err := s.repo.EndAcceptances(ctx, b.ID, change.Environment, why)
+		if err != nil {
+			return err
+		}
+		for environment, until := range ended {
+			if err := s.repo.AddChange(ctx, b.ID, models.BenchmarkChange{Field: models.BenchmarkFieldAcceptance, Environment: environment,
+				OldValue: until, Reason: "It ended: " + why, ApprovedBy: c.approval.ApprovedBy, EnteredBy: c.by}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // followChange lets the flags of b follow what was changed about it.

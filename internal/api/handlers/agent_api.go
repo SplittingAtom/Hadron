@@ -660,7 +660,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /memories/{id}/accept | {as_coordinator, agent_id, version} | Accept a note |
 | POST /memories/{id}/pin | {as_coordinator, agent_id, version} | Pin an accepted note, at most 10 |
 | POST /memories/{id}/unpin | {as_coordinator, agent_id, version} | Unpin a note |
-| POST /benchmarks | {key*, name*, area*, unit*, better*, kind*, how*, limit_percent, target, reason, approved_by, agent_id} | Define a benchmark; see "Benchmarks". 409 DUPLICATE_BENCHMARK_KEY when the key is taken |
+| POST /benchmarks | {key*, name*, area*, unit*, better*, kind*, how*, method, limit_percent, target, reason, approved_by, agent_id} | Define a benchmark; see "Benchmarks". method is 1 or left out. 409 DUPLICATE_BENCHMARK_KEY when the key is taken |
 | GET /benchmarks | ?environment= ?page= ?per_page= | The benchmarks by area, each with how it stands |
 | GET /benchmarks/{id} | ?environment= | One benchmark, by reference, key or UUID |
 | PATCH /benchmarks/{id} | {name, area, how, limit_percent, target, method, active, reason, approved_by, agent_id} | Only the fields sent change. 403 APPROVAL_REQUIRED for what is looser |
@@ -981,32 +981,34 @@ Hadron opens a **flag**, and asks about it with a decision in the request that s
 
 ` + "```" + `bash
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  "$BASE/decisions/CAT-B3-F1/answer" -d '{"chosen": "Accept for 30 days", "decided_by": "owner", "note": "The release adds the index"}'
+  "$BASE/decisions/CAT-B3-F1/answer" -d '{"chosen": "Accept 31 ms for 30 days", "decided_by": "owner", "note": "The release adds the index"}'
 ` + "```" + `
 
 | ` + "`" + `chosen` + "`" + ` | What Hadron does | Who may decide |
 |---|---|---|
 | ` + "`" + `File a ticket` + "`" + ` | Files one in the backlog, high priority, with the figures, the data size and the versions since the last good run. The flag stays open and names it. It does not clear a gate | Anyone who may answer |
-| ` + "`" + `Accept` + "`" + `, ` + "`" + `Accept for 30 days` + "`" + `, ` + "`" + `Accept until 2031-01-31` + "`" + ` | Accepts the result, for 90 days when it does not say. It ends early when a result is worse than the accepted one by more than the limit | A Project Admin or the owner |
+| ` + "`" + `Accept 31 ms` + "`" + `, ` + "`" + `Accept 31 ms for 30 days` + "`" + `, ` + "`" + `Accept 31 ms until 2031-01-31` + "`" + ` | Accepts the result that the question shows, for 90 days when it does not say. The unit may be left out, the number not. It ends early when a result is worse than the accepted one by more than the limit | A Project Admin or the owner |
 | ` + "`" + `Change the baseline to 31` + "`" + `, ` + "`" + `Change the target to 40` + "`" + ` | Puts the number in force. One that leaves the benchmark worse or over target is 400 | A Project Admin or the owner |
-| ` + "`" + `End the acceptance` + "`" + ` | Takes an acceptance back; send ` + "`" + `supersede` + "`" + ` | Anyone who may answer |
+| ` + "`" + `End the acceptance` + "`" + ` | Takes an acceptance back; send ` + "`" + `supersede` + "`" + `. Among the options while there is one | Anyone who may answer |
 
 - **Any other answer is 400** and names these. The options of the question have the numbers that end it. In ` + "`" + `decided_by` + "`" + ` is who decided and in ` + "`" + `recorded_by` + "`" + ` who entered it, and the benchmark's history and its ticket have both.
 - **It recovers by itself.** When a measured result is neither worse nor over target, or the run is voided, the flag closes, the open question is answered by Hadron, and the ticket's log says so. A run that failed to measure it ends nothing.
 - **An acceptance that has passed its last day** no longer counts from then on. The next run in that environment, or change of the benchmark, asks again under the same key.
+- **A good run in between does not end an acceptance.** The flag closes, and when the benchmark gets worse again before the last day, the same flag opens with its acceptance. Changing the baseline ends it, and so does raising the method.
+- **409 ` + "`" + `ANSWER_OUT_OF_DATE` + "`" + `**: the answer names another number than the question is about now, because a run came in after the person read it. Nothing is recorded, and the message has the new figures. Show the question again and ask again: never put the new number into an answer given for the old one.
 - **409 ` + "`" + `DECISION_SETTLED` + "`" + `**: the flag is closed, or its ticket is filed already.
 
-**To propose a number**, ask with ` + "`" + `benchmark_proposal` + "`" + `: ` + "`" + `{"key": "TARGET-1", "question": "Two seconds is what people notice", "benchmark_id": "CAT-B3", "benchmark_proposal": {"field": "target", "value": 2000}}` + "`" + `. ` + "`" + `field` + "`" + ` is ` + "`" + `target` + "`" + `, ` + "`" + `limit` + "`" + ` or ` + "`" + `baseline` + "`" + `, the last with ` + "`" + `benchmark_environment` + "`" + `. Hadron writes the change at the head of the question; the answer is ` + "`" + `Approve` + "`" + `, which puts it in force, or ` + "`" + `Reject` + "`" + `.
+**To propose a number**, ask with ` + "`" + `benchmark_proposal` + "`" + `: ` + "`" + `{"key": "TARGET-1", "question": "Two seconds is what people notice", "benchmark_id": "CAT-B3", "benchmark_proposal": {"field": "target", "value": 2000}}` + "`" + `. ` + "`" + `field` + "`" + ` is ` + "`" + `target` + "`" + `, ` + "`" + `limit` + "`" + ` or ` + "`" + `baseline` + "`" + `, the last with ` + "`" + `benchmark_environment` + "`" + `. Hadron writes the change at the head of the question; the answer is ` + "`" + `Approve 2000 ms` + "`" + `, which puts it in force, or ` + "`" + `Reject` + "`" + `. Approving names the number too, or is 400; another number than the one proposed now is 409 ` + "`" + `ANSWER_OUT_OF_DATE` + "`" + `. A baseline that was proposed before the ` + "`" + `method` + "`" + ` went up cannot be approved (409 ` + "`" + `DECISION_SETTLED` + "`" + `): reject it and propose another.
 
 ### Benchmarks at a gate
 
 In a project with active benchmarks, a lane's gate is approved only when
 
-1. no active benchmark is worse or over target in the gate's environment, unless that is accepted (409 ` + "`" + `BENCHMARK_FLAGGED` + "`" + `), and
+1. no active benchmark is worse or over target in the gate's environment, or, when it has no results there, in any other, unless that is accepted (409 ` + "`" + `BENCHMARK_FLAGGED` + "`" + `), and
 2. every active benchmark has a measured result there for the gate's version, from one run or several (409 ` + "`" + `BENCHMARK_RESULTS_MISSING` + "`" + `, naming each that failed or is missing). The owner can approve without them by saying why, in ` + "`" + `without_results` + "`" + `; the gate keeps the reason and who gave it.
 
 - **The environment** is the project setting ` + "`" + `benchmark_environment` + "`" + `, ` + "`" + `production` + "`" + ` unless the owner changes it. Give heavy tests another name, and they never count. A benchmark that has results in other environments only, such as a size that CI measures, is not needed.
-- **The version** is the commit, or else the version, of the lane's last succeeded deploy to that environment. Without one, send ` + "`" + `version` + "`" + ` when you submit. A result of something deployed there later counts too. A commit may be shortened to 7 digits or more.
+- **The version** is the commit, or else the version, of the lane's last succeeded deploy to that environment. Without one, send ` + "`" + `version` + "`" + ` when you submit. A result of something deployed there later counts too, when it was measured after that deploy. A commit may be shortened to 7 digits or more.
 - ` + "`" + `GET /gates/{id}` + "`" + ` has ` + "`" + `benchmarks` + "`" + `, with the ` + "`" + `version` + "`" + ` and what is ` + "`" + `missing` + "`" + ` and ` + "`" + `flagged` + "`" + `. Look before you submit: submitting is not refused.
 - A project without active benchmarks has none of this.
 
@@ -1175,7 +1177,7 @@ Nothing on a lane is forced. A refusal names what is in the way by the id to act
 | Open a gate | 409 ` + "`" + `LANE_HAS_GATE` + "`" + `: the lane has one that is not approved | Use that gate: a rejected gate is submitted again |
 | Add or change a gate item | 409 ` + "`" + `GATE_NOT_EDITABLE` + "`" + `: the gate is submitted or approved | Withdraw a submitted gate; an approved gate is final |
 | Submit a gate | An item is open; a wave is neither closed nor cancelled; a run or a deploy is running; a decision about the lane or its tickets is open; the lane is not active | Resolve each one named, then submit again |
-| Have a gate approved | 409 ` + "`" + `BENCHMARK_FLAGGED` + "`" + `: a benchmark is worse or over target | Fix it and send a run, or have the owner answer its decision with an acceptance |
+| Have a gate approved | 409 ` + "`" + `BENCHMARK_FLAGGED` + "`" + `: a benchmark is worse or over target. One without a decision was not asked about yet: the next run there, or a change to the benchmark, asks | Fix it and send a run, or have the owner answer its decision with an acceptance |
 | Have a gate approved | 409 ` + "`" + `BENCHMARK_RESULTS_MISSING` + "`" + `: a benchmark has no measured result for the version | Run the measuring job for that version. Or the owner approves with a reason |
 | Withdraw a gate | 409 ` + "`" + `GATE_NOT_SUBMITTED` + "`" + `: it is not submitted | Nothing to take back: the owner has decided, or it was never submitted |
 | Close a lane | A wave is open, a run or a deploy is running, or a decision is open | Close or cancel the wave, end the run, finish the deploy, have the decision answered |
@@ -1403,6 +1405,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | WAVE_NOT_MERGED, DEPLOY_RUNNING, DEPLOY_NOT_RUNNING, DEPLOY_FINISHED | 409 | Deploys: see "What a refusal means, and the way out" |
 | LANE_HAS_GATE, GATE_NOT_EDITABLE, GATE_SUBMITTED, GATE_NOT_SUBMITTED, SUBMISSION_CHANGED, ACCEPTANCE_INCOMPLETE, BENCHMARK_FLAGGED, BENCHMARK_RESULTS_MISSING | 409 | Gates: see the same table |
 | DUPLICATE_DECISION_KEY, DECISION_ANSWERED, DECISION_SUPERSEDED | 409 | Decisions: see "Decisions" |
+| ANSWER_OUT_OF_DATE | 409 | The answer about a benchmark names another number than the question is about now. Show the question again |
 | DECISION_SETTLED | 409 | The answer about a benchmark was carried out, or its flag is closed. See "When one is worse or over target" |
 | UNAVAILABLE | 503 | Your key, the project or the ticket could not be looked up because of a fault on the server. Your key is not refused: keep it, and try again shortly |
 | INTERNAL_ERROR | 500 | The server failed. The cause is in its log with the request id, not in the message |

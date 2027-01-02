@@ -165,10 +165,10 @@ func TestFlagsOnBenchmarks(t *testing.T) {
 	in.ok(cmdGate, "new", lane, "Ready")
 	in.ok(cmdGate, "submit", lane+"-G1", "--evidence=e", "--version=v1")
 	contains(t, in.ok(cmdGate, "show", lane+"-G1"), "benchmarks in production, version v1:\n", "  no result: "+read.ID+" Read\n",
-		"  worse: "+read.ID+" Read, decision "+read.Flags[0].Key+"\n", "  over target: "+size.ID+" Size, decision "+size.Flags[0].Key+"\n")
+		"  worse: "+read.ID+" Read in production, decision "+read.Flags[0].Key+"\n", "  over target: "+size.ID+" Size in production, decision "+size.Flags[0].Key+"\n")
 
 	contains(t, in.ok(cmdDecision, "answer", read.Flags[0].Key, "File a ticket", "--by=Ada"), "its ticket is ")
-	in.ok(cmdDecision, "answer", read.Flags[0].Key, "Accept until 2126-01-31", "--by=Ada", "--supersede")
+	in.ok(cmdDecision, "answer", read.Flags[0].Key, "Accept 40 ms until 2126-01-31", "--by=Ada", "--supersede")
 	contains(t, in.ok(cmdBench, "show", "read"), ", ticket ", ", accepted until 2126-01-31 by Ada")
 	in.ok(cmdDecision, "answer", size.Flags[0].Key, "Change the target to 9", "--by=Ada")
 	in.post("/benchmark-runs", map[string]any{"run_key": "t", "environment": "production", "version": "v1", "measured_at": "2026-01-10T09:00:00Z",
@@ -186,7 +186,7 @@ func TestProposeANumber(t *testing.T) {
 	in.ok(cmdDecision, "ask", "T-1", "It is quick", "--benchmark=read", "--target=35")
 	contains(t, in.refused(cmdDecision, "ask", "T-2", "q", "--benchmark=read", "--target=35", "--limit=5"), "one of --target, --limit and --baseline")
 	contains(t, in.refused(cmdDecision, "ask", "T-2", "q", "--benchmark=read", "--target=x"), "target")
-	in.ok(cmdDecision, "answer", "T-1", "approve", "--by=Ada")
+	in.ok(cmdDecision, "answer", "T-1", "approve 35", "--by=Ada")
 	contains(t, in.ok(cmdBench, "show", "read"), "35")
 }
 

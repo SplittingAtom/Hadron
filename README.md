@@ -629,21 +629,22 @@ and says which are worse. It measures nothing, in this project or another.
 - A run is sent once: its key makes a retry harmless. It is never changed, only voided with a reason.
 - The list shows one environment, and names every other where the benchmark is worse or over target, also for one that is switched off.
 - When one becomes worse or misses its target, Hadron asks the owner with a decision, one for each
-  benchmark and environment, and carries out the answer: file a ticket, accept the result (for 90
-  days unless it says otherwise, and no longer once the result gets worse by more than the limit), or
+  benchmark and environment, and carries out the answer: file a ticket, accept the result (as the
+  question shows it, for 90 days unless it says otherwise, and no longer once the result gets worse by more than the limit), or
   change the baseline or the target. No ticket is filed without that answer. The flag closes by itself when
   the benchmark recovers. Accepting and changing take the approval above.
 - A number can be proposed to the owner the same way; approving it puts it in force.
+- Accepting and approving name the number that was read. When a newer run or proposal has changed it, the answer is refused.
 - In a project with active benchmarks, a lane's gate is approved only when each has a measured result for the
   gate's version, or the owner says why not, and none is worse or over target without being
-  accepted. Only the environment in the setting `benchmark_environment` counts, and a benchmark that is measured
-  only elsewhere, such as in CI, is not needed.
+  accepted. Only the environment in the setting `benchmark_environment` counts. A benchmark that is measured
+  only elsewhere, such as in CI, needs no result for the version, and must not be worse there without being accepted.
 
 ```bash
 hadron bench define ticket-read --name="Read one ticket" --area=API --unit=ms --better=lower --kind=timed --how="bench/run.sh ticket-read"
 hadron bench send run.json         # the body of POST /benchmark-runs, for a scheduled job
-hadron decision answer HDN-B1-F1 "Accept for 30 days" --by=owner   # or "File a ticket", "Change the baseline to 31"
-hadron decision ask T-1 "People notice more" --benchmark=HDN-B1 --target=40    # the owner answers Approve or Reject
+hadron decision answer HDN-B1-F1 "Accept 31 ms for 30 days" --by=owner   # or "File a ticket", "Change the baseline to 31"
+hadron decision ask T-1 "People notice more" --benchmark=HDN-B1 --target=40    # the owner answers "Approve 40 ms" or Reject
 hadron bench list                  # HDN-B1 [worse] API: Read one ticket (ticket-read) 31 ms in production, +24.0 % from 25
 ```
 

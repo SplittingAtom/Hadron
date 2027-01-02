@@ -230,14 +230,14 @@ describe("what a gate needs of the benchmarks", () => {
   it("holds Approve back while one is worse, and says where to accept it", async () => {
     open("admin", [], {
       benchmarks: { ...none, flagged: [
-        { display_id: "HDN-B1", name: "Read one ticket", worse: true, over_target: true, decision_key: "HDN-B1-F1", ticket_display_id: "HDN-7" },
-        { display_id: "HDN-B2", name: "Script", worse: false, over_target: true },
+        { display_id: "HDN-B1", name: "Read one ticket", environment: "production", worse: true, over_target: true, decision_key: "HDN-B1-F1", ticket_display_id: "HDN-7" },
+        { display_id: "HDN-B2", name: "Script", environment: "ci", worse: false, over_target: true },
       ] },
     });
-    expect(await screen.findByText("HDN-B1 Read one ticket: worse and over target, decision HDN-B1-F1, ticket HDN-7")).toBeTruthy();
-    expect(screen.getByText("HDN-B2 Script: over target")).toBeTruthy();
+    expect(await screen.findByText("HDN-B1 Read one ticket: worse and over target in production, decision HDN-B1-F1, ticket HDN-7")).toBeTruthy();
+    expect(screen.getByText("HDN-B2 Script: over target in ci. Nobody was asked yet: the next run there, or a change to the benchmark, asks")).toBeTruthy();
     expect(approve().disabled).toBe(true);
-    expect(document.getElementById(approve().getAttribute("aria-describedby")!)!.textContent).toContain("in production");
+    expect(document.getElementById(approve().getAttribute("aria-describedby")!)!.textContent).toContain("Decisions tab");
   });
   it("asks why a gate is approved without results, and sends it", async () => {
     open("admin", [], {

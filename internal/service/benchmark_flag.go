@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,6 +89,20 @@ func (s *BenchmarkService) followUp(ctx context.Context, projectID uuid.UUID, pl
 // somebody is asked about it unless it was answered and the answer still holds.
 func (s *BenchmarkService) keepFlag(ctx context.Context, b *models.Benchmark, place repository.BenchmarkPlace, flag *models.BenchmarkFlag, is stand, why cause) error {
 	if flag == nil {
+		// One whose acceptance has days left carries on: a good run in between
+		// does not end it.
+		last, err := s.repo.LastFlag(ctx, place)
+		if err != nil {
+			return err
+		}
+		if last != nil && acceptanceLeft(last) {
+			if err := s.repo.ReopenFlag(ctx, last.ID); err != nil {
+				return err
+			}
+			flag = last
+		}
+	}
+	if flag == nil {
 		id, number, err := s.repo.OpenFlag(ctx, place)
 		if err != nil {
 			return err
@@ -97,10 +112,11 @@ func (s *BenchmarkService) keepFlag(ctx context.Context, b *models.Benchmark, pl
 	if flag.AcceptedUntil != "" {
 		ended := flag.AcceptanceEnded(b, *is.result.Value, time.Now())
 		if ended == "" {
-			return nil
+			return s.offer(ctx, b, flag, is)
 		}
 		flag.AskedAgain = fmt.Sprintf("%s was accepted until %s by %s. That has ended: %s.",
 			measure(*flag.AcceptedValue, b.Unit), flag.AcceptedUntil, flag.AcceptedBy, ended)
+		flag.AcceptedUntil = ""
 		if err := s.repo.EndAcceptance(ctx, flag.ID, flag.AskedAgain); err != nil {
 			return err
 		}
@@ -120,12 +136,22 @@ func (s *BenchmarkService) keepFlag(ctx context.Context, b *models.Benchmark, pl
 		if err != nil {
 			return err
 		}
-		return s.decisions.repo.Reword(ctx, d.ID, question, models.BenchmarkOptions(is.verdict, *is.result.Value))
+		return s.decisions.repo.Reword(ctx, d.ID, question, models.BenchmarkOptions(is.verdict, *is.result.Value, b.Unit, false))
 	}
 	if answer, _ := models.ParseBenchmarkAnswer(d.Chosen, time.Now()); answer.Kind == models.AnswerFileTicket {
-		return nil // the ticket is the answer, until the benchmark recovers
+		return s.offer(ctx, b, flag, is) // the ticket is the answer, until the benchmark recovers
 	}
 	return s.ask(ctx, b, flag, is, d, 0)
+}
+
+// acceptanceLeft reports whether the flag's acceptance has days left.
+func acceptanceLeft(flag *models.BenchmarkFlag) bool {
+	return flag.AcceptedUntil != "" && flag.AcceptedUntil >= time.Now().UTC().Format(time.DateOnly)
+}
+
+// offer brings the answers that a flag's decision offers up to date.
+func (s *BenchmarkService) offer(ctx context.Context, b *models.Benchmark, flag *models.BenchmarkFlag, is stand) error {
+	return s.decisions.repo.Offer(ctx, flag.ID, models.BenchmarkOptions(is.verdict, *is.result.Value, b.Unit, flag.AcceptedUntil != ""))
 }
 
 // ask puts the question about a flag, in place of its earlier one when there is
@@ -135,7 +161,7 @@ func (s *BenchmarkService) ask(ctx context.Context, b *models.Benchmark, flag *m
 	if err != nil {
 		return err
 	}
-	d := &models.Decision{ProjectID: b.ProjectID, Question: question, Options: models.BenchmarkOptions(is.verdict, *is.result.Value), AskedBy: hadronItself,
+	d := &models.Decision{ProjectID: b.ProjectID, Question: question, Options: models.BenchmarkOptions(is.verdict, *is.result.Value, b.Unit, false), AskedBy: hadronItself,
 		BenchmarkID: &b.ID, BenchmarkEnvironment: flag.Environment, BenchmarkFlagID: &flag.ID}
 	if old != nil {
 		d.Key, d.SupersedesID = old.Key, &old.ID
@@ -286,7 +312,7 @@ func (s *BenchmarkService) question(ctx context.Context, b *models.Benchmark, fl
 	if flag.TicketDisplayID != "" {
 		text += "\n- Its ticket: " + flag.TicketDisplayID + "."
 	}
-	return text + "\n\nWhat should happen? Hadron carries out the answer. You can name another date or number: \"Accept until YYYY-MM-DD\", \"Change the " +
+	return text + "\n\nWhat should happen? Hadron carries out the answer. You can name another date or number: \"Accept " + measure(*is.result.Value, b.Unit) + " until YYYY-MM-DD\", \"Change the " +
 		map[bool]string{true: "baseline", false: "target"}[is.verdict.State == models.BenchmarkWorse] + " to N\".", nil
 }
 
@@ -296,6 +322,12 @@ type ApprovalRefusedError struct{ Err error }
 
 func (e *ApprovalRefusedError) Error() string { return e.Err.Error() }
 func (e *ApprovalRefusedError) Unwrap() error { return e.Err }
+
+// outOfDate refuses an answer about another number than the decision is about
+// now, so that nobody answers for one they did not read.
+func outOfDate(d *models.Decision, why string) error {
+	return &DecisionConflictError{Conflict: DecisionOutOfDate, Message: fmt.Sprintf("decision %s: %s. Nothing was recorded", d.Key, why)}
+}
 
 func settled(d *models.Decision, why string) error {
 	return &DecisionConflictError{Conflict: DecisionSettled, Message: fmt.Sprintf("decision %s: %s", d.Key, why)}
@@ -332,11 +364,35 @@ func (s *BenchmarkService) answer(ctx context.Context, d *models.Decision, answe
 		if err := do(ctx); err != nil {
 			return err
 		}
+		if d.BenchmarkFlagID != nil {
+			if err := s.offerAgain(ctx, d); err != nil {
+				return err
+			}
+		}
 		// With the ticket that was filed.
 		recorded, err = s.decisions.repo.GetByID(ctx, d.ProjectID, recorded.ID)
 		return err
 	})
 	return recorded, replaced, err
+}
+
+// offerAgain is offer for the flag of a decision that was just answered, unless
+// that closed it.
+func (s *BenchmarkService) offerAgain(ctx context.Context, d *models.Decision) error {
+	place := repository.BenchmarkPlace{BenchmarkID: *d.BenchmarkID, Environment: d.BenchmarkEnvironment}
+	flags, err := s.repo.OpenFlags(ctx, []uuid.UUID{place.BenchmarkID})
+	if err != nil || flags[place] == nil {
+		return err
+	}
+	b, err := s.repo.Find(ctx, d.ProjectID, d.BenchmarkID, "")
+	if err != nil {
+		return err
+	}
+	all, err := s.standing(ctx, []models.Benchmark{*b}, []repository.BenchmarkPlace{place})
+	if err != nil {
+		return err
+	}
+	return s.offer(ctx, b, flags[place], all[place])
 }
 
 func (answer *decisionAnswer) approval(d *models.Decision) models.BenchmarkApproval {
@@ -366,22 +422,8 @@ func (s *BenchmarkService) flagAnswer(ctx context.Context, d *models.Decision, a
 		return false, nil, err
 	}
 	flag := flags[place]
-	if flag == nil || flag.ID != *d.BenchmarkFlagID {
-		return false, nil, settled(d, "the flag it was about is closed. What the benchmark is held to changes with PATCH /benchmarks/"+b.DisplayID)
-	}
-	all, err := s.standing(ctx, []models.Benchmark{*b}, []repository.BenchmarkPlace{place})
-	if err != nil {
-		return false, nil, err
-	}
-	is, now := all[place], time.Now()
-	what, ok := models.ParseBenchmarkAnswer(answer.Chosen, now)
-	if !ok {
-		return false, nil, &InvalidFieldError{Field: "chosen", Message: fmt.Sprintf("Hadron carries out the answer to %s, so it has to be one of: %s; Accept until a date, as 2027-04-30, from today on; "+
-			"Change the baseline to a number, or the target", d.Key, strings.Join(models.BenchmarkOptions(is.verdict, *is.result.Value), "; "))}
-	}
-	answer.Chosen = what.Text()
 	project, approved := &models.Project{ID: d.ProjectID}, answer.approval(d)
-	// From here on the other answers take the place of an acceptance.
+	// The other answers take the place of an acceptance.
 	endAcceptance := func(ctx context.Context) error {
 		if flag.AcceptedUntil == "" {
 			return nil
@@ -392,6 +434,43 @@ func (s *BenchmarkService) flagAnswer(ctx context.Context, d *models.Decision, a
 		return s.repo.AddChange(ctx, b.ID, models.BenchmarkChange{Field: models.BenchmarkFieldAcceptance, Environment: flag.Environment,
 			OldValue: flag.AcceptedUntil, Reason: approved.Reason, ApprovedBy: approved.ApprovedBy, EnteredBy: actor})
 	}
+	if flag == nil || flag.ID != *d.BenchmarkFlagID {
+		last, err := s.repo.LastFlag(ctx, place)
+		if err != nil {
+			return false, nil, err
+		}
+		if last != nil && last.ID == *d.BenchmarkFlagID && acceptanceLeft(last) {
+			if what, _ := models.ParseBenchmarkAnswer(answer.Chosen, time.Now()); what.Kind != models.AnswerEndAcceptance {
+				return false, nil, settled(d, "the flag it was about is closed. Its acceptance until "+last.AcceptedUntil+" counts again when the benchmark gets worse again; End the acceptance takes that away")
+			}
+			answer.Chosen, flag = models.BenchmarkAnswer{Kind: models.AnswerEndAcceptance}.Text(), last
+			return false, endAcceptance, nil
+		}
+		return false, nil, settled(d, "the flag it was about is closed. What the benchmark is held to changes with PATCH /benchmarks/"+b.DisplayID)
+	}
+	all, err := s.standing(ctx, []models.Benchmark{*b}, []repository.BenchmarkPlace{place})
+	if err != nil {
+		return false, nil, err
+	}
+	is, now := all[place], time.Now()
+	result := measure(*is.result.Value, b.Unit)
+	what, ok := models.ParseBenchmarkAnswer(answer.Chosen, now)
+	if !ok {
+		return false, nil, &InvalidFieldError{Field: "chosen", Message: fmt.Sprintf("Hadron carries out the answer to %s, so it has to be one of: %s; Accept %s until a date, as 2027-04-30, from today on; "+
+			"Change the baseline to a number, or the target. Accepting names the result that was read", d.Key,
+			strings.Join(models.BenchmarkOptions(is.verdict, *is.result.Value, b.Unit, flag.AcceptedUntil != ""), "; "), result)}
+	}
+	if what.Kind == models.AnswerAccept {
+		unit := strings.Join(strings.Fields(b.Unit), " ")
+		if what.Unit != "" && !strings.EqualFold(what.Unit, unit) {
+			return false, nil, &InvalidFieldError{Field: "chosen", Message: fmt.Sprintf("the result is in %s, not %s: it is %s", b.Unit, what.Unit, result)}
+		}
+		if what.Unit = unit; what.Value != *is.result.Value {
+			return false, nil, outOfDate(d, fmt.Sprintf("the result is %s now, measured on version %s on %s, and not the %s that the answer accepts. Read the question again, and have it decided again",
+				result, is.result.Run.Version, is.result.Run.MeasuredAt.UTC().Format(time.DateOnly), measure(what.Value, b.Unit)))
+		}
+	}
+	answer.Chosen = what.Text()
 
 	switch what.Kind {
 	case models.AnswerFileTicket:
@@ -493,6 +572,9 @@ func (s *BenchmarkService) fileTicket(ctx context.Context, b *models.Benchmark, 
 // question, so that nobody approves another number than they read.
 func (s *BenchmarkService) propose(ctx context.Context, d *models.Decision, b *models.Benchmark) error {
 	p := d.BenchmarkProposal
+	if p.Method != 0 {
+		return &InvalidFieldError{Field: "benchmark_proposal.method", Message: "leave it out: Hadron sets it"}
+	}
 	field := "benchmark_proposal.value"
 	name := fmt.Sprintf("%s (%s)", b.DisplayID, b.Name)
 	var head string
@@ -522,6 +604,7 @@ func (s *BenchmarkService) propose(ctx context.Context, d *models.Decision, b *m
 		if err != nil {
 			return err
 		}
+		p.Method = b.Method
 		head = fmt.Sprintf("Set the baseline of %s in %s to %s.", name, d.BenchmarkEnvironment, measure(p.Value, b.Unit))
 		if now := baselines[place]; now != nil {
 			head += fmt.Sprintf(" It is %s now.", measure(now.Value, b.Unit))
@@ -530,26 +613,57 @@ func (s *BenchmarkService) propose(ctx context.Context, d *models.Decision, b *m
 		return &InvalidFieldError{Field: "benchmark_proposal.field", Message: "takes target, limit or baseline"}
 	}
 	d.Question = head + "\n\n" + d.Question
-	d.Options = []string{models.AnswerApprove, models.AnswerReject}
+	d.Options = []string{approval(p, b.Unit), models.AnswerReject}
 	return nil
+}
+
+// approval is the answer that puts a proposed number in force. It names the
+// number: another proposal can take the place of the one that was read, with its
+// key.
+func approval(p *models.BenchmarkProposal, unit string) string {
+	return models.AnswerApprove + " " + measure(p.Value, proposedUnit(p, unit))
+}
+
+func proposedUnit(p *models.BenchmarkProposal, unit string) string {
+	if p.Field == models.BenchmarkFieldLimit {
+		return "%"
+	}
+	return unit
 }
 
 // proposalAnswer checks an answer to a proposed number, and returns what carries
 // it out.
-func (s *BenchmarkService) proposalAnswer(_ context.Context, d *models.Decision, answer *decisionAnswer, actor string) (loosens bool, do func(context.Context) error, err error) {
-	if d.Chosen == models.AnswerApprove {
+func (s *BenchmarkService) proposalAnswer(ctx context.Context, d *models.Decision, answer *decisionAnswer, actor string) (loosens bool, do func(context.Context) error, err error) {
+	if strings.HasPrefix(d.Chosen, models.AnswerApprove) {
 		return false, nil, settled(d, "it was approved and carried out. Change the number of "+d.BenchmarkDisplayID+" itself with PATCH /benchmarks/"+d.BenchmarkDisplayID)
 	}
-	switch {
-	case strings.EqualFold(answer.Chosen, models.AnswerReject):
+	b, err := s.repo.Find(ctx, d.ProjectID, d.BenchmarkID, "")
+	if err != nil {
+		return false, nil, err
+	}
+	p, said := d.BenchmarkProposal, strings.Join(strings.Fields(answer.Chosen), " ")
+	if strings.EqualFold(said, models.AnswerReject) {
 		answer.Chosen = models.AnswerReject
 		return false, func(context.Context) error { return nil }, nil
-	case !strings.EqualFold(answer.Chosen, models.AnswerApprove):
-		return false, nil, &InvalidFieldError{Field: "chosen", Message: "takes Approve or Reject: Hadron puts the number in force when it is approved. For another number, reject it and ask again"}
 	}
-	answer.Chosen = models.AnswerApprove
+	number, unit := p.Value, strings.Join(strings.Fields(proposedUnit(p, b.Unit)), " ")
+	approve := approval(p, b.Unit)
+	word, rest, _ := strings.Cut(said, " ")
+	named, namedUnit, _ := strings.Cut(rest, " ")
+	value, err := strconv.ParseFloat(named, 64)
+	switch {
+	case !strings.EqualFold(word, models.AnswerApprove) || err != nil || namedUnit != "" && !strings.EqualFold(namedUnit, unit):
+		return false, nil, &InvalidFieldError{Field: "chosen", Message: "takes " + approve + ", or Reject: Hadron puts the number in force when it is approved, and the answer names the number that was read. For another number, reject it and ask again"}
+	case value != number:
+		return false, nil, outOfDate(d, fmt.Sprintf("it proposes %s, and not the %s that the answer approves. Read the question again, and have it decided again",
+			measure(number, unit), measure(value, unit)))
+	}
+	if method := p.Method; method != 0 && method != b.Method {
+		return false, nil, settled(d, fmt.Sprintf("the baseline was proposed for method %d, and the benchmark is at method %d, which measures something else. Reject it, and propose another", method, b.Method))
+	}
+	answer.Chosen = approve
 	return true, func(ctx context.Context) error {
-		project, ref, p, approved := &models.Project{ID: d.ProjectID}, d.BenchmarkID.String(), d.BenchmarkProposal, answer.approval(d)
+		project, ref, approved := &models.Project{ID: d.ProjectID}, d.BenchmarkID.String(), answer.approval(d)
 		var err error
 		switch p.Field {
 		case models.BenchmarkFieldTarget:
@@ -605,32 +719,47 @@ func (s *BenchmarkService) ForGate(ctx context.Context, projectID, laneID uuid.U
 	if need.Version = version; version == "" {
 		need.Version = given
 	}
-	if need.Missing, err = s.unmeasured(ctx, projectID, active, need, deployID); err != nil {
+	ids := make([]uuid.UUID, len(active))
+	for i, b := range active {
+		ids[i] = b.ID
+	}
+	environments, err := s.repo.Environments(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if need.Missing, err = s.unmeasured(ctx, projectID, active, environments, need, deployID); err != nil {
 		return nil, err
 	}
 
-	places := make([]repository.BenchmarkPlace, len(active))
-	for i, b := range active {
-		places[i] = repository.BenchmarkPlace{BenchmarkID: b.ID, Environment: need.Environment}
+	places := make([]repository.BenchmarkPlace, len(environments))
+	for i, e := range environments {
+		places[i] = repository.BenchmarkPlace{BenchmarkID: e.BenchmarkID, Environment: e.Environment}
 	}
 	standing, err := s.standing(ctx, active, places)
 	if err != nil {
 		return nil, err
 	}
+	byID := make(map[uuid.UUID]*models.Benchmark, len(active))
+	for i, b := range active {
+		byID[b.ID] = &active[i]
+	}
 	flags, err := s.openFlags(ctx, active, standing)
 	if err != nil {
 		return nil, err
 	}
-	for i, place := range places {
-		verdict := standing[place].verdict
-		if !verdict.Bad() {
+	for _, place := range places {
+		verdict, b := standing[place].verdict, byID[place.BenchmarkID]
+		// Another environment counts only for one that has no result here to be
+		// held to, such as a size that CI measures.
+		here := repository.BenchmarkPlace{BenchmarkID: place.BenchmarkID, Environment: need.Environment}
+		if !verdict.Bad() || place != here && standing[here].result != nil {
 			continue
 		}
-		flagged := models.GateBenchmarkFlag{DisplayID: active[i].DisplayID, Name: active[i].Name,
+		flagged := models.GateBenchmarkFlag{DisplayID: b.DisplayID, Name: b.Name, Environment: place.Environment,
 			Worse: verdict.State == models.BenchmarkWorse, OverTarget: verdict.OverTarget}
 		accepted := false
 		for _, f := range flags[place.BenchmarkID] {
-			if f.Environment == need.Environment {
+			if f.Environment == place.Environment {
 				accepted, flagged.DecisionKey, flagged.TicketDisplayID = f.Accepted, f.DecisionKey, f.TicketDisplayID
 			}
 		}
@@ -645,15 +774,8 @@ func (s *BenchmarkService) ForGate(ctx context.Context, projectID, laneID uuid.U
 // approves. One that was only ever measured elsewhere, such as a size that CI
 // measures, is not expected here. When that is so of every one, the project
 // measures under another name than gates look at, and all are missing.
-func (s *BenchmarkService) unmeasured(ctx context.Context, projectID uuid.UUID, active []models.Benchmark, need *models.GateBenchmarks, deployID *uuid.UUID) ([]models.GateBenchmarkMissing, error) {
-	ids := make([]uuid.UUID, len(active))
-	for i, b := range active {
-		ids[i] = b.ID
-	}
-	environments, err := s.repo.Environments(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
+func (s *BenchmarkService) unmeasured(ctx context.Context, projectID uuid.UUID, active []models.Benchmark, environments []repository.BenchmarkEnvironment,
+	need *models.GateBenchmarks, deployID *uuid.UUID) ([]models.GateBenchmarkMissing, error) {
 	here, elsewhere := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
 	for _, e := range environments {
 		if e.Environment == need.Environment {

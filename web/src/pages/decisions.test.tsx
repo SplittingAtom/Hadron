@@ -569,7 +569,7 @@ describe("the name offered as who decided", () => {
 describe("decisions about a benchmark", () => {
   const flag = (over: Partial<Decision> = {}) =>
     decision({
-      key: "HDN-B1-F1", question: "HDN-B1 is worse in production", options: ["File a ticket", "Accept for 90 days"],
+      key: "HDN-B1-F1", question: "HDN-B1 is worse in production", options: ["File a ticket", "Accept 31 ms for 90 days"],
       ticket_id: undefined, ticket_display_id: undefined, benchmark_id: "b1", benchmark_display_id: "HDN-B1",
       benchmark_environment: "production", benchmark_flag_id: "f1", ...over,
     });
@@ -587,14 +587,14 @@ describe("decisions about a benchmark", () => {
     expect(within(await card("HDN-B2-F1")).getByRole("link", { name: "HDN-7" })).toHaveProperty("pathname", "/projects/p/tickets/HDN-7");
     await answer("HDN-B2-F1", "File a ticket");
     await waitFor(() => expect(posts(server)).toHaveLength(1));
-    await answer("HDN-B1-F1", "Accept for 90 days");
+    await answer("HDN-B1-F1", "Accept 31 ms for 90 days");
     expect(await screen.findByRole("dialog")).toBeTruthy();
     expect(posts(server)).toHaveLength(1);
   });
 
   it("knows which answers are the owner's", () => {
     const proposal = flag({ benchmark_flag_id: undefined, benchmark_proposal: { field: "target", value: 50 } });
-    expect(ownerAnswers(proposal, " approve")).toBe(true);
+    expect(ownerAnswers(proposal, " approve 50 ms")).toBe(true);
     expect(ownerAnswers(proposal, "Reject")).toBe(false);
     expect(ownerAnswers(flag(), "change the target to 5")).toBe(true);
     expect(ownerAnswers(flag(), "End the acceptance")).toBe(false);

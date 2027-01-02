@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -71,12 +72,8 @@ const (
 type BenchmarkAnswer struct {
 	Kind  BenchmarkAnswerKind
 	Until string  // for AnswerAccept
-	Value float64 // for AnswerBaseline and AnswerTarget
-}
-
-// Loosens reports whether the answer takes an approval.
-func (a BenchmarkAnswer) Loosens() bool {
-	return a.Kind == AnswerAccept || a.Kind == AnswerBaseline || a.Kind == AnswerTarget
+	Value float64 // the result accepted, or the new number
+	Unit  string  // for AnswerAccept, empty when it does not say
 }
 
 const (
@@ -91,7 +88,7 @@ func (a BenchmarkAnswer) Text() string {
 	case AnswerFileTicket:
 		return textFileTicket
 	case AnswerAccept:
-		return "Accept until " + a.Until
+		return "Accept " + number + " " + a.Unit + " until " + a.Until
 	case AnswerBaseline:
 		return "Change the baseline to " + number
 	case AnswerTarget:
@@ -100,20 +97,25 @@ func (a BenchmarkAnswer) Text() string {
 	return textEndAcceptance
 }
 
-// BenchmarkOptions are the answers offered about a result that is bad by v.
-func BenchmarkOptions(v BenchmarkVerdict, value float64) []string {
-	options := []string{textFileTicket, "Accept for " + strconv.Itoa(AcceptanceDays) + " days"}
+// BenchmarkOptions are the answers offered about a result that is bad by v, or
+// that is accepted. Accepting names the result, so that nobody accepts another
+// than they read.
+func BenchmarkOptions(v BenchmarkVerdict, value float64, unit string, accepted bool) []string {
+	options := []string{textFileTicket, fmt.Sprintf("Accept %s %s for %d days", strconv.FormatFloat(value, 'f', -1, 64), unit, AcceptanceDays)}
 	if v.State == BenchmarkWorse {
 		options = append(options, BenchmarkAnswer{Kind: AnswerBaseline, Value: value}.Text())
 	}
 	if v.OverTarget {
 		options = append(options, BenchmarkAnswer{Kind: AnswerTarget, Value: value}.Text())
 	}
+	if accepted {
+		options = append(options, textEndAcceptance)
+	}
 	return options
 }
 
 var (
-	acceptAnswer = regexp.MustCompile(`(?i)^accept(?: (?:for (\d{1,4}) days|until (\d{4}-\d{2}-\d{2})))?$`)
+	acceptAnswer = regexp.MustCompile(`(?i)^accept (\S+)(?: (.+?))??(?: (?:for (\d{1,4}) days|until (\d{4}-\d{2}-\d{2})))?$`)
 	changeAnswer = regexp.MustCompile(`(?i)^change(?: the)? (baseline|target) to (\S+)$`)
 )
 
@@ -129,26 +131,31 @@ func ParseBenchmarkAnswer(text string, now time.Time) (a BenchmarkAnswer, ok boo
 	}
 	if m := acceptAnswer.FindStringSubmatch(text); m != nil {
 		days := AcceptanceDays
-		if m[1] != "" {
-			days, _ = strconv.Atoi(m[1])
+		if m[3] != "" {
+			days, _ = strconv.Atoi(m[3])
 		}
-		a = BenchmarkAnswer{Kind: AnswerAccept, Until: now.UTC().AddDate(0, 0, days).Format(day)}
-		if m[2] != "" {
-			a.Until = m[2]
+		a = BenchmarkAnswer{Kind: AnswerAccept, Until: now.UTC().AddDate(0, 0, days).Format(day), Unit: m[2]}
+		if m[4] != "" {
+			a.Until = m[4]
 		}
 		_, err := time.Parse(day, a.Until)
-		return a, err == nil && a.Until >= now.UTC().Format(day)
+		a.Value, ok = benchmarkNumber(m[1])
+		return a, ok && err == nil && a.Until >= now.UTC().Format(day)
 	}
 	if m := changeAnswer.FindStringSubmatch(text); m != nil {
 		a = BenchmarkAnswer{Kind: AnswerBaseline}
 		if strings.EqualFold(m[1], "target") {
 			a.Kind = AnswerTarget
 		}
-		value, err := strconv.ParseFloat(m[2], 64)
-		a.Value = value
-		return a, err == nil && !math.IsNaN(value) && value >= 0 && value <= MaxBenchmarkValue
+		a.Value, ok = benchmarkNumber(m[2])
+		return a, ok
 	}
 	return a, false
+}
+
+func benchmarkNumber(text string) (float64, bool) {
+	value, err := strconv.ParseFloat(text, 64)
+	return value, err == nil && !math.IsNaN(value) && value >= 0 && value <= MaxBenchmarkValue
 }
 
 // BenchmarkProposal is a number for a benchmark that a decision asks to
@@ -156,9 +163,11 @@ func ParseBenchmarkAnswer(text string, now time.Time) (a BenchmarkAnswer, ok boo
 type BenchmarkProposal struct {
 	Field BenchmarkField `json:"field" openapi:"required" doc:"target, limit or baseline."`
 	Value float64        `json:"value" openapi:"required" doc:"The number: in the benchmark's unit, or in percent for a limit."`
+	// Method is what a baseline is proposed for: another method measures another thing.
+	Method int `json:"method,omitempty" doc:"Set by Hadron on a proposed baseline: the benchmark's method when it was proposed. It is refused when the method has changed since. Leave it out."`
 }
 
-// The answers to a proposal.
+// The answers to a proposal. Approve is followed by the number.
 const (
 	AnswerApprove = "Approve"
 	AnswerReject  = "Reject"
@@ -172,7 +181,7 @@ type GateBenchmarks struct {
 	// Missing must be empty to approve, or the owner says why it need not be.
 	Missing []GateBenchmarkMissing `json:"missing" doc:"The active benchmarks that no run there measured on this version, or on one that was deployed there after it. Approving with any takes without_results. One that has only been measured in other environments is not among them, unless that is so of all."`
 	// Flagged must be empty to approve.
-	Flagged []GateBenchmarkFlag `json:"flagged" doc:"The benchmarks that are worse or over target there and not accepted. The gate cannot be approved while there is one."`
+	Flagged []GateBenchmarkFlag `json:"flagged" doc:"The benchmarks that are worse or over target there and not accepted; one that has no results there counts in every environment it has some in. The gate cannot be approved while there is one."`
 }
 
 // GateBenchmarkMissing is a benchmark with no result for what a gate approves.
@@ -186,8 +195,9 @@ type GateBenchmarkMissing struct {
 type GateBenchmarkFlag struct {
 	DisplayID       string `json:"display_id"`
 	Name            string `json:"name"`
+	Environment     string `json:"environment" doc:"Where it is so."`
 	Worse           bool   `json:"worse"`
 	OverTarget      bool   `json:"over_target"`
-	DecisionKey     string `json:"decision_key,omitempty" doc:"The decision to answer."`
+	DecisionKey     string `json:"decision_key,omitempty" doc:"The decision to answer. Left out when Hadron has not asked yet: the next run there, or a change to the benchmark, asks."`
 	TicketDisplayID string `json:"ticket_display_id,omitempty"`
 }

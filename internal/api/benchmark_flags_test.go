@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -59,6 +60,29 @@ func (b *benches) answer(key, chosen string, more ...fields) (out models.Decisio
 	return out
 }
 
+// offered is the answer the decision offers that starts with a word.
+func (b *benches) offered(key, word string) string {
+	b.t.Helper()
+	options := b.decision(key).Options
+	for _, option := range options {
+		if strings.HasPrefix(option, word) {
+			return option
+		}
+	}
+	b.t.Fatalf("%s offers %q", key, options)
+	return ""
+}
+
+// accept accepts the result that the decision names, for 90 days or a term.
+func (b *benches) accept(key, term string, more ...fields) models.Decision {
+	b.t.Helper()
+	chosen := b.offered(key, "Accept")
+	if term != "" {
+		chosen = strings.Replace(chosen, "for 90 days", term, 1)
+	}
+	return b.answer(key, chosen, more...)
+}
+
 func (b *benches) refusedAnswer(key, chosen string, status int, code string, says ...string) {
 	b.t.Helper()
 	b.refused(http.MethodPost, "/decisions/"+key+"/answer", fields{"chosen": chosen, "decided_by": "Ada", "supersede": true}, status, code, says...)
@@ -82,7 +106,7 @@ func TestABadRunOpensOneDecision(t *testing.T) {
 	flag := b.slow("read")
 	d := b.decision(flag.DecisionKey)
 	if d.Status != models.DecisionStatusOpen || d.AskedBy != "Hadron" || d.BenchmarkEnvironment != "production" ||
-		d.Key != d.BenchmarkDisplayID+"-F1" || fmt.Sprint(d.Options) != "[File a ticket Accept for 90 days Change the baseline to 130]" {
+		d.Key != d.BenchmarkDisplayID+"-F1" || fmt.Sprint(d.Options) != "[File a ticket Accept 130 ms for 90 days Change the baseline to 130]" {
 		t.Errorf("asked as %+v", d)
 	}
 	mustContain(t, d.Question, "is worse in production: 130 ms, measured on version commit4", "Baseline: 100 ms", "30.0 % higher", "limit is 15 %",
@@ -190,9 +214,9 @@ func TestAnswerAccept(t *testing.T) {
 	b := ts.newBenches()
 	flag := b.slow("read")
 	before := time.Now()
-	d := b.answer(flag.DecisionKey, "Accept for 90 days", fields{"note": "the release is near"})
+	d := b.accept(flag.DecisionKey, "", fields{"note": "the release is near"})
 	until := day(before, 90)
-	if d.Chosen != "Accept until "+until && d.Chosen != "Accept until "+day(time.Now(), 90) {
+	if d.Chosen != "Accept 130 ms until "+until && d.Chosen != "Accept 130 ms until "+day(time.Now(), 90) {
 		t.Errorf("answered as %s", d.Chosen)
 	}
 	if flag = b.flag("read"); !flag.Accepted || *flag.AcceptedValue != 130 || flag.AcceptedBy != "Ada" {
@@ -222,7 +246,7 @@ func TestAnswerAccept(t *testing.T) {
 	}
 
 	// To another date, which passes with nobody doing anything.
-	b.answer(flag.DecisionKey, "accept until "+day(time.Now(), 5))
+	b.accept(flag.DecisionKey, "until "+day(time.Now(), 5))
 	if flag = b.flag("read"); flag.AcceptedUntil != day(time.Now(), 5) || *flag.AcceptedValue != 135 {
 		t.Errorf("accepted as %+v", flag)
 	}
@@ -238,7 +262,7 @@ func TestAnswerAccept(t *testing.T) {
 
 	// An acceptance can be undone, by anybody.
 	b.refusedAnswer(flag.DecisionKey, "End the acceptance", http.StatusConflict, "DECISION_SETTLED", "no acceptance")
-	b.answer(flag.DecisionKey, "Accept")
+	b.answer(flag.DecisionKey, "Accept 135 ms")
 	b.answer(flag.DecisionKey, "End the acceptance", fields{"supersede": true, "decided_by": "Grace"})
 	if b.flag("read").Accepted || b.decision(flag.DecisionKey).Status != models.DecisionStatusOpen {
 		t.Error("it was not undone")
@@ -247,12 +271,12 @@ func TestAnswerAccept(t *testing.T) {
 		t.Errorf("recorded as %+v", c)
 	}
 	// So does asking for a ticket after all.
-	b.answer(flag.DecisionKey, "Accept")
+	b.answer(flag.DecisionKey, "Accept 135 ms")
 	b.answer(flag.DecisionKey, "File a ticket", fields{"supersede": true})
 	if flag = b.flag("read"); flag.Accepted || flag.TicketDisplayID == "" {
 		t.Errorf("after the ticket it is %+v", flag)
 	}
-	b.answer(flag.DecisionKey, "Accept", fields{"supersede": true})
+	b.accept(flag.DecisionKey, "", fields{"supersede": true})
 	b.answer(flag.DecisionKey, "File a ticket", fields{"supersede": true})
 	if n := len(b.tickets()); n != 1 || b.flag("read").Accepted {
 		t.Errorf("%d tickets were filed", n)
@@ -265,7 +289,7 @@ func TestAnswerChangeTheNumber(t *testing.T) {
 	flag := b.slow("read")
 	for chosen, says := range map[string]string{
 		"change the baseline to 101": "would still be worse", "change the target to 200": "not over target", "change the baseline to fast": "has to be one of",
-		"change the baseline to -1": "one of", "whatever": "File a ticket", "accept until 2020-01-01": "one of", "accept until 2027-02-31": "one of", "accept for 0000 years": "one of",
+		"change the baseline to -1": "one of", "whatever": "File a ticket", "accept 130 ms until 2020-01-01": "one of", "accept 130 until 2027-02-31": "one of", "accept 130 for 0000 years": "is in ms, not for 0000 years",
 	} {
 		b.refusedAnswer(flag.DecisionKey, chosen, http.StatusBadRequest, "BAD_REQUEST", says)
 	}
@@ -289,7 +313,7 @@ func TestAnswerChangeTheNumber(t *testing.T) {
 	if first.Chosen != "Change the baseline to 200" || first.Status != models.DecisionStatusSuperseded {
 		t.Errorf("answered as %+v", first)
 	}
-	if d := b.decision(flag.DecisionKey); d.Status != models.DecisionStatusOpen || fmt.Sprint(d.Options) != "[File a ticket Accept for 90 days Change the target to 200]" {
+	if d := b.decision(flag.DecisionKey); d.Status != models.DecisionStatusOpen || fmt.Sprint(d.Options) != "[File a ticket Accept 200 ms for 90 days Change the target to 200]" {
 		t.Errorf("then it asks %+v", d)
 	}
 	b.refusedAnswer(flag.DecisionKey, "change the baseline to 300", http.StatusBadRequest, "BAD_REQUEST", "not worse than its baseline")
@@ -309,7 +333,7 @@ func TestAcceptingWhereHigherIsBetter(t *testing.T) {
 	}
 	flag := b.flag("rate")
 	mustContain(t, b.decision(flag.DecisionKey).Question, "20.0 % lower", "limit is 5 %")
-	b.answer(flag.DecisionKey, "accept")
+	b.answer(flag.DecisionKey, "accept 80")
 	b.run(once("rate", 76))
 	if !b.flag("rate").Accepted {
 		t.Error("5 % less is within the limit")
@@ -334,7 +358,7 @@ func TestWhoMayAnswerAboutABenchmark(t *testing.T) {
 	answer := "/api/v1/projects/" + p.Slug + "/decisions/" + flag.DecisionKey + "/answer"
 	proposal := b.propose("target", 50)
 	mine := contributor.personalKey(p, nil).Secret
-	for _, chosen := range []string{"Accept for 90 days", "Change the baseline to 130"} {
+	for _, chosen := range []string{"Accept 130 ms for 90 days", "Change the baseline to 130"} {
 		body := fields{"chosen": chosen, "decided_by": "Grace"}
 		if code := contributor.send(http.MethodPost, answer, body, nil).expectStatus(t, http.StatusForbidden).errorCode(t); code != "ROLE_REQUIRED" {
 			t.Errorf("a contributor: %s", code)
@@ -345,13 +369,13 @@ func TestWhoMayAnswerAboutABenchmark(t *testing.T) {
 		s.mcp(mine).refuse(t, "hadron_decision", map[string]any{"key": flag.DecisionKey, "chosen": chosen, "decided_by": "Grace"}, "takes a Project Admin who is signed in")
 	}
 	approve := "/api/v1/projects/" + p.Slug + "/decisions/" + proposal.Key + "/answer"
-	contributor.send(http.MethodPost, approve, fields{"chosen": "Approve", "decided_by": "Grace"}, nil).expectStatus(t, http.StatusForbidden)
+	contributor.send(http.MethodPost, approve, fields{"chosen": "Approve 50 ms", "decided_by": "Grace"}, nil).expectStatus(t, http.StatusForbidden)
 	if d := b.decision(flag.DecisionKey); d.Status != models.DecisionStatusOpen {
 		t.Errorf("a refused answer was kept: %+v", d)
 	}
 	contributor.send(http.MethodPost, answer, fields{"chosen": "File a ticket", "decided_by": "Grace"}, nil).expectStatus(t, http.StatusOK)
 	var d models.Decision
-	admin.send(http.MethodPost, answer, fields{"chosen": "Accept", "decided_by": "Grace", "supersede": true}, nil).expectStatus(t, http.StatusCreated).decodeData(t, &d)
+	admin.send(http.MethodPost, answer, fields{"chosen": "Accept 130 ms", "decided_by": "Grace", "supersede": true}, nil).expectStatus(t, http.StatusCreated).decodeData(t, &d)
 	if f := b.flag("read"); !f.Accepted || f.AcceptedBy == "Grace" || d.DecidedBy == "Grace" {
 		t.Errorf("accepted as %+v", f)
 	}
@@ -365,7 +389,7 @@ func TestAnsweringWithNobodySignedIn(t *testing.T) {
 	b := ts.newBenches()
 	flag := b.slow("read")
 	path := "/api/v1/projects/" + b.p.Slug + "/decisions/" + flag.DecisionKey + "/answer"
-	accept := fields{"chosen": "Accept", "decided_by": "Ada"}
+	accept := fields{"chosen": "Accept 130 ms", "decided_by": "Ada"}
 	if resp := ts.doWithHeaders(http.MethodPost, path, "", accept, ts.browserHeaders()); resp.Status != http.StatusForbidden || resp.errorCode(t) != "OWNER_KEY_REQUIRED" {
 		t.Errorf("%d %s", resp.Status, resp.Body)
 	}
@@ -383,8 +407,8 @@ func TestAnsweringOverMCP(t *testing.T) {
 	c.refuse(t, "hadron_decision", map[string]any{"key": flag.DecisionKey, "chosen": "no", "decided_by": "Ada"}, "has to be one of")
 	text := c.call(t, "hadron_decision", map[string]any{"key": flag.DecisionKey, "chosen": "File a ticket", "decided_by": "Ada"})
 	mustContain(t, text, "Hadron carried it out: File a ticket", b.tickets()[0].DisplayID)
-	mustContain(t, c.call(t, "hadron_decision", map[string]any{"key": flag.DecisionKey, "chosen": "accept until " + day(time.Now(), 3), "decided_by": "Ada", "supersede": true}),
-		"answered anew", "Accept until "+day(time.Now(), 3))
+	mustContain(t, c.call(t, "hadron_decision", map[string]any{"key": flag.DecisionKey, "chosen": "accept 130 ms until " + day(time.Now(), 3), "decided_by": "Ada", "supersede": true}),
+		"answered anew", "Accept 130 ms until "+day(time.Now(), 3))
 }
 
 func (b *benches) propose(field string, value float64, more ...fields) (out models.Decision) {
@@ -402,14 +426,14 @@ func TestProposingANumber(t *testing.T) {
 	b.define("read", "timed")
 	id := b.get("read").DisplayID
 	target := b.propose("target", 120)
-	if !strings.HasPrefix(target.Question, "Approve a target of 120 ms for "+id) || !strings.HasSuffix(target.Question, "It is harmless.") || fmt.Sprint(target.Options) != "[Approve Reject]" {
+	if !strings.HasPrefix(target.Question, "Approve a target of 120 ms for "+id) || !strings.HasSuffix(target.Question, "It is harmless.") || fmt.Sprint(target.Options) != "[Approve 120 ms Reject]" {
 		t.Errorf("asked as %+v", target)
 	}
-	b.refusedAnswer(target.Key, "150", http.StatusBadRequest, "BAD_REQUEST", "Approve or Reject")
+	b.refusedAnswer(target.Key, "150", http.StatusBadRequest, "BAD_REQUEST", "Approve 120 ms, or Reject")
 	if b.answer(target.Key, "reject").Chosen != "Reject" || b.get("read").Target != nil {
 		t.Error("a rejected number is in force")
 	}
-	b.answer(target.Key, "approve", fields{"supersede": true})
+	b.answer(target.Key, "approve 120", fields{"supersede": true})
 	if got := b.get("read"); *got.Target != 120 || !got.TargetApproved || got.TargetApprovedBy != "Ada" {
 		t.Errorf("approved as %+v", got.Benchmark)
 	}
@@ -418,13 +442,13 @@ func TestProposingANumber(t *testing.T) {
 
 	limit := b.propose("limit", 30)
 	mustContain(t, limit.Question, "from 15 % to 30 %")
-	b.answer(limit.Key, "Approve", fields{"note": "it varies"})
+	b.answer(limit.Key, "Approve 30 %", fields{"note": "it varies"})
 	if c := b.history("read").Changes[0]; b.get("read").LimitPercent != 30 || c.Reason != "it varies" || c.ApprovedBy != "Ada" || c.EnteredBy != "helper" {
 		t.Errorf("recorded as %+v", c)
 	}
 	for _, value := range []float64{90, 95} {
 		baseline := b.propose("baseline", value, fields{"benchmark_environment": "production"})
-		b.answer(baseline.Key, "Approve")
+		b.answer(baseline.Key, b.offered(baseline.Key, "Approve"))
 	}
 	if got := b.history("read").Baselines; len(got) != 2 || got[0].Value != 95 {
 		t.Errorf("baselines %+v", got)
@@ -599,9 +623,14 @@ func TestWhichVersionAGateIsFor(t *testing.T) {
 		t.Errorf("the recorded deployment does not win: %+v", need)
 	}
 	other := g.wave2(t)
+	// Measured before it was deployed again, it says nothing of what came with v1.3.
+	g.on("v1.4", timed("read", 1, 1))
 	g.exec(t, `INSERT INTO deploys (project_id, wave_id, environment, version, status, started_at, finished_at)
 		SELECT l.project_id, w.id, 'production', 'v1.4', 'succeeded', NOW(), NOW() FROM waves w JOIN lanes l ON l.id = w.lane_id WHERE w.id = $1`, other)
-	g.on("v1.4", timed("read", 1, 1))
+	if need := g.need().Benchmarks; len(need.Missing) != 1 {
+		t.Errorf("a result from before the deploy counts: %+v", need)
+	}
+	g.store(with(g.runBody(timed("read", 1, 1)), fields{"version": "v1.4", "measured_at": time.Now()}))
 	if need := g.need().Benchmarks; need.Version != "v1.3" || len(need.Missing) != 0 {
 		t.Errorf("a result of a later version does not count: %+v", need)
 	}
@@ -622,14 +651,14 @@ func TestAFlagKeepsAGateFromBeingApproved(t *testing.T) {
 	g.on("v2", fields{"key": "read", "method": 1, "error": "no login"})
 	g.store(with(g.runBody(timed("read", 9, 9)), fields{"environment": "heavy", "version": "v2"}))
 	why := fields{"without_results": "a reason"}
-	conflict(t, g.approve(why), "BENCHMARK_FLAGGED", "is worse, decision "+flag.DecisionKey)
+	conflict(t, g.approve(why), "BENCHMARK_FLAGGED", "is worse in production, decision "+flag.DecisionKey)
 	g.answer(flag.DecisionKey, "File a ticket")
 	conflict(t, g.approve(why), "BENCHMARK_FLAGGED", "ticket "+g.tickets()[0].DisplayID)
-	g.answer(flag.DecisionKey, "Accept", fields{"supersede": true})
+	g.accept(flag.DecisionKey, "", fields{"supersede": true})
 	conflict(t, g.approve(), "BENCHMARK_RESULTS_MISSING", "no login")
 	g.exec(t, `UPDATE benchmark_flags SET accepted_until = '2020-01-01' WHERE id = $1`, flag.ID)
 	conflict(t, g.approve(why), "BENCHMARK_FLAGGED")
-	g.answer(flag.DecisionKey, "Accept until "+day(time.Now(), 1), fields{"supersede": true})
+	g.accept(flag.DecisionKey, "until "+day(time.Now(), 1), fields{"supersede": true})
 	g.on("v2", timed("read", 130, 130))
 	if need := g.need().Benchmarks; len(need.Missing)+len(need.Flagged) != 0 {
 		t.Errorf("it needs %+v", need)
@@ -699,4 +728,290 @@ func TestBadRunsAtOnceOpenOneFlag(t *testing.T) {
 	if slices.ContainsFunc(all, func(d models.Decision) bool { return d.Status != models.DecisionStatusOpen }) || len(all) != 1 {
 		t.Errorf("%d decisions", len(all))
 	}
+}
+
+// An answer is about the number that was read. When a run or another proposal has
+// changed it, nothing is recorded, whoever sends the answer and however.
+func TestAnAnswerNamesWhatWasRead(t *testing.T) {
+	ts := newTestServer(t)
+	b := ts.newBenches()
+	flag := b.slow("read")
+	read := b.offered(flag.DecisionKey, "Accept")
+	b.run(timed("read", 250, 250))
+	b.refusedAnswer(flag.DecisionKey, read, http.StatusConflict, "ANSWER_OUT_OF_DATE", "250 ms now, measured on version commit5", "not the 130 ms")
+	ts.mcp(b.p.APIKey).refuse(t, "hadron_decision", map[string]any{"key": flag.DecisionKey, "chosen": read, "decided_by": "Ada"}, "250 ms now")
+	for _, chosen := range []string{"Accept", "accept for 90 days", "accept until " + day(time.Now(), 3), "accept ms"} {
+		b.refusedAnswer(flag.DecisionKey, chosen, http.StatusBadRequest, "BAD_REQUEST", "Accept 250 ms for 90 days", "names the result that was read")
+	}
+	b.refusedAnswer(flag.DecisionKey, "accept 250 kB", http.StatusBadRequest, "BAD_REQUEST", "in ms, not kB")
+	if d := b.decision(flag.DecisionKey); b.flag("read").Accepted || d.Status != models.DecisionStatusOpen || len(d.History) != 0 {
+		t.Errorf("recorded as %+v", d)
+	}
+	b.accept(flag.DecisionKey, "")
+	if flag = b.flag("read"); *flag.AcceptedValue != 250 {
+		t.Errorf("accepted %v", *flag.AcceptedValue)
+	}
+
+	ask := func(key string, value float64, more ...fields) models.Decision {
+		return b.propose("target", value, append(more, fields{"key": key})...)
+	}
+	ask("T", 400)
+	ask("T", 900, fields{"supersedes": "T"})
+	b.refusedAnswer("T", "Approve 400 ms", http.StatusConflict, "ANSWER_OUT_OF_DATE", "proposes 900 ms, and not the 400 ms")
+	for _, chosen := range []string{"Approve", "Approve it", "Approve 900 kB", "Approved 900"} {
+		b.refusedAnswer("T", chosen, http.StatusBadRequest, "BAD_REQUEST", "Approve 900 ms, or Reject")
+	}
+	if b.get("read").Target != nil {
+		t.Error("a target is in force")
+	}
+	if d := b.answer("T", "approve 900 MS"); d.Chosen != "Approve 900 ms" || *b.get("read").Target != 900 {
+		t.Errorf("approved as %+v", d)
+	}
+}
+
+// An acceptance lasts to its day, also over a good run. It ends before by a
+// result beyond its limit, by somebody, or with the baseline or method it was for.
+func TestAnAcceptanceOutlastsAGoodRun(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	flag := b.slow("read")
+	key := flag.DecisionKey
+	b.accept(key, "")
+	again := func(value float64, accepted bool) {
+		t.Helper()
+		b.run(timed("read", 100, 100))
+		b.noFlag("read")
+		b.run(timed("read", value, value))
+		if got := b.flag("read"); got.Accepted != accepted || got.DecisionKey != key || (b.decision(key).Status == models.DecisionStatusDecided) != accepted {
+			t.Errorf("at %v it is %+v", value, got)
+		}
+	}
+	again(130, true)
+	if options := b.decision(key).Options; options[len(options)-1] != "End the acceptance" {
+		t.Errorf("offered %q", options)
+	}
+	b.run(timed("read", 135, 135))
+	if got := b.offered(key, "Accept"); got != "Accept 135 ms for 90 days" {
+		t.Errorf("after a later result it offers %s", got)
+	}
+	again(150, false)
+	if options := b.decision(key).Options; slices.Contains(options, "End the acceptance") {
+		t.Errorf("offered %q", options)
+	}
+
+	// Ended while the benchmark is well.
+	b.accept(key, "")
+	b.run(timed("read", 100, 100))
+	b.refusedAnswer(key, "Accept 150", http.StatusConflict, "DECISION_SETTLED", "End the acceptance")
+	b.answer(key, "end the acceptance", fields{"supersede": true})
+	if c := b.history("read").Changes[0]; c.Field != models.BenchmarkFieldAcceptance || c.NewValue != nil {
+		t.Errorf("recorded as %+v", c)
+	}
+	b.run(timed("read", 130, 130))
+	if flag = b.flag("read"); flag.Accepted || flag.DecisionKey == key {
+		t.Errorf("after it was ended: %+v", flag)
+	}
+
+	// By another baseline, and by another method, in every environment.
+	b.accept(flag.DecisionKey, "")
+	b.ok(http.MethodPost, "/benchmarks/read/baseline", fields{"value": 90, "environment": "production", "reason": "r"}, http.StatusOK, &models.BenchmarkStatus{})
+	if flag = b.flag("read"); flag.Accepted {
+		t.Error("accepted against another baseline")
+	}
+	mustContain(t, b.decision(flag.DecisionKey).Question, "was accepted until", "That has ended: its baseline was changed.")
+	b.accept(flag.DecisionKey, "")
+	b.patch("read", fields{"method": 2, "reason": "r", "approved_by": "Ada"})
+	for _, v := range []float64{100, 100, 100, 130} {
+		b.run(with(timed("read", v, v), fields{"method": 2}))
+	}
+	if b.flag("read").Accepted {
+		t.Error("accepted with another method")
+	}
+}
+
+// A baseline is proposed for what the method measures.
+func TestABaselineIsProposedForItsMethod(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	d := b.propose("baseline", 50, fields{"benchmark_environment": "production"})
+	if d.BenchmarkProposal.Method != 1 {
+		t.Errorf("proposed as %+v", d.BenchmarkProposal)
+	}
+	b.patch("read", fields{"method": 2, "reason": "r"})
+	b.refusedAnswer(d.Key, "Approve 50 ms", http.StatusConflict, "DECISION_SETTLED", "proposed for method 1, and the benchmark is at method 2")
+	if got := b.history("read").Baselines; len(got) != 0 {
+		t.Errorf("baselines %+v", got)
+	}
+	b.answer(d.Key, "Reject")
+	b.refused(http.MethodPost, "/decisions", fields{"key": "M", "question": "q", "benchmark_id": "read", "benchmark_environment": "production",
+		"benchmark_proposal": fields{"field": "baseline", "value": 1, "method": 2}}, http.StatusBadRequest, "BAD_REQUEST", "benchmark_proposal.method: leave it out")
+}
+
+// Postgres cannot store a NUL: it is the sender's mistake, and not a fault.
+func TestANULInAnAnswerOrAGate(t *testing.T) {
+	g := newGateBench(t)
+	flag := g.slow("read")
+	g.ok(http.MethodPost, "/decisions", fields{"key": "Q", "question": "q", "lane_id": g.lane.DisplayID}, http.StatusCreated, &models.Decision{})
+	for _, key := range []string{flag.DecisionKey, "Q"} {
+		for _, field := range []string{"chosen", "note", "decided_by", "agent_id"} {
+			body := with(fields{"chosen": "File a ticket", "decided_by": "Ada"}, fields{field: "a\x00"})
+			g.refused(http.MethodPost, "/decisions/"+key+"/answer", body, http.StatusBadRequest, "BAD_REQUEST", field+": must not contain a NUL")
+		}
+	}
+	g.answer("Q", "yes")
+	for _, field := range []string{"version", "evidence"} {
+		g.refused(http.MethodPost, "/gates/"+g.gate+"/submit", with(fields{"evidence": "e"}, fields{field: "a\x00"}), http.StatusBadRequest, "BAD_REQUEST", field+": must not contain a NUL")
+	}
+	g.hold("v1")
+	for _, field := range []string{"without_results", "notes"} {
+		if resp := g.approve(fields{field: "a\x00"}); resp.Status != http.StatusBadRequest || !strings.Contains(resp.errorMessage(t), field+": must not contain a NUL") {
+			t.Errorf("%s: %d %s", field, resp.Status, resp.Body)
+		}
+	}
+}
+
+// A benchmark that is never measured where gates look has its flags elsewhere,
+// and those count. One that is measured there too has the others to itself.
+func TestAFlagElsewhereAtAGate(t *testing.T) {
+	g := newGateBench(t)
+	g.define("tokens", "exact")
+	g.define("read", "exact")
+	ci := func(key string, value float64) {
+		g.store(with(g.runBody(once(key, value)), fields{"environment": "ci"}))
+	}
+	for _, v := range []float64{100, 100, 100, 130} {
+		ci("tokens", v)
+		ci("read", v)
+	}
+	g.on("v1", once("read", 1))
+	g.hold("v1")
+	flag := g.flag("tokens")
+	need := g.need().Benchmarks
+	if len(need.Missing) != 0 || len(need.Flagged) != 1 || need.Flagged[0].Environment != "ci" || need.Flagged[0].DecisionKey != flag.DecisionKey {
+		t.Fatalf("it needs %+v", need)
+	}
+	conflict(t, g.approve(), "BENCHMARK_FLAGGED", "is worse in ci, decision "+flag.DecisionKey)
+	// Neither history nor a failure there is a result to hold it to.
+	g.store(with(g.runBody(once("tokens", 1)), fields{"history": true}))
+	g.on("v1", fields{"key": "tokens", "method": 1, "error": "no login"})
+	conflict(t, g.approve(fields{"without_results": "r"}), "BENCHMARK_FLAGGED", "is worse in ci")
+	g.accept(flag.DecisionKey, "")
+	g.approve(fields{"without_results": "r"}).expectStatus(t, http.StatusOK)
+}
+
+// One that is bad before anybody was asked says what will ask.
+func TestABadBenchmarkWithoutAFlagAtAGate(t *testing.T) {
+	g := newGateBench(t)
+	flag := g.slow("read")
+	g.hold("commit4")
+	g.exec(t, `DELETE FROM decisions WHERE benchmark_flag_id = $1`, flag.ID)
+	g.exec(t, `DELETE FROM benchmark_flags WHERE id = $1`, flag.ID)
+	resp := g.approve()
+	conflict(t, resp, "BENCHMARK_FLAGGED", "nobody was asked yet: the next run there, or a change to the benchmark, asks")
+	if strings.Contains(resp.errorMessage(t), ", decision") {
+		t.Errorf("it names a decision: %s", resp.errorMessage(t))
+	}
+}
+
+// What a voided run measured does not count for the version.
+func TestAVoidedRunAtAGate(t *testing.T) {
+	g := newGateBench(t)
+	g.define("read", "timed")
+	run := g.store(with(g.runBody(timed("read", 1, 1)), fields{"version": "v1"}))
+	g.hold("v1")
+	if need := g.need().Benchmarks; len(need.Missing) != 0 {
+		t.Errorf("it needs %+v", need)
+	}
+	g.ok(http.MethodPost, "/benchmark-runs/"+run.ID.String()+"/void", fields{"reason": "r", "approved_by": "Ada"}, http.StatusOK, &run)
+	conflict(t, g.approve(), "BENCHMARK_RESULTS_MISSING", "read")
+}
+
+// The question of an earlier flag takes no answer for a later one.
+func TestAnsweringAnEarlierFlag(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	old := b.slow("read")
+	b.run(timed("read", 100, 100))
+	b.run(timed("read", 130, 130))
+	now := b.flag("read")
+	if now.ID == old.ID {
+		t.Fatal("it is the same flag")
+	}
+	for _, chosen := range []string{"Accept 130 ms", "File a ticket", "Change the baseline to 130"} {
+		b.ok(http.MethodGet, "/decisions/"+old.DecisionKey, nil, http.StatusOK, &models.DecisionDetail{})
+		b.refused(http.MethodPost, "/decisions/"+old.DecisionKey+"/answer", fields{"chosen": chosen, "decided_by": "Ada", "supersede": true},
+			http.StatusConflict, "DECISION_SETTLED", "flag it was about is closed")
+	}
+	if got := b.flag("read"); got.Accepted || got.TicketDisplayID != "" || b.decision(now.DecisionKey).Status != models.DecisionStatusOpen {
+		t.Errorf("the later flag is %+v", got)
+	}
+}
+
+// holdProject keeps every other writer of the project's benchmarks waiting until
+// the returned function is called, which runs sql first.
+func holdProject(t *testing.T, slug string) (release func(sql string, args ...any)) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM projects WHERE slug = $1 FOR NO KEY UPDATE`, slug); err != nil {
+		t.Fatal(err)
+	}
+	return func(sql string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Answers that arrive at once file one ticket.
+func TestAnswersAtOnceFileOneTicket(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	flag := b.slow("read")
+	release := holdProject(t, b.p.Slug)
+	done := make(chan int, 3)
+	for range cap(done) {
+		go func() {
+			done <- b.send(http.MethodPost, "/decisions/"+flag.DecisionKey+"/answer", fields{"chosen": "File a ticket", "decided_by": "Ada", "supersede": true}).Status
+		}()
+	}
+	time.Sleep(300 * time.Millisecond) // until all have read what there is
+	release(`SELECT 1`)
+	stored := 0
+	for range cap(done) {
+		switch status := <-done; status {
+		case http.StatusOK, http.StatusCreated:
+			stored++
+		case http.StatusConflict:
+		default:
+			t.Errorf("status %d", status)
+		}
+	}
+	if n := len(b.tickets()); n != 1 || stored != 1 {
+		t.Errorf("%d tickets, %d answers", n, stored)
+	}
+}
+
+// A gate is decided on what is so when it is decided: an acceptance that ends in
+// the meantime counts.
+func TestAGateWaitsForWhoIsChangingABenchmark(t *testing.T) {
+	g := newGateBench(t)
+	flag := g.slow("read")
+	g.accept(flag.DecisionKey, "")
+	g.hold("commit4")
+	if need := g.need().Benchmarks; len(need.Missing)+len(need.Flagged) != 0 {
+		t.Fatalf("it needs %+v", need)
+	}
+	g.asOwner(http.MethodGet, "/gates/"+g.gate, nil)
+	release := holdProject(t, g.benches.p.Slug)
+	done := make(chan *apiResponse, 1)
+	go func() { done <- g.deployFixture.decide(g.owner, g.gate, fields{"decision": "approve"}) }()
+	time.Sleep(300 * time.Millisecond)
+	release(`UPDATE benchmark_flags SET accepted_until = '2020-01-01' WHERE id = $1`, flag.ID)
+	conflict(t, <-done, "BENCHMARK_FLAGGED")
 }

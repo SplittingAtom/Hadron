@@ -67,7 +67,45 @@ func (r *BenchmarkRepo) OpenFlag(ctx context.Context, place BenchmarkPlace) (id 
 	return id, number, err
 }
 
-// CloseFlag closes a flag for good.
+// LastFlag returns the newest flag of a place, open or closed, and nil for none.
+func (r *BenchmarkRepo) LastFlag(ctx context.Context, place BenchmarkPlace) (*models.BenchmarkFlag, error) {
+	rows, _ := r.pool.Query(ctx, flagSelect+`WHERE f.benchmark_id = $1 AND f.environment = $2 ORDER BY f.opened_at DESC, f.closed_at DESC NULLS FIRST LIMIT 1`,
+		place.BenchmarkID, place.Environment)
+	flag, err := pgx.CollectExactlyOneRow(rows, scanFlag)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &flag, err
+}
+
+// ReopenFlag opens a closed flag again, with its decision, ticket and
+// acceptance.
+func (r *BenchmarkRepo) ReopenFlag(ctx context.Context, id uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE benchmark_flags SET closed_at = NULL, closed_reason = NULL WHERE id = $1`, id)
+	return err
+}
+
+// EndAcceptances takes the acceptances of a benchmark away that have days left,
+// those of closed flags too, in one environment or, for none, in all. why ends
+// the sentence that says so. It returns the last day of each by environment.
+func (r *BenchmarkRepo) EndAcceptances(ctx context.Context, benchmarkID uuid.UUID, environment, why string) (map[string]string, error) {
+	rows, _ := r.pool.Query(ctx, `WITH held AS (
+		     SELECT id, environment, to_char(accepted_until, 'YYYY-MM-DD') AS until, accepted_by FROM benchmark_flags
+		      WHERE benchmark_id = $1 AND ($2 = '' OR environment = $2) AND accepted_until >= (NOW() AT TIME ZONE 'UTC')::date FOR UPDATE)
+		 UPDATE benchmark_flags f SET accepted_until = NULL, accepted_value = NULL, accepted_by = NULL,
+		        asked_again = 'It was accepted until ' || held.until || ' by ' || held.accepted_by || '. That has ended: ' || $3::text || '.'
+		   FROM held WHERE f.id = held.id RETURNING held.environment, held.until`, benchmarkID, environment, why)
+	ended := map[string]string{}
+	var where, until string
+	_, err := pgx.ForEachRow(rows, []any{&where, &until}, func() error {
+		ended[where] = until
+		return nil
+	})
+	return ended, err
+}
+
+// CloseFlag closes a flag. It is opened again only for an acceptance that still
+// counts.
 func (r *BenchmarkRepo) CloseFlag(ctx context.Context, id uuid.UUID, reason string) error {
 	_, err := r.pool.Exec(ctx, `UPDATE benchmark_flags SET closed_at = NOW(), closed_reason = $2 WHERE id = $1`, id, reason)
 	return err
@@ -130,23 +168,25 @@ type BenchmarkAttempt struct {
 
 // AttemptsOn returns the benchmarks that runs in an environment measured, or
 // tried to, on a version. With a deploy the versions that were deployed there
-// after it count too. Commits are the same when one is the beginning of the
-// other. A result with too few samples to be compared was measured.
+// after it count too, each from when its deploy ended: a result it had before
+// says nothing of what the deploy brought. Commits are the same when one is the
+// beginning of the other. A result with too few samples to be compared was
+// measured.
 func (r *BenchmarkRepo) AttemptsOn(ctx context.Context, projectID uuid.UUID, environment, version string, deployID *uuid.UUID) ([]BenchmarkAttempt, error) {
 	rows, _ := r.pool.Query(ctx,
 		`WITH wanted AS (
-		     SELECT lower($3::text) AS version
-		     UNION
-		     SELECT lower(named) FROM deploys d CROSS JOIN LATERAL (VALUES (d.commit_sha), (d.version)) AS v(named)
+		     SELECT lower($3::text) AS version, '-infinity'::timestamptz AS since
+		     UNION ALL
+		     SELECT lower(named), d.finished_at FROM deploys d CROSS JOIN LATERAL (VALUES (d.commit_sha), (d.version)) AS v(named)
 		      WHERE d.project_id = $1 AND d.environment = $2 AND d.status = 'succeeded' AND named <> ''
 		        AND d.finished_at >= (SELECT finished_at FROM deploys WHERE id = $4))
 		 SELECT res.benchmark_id, bool_or(res.error IS NULL),
 		        COALESCE((array_agg(res.error ORDER BY run.measured_at DESC) FILTER (WHERE res.error IS NOT NULL))[1], '')
 		   FROM benchmark_runs run JOIN benchmark_results res ON res.run_id = run.id
 		  WHERE run.project_id = $1 AND run.environment = $2 AND run.voided_at IS NULL AND NOT run.history
-		    AND EXISTS (SELECT 1 FROM wanted WHERE lower(run.version) = wanted.version
+		    AND EXISTS (SELECT 1 FROM wanted WHERE run.measured_at >= wanted.since AND (lower(run.version) = wanted.version
 		        OR lower(run.version) ~ '^[0-9a-f]{7,64}$' AND wanted.version ~ '^[0-9a-f]{7,64}$'
-		           AND (starts_with(lower(run.version), wanted.version) OR starts_with(wanted.version, lower(run.version))))
+		           AND (starts_with(lower(run.version), wanted.version) OR starts_with(wanted.version, lower(run.version)))))
 		  GROUP BY res.benchmark_id`, projectID, environment, version, deployID)
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[BenchmarkAttempt])
 }

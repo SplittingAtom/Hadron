@@ -54,6 +54,9 @@ const (
 	// DecisionSettled: what Hadron was to carry out is done, or is not to be
 	// done any more.
 	DecisionSettled
+	// DecisionOutOfDate: the answer names another number than the decision is
+	// about now.
+	DecisionOutOfDate
 )
 
 // DecisionConflictError is the refusal of a write that the state of the
@@ -317,7 +320,7 @@ func (s *DecisionService) setBenchmark(ctx context.Context, d *models.Decision, 
 		return &InvalidFieldError{Field: "chosen", Message: "a proposed number is asked first, and the answer carried out. To enter one that was approved already, change the benchmark with approved_by"}
 	}
 	if len(d.Options) > 0 {
-		return &InvalidFieldError{Field: "options", Message: "leave it out with benchmark_proposal: the options are Approve and Reject"}
+		return &InvalidFieldError{Field: "options", Message: "leave it out with benchmark_proposal: the options are Approve, with the number, and Reject"}
 	}
 	d.BenchmarkProposal = req.BenchmarkProposal
 	return s.benchmarks.propose(ctx, d, b)

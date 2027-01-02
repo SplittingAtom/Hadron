@@ -166,9 +166,11 @@ func printGateBenchmarks(out io.Writer, gate *gateView) {
 		if !f.Worse {
 			line = "  over target: "
 		}
-		line += f.DisplayID + " " + oneLine(f.Name)
+		line += f.DisplayID + " " + oneLine(f.Name) + " in " + f.Environment
 		if f.DecisionKey != "" {
 			line += ", decision " + f.DecisionKey
+		} else {
+			line += ", nobody was asked yet: the next run there, or a change to the benchmark, asks"
 		}
 		if f.TicketDisplayID != "" {
 			line += ", ticket " + f.TicketDisplayID

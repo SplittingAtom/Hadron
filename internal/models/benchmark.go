@@ -206,6 +206,7 @@ type CreateBenchmarkRequest struct {
 	LimitPercent *float64        `json:"limit_percent,omitempty" doc:"15 for timed and observed and 5 for exact when left out. A wider one needs approval."`
 	Target       *float64        `json:"target,omitempty" doc:"A proposal, with a reason, unless approved_by is sent too."`
 	How          string          `json:"how" openapi:"required" max:"2000" doc:"The command that measures it, and a link to the script."`
+	Method       *int            `json:"method,omitempty" doc:"1 or left out: a new benchmark starts at method 1. It is taken so that a file of definitions can name it."`
 	BenchmarkApproval
 }
 
