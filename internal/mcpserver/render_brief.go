@@ -59,6 +59,9 @@ func projectBriefRows(project *models.Project, agent string, p *service.ProjectB
 			b.WriteString("- " + line(n.Body, 80+30*rows) + "\n")
 		}
 	}
+	if p.Benchmarks != "" {
+		b.WriteString("\n" + p.Benchmarks + "\n")
+	}
 	group("Lanes", len(p.Lanes), len(p.Lanes), func(i int) string { return laneState(&p.Lanes[i], title) })
 	group("Gates waiting for the owner", len(p.Gates), len(p.Gates), func(i int) string {
 		g := p.Gates[i]

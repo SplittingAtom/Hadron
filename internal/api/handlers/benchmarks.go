@@ -102,12 +102,23 @@ func (h *BenchmarkHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *BenchmarkHandler) List(w http.ResponseWriter, r *http.Request) {
 	page := parsePagination(r)
-	list, total, err := h.svc.List(r.Context(), middleware.GetProject(r.Context()), r.URL.Query().Get("environment"), page)
+	trend, _ := strconv.Atoi(r.URL.Query().Get("trend")) // a number: query.go checked it
+	list, total, err := h.svc.List(r.Context(), middleware.GetProject(r.Context()), r.URL.Query().Get("environment"), trend, page)
 	if err != nil {
 		writeBenchmarkError(w, r, err, "benchmark", "failed to list benchmarks")
 		return
 	}
 	writePaginated(w, r, list, total, page)
+}
+
+// Summary says whether the project's benchmarks need somebody.
+func (h *BenchmarkHandler) Summary(w http.ResponseWriter, r *http.Request) {
+	summary, err := h.svc.Summary(r.Context(), middleware.GetProject(r.Context()))
+	if err != nil {
+		writeInternal(w, r, err, "failed to read the benchmarks")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, summary)
 }
 
 func (h *BenchmarkHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +147,7 @@ func (h *BenchmarkHandler) Update(w http.ResponseWriter, r *http.Request) {
 const (
 	defaultHistoryLimit = 200
 	maxHistoryLimit     = 1000
+	maxTrend            = 100
 )
 
 // History returns what the benchmark's chart is drawn from.

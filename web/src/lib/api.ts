@@ -10,6 +10,10 @@ import type {
   AuditFilter,
   CostReportRequest,
   CriterionReportRequest,
+  Benchmark,
+  BenchmarkHistory,
+  BenchmarkRun,
+  BenchmarkSummary,
   Decision,
   DecisionAnswerRequest,
   DecisionCreateRequest,
@@ -623,6 +627,23 @@ export const decisions = {
       ? ownerRequest<Decision>(slug, path, options)
       : request<Decision>(`/projects/${slug}${path}`, options);
   },
+};
+
+// Benchmarks. Agents define them and send runs; the UI reads.
+export const benchmarks = {
+  summary: (slug: string) => request<BenchmarkSummary>(`/projects/${slug}/benchmark-summary`),
+  listAll: (slug: string, environment: string, trend: number) =>
+    requestAll<Benchmark>(`/projects/${slug}/benchmarks`, { environment, trend: String(trend) }),
+  get: (slug: string, ref: string, environment: string) =>
+    request<Benchmark>(`/projects/${slug}/benchmarks/${encodeURIComponent(ref)}${queryString({ environment })}`),
+  history: (slug: string, ref: string, environment: string) =>
+    request<BenchmarkHistory>(
+      `/projects/${slug}/benchmarks/${encodeURIComponent(ref)}/history${queryString({ environment, limit: "1000" })}`,
+    ),
+  // The newest runs, voided ones and history too.
+  runs: async (slug: string, environment: string) =>
+    (await requestPaginated<BenchmarkRun>(`/projects/${slug}/benchmark-runs${queryString({ environment, per_page: "50" })}`))
+      .items,
 };
 
 // Coordinator's notes, which the API calls memories. Only a project with the

@@ -86,6 +86,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 	memorySvc := service.NewMemoryService(tx, memoryRepo)
 	benchmarkSvc := service.NewBenchmarkService(tx, repository.NewBenchmarkRepo(pool), shortRefs).WithDecisions(decisionSvc, ticketSvc)
 	gateSvc.WithBenchmarks(tx, benchmarkSvc)
+	igniteSvc.WithBenchmarks(benchmarkSvc)
 
 	var directory signin.Directory
 	mode := signin.ModeOff
@@ -111,7 +112,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		Work:      service.NewAgentWorkService(tx, ticketSvc, decisionSvc, specRepo, waveRepo, ticketEventSvc),
 		LaneWork:  service.NewLaneWorkService(tx, laneSvc, deploySvc, runSvc, gateSvc),
 		Planning:  service.NewPlannerWorkService(tx, ticketSvc, specSvc),
-		Lookup:    service.NewLookupService(ticketRepo, specRepo, runSvc, laneSvc, decisionSvc, shortRefs, memorySvc),
+		Lookup:    service.NewLookupService(ticketRepo, specRepo, runSvc, laneSvc, decisionSvc, shortRefs, memorySvc, benchmarkSvc),
 		Short:     shortRefs,
 		Tickets:   ticketSvc,
 		Specs:     specSvc,
@@ -122,6 +123,8 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		Decisions: decisionSvc,
 		Telemetry: telemetrySvc,
 		Memories:  memorySvc,
+
+		Benchmarks: benchmarkSvc,
 	})
 
 	// Handlers

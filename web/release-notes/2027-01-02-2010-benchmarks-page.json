@@ -1,0 +1,7 @@
+{
+  "title": "A Benchmarks page for every project",
+  "summary": "See every benchmark with its latest result, target and trend, and open one for its full chart. What needs your answer comes first. The dashboard says when results are due, or that there are no benchmarks yet.",
+  "area": "Projects",
+  "link": "/docs/specs-and-tickets",
+  "icon": "sparkles"
+}

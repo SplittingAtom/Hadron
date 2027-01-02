@@ -1,5 +1,6 @@
 import { Outlet, NavLink, useLocation, useParams, Link } from "react-router-dom";
 import { useProject } from "@/hooks/use-projects";
+import { useBenchmarkSummary } from "@/hooks/use-benchmarks";
 import { useDecisions } from "@/hooks/use-decisions";
 import { useLanes } from "@/hooks/use-lanes";
 import { useMay } from "@/hooks/use-role";
@@ -18,6 +19,7 @@ import { ProjectSettingsDialog } from "@/components/shared/project-settings-dial
 import {
   LayoutDashboard,
   FileText,
+  Gauge,
   Columns3,
   Activity,
   BarChart3,
@@ -38,6 +40,7 @@ const navItems = [
   { to: "lanes", icon: Waves, label: "Lanes" },
   { to: "sub-projects", icon: FolderTree, label: "Sub-Projects" },
   { to: "decisions", icon: MessageCircleQuestion, label: "Decisions" },
+  { to: "benchmarks", icon: Gauge, label: "Benchmarks" },
   { to: "notes", icon: StickyNote, label: "Notes" },
   { to: "activity", icon: Activity, label: "Activity" },
   { to: "analytics", icon: BarChart3, label: "Analytics" },
@@ -51,6 +54,8 @@ export function ProjectLayout() {
   // The questions waiting for the owner, counted on the Decisions tab.
   const { data: openQuestions } = useDecisions(slug!, { status: "open" });
   const waiting = openQuestions?.length ?? 0;
+  // What the Benchmarks page lists, by the server's one rule for it.
+  const aboutBenchmarks = useBenchmarkSummary(slug!).data?.waiting.length ?? 0;
   // A lane is at its gate exactly while the gate waits for the owner; they
   // are counted on the Lanes tab.
   const { data: lanesAtGate } = useLanes(slug!, { status: "at_gate" });
@@ -127,6 +132,15 @@ export function ProjectLayout() {
                       aria-label={`${waiting} open ${waiting === 1 ? "question" : "questions"}`}
                     >
                       {waiting}
+                    </Badge>
+                  )}
+                  {item.to === "benchmarks" && aboutBenchmarks > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className={pill.attention}
+                      aria-label={`${aboutBenchmarks} about benchmarks ${aboutBenchmarks === 1 ? "waits" : "wait"} for the owner`}
+                    >
+                      {aboutBenchmarks}
                     </Badge>
                   )}
                   {item.to === "lanes" && gatesWaiting > 0 && (

@@ -101,7 +101,7 @@ var QueryParams = map[string][]QueryParam{
 	"DELETE " + projectRoute + "/memories/{memoryID}":    join([]QueryParam{enumParam("reason", models.NoteRemovalReason(""))}, actorParam),
 	"GET " + projectRoute + "/analytics":                 {intParam("days", 1, 365)},
 	"GET " + projectRoute + "/telemetry":                 {intParam("days", 1, service.MaxTelemetryDays)},
-	"GET " + projectRoute + "/benchmarks":                join(params("environment"), pageParams),
+	"GET " + projectRoute + "/benchmarks":                join([]QueryParam{param("environment"), intParam("trend", 1, maxTrend)}, pageParams),
 	"GET " + projectRoute + "/benchmarks/{benchmarkRef}": params("environment"),
 	"GET " + projectRoute + "/benchmarks/{benchmarkRef}/history": {
 		param("environment"), intParam("limit", 1, maxHistoryLimit)},

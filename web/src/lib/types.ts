@@ -57,6 +57,10 @@ export interface ProjectSettings {
   github_sync?: boolean;
   /** The project's memories are coordinator's notes. */
   coordinator_notes?: boolean;
+  /** The environment gates and the Benchmarks page look at. Only an owner key changes it. */
+  benchmark_environment?: string;
+  /** The project has no benchmarks on purpose, and the dashboard does not remind anybody. */
+  benchmarks_not_needed?: boolean;
 }
 
 export type NoteStatus = "unreviewed" | "accepted" | "removed";
@@ -1273,6 +1277,150 @@ export interface Gate {
   // What it needs of the project's benchmarks. Left out of an approved gate,
   // and in a project without active benchmarks.
   benchmarks?: GateBenchmarks;
+}
+
+// Benchmarks: what the project watches, and how it stands.
+export type BenchmarkState = "new" | "steady" | "better" | "worse" | "failed";
+
+export interface BenchmarkRun {
+  id: string;
+  run_key: string;
+  environment: string;
+  version: string;
+  measured_at: string;
+  note?: string;
+  // Measured differently: shown, and never compared.
+  history: boolean;
+  created_at: string;
+  voided_at?: string;
+  void_reason?: string;
+  result_count: number;
+  failed_count: number;
+}
+
+export interface BenchmarkMeasurement {
+  value: number;
+  samples?: number;
+}
+
+export interface BenchmarkResult {
+  unit: string;
+  method: number;
+  first?: BenchmarkMeasurement;
+  second?: BenchmarkMeasurement;
+  // The better of first and second; null when it could not be measured.
+  value: number | null;
+  data_size?: { count: number; of: string };
+  error?: string;
+  compared: boolean;
+  run?: BenchmarkRun;
+}
+
+export interface BenchmarkBaseline {
+  environment: string;
+  method: number;
+  value: number;
+  created_at: string;
+  replaced_at?: string;
+}
+
+export interface BenchmarkFlag {
+  id: string;
+  environment: string;
+  opened_at: string;
+  decision_key: string;
+  ticket_display_id?: string;
+  accepted_until?: string;
+  accepted_by?: string;
+  // Whether the acceptance counts now.
+  accepted: boolean;
+}
+
+export interface BenchmarkPoint {
+  measured_at: string;
+  value: number;
+  compared: boolean;
+}
+
+export interface Benchmark {
+  id: string;
+  display_id: string;
+  key: string;
+  name: string;
+  area: string;
+  unit: string;
+  better: "lower" | "higher";
+  kind: "timed" | "exact" | "observed";
+  limit_percent: number;
+  target: number | null;
+  target_reason?: string;
+  target_approved: boolean;
+  target_approved_by?: string;
+  how: string;
+  method: number;
+  active: boolean;
+  // The fields from here on are about this environment.
+  environment: string;
+  environments: string[];
+  state: BenchmarkState;
+  over_target: boolean;
+  change_percent: number | null;
+  // In every environment, and of a benchmark that is switched off too.
+  worse_in: string[];
+  over_target_in: string[];
+  compared_runs: number;
+  baseline?: BenchmarkBaseline;
+  latest?: BenchmarkResult;
+  // What the state comes from, when latest had too few samples.
+  judged?: BenchmarkResult;
+  flags: BenchmarkFlag[];
+  trend?: BenchmarkPoint[];
+  earlier_methods?: {
+    method: number;
+    baseline?: BenchmarkBaseline;
+    last?: BenchmarkResult;
+    change_percent: number | null;
+  }[];
+}
+
+export interface BenchmarkChange {
+  field: string;
+  environment?: string;
+  old_value: number | boolean | string | null;
+  new_value: number | boolean | string | null;
+  reason: string;
+  approved_by?: string;
+  entered_by: string;
+  created_at: string;
+}
+
+export interface BenchmarkHistory {
+  results: BenchmarkResult[];
+  baselines: BenchmarkBaseline[];
+  changes: BenchmarkChange[];
+}
+
+export interface BenchmarkSummary {
+  total: number;
+  active: number;
+  not_needed: boolean;
+  environment: string;
+  newest_run_at?: string;
+  results_due: boolean;
+  due_reason?: "none" | "week" | "deployment";
+  flagged: number;
+  proposed: number;
+  // What needs the owner, the one rule for it: flags first, then proposals.
+  waiting: BenchmarkWaiting[];
+}
+
+export interface BenchmarkWaiting {
+  kind: "flagged" | "proposed" | "asked";
+  decision_key: string;
+  benchmark_display_id: string;
+  environment?: string;
+  proposal?: Decision["benchmark_proposal"];
+  since: string;
 }
 
 export interface GateBenchmarks {

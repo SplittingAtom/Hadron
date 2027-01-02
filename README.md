@@ -625,12 +625,15 @@ and says which are worse. It measures nothing, in this project or another.
   entered it are kept. An agent key's word is taken for it. Somebody signed in
   approves as themselves and has to be a Project Admin, a browser with nobody signed in needs an
   owner key, and a personal key cannot approve.
-- A target is a proposal until it is approved, and a proposal is not missed.
+- A target is a proposal until it is approved, and a proposal is not missed. Hadron asks the owner about each with a decision.
 - A run is sent once: its key makes a retry harmless. It is never changed, only voided with a reason.
 - The list shows one environment, and names every other where the benchmark is worse or over target, also for one that is switched off.
+- Results are due when the newest run is more than 7 days old or older than the last deployment on record. The project's
+  dashboard says so, and the briefing tells an agent to mention it once and to collect nothing until asked.
+- The project's **Benchmarks** page shows what waits for the owner first, then every benchmark by area with its trend, and a chart for each.
 - When one becomes worse or misses its target, Hadron asks the owner with a decision, one for each
   benchmark and environment, and carries out the answer: file a ticket, accept the result (as the
-  question shows it, for 90 days unless it says otherwise, and no longer once the result gets worse by more than the limit, its run is voided, or the benchmark is held to another baseline or method or to something stricter), or
+  question shows it, for 90 days unless it says otherwise, and no longer once the result gets worse by more than the limit or wrong in another way than the accepted one, its run is voided, or the benchmark is held to another baseline or method or to something stricter), or
   change the baseline or the target. No ticket is filed without that answer. The flag closes by itself when
   the benchmark recovers. Accepting and changing take the approval above.
 - A number can be proposed to the owner the same way; approving it puts it in force.

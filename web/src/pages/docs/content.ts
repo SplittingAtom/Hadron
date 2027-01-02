@@ -444,29 +444,50 @@ A benchmark is one number the project watches, such as the time to read one tick
   benchmark is measured twice in a run, and is worse only when both measurements are.
 - Anyone may make a baseline, a limit or a target stricter, with a reason. Anything looser, and voiding a run that shows a slowdown, takes the name of the
   Project Admin or owner who approved it, and the history keeps who entered it.
-- A target is a proposal until it is approved.
+- A target is a proposal until it is approved. Hadron asks the owner about each.
 
-When a benchmark becomes worse or misses its target, a question appears on the project's **Decisions** tab, one for
+**The Benchmarks page**, a tab of every project, starts with what needs the owner: the questions about slower benchmarks
+and the proposed numbers. They are the same as on the Decisions tab, and can be answered in either place. What is worse or off target comes first. An
+acceptance that has ended is listed too. The number on the tab counts them all, and a benchmark that is switched off has none.
+Each is a row with the figure and what is wrong with it: choose the row to read all of it and answer. The dates inside a
+question are in UTC; the rest of the page uses your time zone. Below are all
+benchmarks by area, for one environment at a time, each with its latest result, its target, how it stands in words and
+a small line of its newest results. These words mean:
+
+- **new**: it has fewer than 3 runs, so there is no baseline. **New method** means that the way of measuring changed and the baseline starts again.
+- **failed**: the newest run could not measure it, with the reason.
+- **few samples**: the newest result is not compared, and an earlier one is judged.
+- **last measured**, with a date: the newest run did not measure it. Benchmarks may be measured in groups that run at different times.
+- **accepted until** a date: it is worse or off target, and somebody accepted that.
+
+Choose one to see its chart, with the baseline, the target, every change to them, and for each result its date, version
+and data size. Voided results and older ones that were measured differently are drawn and named, and never compared.
+
+Results are **due** when the newest run is more than 7 days old or older than the last deployment that Hadron has on record. The
+dashboard then has a line, and the briefing tells an agent to mention it once. Nothing is collected until you ask. A project
+without benchmarks says so on its dashboard; a Project Admin can mark it on the Benchmarks page as needing none.
+
+When a benchmark becomes worse or misses its target, a question appears on both tabs, one for
 each benchmark and environment. Hadron carries out the answer:
 
 - **File a ticket** puts one in the backlog, high priority, with the figures. No ticket is filed without it.
 - **Accept 31 ms for 90 days** lets that result be. *Accept 31 ms for 30 days* or *Accept 31 ms until 2031-01-31*
-  works too. It ends early when the result gets worse than the accepted one by more than the limit, when the
-  baseline or the method changes, when the target is new or stricter or the limit stricter, when the first baseline
+  works too. It ends early when the result gets worse than the accepted one by more than the limit, when
+  a result misses the target and the accepted one met it, or is worse than the baseline and the accepted one only
+  missed the target, when the baseline or the method changes, when the target is new or stricter or the limit stricter, when the first baseline
   is made and the accepted result is worse than it, and when the run you accepted is voided. Hadron then asks again.
-  A good run in between, or a looser target or limit, does not end it.
+  A good run in between, or a looser target or limit, does not end it. So an acceptance covers only what was wrong when you gave it.
 - **Change the baseline to** or **Change the target to** the number shown, or another that you type.
 - **End the acceptance** takes one back. It is offered while there is one: change the answer to choose it.
 
 Accepting names the result you read. If a run has changed it in the meantime, Hadron records nothing, shows you
-the new figures and asks again.
+the new figures and asks again. The page also says so when somebody else answered first.
 
 Accepting and changing a number are for a Project Admin, or take an owner key. When the benchmark recovers,
 the question closes by itself and the ticket's log says so. An agent can also propose a target, a limit or a baseline:
 that question takes **Approve**, with the number, or **Reject**.
 
-\`hadron bench list\` shows how each stands, and \`hadron bench\` lists the commands. There is no page for
-benchmarks yet.
+\`hadron bench list\` shows how each stands, and \`hadron bench\` lists the commands.
 
 ### Duplicate-Aware Search
 

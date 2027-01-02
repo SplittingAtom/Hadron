@@ -179,6 +179,21 @@ function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status });
 }
 
+// What the layout of every page reads, answered as by a server without either.
+const unasked: Record<string, unknown> = {
+  "GET /me": { sign_in: "off" },
+  "GET /projects/{slug}/benchmark-summary": {
+    total: 0,
+    active: 0,
+    not_needed: true,
+    environment: "production",
+    results_due: false,
+    flagged: 0,
+    proposed: 0,
+    waiting: [],
+  },
+};
+
 // strictServer replaces fetch until vi.unstubAllGlobals(). `answers` maps a
 // request to its answer, by exact path ("GET /projects/p/tickets/HDN-1") or
 // by route ("GET /projects/{slug}/tickets"); the exact path wins. A route
@@ -248,11 +263,11 @@ export function strictServer(answers: Record<string, Answer> = {}) {
     };
     calls.push(call);
 
-    // Unless a test says otherwise nobody signs in, as on a server with sign-in off.
+    // Unless a test says otherwise nobody signs in, and there are no benchmarks.
     const answer =
       answers[`${method} ${path}`] ??
       answers[matched.route] ??
-      (matched.route === "GET /me" ? { sign_in: "off" } : undefined);
+      unasked[matched.route];
     const data =
       typeof answer === "function"
         ? await answer(call)

@@ -5,6 +5,8 @@ import {
   SpecListPage,
   SpecDetailPage,
   BoardPage,
+  BenchmarksPage,
+  BenchmarkDetailPage,
   SubProjectsPage,
   TicketDetailPage,
   ActivityPage,
@@ -62,6 +64,8 @@ export function App() {
               <Route path="lanes" element={<LanesPage />} />
               <Route path="lanes/:laneId" element={<LaneDetailPage />} />
               <Route path="decisions" element={<DecisionsPage />} />
+              <Route path="benchmarks" element={<BenchmarksPage />} />
+              <Route path="benchmarks/:benchmarkRef" element={<BenchmarkDetailPage />} />
               <Route path="notes" element={<NotesPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,7 +111,7 @@ func (s *BenchmarkService) keepFlag(ctx context.Context, b *models.Benchmark, pl
 		return s.ask(ctx, b, &models.BenchmarkFlag{ID: id, Environment: place.Environment}, is, nil, number)
 	}
 	if flag.AcceptedUntil != "" {
-		ended := flag.AcceptanceEnded(b, *is.result.Value, time.Now())
+		ended := flag.AcceptanceEnded(b, is.baseline, *is.result.Value, time.Now())
 		if ended == "" {
 			return s.offer(ctx, b, flag, is)
 		}
@@ -239,8 +240,8 @@ func (s *BenchmarkService) figures(ctx context.Context, b *models.Benchmark, env
 	baseline := baselineValue(baselines[place])
 
 	var text strings.Builder
-	fmt.Fprintf(&text, "%s (%s) is %s in %s: %s, measured on version %s on %s.", b.Name, b.DisplayID, badness(is.verdict), environment,
-		measure(*is.result.Value, b.Unit), is.result.Run.Version, is.result.Run.MeasuredAt.UTC().Format(time.DateOnly))
+	fmt.Fprintf(&text, "%s (%s) is %s in %s: %s, measured on version %s on %s (UTC).", b.Name, b.DisplayID, badness(is.verdict), environment,
+		measure(*is.result.Value, b.Unit), shortVersion(is.result.Run.Version), is.result.Run.MeasuredAt.UTC().Format(time.DateOnly))
 	if baseline != nil {
 		fmt.Fprintf(&text, "\n- Baseline: %s", measure(*baseline, b.Unit))
 		if change := is.verdict.ChangePercent; change != nil {
@@ -271,23 +272,26 @@ func (s *BenchmarkService) figures(ctx context.Context, b *models.Benchmark, env
 			break
 		}
 		since = res.Run.MeasuredAt
-		bad = append(bad, fmt.Sprintf("%s on %s (%s)", measure(*res.Value, b.Unit), res.Run.MeasuredAt.UTC().Format(time.DateOnly), res.Run.Version))
+		bad = append(bad, fmt.Sprintf("%s on %s (%s)", measure(*res.Value, b.Unit), res.Run.MeasuredAt.UTC().Format(time.DateOnly), shortVersion(res.Run.Version)))
 	}
 	if len(bad) > 1 {
-		fmt.Fprintf(&text, "\n- Results since it went wrong, the newest first: %s.", firstOf(bad, flagResultsShown))
+		fmt.Fprintf(&text, "\n- Results since it went wrong, the newest first, by UTC date: %s.", firstOf(bad, flagResultsShown))
 	}
 	if good == nil {
 		text.WriteString("\n- No good result is on record.")
 		since = since.Add(-time.Microsecond) // so that the versions have its own
 	} else {
 		since = good.Run.MeasuredAt
-		fmt.Fprintf(&text, "\n- Last good result: %s on %s (%s).", measure(*good.Value, b.Unit), since.UTC().Format(time.DateOnly), good.Run.Version)
+		fmt.Fprintf(&text, "\n- Last good result: %s on %s UTC (%s).", measure(*good.Value, b.Unit), since.UTC().Format(time.DateOnly), shortVersion(good.Run.Version))
 	}
 	versions, err := s.repo.VersionsSince(ctx, b.ProjectID, environment, since)
 	if err != nil {
 		return "", err
 	}
 	if len(versions) > 0 {
+		for i := range versions {
+			versions[i] = shortVersion(versions[i])
+		}
 		fmt.Fprintf(&text, "\n- Versions since then, the newest first: %s.", firstOf(versions, flagVersionsShown))
 	}
 	return text.String(), nil
@@ -466,8 +470,8 @@ func (s *BenchmarkService) flagAnswer(ctx context.Context, d *models.Decision, a
 			return false, nil, &InvalidFieldError{Field: "chosen", Message: fmt.Sprintf("the result is in %s, not %s: it is %s", b.Unit, what.Unit, result)}
 		}
 		if what.Unit = unit; what.Value != *is.result.Value {
-			return false, nil, outOfDate(d, fmt.Sprintf("the result is %s now, measured on version %s on %s, and not the %s that the answer accepts. Read the question again, and have it decided again",
-				result, is.result.Run.Version, is.result.Run.MeasuredAt.UTC().Format(time.DateOnly), measure(what.Value, b.Unit)))
+			return false, nil, outOfDate(d, fmt.Sprintf("the result is %s now, measured on version %s on %s (UTC), and not the %s that the answer accepts. Read the question again, and have it decided again",
+				result, shortVersion(is.result.Run.Version), is.result.Run.MeasuredAt.UTC().Format(time.DateOnly), measure(what.Value, b.Unit)))
 		}
 	}
 	answer.Chosen = what.Text()
@@ -572,6 +576,9 @@ func (s *BenchmarkService) fileTicket(ctx context.Context, b *models.Benchmark, 
 // question, so that nobody approves another number than they read.
 func (s *BenchmarkService) propose(ctx context.Context, d *models.Decision, b *models.Benchmark) error {
 	p := d.BenchmarkProposal
+	if !b.Active {
+		return &InvalidFieldError{Field: "benchmark_id", Message: fmt.Sprintf("%s is switched off, and is held to no number. Switch it on again first, with PATCH /benchmarks/%s and active true", b.DisplayID, b.DisplayID)}
+	}
 	if p.Method != 0 {
 		return &InvalidFieldError{Field: "benchmark_proposal.method", Message: "leave it out: Hadron sets it"}
 	}
@@ -658,6 +665,9 @@ func (s *BenchmarkService) proposalAnswer(ctx context.Context, d *models.Decisio
 		return false, nil, outOfDate(d, fmt.Sprintf("it proposes %s, and not the %s that the answer approves. Read the question again, and have it decided again",
 			measure(number, unit), measure(value, unit)))
 	}
+	if !b.Active {
+		return false, nil, settled(d, b.DisplayID+" is switched off, and is held to no number")
+	}
 	if method := p.Method; method != 0 && method != b.Method {
 		return false, nil, settled(d, fmt.Sprintf("the baseline was proposed for method %d, and the benchmark is at method %d, which measures something else. Reject it, and propose another", method, b.Method))
 	}
@@ -691,14 +701,18 @@ func (s *BenchmarkService) openFlags(ctx context.Context, list []models.Benchmar
 	}
 	out := make(map[uuid.UUID][]models.BenchmarkFlag, len(list))
 	for place, f := range flags {
-		res := standing[place].result
-		f.Accepted = f.AcceptedUntil != "" && res != nil && f.AcceptanceEnded(byID[place.BenchmarkID], *res.Value, time.Now()) == ""
+		accepted(f, byID[place.BenchmarkID], standing[place])
 		out[place.BenchmarkID] = append(out[place.BenchmarkID], *f)
 	}
 	for _, of := range out {
 		slices.SortFunc(of, func(a, b models.BenchmarkFlag) int { return strings.Compare(a.Environment, b.Environment) })
 	}
 	return out, nil
+}
+
+// accepted sets whether the flag's acceptance counts now.
+func accepted(f *models.BenchmarkFlag, b *models.Benchmark, is stand) {
+	f.Accepted = f.AcceptedUntil != "" && is.result != nil && f.AcceptanceEnded(b, is.baseline, *is.result.Value, time.Now()) == ""
 }
 
 // ForGate says what a gate needs of the project's benchmarks, or nil in a
@@ -802,4 +816,16 @@ func (s *BenchmarkService) unmeasured(ctx context.Context, projectID uuid.UUID, 
 		}
 	}
 	return missing, nil
+}
+
+// A question names many versions, each a commit as a rule.
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// shortVersion is the version as a question says it: twelve characters of a
+// full commit, which still find it, and any other version whole.
+func shortVersion(version string) string {
+	if fullCommit.MatchString(version) {
+		return version[:12]
+	}
+	return version
 }

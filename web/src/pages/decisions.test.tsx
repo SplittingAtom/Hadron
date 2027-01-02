@@ -334,6 +334,25 @@ describe("decisions on a ticket's page", () => {
     expect(server.refusals).toEqual([]);
   });
 
+  it("clears the choice after a conflict, and keeps it after another failure", async () => {
+    store = [decision({})];
+    let refusal = refuse(500, "INTERNAL_ERROR", "broken");
+    openTicket({ "POST /projects/{slug}/decisions/{decisionID}/answer": () => refusal });
+    const option = () => within(screen.getByRole("article")).getByLabelText("keep") as HTMLInputElement;
+    await screen.findByRole("article");
+    fireEvent.click(option());
+    fireEvent.change(screen.getByPlaceholderText(/Who decided/), { target: { value: "Ada" } });
+    const record = screen.getByRole("button", { name: "Record answer" }) as HTMLButtonElement;
+    fireEvent.click(record);
+    expect(await screen.findByText("broken")).toBeTruthy();
+    expect(option().checked).toBe(true);
+    refusal = refuse(409, "CONFLICT", "it has changed");
+    fireEvent.click(record);
+    expect(await screen.findByText("it has changed")).toBeTruthy();
+    expect(option().checked).toBe(false);
+    expect(record.disabled).toBe(true);
+  });
+
   it("replaces the answer of a decided one with a new record, on request", async () => {
     store = [decision({ status: "decided", chosen: "keep", decided_by: "chris", decided_at: "2026-12-03T10:00:00Z" })];
     const server = openTicket();

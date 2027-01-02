@@ -15,7 +15,7 @@ import (
 type decisionArgs struct {
 	Key       string   `json:"key" openapi:"required" doc:"Short name you choose"`
 	Question  string   `json:"question"`
-	About     string   `json:"about" doc:"Task, spec or lane"`
+	About     string   `json:"about" doc:"Task, spec, lane or benchmark"`
 	Options   []string `json:"options"`
 	Chosen    string   `json:"chosen" doc:"The answer"`
 	DecidedBy string   `json:"decided_by"`
@@ -61,7 +61,7 @@ func (t *tools) decision(ctx context.Context, c *caller, a decisionArgs) (string
 
 	req := models.CreateDecisionRequest{Key: a.Key, Question: a.Question, Options: a.Options, Chosen: a.Chosen, DecidedBy: a.DecidedBy, Note: a.Note}
 	if strings.TrimSpace(a.About) == "" {
-		return "", errors.New("about: is required with a question: the task, spec or lane it is about")
+		return "", errors.New("about: is required with a question: the task, spec, lane or benchmark it is about")
 	}
 	target, err := t.Lookup.Find(ctx, c.project, a.About)
 	if err != nil {
@@ -74,8 +74,10 @@ func (t *tools) decision(ctx context.Context, c *caller, a decisionArgs) (string
 		req.SpecID = &target.Spec.ID
 	case target.Lane != nil:
 		req.LaneID = target.Lane.ID.String()
+	case target.Benchmark != nil:
+		req.BenchmarkID = target.Benchmark.ID.String()
 	default:
-		return "", errors.New("about: a decision is about a task, a spec or a lane")
+		return "", errors.New("about: a decision is about a task, a spec, a lane or a benchmark")
 	}
 	if a.Supersede {
 		req.Supersedes = a.Key

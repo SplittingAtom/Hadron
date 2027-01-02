@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { OwnerKeyDialog } from "@/components/shared/owner-key";
 import { useOwnerPrompt } from "@/hooks/use-owner-key";
 import { useAnswerDecision, useAskDecision, useDecision, useDecisions } from "@/hooks/use-decisions";
+import { ApiError } from "@/lib/api";
 import { openFirst, ownerAnswers, readDecidedBy, rememberDecidedBy } from "@/lib/decisions";
 import { decisionStatusTone, pill } from "@/lib/tones";
 import type { Decision, DecisionAnswerRequest, DecisionCreateRequest, DecisionStatus } from "@/lib/types";
@@ -85,6 +86,14 @@ function DecisionHistory({ slug, decision }: { slug: string; decision: Decision 
   );
 }
 
+/** What became of an answer: the record as the server keeps it, or why it was refused. */
+export interface AnswerOutcome {
+  decision: Decision;
+  chosen: string;
+  recorded?: Decision;
+  error?: Error;
+}
+
 const OTHER = "\u0000other";
 
 // The answer to a decision: one of its options or any other text, a note, and
@@ -93,10 +102,13 @@ const OTHER = "\u0000other";
 function AnswerForm({
   decision,
   pending,
+  refusal,
   onAnswer,
   onCancel,
 }: {
   decision: Decision;
+  // The server's last refusal, null for none.
+  refusal: Error | null;
   pending: boolean;
   onAnswer: (answer: { chosen: string; note: string; decidedBy: string }) => void;
   onCancel?: () => void;
@@ -104,6 +116,13 @@ function AnswerForm({
   const id = useId();
   const options = decision.options ?? [];
   const [picked, setPicked] = useState(options.length > 0 ? "" : OTHER);
+  // After a conflict the choice is made again, by what the question is now. What
+  // was typed stays.
+  const [refused, setRefused] = useState(refusal);
+  if (refusal !== refused) {
+    setRefused(refusal);
+    if (refusal instanceof ApiError && refusal.status === 409 && options.length > 0) setPicked("");
+  }
   const [other, setOther] = useState("");
   const [note, setNote] = useState("");
   const { data: me } = useMe();
@@ -111,7 +130,8 @@ function AnswerForm({
   const myName = me?.user?.display_name || me?.user?.email;
   const [decidedBy, setDecidedBy] = useState(readDecidedBy);
 
-  const chosen = (picked === OTHER ? other : picked).trim();
+  // An option that is no longer offered is not chosen.
+  const chosen = (picked === OTHER ? other : options.includes(picked) ? picked : "").trim();
   const by = myName || decidedBy.trim();
 
   function submit(e: FormEvent) {
@@ -188,12 +208,15 @@ export function DecisionCard({
   decision,
   about,
   historyOpen = false,
+  onOutcome,
 }: {
   slug: string;
   decision: Decision;
   // What the decision is about, where the page does not already say.
   about?: ReactNode;
   historyOpen?: boolean;
+  // For a page that the question leaves once it is answered.
+  onOutcome?: (outcome: AnswerOutcome) => void;
 }) {
   const may = useMay(slug);
   const mutation = useAnswerDecision();
@@ -212,10 +235,12 @@ export function DecisionCard({
       mutation.mutate(
         { slug, decisionId: decision.id, data, asOwner },
         {
-          onSuccess: () => {
+          onSuccess: (recorded) => {
             rememberDecidedBy(decidedBy);
             setChanging(false);
+            onOutcome?.({ decision, chosen, recorded });
           },
+          onError: (error) => onOutcome?.({ decision, chosen, error }),
         },
       );
     if (asOwner) owner.withKey(send);
@@ -250,12 +275,13 @@ export function DecisionCard({
       )}
       <OwnerKeyDialog {...owner.prompt} />
 
-      {open && may.work && <AnswerForm decision={decision} pending={mutation.isPending} onAnswer={answer} />}
+      {open && may.work && <AnswerForm decision={decision} pending={mutation.isPending} refusal={mutation.error} onAnswer={answer} />}
       {decision.status === "decided" && may.work &&
         (changing ? (
           <AnswerForm
             decision={decision}
             pending={mutation.isPending}
+            refusal={mutation.error}
             onAnswer={answer}
             onCancel={() => setChanging(false)}
           />

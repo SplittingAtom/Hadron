@@ -30,6 +30,8 @@ type IgniteService struct {
 	deployRepo   *repository.DeployRepo
 	// Set by WithGates; see ignite_gates.go.
 	gateRepo *repository.GateRepo
+	// Set by WithBenchmarks.
+	benchmarks *BenchmarkService
 }
 
 func NewIgniteService(ticketRepo *repository.TicketRepo, analyticsRepo *repository.AnalyticsRepo, memoryRepo *repository.MemoryRepo) *IgniteService {
@@ -58,6 +60,13 @@ func (s *IgniteService) Ignite(ctx context.Context, project *models.Project, age
 		return "", err
 	}
 	writeNotes(&b, notes)
+	benchmarks, err := s.benchmarkLine(ctx, project)
+	if err != nil {
+		return "", err
+	}
+	if benchmarks != "" {
+		b.WriteString("\n" + benchmarks + "\n")
+	}
 
 	// Open questions are read once: the Lanes section names each lane's, and
 	// the Open decisions section lists them all.

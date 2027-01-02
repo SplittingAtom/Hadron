@@ -79,6 +79,8 @@ const timeSteps = [
   30 * DAY,
   60 * DAY,
   90 * DAY,
+  180 * DAY,
+  365 * DAY,
 ];
 
 export interface TimeTick {
@@ -100,7 +102,9 @@ export function timeTicks(from: number, to: number, most: number): TimeTick[] {
   if (step >= DAY) {
     const days = step / DAY;
     for (; cursor.getTime() <= to; cursor.setDate(cursor.getDate() + days)) {
-      if (cursor.getTime() >= from) ticks.push({ at: cursor.getTime(), label: format(cursor, "MMM d") });
+      if (cursor.getTime() >= from) {
+        ticks.push({ at: cursor.getTime(), label: format(cursor, step >= 90 * DAY ? "MMM yyyy" : "MMM d") });
+      }
     }
     return ticks;
   }

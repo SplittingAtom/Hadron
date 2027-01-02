@@ -91,6 +91,7 @@ var routeActions = map[string]policy.Action{
 	"POST " + projectPath + "/memories/{memoryID}/erase":   policy.Decide,
 
 	"GET " + projectPath + "/benchmarks":                            policy.Read,
+	"GET " + projectPath + "/benchmark-summary":                     policy.Read,
 	"POST " + projectPath + "/benchmarks":                           policy.Work,
 	"GET " + projectPath + "/benchmarks/{benchmarkRef}":             policy.Read,
 	"PATCH " + projectPath + "/benchmarks/{benchmarkRef}":           policy.Work, // approving takes Decide

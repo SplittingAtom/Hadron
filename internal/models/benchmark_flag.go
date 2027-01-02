@@ -27,7 +27,7 @@ type BenchmarkFlag struct {
 	// TicketClosed says whether another may be filed.
 	TicketClosed  bool     `json:"-"`
 	AcceptedUntil string   `json:"accepted_until,omitempty" doc:"The last day, in UTC, that an acceptance counts."`
-	AcceptedValue *float64 `json:"accepted_value,omitempty" doc:"The result that was accepted. The acceptance ends when a later one is worse than it by more than the limit, when its run is voided, and when the benchmark is held to another baseline or method or to something stricter."`
+	AcceptedValue *float64 `json:"accepted_value,omitempty" doc:"The result that was accepted. The acceptance ends when a later one is worse than it by more than the limit, when one misses the target or is worse than the baseline and the accepted one was not, when its run is voided, and when the benchmark is held to another baseline or method or to something stricter."`
 	AcceptedBy    string   `json:"accepted_by,omitempty"`
 	Accepted      bool     `json:"accepted" doc:"Whether an acceptance counts now, by the day and the newest result."`
 
@@ -42,8 +42,14 @@ const day = "2006-01-02"
 const AcceptanceDays = 90
 
 // AcceptanceEnded says why the flag's acceptance no longer counts for a result
-// of value, or nothing while it does. The flag must have one.
-func (f *BenchmarkFlag) AcceptanceEnded(b *Benchmark, value float64, now time.Time) string {
+// of value, or nothing while it does. The flag must have one. It covers what was
+// wrong with the accepted result: one that was only worse than the baseline says
+// nothing of a missed target, and the other way round.
+func (f *BenchmarkFlag) AcceptanceEnded(b *Benchmark, baseline *float64, value float64, now time.Time) string {
+	judge := func(v float64) BenchmarkVerdict {
+		return JudgeBenchmark(b, baseline, &BenchmarkResult{First: &BenchmarkMeasurement{Value: v}})
+	}
+	accepted, is := judge(*f.AcceptedValue), judge(value)
 	margin := *f.AcceptedValue * b.LimitPercent / 100
 	if b.Better == HigherIsBetter {
 		margin = -margin
@@ -53,6 +59,10 @@ func (f *BenchmarkFlag) AcceptanceEnded(b *Benchmark, value float64, now time.Ti
 		return "its last day has passed"
 	case b.Better.beyond(*f.AcceptedValue+margin, value):
 		return "the result is worse than the accepted one by more than the limit"
+	case is.OverTarget && !accepted.OverTarget:
+		return "the result misses the target, which the accepted one met"
+	case is.State == BenchmarkWorse && accepted.State != BenchmarkWorse:
+		return "the result is worse than the baseline by more than the limit, which the accepted one was not"
 	}
 	return ""
 }
