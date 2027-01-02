@@ -120,7 +120,7 @@ func (BenchmarkState) EnumValues() []string {
 type BenchmarkVerdict struct {
 	State         BenchmarkState `json:"state" doc:"new until there is a baseline; failed when the newest run could not measure it. Results with too few samples are passed over."`
 	OverTarget    bool           `json:"over_target" doc:"Whether the result misses the approved target. A proposed one cannot be missed."`
-	ChangePercent *float64       `json:"change_percent" doc:"The result against the baseline, in percent of it: 20 is a fifth more. null without both, and for a baseline of 0."`
+	ChangePercent *float64       `json:"change_percent" doc:"The result against the baseline, in percent of it: 20 is a fifth more. null without both, for a baseline of 0, and when the two are too far apart for a number."`
 }
 
 // Bad reports whether it is worse or over target.
@@ -142,10 +142,7 @@ func JudgeBenchmark(b *Benchmark, baseline *float64, newest *BenchmarkResult) Be
 	if baseline == nil {
 		return v
 	}
-	if *baseline != 0 {
-		change := (*value - *baseline) / *baseline * 100
-		v.ChangePercent = &change
-	}
+	v.ChangePercent = ChangePercent(*baseline, *value)
 	margin := *baseline * b.LimitPercent / 100
 	worseThan, betterThan := *baseline+margin, *baseline-margin
 	if b.Better == HigherIsBetter {
@@ -166,6 +163,17 @@ func JudgeBenchmark(b *Benchmark, baseline *float64, newest *BenchmarkResult) Be
 		v.State = BenchmarkSteady
 	}
 	return v
+}
+
+// ChangePercent is value against baseline, in percent of it. It is nil when that
+// is no finite number, which JSON has no way to write: for a baseline of 0, and
+// for one so near 0 that the quotient overflows.
+func ChangePercent(baseline, value float64) *float64 {
+	change := (value - baseline) / baseline * 100
+	if math.IsInf(change, 0) || math.IsNaN(change) {
+		return nil
+	}
+	return &change
 }
 
 // beyond reports whether value is worse than bound by more than rounding: 15 %

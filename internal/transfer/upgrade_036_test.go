@@ -30,8 +30,9 @@ func seedBenchmarks(in *instance, base, key string) {
 				{"key": "read", "method": 1, "first": measured, "second": measured, "data_size": map[string]any{"count": 1151, "of": "tickets"}},
 				{"key": "size", "method": 1, "error": "no build"}}})
 	}
+	in.must("PATCH", base+"/benchmarks/read", key, map[string]any{"target": 15, "reason": "we can do better"})
 	in.must("POST", base+"/benchmarks/read/baseline", key, map[string]any{"run_id": run["id"], "reason": "faster"})
-	in.must("POST", base+"/benchmark-runs/"+run["id"].(string)+"/void", key, map[string]any{"reason": "another test ran"})
+	in.must("POST", base+"/benchmark-runs/"+run["id"].(string)+"/void", key, map[string]any{"reason": "another test ran", "approved_by": "Ada"})
 }
 
 var benchmarkTables = []string{"benchmarks", "benchmark_runs", "benchmark_results", "benchmark_baselines", "benchmark_changes"}

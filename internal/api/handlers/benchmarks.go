@@ -42,18 +42,31 @@ func writeBenchmarkError(w http.ResponseWriter, r *http.Request, err error, what
 	}
 }
 
-// mayApprove settles the approval a request carries. Somebody signed in gives
-// it in their own name, and has to be a Project Admin. An API key enters what
-// the caller says: that cannot be proven, so who entered it is kept beside it.
+// mayApprove settles the approval a request carries, as the owner's actions are
+// settled elsewhere. Somebody signed in gives it in their own name, and has to be
+// a Project Admin. In a browser with nobody signed in it takes an owner key, as
+// deciding a gate does. A personal key never does a Project Admin's work. A key
+// of the project enters what its caller says, since the owner also decides by
+// telling an agent: that cannot be proven, so who entered it is kept beside it.
 func mayApprove(w http.ResponseWriter, r *http.Request, approvedBy *string) bool {
-	if strings.TrimSpace(*approvedBy) == "" || signedIn(r) == nil {
+	if strings.TrimSpace(*approvedBy) == "" {
 		return true
 	}
-	if err := middleware.Allowed(r.Context(), policy.Decide); err != nil {
-		middleware.WriteRefused(w, err)
+	key := middleware.GetAPIKey(r.Context())
+	switch {
+	case signedIn(r) != nil:
+		if err := middleware.Allowed(r.Context(), policy.Decide); err != nil {
+			middleware.WriteRefused(w, err)
+			return false
+		}
+		*approvedBy = requestActor(r, "")
+	case key == nil:
+		middleware.WriteOwnerRefused(w, r.Context(), "approved_by: with nobody signed in, an approval takes an owner API key for this project in the X-API-Key header")
+		return false
+	case key.Personal():
+		middleware.WriteRefused(w, policy.ErrNoKey)
 		return false
 	}
-	*approvedBy = requestActor(r, "")
 	return true
 }
 
@@ -74,7 +87,7 @@ func (h *BenchmarkHandler) List(w http.ResponseWriter, r *http.Request) {
 	page := parsePagination(r)
 	list, total, err := h.svc.List(r.Context(), middleware.GetProject(r.Context()), r.URL.Query().Get("environment"), page)
 	if err != nil {
-		writeInternal(w, r, err, "failed to list benchmarks")
+		writeBenchmarkError(w, r, err, "benchmark", "failed to list benchmarks")
 		return
 	}
 	writePaginated(w, r, list, total, page)
@@ -152,14 +165,14 @@ func (h *BenchmarkHandler) SendRun(w http.ResponseWriter, r *http.Request) {
 	if stored {
 		status = http.StatusCreated
 	}
-	writeJSON(w, r, status, run)
+	writeJSONWarning(w, r, status, run, run.Warning)
 }
 
 func (h *BenchmarkHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
 	page := parsePagination(r)
 	runs, total, err := h.svc.Runs(r.Context(), middleware.GetProject(r.Context()), r.URL.Query().Get("environment"), page)
 	if err != nil {
-		writeInternal(w, r, err, "failed to list the runs")
+		writeBenchmarkError(w, r, err, "run", "failed to list the runs")
 		return
 	}
 	writePaginated(w, r, runs, total, page)
@@ -188,7 +201,7 @@ func (h *BenchmarkHandler) GetRun(w http.ResponseWriter, r *http.Request) {
 
 func (h *BenchmarkHandler) VoidRun(w http.ResponseWriter, r *http.Request) {
 	var req models.VoidBenchmarkRunRequest
-	if !decodeBody(w, r, &req) {
+	if !decodeBody(w, r, &req) || !mayApprove(w, r, &req.ApprovedBy) {
 		return
 	}
 	id, ok := benchmarkRunID(w, r)

@@ -56,6 +56,7 @@ func TestJudgeBenchmark(t *testing.T) {
 		"under a higher target":             {held(higher, 99, true), number(98), result(98, 98), BenchmarkSteady, true, number(0)},
 		"a baseline of 0":                   {lower, number(0), result(0, 0), BenchmarkSteady, false, nil},
 		"anything over a baseline of 0":     {lower, number(0), result(0.1, 0.1), BenchmarkWorse, false, nil},
+		"too far apart for a change":        {lower, number(1e-300), result(1e15, 1e15), BenchmarkWorse, false, nil},
 	} {
 		got := JudgeBenchmark(&c.b, c.baseline, c.newest)
 		same := (got.ChangePercent == nil) == (c.change == nil) && (c.change == nil || math.Abs(*got.ChangePercent-*c.change) < 1e-9)

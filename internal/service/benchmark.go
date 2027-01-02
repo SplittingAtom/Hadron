@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"maps"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,12 +66,18 @@ func (s *BenchmarkService) Find(ctx context.Context, project *models.Project, re
 		}
 		return s.repo.Find(ctx, project.ID, &id, "")
 	}
+	if !benchmarkKeyPattern.MatchString(ref) {
+		return nil, pgx.ErrNoRows
+	}
 	return s.repo.Find(ctx, project.ID, nil, ref)
 }
 
 // Get is Find with how the benchmark stands in an environment, or, when that is
 // empty, in the one of its newest run.
 func (s *BenchmarkService) Get(ctx context.Context, project *models.Project, ref, environment string) (*models.BenchmarkStatus, error) {
+	if err := cleanText("environment", &environment); err != nil {
+		return nil, err
+	}
 	b, err := s.Find(ctx, project, ref)
 	if err != nil {
 		return nil, err
@@ -82,12 +90,18 @@ func (s *BenchmarkService) status(ctx context.Context, b *models.Benchmark, envi
 	if err != nil {
 		return nil, err
 	}
-	return &all[0], nil
+	if all[0].Environment != "" {
+		all[0].Earlier, err = s.earlierMethods(ctx, b, all[0].Environment)
+	}
+	return &all[0], err
 }
 
 // List returns a page of the project's benchmarks, each with how it stands, and
 // how many there are.
 func (s *BenchmarkService) List(ctx context.Context, project *models.Project, environment string, page models.PaginationParams) ([]models.BenchmarkStatus, int, error) {
+	if err := cleanText("environment", &environment); err != nil {
+		return nil, 0, err
+	}
 	list, total, err := s.repo.List(ctx, project.ID, page)
 	if err != nil {
 		return nil, 0, err
@@ -96,48 +110,71 @@ func (s *BenchmarkService) List(ctx context.Context, project *models.Project, en
 	return statuses, total, err
 }
 
+// statuses says how each benchmark stands.
+//
+// It reads every result of the benchmarks that are listed to find their
+// environments, and what it costs grows with them: about 0.1 s at 40,000
+// results. Whoever has to make it faster should begin with
+// BenchmarkRepo.Environments, by keeping the environments of a benchmark in a
+// table of their own, written when a run is stored or voided.
 func (s *BenchmarkService) statuses(ctx context.Context, list []models.Benchmark, environment string) ([]models.BenchmarkStatus, error) {
 	out := make([]models.BenchmarkStatus, len(list))
 	at := make(map[uuid.UUID]int, len(list))
 	ids := make([]uuid.UUID, len(list))
 	for i, b := range list {
-		out[i] = models.BenchmarkStatus{Benchmark: b, Environment: environment, Environments: []string{}}
+		out[i] = models.BenchmarkStatus{Benchmark: b, Environment: environment, Environments: []string{}, WorseIn: []string{}, OverTargetIn: []string{}}
 		at[b.ID], ids[i] = i, b.ID
 	}
-	places, err := s.repo.Environments(ctx, ids)
+	environments, err := s.repo.Environments(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 	newest := make([]time.Time, len(list))
-	compared := map[string]int{} // by benchmark and environment
-	for _, place := range places {
-		i := at[place.BenchmarkID]
-		out[i].Environments = append(out[i].Environments, place.Name)
-		compared[place.BenchmarkID.String()+place.Name] = place.Compared
-		if environment == "" && place.Newest != nil && place.Newest.After(newest[i]) {
-			newest[i], out[i].Environment = *place.Newest, place.Name
+	compared := make(map[repository.BenchmarkPlace]int, len(environments))
+	everywhere := make([]repository.BenchmarkPlace, len(environments))
+	for n, e := range environments {
+		i := at[e.BenchmarkID]
+		everywhere[n] = repository.BenchmarkPlace{BenchmarkID: e.BenchmarkID, Environment: e.Environment}
+		compared[everywhere[n]] = e.Compared
+		out[i].Environments = append(out[i].Environments, e.Environment)
+		if environment == "" && e.Newest != nil && e.Newest.After(newest[i]) {
+			newest[i], out[i].Environment = *e.Newest, e.Environment
 		}
 	}
-	environments := make([]string, len(list))
+	standing, err := s.standing(ctx, list, everywhere)
+	if err != nil {
+		return nil, err
+	}
+	for _, place := range everywhere {
+		b, verdict := &out[at[place.BenchmarkID]], standing[place].verdict
+		if verdict.State == models.BenchmarkWorse {
+			b.WorseIn = append(b.WorseIn, place.Environment)
+		}
+		if verdict.OverTarget {
+			b.OverTargetIn = append(b.OverTargetIn, place.Environment)
+		}
+	}
+
+	shown := make([]repository.BenchmarkPlace, len(list))
 	for i := range out {
-		environments[i] = out[i].Environment
-		out[i].ComparedRuns = compared[out[i].ID.String()+out[i].Environment]
+		shown[i] = repository.BenchmarkPlace{BenchmarkID: out[i].ID, Environment: out[i].Environment}
 	}
-	latest, err := s.newest(ctx, ids, environments, false, false)
+	latest, err := s.repo.Newest(ctx, shown, false, false)
 	if err != nil {
 		return nil, err
 	}
-	judged, err := s.newest(ctx, ids, environments, true, false)
+	judged, err := s.repo.Newest(ctx, shown, true, false)
 	if err != nil {
 		return nil, err
 	}
-	baselines, err := s.repo.BaselinesInForce(ctx, ids, environments)
+	baselines, err := s.repo.BaselinesInForce(ctx, shown)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
+	for i, place := range shown {
 		b := &out[i]
-		b.Latest, b.Judged, b.Baseline = latest[b.ID], judged[b.ID], baselines[b.ID]
+		b.ComparedRuns = compared[place]
+		b.Latest, b.Judged, b.Baseline = latest[place], judged[place], baselines[place]
 		b.BenchmarkVerdict = models.JudgeBenchmark(&b.Benchmark, baselineValue(b.Baseline), b.Judged)
 		if b.Judged != nil && b.Judged.Run.ID == b.Latest.Run.ID {
 			b.Judged = nil
@@ -146,13 +183,74 @@ func (s *BenchmarkService) statuses(ctx context.Context, list []models.Benchmark
 	return out, nil
 }
 
-func (s *BenchmarkService) newest(ctx context.Context, ids []uuid.UUID, environments []string, judged, measured bool) (map[uuid.UUID]*models.BenchmarkResult, error) {
-	results, err := s.repo.Newest(ctx, ids, environments, judged, measured)
-	found := make(map[uuid.UUID]*models.BenchmarkResult, len(results))
-	for i := range results {
-		found[results[i].BenchmarkID] = &results[i]
+// stand is how a benchmark stands in one environment by its newest result that
+// was measured, nil for none.
+type stand struct {
+	verdict models.BenchmarkVerdict
+	result  *models.BenchmarkResult
+}
+
+// standing says how the benchmarks stand in the places, for the rules that a
+// failed run must not get round.
+func (s *BenchmarkService) standing(ctx context.Context, benchmarks []models.Benchmark, places []repository.BenchmarkPlace) (map[repository.BenchmarkPlace]stand, error) {
+	newest, err := s.repo.Newest(ctx, places, true, true)
+	if err != nil {
+		return nil, err
 	}
-	return found, err
+	baselines, err := s.repo.BaselinesInForce(ctx, places)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]*models.Benchmark, len(benchmarks))
+	for i := range benchmarks {
+		byID[benchmarks[i].ID] = &benchmarks[i]
+	}
+	out := make(map[repository.BenchmarkPlace]stand, len(places))
+	for _, place := range places {
+		out[place] = stand{models.JudgeBenchmark(byID[place.BenchmarkID], baselineValue(baselines[place]), newest[place]), newest[place]}
+	}
+	return out, nil
+}
+
+// maxEarlierMethods is how many earlier methods an answer about a benchmark has.
+const maxEarlierMethods = 20
+
+// earlierMethods says what the methods before the current one ended with in an
+// environment, the newest first.
+func (s *BenchmarkService) earlierMethods(ctx context.Context, b *models.Benchmark, environment string) ([]models.BenchmarkMethod, error) {
+	last, err := s.repo.LastOfEarlierMethods(ctx, repository.BenchmarkPlace{BenchmarkID: b.ID, Environment: environment})
+	if err != nil {
+		return nil, err
+	}
+	baselines, err := s.repo.Baselines(ctx, b.ID, environment)
+	if err != nil {
+		return nil, err
+	}
+	found := map[int]*models.BenchmarkMethod{}
+	method := func(n int) *models.BenchmarkMethod {
+		if found[n] == nil {
+			found[n] = &models.BenchmarkMethod{Method: n}
+		}
+		return found[n]
+	}
+	for i := range last {
+		method(last[i].Method).Last = &last[i]
+	}
+	for i := range baselines {
+		if baselines[i].Method < b.Method && baselines[i].ReplacedAt == nil {
+			method(baselines[i].Method).Baseline = &baselines[i]
+		}
+	}
+	var out []models.BenchmarkMethod
+	for _, n := range slices.Sorted(maps.Keys(found)) {
+		m := found[n]
+		if m.Baseline != nil && m.Last != nil {
+			m.ChangePercent = models.ChangePercent(m.Baseline.Value, *m.Last.Value)
+		}
+		out = append(out, *m)
+	}
+	slices.Reverse(out)
+	return out[:min(len(out), maxEarlierMethods)], nil
 }
 
 func baselineValue(b *models.BenchmarkBaseline) *float64 {
@@ -165,6 +263,9 @@ func baselineValue(b *models.BenchmarkBaseline) *float64 {
 // History returns a benchmark's results, up to limit of them, its baselines and
 // its changes, in one environment or, when it is empty, in all.
 func (s *BenchmarkService) History(ctx context.Context, project *models.Project, ref, environment string, limit int) (*models.BenchmarkHistory, error) {
+	if err := cleanText("environment", &environment); err != nil {
+		return nil, err
+	}
 	b, err := s.Find(ctx, project, ref)
 	if err != nil {
 		return nil, err
@@ -184,18 +285,70 @@ func (s *BenchmarkService) History(ctx context.Context, project *models.Project,
 // limit.
 func benchmarkAmount(field string, value, most float64) error {
 	if value < 0 || value > most {
-		if most == math.MaxFloat64 {
-			return &InvalidFieldError{Field: field, Message: "must be zero or more"}
-		}
 		return &InvalidFieldError{Field: field, Message: fmt.Sprintf("must be from 0 to %s", amount(most))}
+	}
+	return nil
+}
+
+// prepare cleans the texts of a request and the name of who sent it, and then
+// checks how long they are.
+func prepare(request any, by *string) error {
+	if err := firstError(cleanTexts(request), cleanText("agent_id", by)); err != nil {
+		return err
+	}
+	return firstError(checkLengths(request), CheckActor(*by))
+}
+
+// cleanTexts cleans every text of a request for a benchmark, those inside its
+// results too: Hadron's own keys are taken out, as they are of a note, and the
+// space around it. A NUL character, which the database cannot hold, is refused.
+// request is a pointer. It comes before the lengths are checked, since a key that
+// is taken out leaves a mark that may be longer.
+func cleanTexts(request any) error { return cleanValue("", reflect.ValueOf(request)) }
+
+// cleanText is cleanTexts for one text by itself.
+func cleanText(name string, text *string) error { return cleanValue(name, reflect.ValueOf(text)) }
+
+func cleanValue(name string, v reflect.Value) error {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			return cleanValue(name, v.Elem())
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			if err := cleanValue(fmt.Sprintf("%s[%d]", name, i), v.Index(i)); err != nil {
+				return err
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			field := v.Type().Field(i)
+			inner, _ := textLimit(field)
+			switch {
+			case !field.IsExported():
+				continue
+			case field.Anonymous:
+				inner = name
+			case name != "":
+				inner = name + "." + inner
+			}
+			if err := cleanValue(inner, v.Field(i)); err != nil {
+				return err
+			}
+		}
+	case reflect.String:
+		if strings.ContainsRune(v.String(), 0) {
+			return &InvalidFieldError{Field: name, Message: "must not contain a NUL character"}
+		}
+		v.SetString(noteText(v.String()))
 	}
 	return nil
 }
 
 func amount(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
 
-func requiredText(field, sent string) (string, error) {
-	text := noteText(sent)
+func requiredText(field, text string) (string, error) {
 	if text == "" {
 		return "", &InvalidFieldError{Field: field, Message: "is required"}
 	}
@@ -211,7 +364,6 @@ type changeSet struct {
 }
 
 func newChangeSet(approval models.BenchmarkApproval, by string) *changeSet {
-	approval.Reason, approval.ApprovedBy = noteText(approval.Reason), strings.TrimSpace(approval.ApprovedBy)
 	return &changeSet{approval: approval, by: by}
 }
 
@@ -267,13 +419,16 @@ func (c *changeSet) setLimit(b *models.Benchmark, from, limit float64) error {
 // approved one that is made stricter goes on counting: were it a proposal
 // again, making it stricter would be a way to stop missing it.
 func (c *changeSet) setTarget(b *models.Benchmark, target float64) error {
-	if err := benchmarkAmount("target", target, math.MaxFloat64); err != nil {
+	if err := benchmarkAmount("target", target, models.MaxBenchmarkValue); err != nil {
 		return err
 	}
 	var old any
 	if b.Target != nil {
 		old = *b.Target
-		if *b.Target == target && (b.TargetApproved || !c.approved()) {
+		// The same value again changes nothing, but to approve one that was
+		// proposed, or made stricter without an approval.
+		waits := !b.TargetApproved || *b.ApprovedTarget != target
+		if *b.Target == target && !(waits && c.approved()) {
 			return nil
 		}
 	}
@@ -283,9 +438,15 @@ func (c *changeSet) setTarget(b *models.Benchmark, target float64) error {
 	}
 	c.add(models.BenchmarkFieldTarget, "", old, target, looser)
 	b.Target, b.TargetReason = &target, c.approval.Reason
-	if c.approved() {
-		now := time.Now().UTC()
-		b.TargetApproved, b.TargetApprovedBy, b.TargetApprovedAt = true, c.approval.ApprovedBy, &now
+	now := time.Now().UTC()
+	switch {
+	case c.approved():
+		b.TargetApproved, b.ApprovedTarget, b.TargetApprovedBy, b.TargetApprovedAt = true, &target, c.approval.ApprovedBy, &now
+		b.TargetTightenedBy, b.TargetTightenedAt = "", nil
+	case b.TargetApproved:
+		// What was approved stays beside it, so that nobody seems to have
+		// approved what they have not.
+		b.TargetTightenedBy, b.TargetTightenedAt = c.by, &now
 	}
 	return nil
 }
@@ -293,13 +454,16 @@ func (c *changeSet) setTarget(b *models.Benchmark, target float64) error {
 // Define stores a new benchmark. by is who enters it. A refusal is an
 // InvalidFieldError, an ApprovalRequiredError or a DuplicateBenchmarkError.
 func (s *BenchmarkService) Define(ctx context.Context, project *models.Project, req models.CreateBenchmarkRequest, by string) (*models.BenchmarkStatus, error) {
-	b := &models.Benchmark{ProjectID: project.ID, Key: strings.TrimSpace(req.Key), Better: req.Better, Kind: req.Kind, CreatedBy: by}
+	if err := prepare(&req, &by); err != nil {
+		return nil, err
+	}
+	b := &models.Benchmark{ProjectID: project.ID, Key: req.Key, Better: req.Better, Kind: req.Kind, CreatedBy: by}
 	var errs [4]error
 	b.Name, errs[0] = requiredText("name", req.Name)
 	b.Area, errs[1] = requiredText("area", req.Area)
 	b.Unit, errs[2] = requiredText("unit", req.Unit)
 	b.How, errs[3] = requiredText("how", req.How)
-	if err := firstError(checkLengths(req), CheckActor(by), checkBenchmarkKey(b.Key), firstError(errs[:]...)); err != nil {
+	if err := firstError(checkBenchmarkKey(b.Key), firstError(errs[:]...)); err != nil {
 		return nil, err
 	}
 	switch {
@@ -360,7 +524,7 @@ func checkBenchmarkKey(key string) error {
 // Update changes a benchmark. Besides the refusals of Define there is
 // pgx.ErrNoRows, as in everything below that names a benchmark.
 func (s *BenchmarkService) Update(ctx context.Context, project *models.Project, ref string, req models.UpdateBenchmarkRequest, by string) (*models.BenchmarkStatus, error) {
-	if err := firstError(checkLengths(req), CheckActor(by)); err != nil {
+	if err := prepare(&req, &by); err != nil {
 		return nil, err
 	}
 	if req.Name == nil && req.Area == nil && req.How == nil && req.LimitPercent == nil && req.Target == nil && req.Method == nil && req.Active == nil {
@@ -448,23 +612,22 @@ func (s *BenchmarkService) raiseMethod(ctx context.Context, c *changeSet, b *mod
 	if method < b.Method || method > models.MaxBenchmarkMethod {
 		return &InvalidFieldError{Field: "method", Message: fmt.Sprintf("only goes up: it is %d now, and the most is %d", b.Method, models.MaxBenchmarkMethod)}
 	}
-	places, err := s.repo.Environments(ctx, []uuid.UUID{b.ID})
+	environments, err := s.repo.Environments(ctx, []uuid.UUID{b.ID})
+	if err != nil {
+		return err
+	}
+	places := make([]repository.BenchmarkPlace, len(environments))
+	for i, e := range environments {
+		places[i] = repository.BenchmarkPlace{BenchmarkID: b.ID, Environment: e.Environment}
+	}
+	standing, err := s.standing(ctx, []models.Benchmark{*b}, places)
 	if err != nil {
 		return err
 	}
 	var bad []string
 	for _, place := range places {
-		ids, environments := []uuid.UUID{b.ID}, []string{place.Name}
-		newest, err := s.newest(ctx, ids, environments, true, true)
-		if err != nil {
-			return err
-		}
-		baselines, err := s.repo.BaselinesInForce(ctx, ids, environments)
-		if err != nil {
-			return err
-		}
-		if models.JudgeBenchmark(b, baselineValue(baselines[b.ID]), newest[b.ID]).Bad() {
-			bad = append(bad, place.Name)
+		if standing[place].verdict.Bad() {
+			bad = append(bad, place.Environment)
 		}
 	}
 	looser := ""
@@ -480,10 +643,10 @@ func (s *BenchmarkService) raiseMethod(ctx context.Context, c *changeSet, b *mod
 // method: a run's result, or a value. One that is looser needs approval, and so
 // does one where there is none yet, in place of the median of the first runs.
 func (s *BenchmarkService) SetBaseline(ctx context.Context, project *models.Project, ref string, req models.SetBenchmarkBaselineRequest, by string) (*models.BenchmarkStatus, error) {
-	if err := firstError(checkLengths(req), CheckActor(by)); err != nil {
+	if err := prepare(&req, &by); err != nil {
 		return nil, err
 	}
-	environment := strings.TrimSpace(req.Environment)
+	environment := req.Environment
 	switch {
 	case (req.RunID == nil) == (req.Value == nil):
 		return nil, &InvalidFieldError{Field: "run_id", Message: "send either run_id or value, and not both"}
@@ -493,7 +656,7 @@ func (s *BenchmarkService) SetBaseline(ctx context.Context, project *models.Proj
 	b, err := s.change(ctx, project, ref, func(ctx context.Context, b *models.Benchmark) (*changeSet, error) {
 		next := models.BenchmarkBaseline{Method: b.Method, RunIDs: []uuid.UUID{}}
 		if req.Value != nil {
-			if err := benchmarkAmount("value", *req.Value, math.MaxFloat64); err != nil {
+			if err := benchmarkAmount("value", *req.Value, models.MaxBenchmarkValue); err != nil {
 				return nil, err
 			}
 			next.Value = *req.Value
@@ -510,12 +673,13 @@ func (s *BenchmarkService) SetBaseline(ctx context.Context, project *models.Proj
 		}
 		next.Environment = environment
 
-		baselines, err := s.repo.BaselinesInForce(ctx, []uuid.UUID{b.ID}, []string{environment})
+		place := repository.BenchmarkPlace{BenchmarkID: b.ID, Environment: environment}
+		baselines, err := s.repo.BaselinesInForce(ctx, []repository.BenchmarkPlace{place})
 		if err != nil {
 			return nil, err
 		}
 		c := newChangeSet(models.BenchmarkApproval{Reason: req.Reason, ApprovedBy: req.ApprovedBy}, by)
-		switch now := baselines[b.ID]; {
+		switch now := baselines[place]; {
 		case now == nil:
 			c.add(models.BenchmarkFieldBaseline, environment, nil, next.Value,
 				fmt.Sprintf("there is no baseline in %s yet: the first %d runs make it", environment, models.BaselineRuns))

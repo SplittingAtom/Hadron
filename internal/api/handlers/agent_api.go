@@ -669,7 +669,7 @@ Outside the work loop, in the same notation. A path that starts with /api/v1 is 
 | POST /benchmark-runs | {run_key*, environment*, version*, measured_at*, results*, note, history, agent_id} | Send a run, all or nothing; 200 with the stored one when it was sent before |
 | GET /benchmark-runs | ?environment= ?page= ?per_page= | Runs, the newest measured first |
 | GET /benchmark-runs/{uuid} | — | One run with its results |
-| POST /benchmark-runs/{uuid}/void | {reason*, agent_id} | Take a bad run out of every comparison. Cannot be undone |
+| POST /benchmark-runs/{uuid}/void | {reason*, approved_by, agent_id} | Take a bad run out of every comparison. Cannot be undone. 403 APPROVAL_REQUIRED when it would clear a slowdown or a missed target |
 | GET /analytics | ?days= | Counts, velocity, cost and agent figures |
 | GET /analytics/export | — | Every ticket as CSV; read it by column name |
 | GET /api/v1/suggestions | ?status= ?page= ?per_page= | status: open, accepted, dismissed |
@@ -952,8 +952,8 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" "$BASE/benchmark-
        "results": [{"key": "ticket-read", "method": 1, "first": {"value": 31.2, "samples": 20, "low": 24, "high": 61},
                     "second": {"value": 29.8, "samples": 20}, "data_size": {"count": 1151, "of": "tickets"}}]}'
 
-# Which are worse, or over target?
-curl -s -H "$AUTH" "$BASE/benchmarks" | jq -r '.data.items[] | select(.state == "worse" or .over_target) | .display_id'
+# Which are worse, or over target, and where? state is about one environment; these are about all.
+curl -s -H "$AUTH" "$BASE/benchmarks?per_page=100" | jq -r '.data.items[] | select(.worse_in + .over_target_in != []) | "\(.display_id) worse in \(.worse_in), over target in \(.over_target_in)"'
 ` + "`" + `` + "`" + `` + "`" + `
 
 | ` + "`" + `kind` + "`" + ` | Use it for | Measured | Limit | Compared when |
@@ -964,14 +964,14 @@ curl -s -H "$AUTH" "$BASE/benchmarks" | jq -r '.data.items[] | select(.state == 
 
 - **What counts** is the better of ` + "`" + `first` + "`" + ` and ` + "`" + `second` + "`" + `, in ` + "`" + `value` + "`" + `. A result is worse only when every measurement is over the limit, so one slow moment does not make it so.
 - **The baseline** is the median of the benchmark's own first 3 results that are compared, for each environment and method. A run may hold only some of the benchmarks, and says nothing about the others. It then stays, so that a slow decline adds up; send runs in the order they were measured. A run of one environment is never compared with another's.
-- **` + "`" + `state` + "`" + `** is new (no baseline yet), steady, better, worse or failed (the newest run could not measure it, and its ` + "`" + `error` + "`" + ` says why). ` + "`" + `over_target` + "`" + ` is beside it: a benchmark can be steady and over target. A run with too few samples changes neither, and ` + "`" + `judged` + "`" + ` then has the result they come from.
-- **A run is sent once.** A ` + "`" + `run_key` + "`" + ` the project has is 200 with the stored run. An unknown key, or a ` + "`" + `method` + "`" + ` that is not the benchmark's current one, refuses the whole run with 400 that names each. A benchmark that could not be measured goes in with ` + "`" + `error` + "`" + ` in place of the measurements. With ` + "`" + `"history": true` + "`" + ` a run is shown and never compared, and may have any method.
-- **A bad run is voided** with a reason and stays to be seen. Nothing of a run is ever changed or deleted. A baseline that was made from it stays: set another when it is wrong.
-- **When the script, or what it measures, changes**, raise ` + "`" + `method` + "`" + `. A new baseline starts from the next 3 runs.
+- **` + "`" + `state` + "`" + `** is new (no baseline yet), steady, better, worse or failed (the newest run could not measure it, and its ` + "`" + `error` + "`" + ` says why). ` + "`" + `over_target` + "`" + ` is beside it: a benchmark can be steady and over target. All of that is about one ` + "`" + `environment` + "`" + `: the one you ask for, or that of the newest run. ` + "`" + `worse_in` + "`" + ` and ` + "`" + `over_target_in` + "`" + ` name every environment where the benchmark is worse or over target, by the newest result there that was measured; look at them to find a slowdown. A run with too few samples changes neither, and ` + "`" + `judged` + "`" + ` then has the result they come from.
+- **A run is sent once.** A ` + "`" + `run_key` + "`" + ` the project has is 200 with the stored run, and with a ` + "`" + `warning` + "`" + `, also in ` + "`" + `meta.warnings` + "`" + `, when what you sent differs from it. An unknown key, or a ` + "`" + `method` + "`" + ` that is not the benchmark's current one, refuses the whole run with 400 that names each. A benchmark that could not be measured goes in with ` + "`" + `error` + "`" + ` in place of the measurements. With ` + "`" + `"history": true` + "`" + ` a run is shown and never compared, and may have any method.
+- **A bad run is voided** with a ` + "`" + `reason` + "`" + ` and stays to be seen. It takes ` + "`" + `approved_by` + "`" + ` too, or is 403 ` + "`" + `APPROVAL_REQUIRED` + "`" + `, when that would end or ease that a benchmark is worse or over target, or would remove a compared result before there is a baseline. Nothing of a run is ever changed or deleted. A baseline that was made from it stays: set another when it is wrong.
+- **When the script, or what it measures, changes**, raise ` + "`" + `method` + "`" + `. A new baseline starts from the next 3 runs. ` + "`" + `earlier_methods` + "`" + ` on a benchmark says what each method before ended with, against its baseline: several in a row that ended higher are a decline that the new baselines hid.
 
-**Stricter is free, looser takes approval.** You may make a baseline, a limit or a target stricter, with a ` + "`" + `reason` + "`" + `. What makes one looser is 403 ` + "`" + `APPROVAL_REQUIRED` + "`" + `: a worse baseline, or one before the first 3 runs made it; a wider limit, also than the kind's own; an easier target in place of an approved one; switching the benchmark off; and a new method while it is worse or over target. When a Project Admin or the owner has approved it, send who in ` + "`" + `approved_by` + "`" + `. Hadron keeps that name and yours beside it. **Never enter an approval that nobody gave.** Somebody signed in to the web UI approves in their own name, and has to be a Project Admin.
+**Stricter is free, looser takes approval.** You may make a baseline, a limit or a target stricter, with a ` + "`" + `reason` + "`" + `. What makes one looser is 403 ` + "`" + `APPROVAL_REQUIRED` + "`" + `: a worse baseline, or one before the first 3 runs made it; a wider limit, also than the kind's own; an easier target in place of an approved one; switching the benchmark off; and a new method while it is worse or over target. When a Project Admin or the owner has approved it, send who in ` + "`" + `approved_by` + "`" + `. Hadron keeps that name and yours beside it. **Never enter an approval that nobody gave.** Somebody signed in to the web UI approves in their own name, and has to be a Project Admin. With nobody signed in, the web UI needs the owner key, as for a gate (403 ` + "`" + `OWNER_KEY_REQUIRED` + "`" + `), and a personal key cannot approve at all (403 ` + "`" + `SIGN_IN_REQUIRED` + "`" + `).
 
-**A target** is a proposal until it is approved, and a proposal cannot be missed. Send one with a ` + "`" + `reason` + "`" + `; to approve it, send the same ` + "`" + `target` + "`" + ` with ` + "`" + `approved_by` + "`" + `. An approved target that is made stricter goes on counting.
+**A target** is a proposal until it is approved, and a proposal cannot be missed. Send one with a ` + "`" + `reason` + "`" + `; to approve it, send the same ` + "`" + `target` + "`" + ` with ` + "`" + `approved_by` + "`" + `. An approved target that is made stricter goes on counting: ` + "`" + `approved_target` + "`" + ` is then still the value that ` + "`" + `target_approved_by` + "`" + ` approved, and ` + "`" + `target_tightened_by` + "`" + ` who made it stricter.
 
 With the CLI: ` + "`" + `hadron bench list` + "`" + `, ` + "`" + `show` + "`" + `, ` + "`" + `history` + "`" + `, ` + "`" + `define` + "`" + `, ` + "`" + `edit` + "`" + `, ` + "`" + `baseline` + "`" + `, ` + "`" + `send <file>...` + "`" + `, ` + "`" + `runs` + "`" + ` and ` + "`" + `void` + "`" + `. ` + "`" + `send` + "`" + ` takes files with the body of ` + "`" + `POST /benchmark-runs` + "`" + ` and sends the first measured first.
 
@@ -1168,6 +1168,7 @@ A project has up to 50 API keys of its own, each with a name, a role (` + "`" + 
 - marking a gate's user acceptance list: ` + "`" + `PUT /gate-acceptance/{id}/mark` + "`" + ` and ` + "`" + `DELETE /gate-acceptance/{id}/mark` + "`" + `, which somebody signed in as a Contributor may also do;
 - reopening a done or cancelled ticket: ` + "`" + `POST /tickets/{id}/reopen` + "`" + `;
 - erasing a memory for good: ` + "`" + `POST /memories/{id}/erase` + "`" + `;
+- approving what makes a benchmark looser, in the web UI or with a personal key. An agent key may enter what the owner approved, in ` + "`" + `approved_by` + "`" + `;
 - creating a key with ` + "`" + `"role": "owner"` + "`" + `, and rotating or revoking an owner key;
 - an agent cap: ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `POST /lanes` + "`" + ` when it is not the project's default, ` + "`" + `agent_cap` + "`" + ` on ` + "`" + `PATCH /lanes/{id}` + "`" + ` when it is not the lane's own, and ` + "`" + `settings.default_agent_cap` + "`" + ` on ` + "`" + `PATCH /api/v1/projects/{slug}` + "`" + ` when it is not the value in effect. ` + "`" + `POST /api/v1/projects` + "`" + ` takes no other default cap either: a new project has no owner key yet.
 
@@ -1369,7 +1370,7 @@ Every value of ` + "`" + `error.code` + "`" + `:
 | NOTES_OFF | 409 | The project does not use coordinator's notes |
 | NOTE_CHANGED | 409 | Somebody changed the note since the version you sent. Read it and try again |
 | NOTE_NOT_ACCEPTED, PIN_LIMIT_REACHED | 409 | Only an accepted note can be pinned, and at most 10 in a project |
-| APPROVAL_REQUIRED | 403 | The change makes a benchmark looser and names nobody who approved it. See "Benchmarks" |
+| APPROVAL_REQUIRED | 403 | The change makes a benchmark looser, or voids a run that shows it worse or over target, and names nobody who approved it. See "Benchmarks" |
 | DUPLICATE_BENCHMARK_KEY | 409 | The project has a benchmark with this key |
 | METRICS_UNAVAILABLE | 503 | GET /api/v1/metrics could not read its figures in time. Scrape again |
 

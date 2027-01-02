@@ -20,17 +20,21 @@ type Benchmark struct {
 	Kind         BenchmarkKind   `json:"kind"`
 	LimitPercent float64         `json:"limit_percent" doc:"How much worse than the baseline is accepted, in percent."`
 	Target       *float64        `json:"target" doc:"The number it should meet, in its unit. null until one is proposed."`
-	TargetReason string          `json:"target_reason,omitempty"`
+	TargetReason string          `json:"target_reason,omitempty" doc:"Why the target is what it is now."`
 	// TargetApproved is whether the target counts.
 	TargetApproved   bool       `json:"target_approved" doc:"Whether the target counts. Until it is approved it is a proposal, and cannot be missed."`
-	TargetApprovedBy string     `json:"target_approved_by,omitempty"`
+	ApprovedTarget   *float64   `json:"approved_target,omitempty" doc:"The value target_approved_by approved. It differs from target once that was made stricter without an approval."`
+	TargetApprovedBy string     `json:"target_approved_by,omitempty" doc:"Who approved approved_target."`
 	TargetApprovedAt *time.Time `json:"target_approved_at,omitempty"`
-	How              string     `json:"how" doc:"The command that measures it, and a link to the script."`
-	Method           int        `json:"method" doc:"Goes up when the script, or what it measures, changes. Each method has baselines of its own."`
-	Active           bool       `json:"active"`
-	CreatedBy        string     `json:"created_by"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// Set while target is stricter than what was approved.
+	TargetTightenedBy string     `json:"target_tightened_by,omitempty" doc:"Who made the target stricter than approved_target, with no approval. Left out when target is what was approved."`
+	TargetTightenedAt *time.Time `json:"target_tightened_at,omitempty"`
+	How               string     `json:"how" doc:"The command that measures it, and a link to the script."`
+	Method            int        `json:"method" doc:"Goes up when the script, or what it measures, changes. Each method has baselines of its own."`
+	Active            bool       `json:"active"`
+	CreatedBy         string     `json:"created_by"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 // BenchmarkStatus is a benchmark with how it stands in one environment, worked
@@ -40,12 +44,25 @@ type BenchmarkStatus struct {
 	Environment  string   `json:"environment" doc:"The environment the fields below are about: the one asked for, or else that of the benchmark's newest run. Empty when it has none."`
 	Environments []string `json:"environments" doc:"Every environment the benchmark has results in, history included."`
 	BenchmarkVerdict
+	// An environment is not hidden by a newer run in another.
+	WorseIn      []string           `json:"worse_in" doc:"Every environment where the benchmark is worse, whichever environment the other fields are about. By the newest result there that was measured and compared, so a failed run hides nothing."`
+	OverTargetIn []string           `json:"over_target_in" doc:"Every environment where it is over target, by the same result."`
 	ComparedRuns int                `json:"compared_runs" doc:"How many runs with the current method were compared. The first 3 make the baseline."`
 	Baseline     *BenchmarkBaseline `json:"baseline,omitempty" doc:"Left out until there is one."`
 	Latest       *BenchmarkResult   `json:"latest,omitempty" doc:"The newest result with the current method that is neither voided nor history, compared or not."`
 	// Judged is set when Latest was not compared, and the state comes from an
 	// earlier result.
-	Judged *BenchmarkResult `json:"judged,omitempty" doc:"The result the state comes from, when that is not latest, which then had too few samples to be compared."`
+	Judged  *BenchmarkResult  `json:"judged,omitempty" doc:"The result the state comes from, when that is not latest, which then had too few samples to be compared."`
+	Earlier []BenchmarkMethod `json:"earlier_methods,omitempty" doc:"What earlier methods ended with in this environment, the newest method first and at most 20: what each new baseline replaced. Left out of the list of benchmarks."`
+}
+
+// BenchmarkMethod is what an earlier method of a benchmark ended with in one
+// environment.
+type BenchmarkMethod struct {
+	Method        int                `json:"method"`
+	Baseline      *BenchmarkBaseline `json:"baseline,omitempty" doc:"The last one it had. Left out when it had none."`
+	Last          *BenchmarkResult   `json:"last,omitempty" doc:"Its newest result that was compared."`
+	ChangePercent *float64           `json:"change_percent" doc:"last against baseline, in percent of it. A decline that several new methods hid shows here, method by method. null without both, and for a baseline of 0."`
 }
 
 // BenchmarkBaseline is the number results are compared with, for one
@@ -91,7 +108,7 @@ type BenchmarkChange struct {
 
 // BenchmarkMeasurement is one of the two measurements of a result.
 type BenchmarkMeasurement struct {
-	Value   float64  `json:"value" doc:"In the benchmark's unit, zero or more."`
+	Value   float64  `json:"value" doc:"In the benchmark's unit, from 0 to 1e15."`
 	Samples *int     `json:"samples,omitempty" doc:"How many samples it was made from; for an observed benchmark, how many events. An exact one needs none."`
 	Low     *float64 `json:"low,omitempty"`
 	High    *float64 `json:"high,omitempty"`
@@ -124,26 +141,28 @@ type BenchmarkResult struct {
 
 // BenchmarkRun is one session of measuring. It is never changed, only voided.
 type BenchmarkRun struct {
-	ID          uuid.UUID  `json:"id"`
-	RunKey      string     `json:"run_key" doc:"The job's own id for the run, unique in the project."`
-	Environment string     `json:"environment"`
-	Version     string     `json:"version" doc:"The commit of the system that was measured."`
-	MeasuredAt  time.Time  `json:"measured_at"`
-	Note        string     `json:"note,omitempty"`
-	History     bool       `json:"history" doc:"Measured differently, with other machines or tools: shown, and never compared."`
-	SentBy      string     `json:"sent_by"`
-	CreatedAt   time.Time  `json:"created_at" doc:"When it was sent."`
-	VoidedAt    *time.Time `json:"voided_at,omitempty"`
-	VoidedBy    string     `json:"voided_by,omitempty"`
-	VoidReason  string     `json:"void_reason,omitempty"`
-	ResultCount int        `json:"result_count"`
-	FailedCount int        `json:"failed_count" doc:"How many of the results are failures."`
+	ID             uuid.UUID  `json:"id"`
+	RunKey         string     `json:"run_key" doc:"The job's own id for the run, unique in the project."`
+	Environment    string     `json:"environment"`
+	Version        string     `json:"version" doc:"The commit of the system that was measured."`
+	MeasuredAt     time.Time  `json:"measured_at"`
+	Note           string     `json:"note,omitempty"`
+	History        bool       `json:"history" doc:"Measured differently, with other machines or tools: shown, and never compared."`
+	SentBy         string     `json:"sent_by"`
+	CreatedAt      time.Time  `json:"created_at" doc:"When it was sent."`
+	VoidedAt       *time.Time `json:"voided_at,omitempty"`
+	VoidedBy       string     `json:"voided_by,omitempty"`
+	VoidReason     string     `json:"void_reason,omitempty"`
+	VoidApprovedBy string     `json:"void_approved_by,omitempty" doc:"Who approved the voiding, as the caller said. voided_by is who entered it."`
+	ResultCount    int        `json:"result_count"`
+	FailedCount    int        `json:"failed_count" doc:"How many of the results are failures."`
 }
 
 // BenchmarkRunDetail is a run with its results.
 type BenchmarkRunDetail struct {
 	BenchmarkRun
 	Results []BenchmarkResult `json:"results"`
+	Warning string            `json:"warning,omitempty" doc:"Set on the answer to POST /benchmark-runs when the run_key was known and the run that was sent differs from the stored one. Nothing of it was stored. The same text is in meta.warnings."`
 }
 
 // BenchmarkHistory is what a benchmark's chart is drawn from.
@@ -157,6 +176,8 @@ type BenchmarkHistory struct {
 const (
 	MaxBenchmarkLimit  = 1000 // percent
 	MaxBenchmarkMethod = 1_000_000
+	// MaxBenchmarkValue bounds every value, target and baseline.
+	MaxBenchmarkValue = 1e15
 	// BaselineRuns is how many runs make a baseline.
 	BaselineRuns = 3
 )
@@ -210,7 +231,7 @@ type SendBenchmarkRunRequest struct {
 	RunKey      string                `json:"run_key" openapi:"required" max:"255" doc:"The job's own id for the run. Sent again it stores nothing and answers with the stored run."`
 	Environment string                `json:"environment" openapi:"required" max:"100"`
 	Version     string                `json:"version" openapi:"required" max:"255" doc:"The commit of the system that was measured."`
-	MeasuredAt  *time.Time            `json:"measured_at" openapi:"required" doc:"When the first measurement began. Not in the future."`
+	MeasuredAt  *time.Time            `json:"measured_at" openapi:"required" doc:"When the first measurement began. Not before 2000 and not in the future."`
 	Note        string                `json:"note,omitempty" max:"2000"`
 	History     bool                  `json:"history,omitempty" doc:"An older measurement, made differently: it is shown, never compared, and may have any method."`
 	Results     []SendBenchmarkResult `json:"results" openapi:"required" doc:"At least one, each for another benchmark."`
@@ -229,6 +250,7 @@ type SendBenchmarkResult struct {
 
 // VoidBenchmarkRunRequest voids a run.
 type VoidBenchmarkRunRequest struct {
-	Reason  string `json:"reason" openapi:"required" max:"2000"`
-	AgentID string `json:"agent_id,omitempty" max:"255" doc:"Who voids it. The key's agent label or name when left out."`
+	Reason     string `json:"reason" openapi:"required" max:"2000"`
+	ApprovedBy string `json:"approved_by,omitempty" max:"255" doc:"The Project Admin or owner who approved it. Needed when voiding the run would end or ease that a benchmark is worse or over target, or would remove a compared result before there is a baseline; 403 APPROVAL_REQUIRED without it."`
+	AgentID    string `json:"agent_id,omitempty" max:"255" doc:"Who voids it. The key's agent label or name when left out."`
 }

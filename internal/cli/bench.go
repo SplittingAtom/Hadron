@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,9 +33,11 @@ const benchUsage = `usage: hadron bench <command>
                            (POST /benchmark-runs); - is standard input. One sent before is not
                            stored again
   runs [--environment=E] [--page=N]
-  void <run> --reason=R    Take a bad run out of every comparison; it stays to be seen
+  void <run> --reason=R [--approved-by=WHO]
+                           Take a bad run out of every comparison; it stays to be seen
 A benchmark is its reference (CODE-Bn), its key or its UUID, and a run is its UUID.
-What makes a benchmark looser needs --approved-by, the Project Admin or owner who approved it.
+What makes a benchmark looser, or clears a slowdown or a missed target, needs --approved-by, the
+Project Admin or owner who approved it.
 Never enter an approval that nobody gave.`
 
 // cmdBench is the commands on benchmarks. It sends no name for the caller: the
@@ -90,7 +93,7 @@ func cmdBench(c *Client, base string, args []string, out io.Writer) error {
 		return benchRuns(c, base+"/benchmark-runs"+a.query("environment", "environment", "page", "page"), out)
 	case "void":
 		body := map[string]any{}
-		a.setString(body, "reason", "reason")
+		a.setApproval(body)
 		data, err := c.Post(base+"/benchmark-runs/"+seg(a.pos[0])+"/void", body)
 		if err != nil {
 			return err
@@ -134,7 +137,7 @@ func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 func change(percent float64) string { return fmt.Sprintf("%+.1f %%", percent) }
 
 // benchLine is a benchmark on one line:
-// HDN-B3 [worse, over target] API: Read one ticket (ticket-read) 31 ms, +24.0 % from 25, target 20
+// HDN-B3 [worse, over target] API: Read one ticket (ticket-read) 31 ms in production, +24.0 % from 25, target 20; worse in heavy
 func benchLine(b *models.BenchmarkStatus) string {
 	state := string(b.State)
 	if b.OverTarget {
@@ -156,6 +159,9 @@ func benchLine(b *models.BenchmarkStatus) string {
 	default:
 		line += " " + num(*judged.Value) + " " + b.Unit
 	}
+	if b.Environment != "" {
+		line += " in " + b.Environment
+	}
 	if b.ChangePercent != nil && b.Baseline != nil {
 		line += fmt.Sprintf(", %s from %s", change(*b.ChangePercent), num(b.Baseline.Value))
 	}
@@ -165,6 +171,15 @@ func benchLine(b *models.BenchmarkStatus) string {
 			line += " (proposed)"
 		}
 	}
+	// What the state above does not say.
+	elsewhere := func(what string, in []string, said bool) {
+		in = slices.DeleteFunc(slices.Clone(in), func(e string) bool { return said && e == b.Environment })
+		if len(in) > 0 {
+			line += "; " + what + " in " + strings.Join(in, ", ")
+		}
+	}
+	elsewhere("worse", b.WorseIn, b.State == models.BenchmarkWorse)
+	elsewhere("over target", b.OverTargetIn, b.OverTarget)
 	return line
 }
 
@@ -198,6 +213,13 @@ func benchStatus(c *Client, method, path string, body any, out io.Writer) error 
 		return err
 	}
 	fmt.Fprintf(out, "%s\n%s, %s is better, limit %s %%, method %d\n", benchLine(b), b.Kind, b.Better, num(b.LimitPercent), b.Method)
+	if b.TargetApproved && b.ApprovedTarget != nil {
+		fmt.Fprintf(out, "target %s approved by %s", num(*b.ApprovedTarget), oneLine(b.TargetApprovedBy))
+		if b.TargetTightenedBy != "" {
+			fmt.Fprintf(out, ", made stricter by %s: %s", oneLine(b.TargetTightenedBy), num(*b.Target))
+		}
+		fmt.Fprintln(out)
+	}
 	if b.Environment != "" {
 		fmt.Fprintf(out, "environment %s (of %s), ", b.Environment, strings.Join(b.Environments, ", "))
 		if b.Baseline != nil {
@@ -208,6 +230,19 @@ func benchStatus(c *Client, method, path string, body any, out io.Writer) error 
 	}
 	if b.Latest != nil {
 		fmt.Fprintln(out, "latest: "+benchResultLine(b.Latest))
+	}
+	for _, m := range b.Earlier {
+		fmt.Fprintf(out, "earlier method %d:", m.Method)
+		if m.Last != nil {
+			fmt.Fprintf(out, " ended at %s %s", num(*m.Last.Value), b.Unit)
+		}
+		if m.Baseline != nil {
+			fmt.Fprintf(out, ", baseline %s", num(m.Baseline.Value))
+		}
+		if m.ChangePercent != nil {
+			fmt.Fprintf(out, ", %s", change(*m.ChangePercent))
+		}
+		fmt.Fprintln(out)
 	}
 	fmt.Fprintf(out, "how: %s\n", b.How)
 	return nil
@@ -284,6 +319,9 @@ func benchRunLine(r *models.BenchmarkRun) string {
 	}
 	if r.VoidedAt != nil {
 		line += ", voided: " + oneLine(r.VoidReason)
+		if r.VoidApprovedBy != "" {
+			line += fmt.Sprintf(" (approved by %s, entered by %s)", oneLine(r.VoidApprovedBy), oneLine(r.VoidedBy))
+		}
 	}
 	return line
 }
@@ -350,6 +388,9 @@ func benchSend(c *Client, base string, files []string, stdin io.Reader, out io.W
 			did = "was stored before"
 		}
 		fmt.Fprintf(out, "%s %s: %s\n", oneLine(stored.RunKey), did, benchRunLine(&stored.BenchmarkRun))
+		if stored.Warning != "" {
+			fmt.Fprintf(out, "warning: %s: %s\n", r.file, stored.Warning)
+		}
 	}
 	return nil
 }

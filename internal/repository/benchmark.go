@@ -28,13 +28,15 @@ func (r *BenchmarkRepo) LockProject(ctx context.Context, projectID uuid.UUID) er
 }
 
 const benchmarkColumns = `benchmarks.id, benchmarks.project_id, ` + benchmarkRef + `, key, name, area, unit, better, kind, limit_percent,
-	target, target_reason, target_approved_at IS NOT NULL, COALESCE(target_approved_by, ''), target_approved_at,
+	target, target_reason, target_approved_at IS NOT NULL, approved_target, COALESCE(target_approved_by, ''), target_approved_at,
+	COALESCE(target_tightened_by, ''), target_tightened_at,
 	how, method, active, created_by, created_at, updated_at`
 
 func scanBenchmark(row pgx.CollectableRow) (models.Benchmark, error) {
 	var b models.Benchmark
 	err := row.Scan(&b.ID, &b.ProjectID, &b.DisplayID, &b.Key, &b.Name, &b.Area, &b.Unit, &b.Better, &b.Kind, &b.LimitPercent,
-		&b.Target, &b.TargetReason, &b.TargetApproved, &b.TargetApprovedBy, &b.TargetApprovedAt,
+		&b.Target, &b.TargetReason, &b.TargetApproved, &b.ApprovedTarget, &b.TargetApprovedBy, &b.TargetApprovedAt,
+		&b.TargetTightenedBy, &b.TargetTightenedAt,
 		&b.How, &b.Method, &b.Active, &b.CreatedBy, &b.CreatedAt, &b.UpdatedAt)
 	return b, err
 }
@@ -48,11 +50,11 @@ func (r *BenchmarkRepo) Create(ctx context.Context, b *models.Benchmark) (*model
 		      WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM benchmarks WHERE project_id = $1 AND key = $2)
 		     RETURNING benchmark_seq)
 		 INSERT INTO benchmarks (project_id, number, key, name, area, unit, better, kind, limit_percent, target, target_reason,
-		     target_approved_by, target_approved_at, how, created_by, created_by_id)
-		 SELECT $1, benchmark_seq, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $12 THEN NOW() END, $13, $14, $15 FROM numbered
+		     target_approved_by, target_approved_at, approved_target, how, created_by, created_by_id)
+		 SELECT $1, benchmark_seq, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16 FROM numbered
 		 RETURNING `+benchmarkColumns,
 		b.ProjectID, b.Key, b.Name, b.Area, b.Unit, b.Better, b.Kind, b.LimitPercent, b.Target, b.TargetReason,
-		nullable(b.TargetApprovedBy), b.TargetApproved, b.How, b.CreatedBy, models.PersonID(ctx))
+		nullable(b.TargetApprovedBy), b.TargetApprovedAt, b.ApprovedTarget, b.How, b.CreatedBy, models.PersonID(ctx))
 	created, err := pgx.CollectExactlyOneRow(rows, scanBenchmark)
 	return &created, err
 }
@@ -61,9 +63,10 @@ func (r *BenchmarkRepo) Create(ctx context.Context, b *models.Benchmark) (*model
 func (r *BenchmarkRepo) Save(ctx context.Context, b *models.Benchmark) error {
 	_, err := r.pool.Exec(ctx,
 		`UPDATE benchmarks SET name = $2, area = $3, how = $4, limit_percent = $5, target = $6, target_reason = $7,
-		     target_approved_by = $8, target_approved_at = $9, method = $10, active = $11, updated_at = NOW() WHERE id = $1`,
+		     target_approved_by = $8, target_approved_at = $9, method = $10, active = $11,
+		     approved_target = $12, target_tightened_by = $13, target_tightened_at = $14, updated_at = NOW() WHERE id = $1`,
 		b.ID, b.Name, b.Area, b.How, b.LimitPercent, b.Target, b.TargetReason, nullable(b.TargetApprovedBy), b.TargetApprovedAt,
-		b.Method, b.Active)
+		b.Method, b.Active, b.ApprovedTarget, nullable(b.TargetTightenedBy), b.TargetTightenedAt)
 	return err
 }
 
@@ -95,10 +98,25 @@ func (r *BenchmarkRepo) List(ctx context.Context, projectID uuid.UUID, page mode
 	return list, total, err
 }
 
+// BenchmarkPlace is a benchmark in one environment.
+type BenchmarkPlace struct {
+	BenchmarkID uuid.UUID
+	Environment string
+}
+
+// split makes the two arrays a statement unnests places from.
+func split(places []BenchmarkPlace) (ids []uuid.UUID, environments []string) {
+	ids, environments = make([]uuid.UUID, len(places)), make([]string, len(places))
+	for i, p := range places {
+		ids[i], environments[i] = p.BenchmarkID, p.Environment
+	}
+	return ids, environments
+}
+
 // BenchmarkEnvironment is an environment a benchmark has results in.
 type BenchmarkEnvironment struct {
 	BenchmarkID uuid.UUID
-	Name        string
+	Environment string
 	// Newest is when the newest result that is not history was measured, nil
 	// when all are.
 	Newest *time.Time
@@ -119,13 +137,13 @@ func (r *BenchmarkRepo) Environments(ctx context.Context, benchmarks []uuid.UUID
 }
 
 const benchmarkRunColumns = `run.id, run.run_key, run.environment, run.version, run.measured_at, run.note, run.history, run.sent_by,
-	run.created_at, run.voided_at, COALESCE(run.voided_by, ''), COALESCE(run.void_reason, ''),
+	run.created_at, run.voided_at, COALESCE(run.voided_by, ''), COALESCE(run.void_reason, ''), COALESCE(run.void_approved_by, ''),
 	(SELECT count(*) FROM benchmark_results c WHERE c.run_id = run.id),
 	(SELECT count(*) FROM benchmark_results c WHERE c.run_id = run.id AND c.error IS NOT NULL)`
 
 func runFields(r *models.BenchmarkRun) []any {
 	return []any{&r.ID, &r.RunKey, &r.Environment, &r.Version, &r.MeasuredAt, &r.Note, &r.History, &r.SentBy,
-		&r.CreatedAt, &r.VoidedAt, &r.VoidedBy, &r.VoidReason, &r.ResultCount, &r.FailedCount}
+		&r.CreatedAt, &r.VoidedAt, &r.VoidedBy, &r.VoidReason, &r.VoidApprovedBy, &r.ResultCount, &r.FailedCount}
 }
 
 const (
@@ -162,11 +180,12 @@ func scanBenchmarkResult(row pgx.CollectableRow) (models.BenchmarkResult, error)
 	return res, err
 }
 
-// Newest returns for each benchmark its newest result in the environment beside
-// it in environments, with its current method, that is neither voided nor
-// history. With judged, results that had too few samples are passed over, and
-// with measured also the failed ones. A benchmark with none is left out.
-func (r *BenchmarkRepo) Newest(ctx context.Context, benchmarks []uuid.UUID, environments []string, judged, measured bool) ([]models.BenchmarkResult, error) {
+// Newest returns for each place the benchmark's newest result there, with its
+// current method, that is neither voided nor history. With judged, results that
+// had too few samples are passed over, and with measured also the failed ones.
+// A place with none is left out.
+func (r *BenchmarkRepo) Newest(ctx context.Context, places []BenchmarkPlace, judged, measured bool) (map[BenchmarkPlace]*models.BenchmarkResult, error) {
+	benchmarks, environments := split(places)
 	rows, _ := r.pool.Query(ctx,
 		`SELECT newest.* FROM unnest($1::uuid[], $2::text[]) AS want(benchmark_id, environment)
 		 CROSS JOIN LATERAL (SELECT `+benchmarkResultColumns+` FROM `+benchmarkResultTables+`
@@ -174,6 +193,20 @@ func (r *BenchmarkRepo) Newest(ctx context.Context, benchmarks []uuid.UUID, envi
 		       AND run.voided_at IS NULL AND NOT run.history
 		       AND (NOT $3 OR res.compared OR res.error IS NOT NULL AND NOT $4)
 		     ORDER BY `+benchmarkResultOrder+` LIMIT 1) newest`, benchmarks, environments, judged, measured)
+	results, err := pgx.CollectRows(rows, scanBenchmarkResult)
+	found := make(map[BenchmarkPlace]*models.BenchmarkResult, len(results))
+	for i := range results {
+		found[BenchmarkPlace{results[i].BenchmarkID, results[i].Run.Environment}] = &results[i]
+	}
+	return found, err
+}
+
+// LastOfEarlierMethods returns the newest compared result of each method a
+// benchmark had before its current one, in one environment.
+func (r *BenchmarkRepo) LastOfEarlierMethods(ctx context.Context, place BenchmarkPlace) ([]models.BenchmarkResult, error) {
+	rows, _ := r.pool.Query(ctx, `SELECT DISTINCT ON (res.method) `+benchmarkResultColumns+` FROM `+benchmarkResultTables+`
+		WHERE res.benchmark_id = $1 AND run.environment = $2 AND res.method < benchmarks.method AND res.compared AND run.voided_at IS NULL
+		ORDER BY res.method DESC, `+benchmarkResultOrder, place.BenchmarkID, place.Environment)
 	return pgx.CollectRows(rows, scanBenchmarkResult)
 }
 
@@ -262,9 +295,9 @@ func (r *BenchmarkRepo) AddResult(ctx context.Context, runID uuid.UUID, res *mod
 }
 
 // VoidRun voids a run, unless it is.
-func (r *BenchmarkRepo) VoidRun(ctx context.Context, runID uuid.UUID, reason, by string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE benchmark_runs SET voided_at = NOW(), void_reason = $2, voided_by = $3, voided_by_id = $4
-		WHERE id = $1 AND voided_at IS NULL`, runID, reason, by, models.PersonID(ctx))
+func (r *BenchmarkRepo) VoidRun(ctx context.Context, runID uuid.UUID, reason, by, approvedBy string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE benchmark_runs SET voided_at = NOW(), void_reason = $2, voided_by = $3, voided_by_id = $4, void_approved_by = $5
+		WHERE id = $1 AND voided_at IS NULL`, runID, reason, by, models.PersonID(ctx), nullable(approvedBy))
 	return err
 }
 
@@ -275,9 +308,10 @@ func scanBaseline(row pgx.CollectableRow) (id uuid.UUID, b models.BenchmarkBasel
 	return id, b, err
 }
 
-// BaselinesInForce returns for each benchmark the baseline of its current method
-// in the environment beside it in environments. One without is left out.
-func (r *BenchmarkRepo) BaselinesInForce(ctx context.Context, benchmarks []uuid.UUID, environments []string) (map[uuid.UUID]*models.BenchmarkBaseline, error) {
+// BaselinesInForce returns for each place the baseline of the benchmark's
+// current method. A place without is left out.
+func (r *BenchmarkRepo) BaselinesInForce(ctx context.Context, places []BenchmarkPlace) (map[BenchmarkPlace]*models.BenchmarkBaseline, error) {
+	benchmarks, environments := split(places)
 	rows, err := r.pool.Query(ctx,
 		`SELECT `+baselineColumns+` FROM benchmark_baselines base
 		 WHERE replaced_at IS NULL AND method = (SELECT method FROM benchmarks b WHERE b.id = base.benchmark_id)
@@ -286,15 +320,23 @@ func (r *BenchmarkRepo) BaselinesInForce(ctx context.Context, benchmarks []uuid.
 		return nil, err
 	}
 	defer rows.Close()
-	found := map[uuid.UUID]*models.BenchmarkBaseline{}
+	found := map[BenchmarkPlace]*models.BenchmarkBaseline{}
 	for rows.Next() {
 		id, b, err := scanBaseline(rows)
 		if err != nil {
 			return nil, err
 		}
-		found[id] = &b
+		found[BenchmarkPlace{id, b.Environment}] = &b
 	}
 	return found, rows.Err()
+}
+
+// HasBaseline reports whether a benchmark has a baseline for the method in the
+// environment.
+func (r *BenchmarkRepo) HasBaseline(ctx context.Context, place BenchmarkPlace, method int) (has bool, err error) {
+	err = r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM benchmark_baselines WHERE benchmark_id = $1 AND environment = $2 AND method = $3)`,
+		place.BenchmarkID, place.Environment, method).Scan(&has)
+	return has, err
 }
 
 // Baselines returns every baseline a benchmark had, the newest first, in one

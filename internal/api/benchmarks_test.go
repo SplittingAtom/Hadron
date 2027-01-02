@@ -1,9 +1,11 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -166,22 +168,22 @@ func TestDefineABenchmark(t *testing.T) {
 		t.Errorf("a refused benchmark used up a number: %s", next.DisplayID)
 	}
 	for says, more := range map[string]fields{
-		"key: is required":             {"key": " "},
-		"key: must start":              {"key": "Ticket Read"},
-		"key: must not look":           {"key": "b7"},
-		"name: is required":            {"name": ""},
-		"area: is required":            {"area": " "},
-		"unit: is required":            {"unit": ""},
-		"how: is required":             {"how": ""},
-		"better: is required":          {"better": ""},
-		"kind: is required":            {"kind": ""},
-		"kind: \"slow\" is not a":      {"kind": "slow"},
-		"limit_percent: must be from":  {"limit_percent": -1},
-		"limit_percent: must be fro":   {"limit_percent": 1001, "approved_by": "Ada"},
-		"target: must be zero or more": {"target": -1},
-		"reason: is required":          {"target": 10},
-		"key: must be 100":             {"key": strings.Repeat("k", 101)},
-		"agent_id: must be 255":        {"agent_id": strings.Repeat("a", 256)},
+		"key: is required":            {"key": " "},
+		"key: must start":             {"key": "Ticket Read"},
+		"key: must not look":          {"key": "b7"},
+		"name: is required":           {"name": ""},
+		"area: is required":           {"area": " "},
+		"unit: is required":           {"unit": ""},
+		"how: is required":            {"how": ""},
+		"better: is required":         {"better": ""},
+		"kind: is required":           {"kind": ""},
+		"kind: \"slow\" is not a":     {"kind": "slow"},
+		"limit_percent: must be from": {"limit_percent": -1},
+		"limit_percent: must be fro":  {"limit_percent": 1001, "approved_by": "Ada"},
+		"target: must be from 0 to 1": {"target": -1},
+		"reason: is required":         {"target": 10},
+		"key: must be 100":            {"key": strings.Repeat("k", 101)},
+		"agent_id: must be 255":       {"agent_id": strings.Repeat("a", 256)},
 	} {
 		b.refused(http.MethodPost, "/benchmarks", benchmarkBody("other", "timed", more), http.StatusBadRequest, "BAD_REQUEST", says)
 	}
@@ -229,7 +231,7 @@ func TestTheBaselineIsTheMedianOfTheFirstThreeRuns(t *testing.T) {
 	// A fourth run, one from before the first, and voiding one of the three.
 	b.run(timed("read", 25, 25))
 	b.store(with(b.runBody(timed("read", 90, 90)), fields{"measured_at": firstRun.Add(-time.Hour)}))
-	b.ok(http.MethodPost, "/benchmark-runs/"+second.ID.String()+"/void", fields{"reason": "the cache was off"}, http.StatusOK, &models.BenchmarkRunDetail{})
+	b.ok(http.MethodPost, "/benchmark-runs/"+second.ID.String()+"/void", fields{"reason": "the cache was off", "approved_by": "Ada"}, http.StatusOK, &models.BenchmarkRunDetail{})
 	if got := b.expect("read", models.BenchmarkSteady); got.Baseline.Value != 24 || *got.Latest.Value != 25 {
 		t.Errorf("the baseline moved, or a run is not ordered by when it was measured: %+v %+v", got.Baseline, got.Latest)
 	}
@@ -449,19 +451,19 @@ func TestARunThatCannotBeUsedIsRefusedWhole(t *testing.T) {
 	b.refused(http.MethodPost, "/benchmark-runs", b.runBody(good, old, once("lost", 1), once("gone", 1)), http.StatusBadRequest, "BAD_REQUEST",
 		"size is at method 1 and the run has method 7", `no benchmark "lost"`, `no benchmark "gone"`)
 	for says, results := range map[string][]fields{
-		"results: is required":     {},
-		"read is there twice":      {good, good},
-		"needs both first and sec": {{"key": "read", "method": 1, "first": samples(1, 20)}},
-		"needs first, or an error": {{"key": "read", "method": 1}},
-		"is exact, and is measure": {with(once("size", 1), fields{"second": samples(1, 1)})},
-		"is observed, and needs s": {once("wait", 1)},
-		"not both":                 {with(good, fields{"error": "e"})},
-		"zero or more":             {once("size", -1)},
-		"samples must be from":     {{"key": "wait", "method": 1, "first": samples(1, -1)}},
-		"low is above high":        {{"key": "size", "method": 1, "first": fields{"value": 1, "low": 3, "high": 2}}},
-		"data_size needs":          {with(good, fields{"data_size": fields{"count": 3, "of": ""}})},
-		"data_size.of: must be":    {with(good, fields{"data_size": fields{"count": 3, "of": strings.Repeat("x", 101)}})},
-		"error: must be 2000":      {{"key": "read", "method": 1, "error": strings.Repeat("x", 2001)}},
+		"results: is required":       {},
+		"read is there twice":        {good, good},
+		"needs both first and sec":   {{"key": "read", "method": 1, "first": samples(1, 20)}},
+		"needs first, or an error":   {{"key": "read", "method": 1}},
+		"is exact, and is measure":   {with(once("size", 1), fields{"second": samples(1, 1)})},
+		"is observed, and needs s":   {once("wait", 1)},
+		"not both":                   {with(good, fields{"error": "e"})},
+		"from 0 to 1000000000000000": {once("size", -1)},
+		"samples must be from":       {{"key": "wait", "method": 1, "first": samples(1, -1)}},
+		"low is above high":          {{"key": "size", "method": 1, "first": fields{"value": 1, "low": 3, "high": 2}}},
+		"data_size needs":            {with(good, fields{"data_size": fields{"count": 3, "of": ""}})},
+		"data_size.of: must be":      {with(good, fields{"data_size": fields{"count": 3, "of": strings.Repeat("x", 101)}})},
+		"error: must be 2000":        {{"key": "read", "method": 1, "error": strings.Repeat("x", 2001)}},
 	} {
 		b.refused(http.MethodPost, "/benchmark-runs", b.runBody(results...), http.StatusBadRequest, "BAD_REQUEST", says)
 	}
@@ -471,6 +473,8 @@ func TestARunThatCannotBeUsedIsRefusedWhole(t *testing.T) {
 		"environment: is required": {"environment": ""},
 		"version: is required":     {"version": ""},
 		"measured_at: is required": {"measured_at": nil},
+		"measured_at: is before 2": {"measured_at": "0000-01-01T00:00:00Z"},
+		"is before 2000-01-01":     {"measured_at": "1999-12-31T23:59:59Z"},
 		"measured_at: is in the f": {"measured_at": time.Now().Add(time.Hour)},
 	} {
 		b.refused(http.MethodPost, "/benchmark-runs", with(b.runBody(good), more), http.StatusBadRequest, "BAD_REQUEST", says)
@@ -493,8 +497,8 @@ func TestVoidingARun(t *testing.T) {
 	b.refused(http.MethodPost, path+"/void", fields{"reason": " "}, http.StatusBadRequest, "BAD_REQUEST", "reason: is required")
 
 	var voided models.BenchmarkRunDetail
-	b.ok(http.MethodPost, path+"/void", fields{"reason": "another test ran", "agent_id": "lead"}, http.StatusOK, &voided)
-	if voided.VoidedAt == nil || voided.VoidReason != "another test ran" || voided.VoidedBy != "lead" || voided.Results[0].Compared {
+	b.ok(http.MethodPost, path+"/void", fields{"reason": "another test ran", "agent_id": "lead", "approved_by": "Ada"}, http.StatusOK, &voided)
+	if voided.VoidedAt == nil || voided.VoidReason != "another test ran" || voided.VoidedBy != "lead" || voided.VoidApprovedBy != "Ada" || voided.Results[0].Compared {
 		t.Errorf("voided: %+v", voided)
 	}
 	b.expect("read", models.BenchmarkSteady)
@@ -767,7 +771,7 @@ func TestSettingABaseline(t *testing.T) {
 		"send either run_id or value":   {},
 		"and not both":                  {"run_id": faster.ID, "value": 1},
 		"environment: is required":      {"value": 1},
-		"value: must be zero":           {"value": -1, "environment": "production"},
+		"value: must be from 0 to 1":    {"value": -1, "environment": "production"},
 		"run_id: the project has no":    {"run_id": uuid.New()},
 		"run_id: the run has no result": {"run_id": few.ID},
 		"environment: the run is of":    {"run_id": faster.ID, "environment": "staging"},
@@ -800,11 +804,412 @@ func TestWhoApprovesABenchmarkInTheWebUI(t *testing.T) {
 			t.Errorf("%s %s: %s", call.method, call.path, code)
 		}
 	}
+	// A personal key never does a Project Admin's work, whoever's it is.
+	for who, mine := range map[string]string{"contributor": contributor.personalKey(p, nil).Secret, "admin": admin.personalKey(p, nil).Secret} {
+		if resp := s.do(http.MethodPatch, base+"/read", mine, wider); resp.Status != http.StatusForbidden || resp.errorCode(t) != "SIGN_IN_REQUIRED" {
+			t.Errorf("the %s's personal key: %d %s", who, resp.Status, resp.Body)
+		}
+		s.do(http.MethodPatch, base+"/read", mine, fields{"target": 5, "reason": "a proposal"}).expectStatus(t, http.StatusOK)
+	}
 	admin.send(http.MethodPatch, base+"/read", wider, nil).expectStatus(t, http.StatusOK)
 	var h models.BenchmarkHistory
 	admin.send(http.MethodGet, base+"/read/history", nil, nil).expectStatus(t, http.StatusOK).decodeData(t, &h)
 	if c := h.Changes[0]; c.ApprovedBy == "Grace" || c.ApprovedBy != c.EnteredBy {
 		t.Errorf("recorded as %+v", c)
+	}
+}
+
+// With nobody signed in, the web UI approves as it decides a gate: with an owner
+// key, which the page asks for. An agent key enters what the owner told it.
+func TestApprovingWithNobodySignedIn(t *testing.T) {
+	ts := newTestServer(t)
+	p := ts.newProject()
+	base := "/api/v1/projects/" + p.Slug
+	browser := func(key, method, path string, body fields) *apiResponse {
+		return ts.doWithHeaders(method, base+path, key, body, ts.browserHeaders())
+	}
+	browser("", http.MethodPost, "/benchmarks", benchmarkBody("read", "timed")).expectStatus(t, http.StatusCreated)
+	var run models.BenchmarkRunDetail
+	browser("", http.MethodPost, "/benchmark-runs", sampleRun(timed("read", 1, 1))).expectStatus(t, http.StatusCreated).decodeData(t, &run)
+	approval := fields{"reason": "r", "approved_by": "Ada"}
+	calls := []struct {
+		method, path string
+		body         fields
+		status       int
+	}{
+		{http.MethodPatch, "/benchmarks/read", with(approval, fields{"limit_percent": 20}), http.StatusOK},
+		{http.MethodPost, "/benchmarks", with(benchmarkBody("other", "timed"), approval, fields{"target": 3}), http.StatusCreated},
+		{http.MethodPost, "/benchmarks/read/baseline", with(approval, fields{"value": 1, "environment": "production"}), http.StatusOK},
+		{http.MethodPost, "/benchmark-runs/" + run.ID.String() + "/void", approval, http.StatusOK},
+	}
+	for _, c := range calls {
+		if resp := browser("", c.method, c.path, c.body); resp.Status != http.StatusForbidden || resp.errorCode(t) != "OWNER_KEY_REQUIRED" {
+			t.Errorf("%s %s with nobody signed in: %d %s", c.method, c.path, resp.Status, resp.Body)
+		}
+	}
+	owner := ts.newOwnerKey(p, "owner")
+	for _, c := range calls {
+		browser(owner, c.method, c.path, c.body).expectStatus(t, c.status)
+	}
+	ts.do(http.MethodPatch, base+"/benchmarks/read", p.APIKey, with(approval, fields{"limit_percent": 30})).expectStatus(t, http.StatusOK)
+}
+
+// Voiding must not do what raising the method or the baseline is refused.
+func TestVoidingWhatLooksBadNeedsApproval(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	void := func(run models.BenchmarkRunDetail) string { return "/benchmark-runs/" + run.ID.String() + "/void" }
+	why := fields{"reason": "r"}
+	free := func(run models.BenchmarkRunDetail) {
+		t.Helper()
+		b.ok(http.MethodPost, void(run), why, http.StatusOK, &models.BenchmarkRunDetail{})
+	}
+	refused := func(run models.BenchmarkRunDetail, says string) {
+		t.Helper()
+		b.refused(http.MethodPost, void(run), why, http.StatusForbidden, "APPROVAL_REQUIRED", says)
+		var is models.BenchmarkRunDetail
+		b.ok(http.MethodGet, "/benchmark-runs/"+run.ID.String(), nil, http.StatusOK, &is)
+		if is.VoidedAt != nil {
+			t.Error("a refused voiding was stored")
+		}
+	}
+	read := func(value float64) models.BenchmarkRunDetail { return b.run(timed("read", value, value)) }
+
+	// Before there is a baseline a result counts towards it.
+	first := read(100)
+	refused(first, "from before there is a baseline in production")
+	failed := b.run(fields{"key": "read", "method": 1, "error": "e"})
+	few := b.run(fields{"key": "read", "method": 1, "first": samples(1, 1), "second": samples(1, 1)})
+	old := b.store(with(b.runBody(timed("read", 1, 1)), fields{"history": true}))
+	free(failed)
+	free(few)
+	free(old)
+	read(100)
+	steady := read(100)
+	free(steady) // the baseline stays
+
+	// It ends a slowdown, or eases it.
+	some := read(200)
+	free(read(100)) // which hid it
+	most := read(300)
+	refused(most, "read is worse or over target in production")
+	b.run(fields{"key": "read", "method": 1, "error": "e"})
+	refused(most, "read is worse") // behind a failed run too
+	b.refused(http.MethodPatch, "/benchmarks/read", fields{"method": 2, "reason": "r"}, http.StatusForbidden, "APPROVAL_REQUIRED")
+	free(some) // the state does not come from it
+	var voided models.BenchmarkRunDetail
+	b.ok(http.MethodPost, void(most), fields{"reason": "r", "approved_by": "Ada", "agent_id": "helper"}, http.StatusOK, &voided)
+	if voided.VoidApprovedBy != "Ada" || voided.VoidedBy != "helper" {
+		t.Errorf("kept as %+v", voided)
+	}
+	var runs []models.BenchmarkRun
+	b.send(http.MethodGet, "/benchmark-runs", nil).decodeItems(t, &runs)
+	if !slices.ContainsFunc(runs, func(r models.BenchmarkRun) bool { return r.ID == most.ID && r.VoidApprovedBy == "Ada" }) {
+		t.Error("the list of runs does not show the approval")
+	}
+
+	// A missed target counts the same, and so does any benchmark of the run.
+	b.define("size", "exact")
+	b.patch("read", fields{"target": 90, "reason": "r", "approved_by": "Ada"})
+	read(80)
+	both := b.run(timed("read", 95, 95))
+	refused(both, "over target")
+	// One that makes it look no better is free: the result before is as bad.
+	again := read(95)
+	free(again)
+	b.patch("read", fields{"target": 99, "reason": "r", "approved_by": "Ada"})
+	free(both)
+	read(50)
+	refused(b.run(timed("read", 50, 50), once("size", 1)), "size from before there is a baseline")
+}
+
+// Numbers too far apart for a change in percent do not break the answer.
+func TestNumbersFarApart(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("size", "exact")
+	b.define("zero", "exact")
+	for range 3 {
+		b.run(once("size", 1e-300), once("zero", 0))
+	}
+	b.run(once("size", 1e15), once("zero", 1))
+	var list []models.BenchmarkStatus
+	b.send(http.MethodGet, "/benchmarks", nil).expectStatus(t, http.StatusOK).decodeItems(t, &list)
+	if len(list) != 2 {
+		t.Fatalf("listed %d benchmarks", len(list))
+	}
+	for _, got := range list {
+		if got.State != models.BenchmarkWorse || got.ChangePercent != nil {
+			t.Errorf("%s: %s, change %v", got.Key, got.State, got.ChangePercent)
+		}
+	}
+	b.patch("size", fields{"method": 2, "reason": "r", "approved_by": "Ada"})
+	if got := b.get("size"); len(got.Earlier) != 1 || got.Earlier[0].ChangePercent != nil {
+		t.Errorf("earlier methods: %+v", got.Earlier)
+	}
+	for _, body := range []fields{{"value": 1e300}, {"value": 1, "high": 1.1e15}, {"value": 1, "low": -1}} {
+		b.refused(http.MethodPost, "/benchmark-runs", b.runBody(fields{"key": "zero", "method": 1, "first": body}), http.StatusBadRequest, "BAD_REQUEST", "from 0 to")
+	}
+	b.refused(http.MethodPatch, "/benchmarks/zero", fields{"target": 1e300, "reason": "r"}, http.StatusBadRequest, "BAD_REQUEST", "target")
+	b.refused(http.MethodPost, "/benchmarks/zero/baseline", fields{"value": 1e300, "environment": "e", "reason": "r"}, http.StatusBadRequest, "BAD_REQUEST", "value")
+}
+
+// A newer run in another environment hides no slowdown.
+func TestWhereABenchmarkIsWorse(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed", fields{"target": 150, "reason": "r", "approved_by": "Ada"})
+	in := func(environment string, value float64) {
+		t.Helper()
+		b.store(with(b.runBody(timed("read", value, value)), fields{"environment": environment}))
+	}
+	for range 3 {
+		in("production", 100)
+		in("heavy", 140)
+	}
+	check := func(state models.BenchmarkState, worse, over string) {
+		t.Helper()
+		var list []models.BenchmarkStatus
+		b.send(http.MethodGet, "/benchmarks", nil).expectStatus(t, http.StatusOK).decodeItems(t, &list)
+		for _, got := range []models.BenchmarkStatus{list[0], b.get("read")} {
+			if got.State != state || fmt.Sprint(got.WorseIn) != worse || fmt.Sprint(got.OverTargetIn) != over {
+				t.Errorf("%s in %s, worse in %v, over target in %v; want %s, %s, %s", got.State, got.Environment, got.WorseIn, got.OverTargetIn, state, worse, over)
+			}
+		}
+	}
+	check(models.BenchmarkSteady, "[]", "[]")
+	in("production", 120)
+	in("heavy", 155)
+	check(models.BenchmarkSteady, "[production]", "[heavy]")
+	in("production", 200)
+	b.run(fields{"key": "read", "method": 1, "error": "e"}) // in production
+	check(models.BenchmarkFailed, "[production]", "[heavy production]")
+}
+
+// An approval is of a value, and is not shown as one of another.
+func TestATightenedTargetSaysWhatWasApproved(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed", fields{"target": 120, "reason": "agreed", "approved_by": "Ada"})
+	got := b.patch("read", fields{"target": 80, "reason": "we can do better", "agent_id": "helper"})
+	if *got.Target != 80 || !got.TargetApproved || *got.ApprovedTarget != 120 || got.TargetApprovedBy != "Ada" ||
+		got.TargetTightenedBy != "helper" || got.TargetTightenedAt == nil || got.TargetReason != "we can do better" {
+		t.Errorf("made stricter: %+v", got.Benchmark)
+	}
+	changes := len(b.history("read").Changes)
+	b.patch("read", fields{"target": 80, "reason": "r"}) // no change
+	got = b.patch("read", fields{"target": 80, "reason": "r", "approved_by": "Grace"})
+	if *got.ApprovedTarget != 80 || got.TargetApprovedBy != "Grace" || got.TargetTightenedBy != "" || got.TargetTightenedAt != nil {
+		t.Errorf("approved as it is: %+v", got.Benchmark)
+	}
+	b.patch("read", fields{"target": 80, "reason": "r", "approved_by": "Ada"}) // no change
+	if now := len(b.history("read").Changes); now != changes+1 {
+		t.Errorf("%d changes, want one more than %d", now, changes)
+	}
+}
+
+// The first three are those measured first, whenever they arrive, and a voided
+// one is none of them.
+func TestWhichRunsMakeTheBaseline(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	at := func(hour int, value float64) models.BenchmarkRunDetail {
+		t.Helper()
+		return b.store(with(b.runBody(timed("read", value, value)), fields{"measured_at": firstRun.Add(time.Duration(hour) * time.Hour)}))
+	}
+	third := at(30, 30)
+	voided := at(5, 999)
+	b.ok(http.MethodPost, "/benchmark-runs/"+voided.ID.String()+"/void", fields{"reason": "r", "approved_by": "Ada"}, http.StatusOK, &models.BenchmarkRunDetail{})
+	second := at(20, 20)
+	if got := b.get("read"); got.Baseline != nil || got.ComparedRuns != 2 {
+		t.Errorf("a voided run was counted: %+v", got)
+	}
+	first := at(10, 10)
+	if got := b.get("read").Baseline; got == nil || got.Value != 20 || !slices.Equal(got.RunIDs, []uuid.UUID{first.ID, second.ID, third.ID}) {
+		t.Errorf("baseline %+v", got)
+	}
+
+	// Four are there when the baseline is made: the service takes the first
+	// measured, and not the first that arrived.
+	b.define("late", "timed")
+	late := func(hour int, value float64) {
+		t.Helper()
+		b.store(with(b.runBody(timed("late", value, value)), fields{"measured_at": firstRun.Add(time.Duration(hour) * time.Hour)}))
+	}
+	late(40, 40)
+	late(30, 30)
+	late(20, 20)
+	if _, err := testPool.Exec(t.Context(), `DELETE FROM benchmark_baselines WHERE benchmark_id = $1`, b.get("late").ID); err != nil {
+		t.Fatal(err)
+	}
+	late(10, 10)
+	if got := b.get("late").Baseline; got == nil || got.Value != 20 {
+		t.Errorf("of 10, 20, 30 and 40 that arrived last first, the baseline is %+v", got)
+	}
+}
+
+// Different runs that arrive at once make one baseline, of all of them.
+func TestRunsSentAtOnceMakeOneBaseline(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	for round := range 5 {
+		key := fmt.Sprint("read-", round)
+		b.define(key, "timed")
+		bodies := []fields{b.runBody(timed(key, 10, 10)), b.runBody(timed(key, 20, 20)), b.runBody(timed(key, 30, 30))}
+		statuses := make([]int, len(bodies))
+		var wait sync.WaitGroup
+		for i, body := range bodies {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				statuses[i] = b.send(http.MethodPost, "/benchmark-runs", body).Status
+			}()
+		}
+		wait.Wait()
+		h := b.history(key)
+		if fmt.Sprint(statuses) != "[201 201 201]" || len(h.Results) != 3 || len(h.Baselines) != 1 || h.Baselines[0].Value != 20 || len(h.Changes) != 1 {
+			t.Errorf("round %d: %v, baselines %+v, %d changes", round, statuses, h.Baselines, len(h.Changes))
+		}
+	}
+}
+
+// A change reads the benchmark once nobody else is changing it, so that it does
+// not write back what the other changed.
+func TestAChangeWaitsForTheOneBefore(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	id := b.define("read", "timed").ID
+	tx, err := testPool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	for _, sql := range []string{`SELECT 1 FROM projects WHERE id = (SELECT project_id FROM benchmarks WHERE id = $1) FOR NO KEY UPDATE`,
+		`UPDATE benchmarks SET limit_percent = 7 WHERE id = $1`} {
+		if _, err := tx.Exec(t.Context(), sql, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan *apiResponse, 1)
+	go func() { done <- b.send(http.MethodPatch, "/benchmarks/read", fields{"name": "Renamed"}) }()
+	select {
+	case resp := <-done:
+		t.Errorf("it did not wait: %d %s", resp.Status, resp.Body)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	(<-done).expectStatus(t, http.StatusOK)
+	if got := b.get("read"); got.Name != "Renamed" || got.LimitPercent != 7 {
+		t.Errorf("one change undid the other: %s, limit %v", got.Name, got.LimitPercent)
+	}
+}
+
+// The same run_key with other content is answered with the stored run, and told
+// so.
+func TestARunSentAgainWithOtherContent(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	b.define("size", "exact")
+	body := with(b.runBody(timed("read", 30.123456789, 28), once("size", 7)), fields{"note": " padded ", "measured_at": "2026-01-31T10:00:00.123456789+01:00"})
+	first := b.store(body)
+	again := func(body fields) models.BenchmarkRunDetail {
+		t.Helper()
+		resp := b.send(http.MethodPost, "/benchmark-runs", body).expectStatus(t, http.StatusOK)
+		var stored models.BenchmarkRunDetail
+		resp.decodeData(t, &stored)
+		if stored.ID != first.ID || *stored.Results[0].Value != 28 {
+			t.Errorf("answered with %+v", stored)
+		}
+		if inMeta := strings.Contains(string(resp.Body), `"warnings":[`); inMeta != (stored.Warning != "") {
+			t.Errorf("meta.warnings and warning disagree: %s", resp.Body)
+		}
+		return stored
+	}
+	for name, same := range map[string]fields{"as it was": body, "in another order, by another agent": with(body, fields{"agent_id": "x", "results": []fields{once("size", 7), timed("read", 30.123456789, 28)}})} {
+		if got := again(same); got.Warning != "" {
+			t.Errorf("%s: %s", name, got.Warning)
+		}
+	}
+	for name, other := range map[string]fields{
+		"version": {"version": "x"}, "environment": {"environment": "x"}, "note": {"note": "x"}, "history": {"history": true},
+		"time":   {"measured_at": "2026-01-31T10:00:01+01:00"},
+		"value":  {"results": []fields{timed("read", 30.123456789, 28), once("size", 8)}},
+		"fewer":  {"results": []fields{timed("read", 30.123456789, 28)}},
+		"none":   {"results": []fields{}},
+		"twice":  {"results": []fields{once("size", 7), once("size", 7)}},
+		"failed": {"results": []fields{timed("read", 30.123456789, 28), {"key": "size", "method": 1, "error": "e"}}},
+	} {
+		if got := again(with(body, other)); !strings.Contains(got.Warning, "other content") {
+			t.Errorf("another %s is not said: %q", name, got.Warning)
+		}
+	}
+}
+
+// What the methods before ended with stays to be seen: each new baseline hides
+// what was lost under the one before.
+func TestEarlierMethodsAreShown(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	value := 100.0
+	for method := 1; method <= 3; method++ {
+		for _, v := range []float64{value, value, value, value * 1.1} {
+			b.run(with(timed("read", v, v), fields{"method": method}))
+		}
+		value *= 1.1
+		b.patch("read", fields{"method": method + 1, "reason": "another query"})
+	}
+	got := b.get("read")
+	if got.State != models.BenchmarkNew || got.Baseline != nil || len(got.Earlier) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	for i, m := range got.Earlier {
+		start := 100 * math.Pow(1.1, float64(2-i))
+		if m.Method != 3-i || math.Abs(m.Baseline.Value-start) > 1e-6 || math.Abs(*m.Last.Value-start*1.1) > 1e-6 || math.Abs(*m.ChangePercent-10) > 1e-6 {
+			t.Errorf("method %d: baseline %v, ended at %v, %v %%", m.Method, m.Baseline.Value, *m.Last.Value, *m.ChangePercent)
+		}
+	}
+	if resp := b.send(http.MethodGet, "/benchmarks", nil); strings.Contains(string(resp.Body), "earlier_methods") {
+		t.Error("the list has them too")
+	}
+}
+
+// The database holds no NUL character, and no text of Hadron's may hold a key.
+func TestTextsOfARun(t *testing.T) {
+	b := newTestServer(t).newBenches()
+	b.define("read", "timed")
+	b.define("size", "exact")
+	result := func(text string) []fields {
+		return []fields{with(timed("read", 1, 1), fields{"data_size": fields{"count": 1, "of": text}}), {"key": "size", "method": 1, "error": text}}
+	}
+	all := func(text string) fields {
+		return with(b.runBody(result("of "+text)...), fields{"run_key": "key " + text, "environment": "env " + text, "version": "v " + text, "note": "n " + text, "agent_id": "a " + text})
+	}
+	for field, body := range map[string]fields{
+		"run_key": {"run_key": "a\x00"}, "environment": {"environment": "a\x00"}, "version": {"version": "a\x00"}, "note": {"note": "a\x00"}, "agent_id": {"agent_id": "a\x00"},
+		"results[0].data_size.of": {"results": result("a\x00")}, "results[1].error": {"results": []fields{timed("read", 1, 1), {"key": "size", "method": 1, "error": "a\x00"}}},
+		"results[0].key": {"results": []fields{once("a\x00", 1)}},
+	} {
+		b.refused(http.MethodPost, "/benchmark-runs", with(b.runBody(result("x")...), body), http.StatusBadRequest, "BAD_REQUEST", field+": must not contain a NUL")
+	}
+	for _, path := range []string{"/benchmarks", "/benchmarks/read", "/benchmarks/read/history", "/benchmark-runs"} {
+		b.refused(http.MethodGet, path+"?environment=a%00", nil, http.StatusBadRequest, "BAD_REQUEST", "environment: must not contain a NUL")
+	}
+	b.refused(http.MethodGet, "/benchmarks/read%00", nil, http.StatusNotFound, "NOT_FOUND")
+	run := b.store(all(b.p.APIKey))
+	void := "/benchmark-runs/" + run.ID.String() + "/void"
+	b.refused(http.MethodPost, void, fields{"reason": "a\x00"}, http.StatusBadRequest, "BAD_REQUEST", "reason: must not contain a NUL")
+	b.refused(http.MethodPatch, "/benchmarks/read", fields{"name": "a\x00"}, http.StatusBadRequest, "BAD_REQUEST", "name: must not contain a NUL")
+	b.ok(http.MethodPost, void, fields{"reason": "r " + b.p.APIKey, "approved_by": "p " + b.p.APIKey, "agent_id": "a " + b.p.APIKey}, http.StatusOK, &run)
+	for _, path := range []string{"/benchmark-runs", "/benchmark-runs/" + run.ID.String(), "/benchmarks", "/benchmarks/read/history"} {
+		if resp := b.send(http.MethodGet, path, nil); strings.Contains(string(resp.Body), b.p.APIKey) {
+			t.Errorf("%s has the key: %s", path, resp.Body)
+		}
+	}
+	if !strings.Contains(run.Environment, "(removed)") || !strings.Contains(run.VoidApprovedBy, "(removed)") {
+		t.Errorf("stored as %+v", run)
+	}
+	// The mark is longer than a short key: the length is that of what is stored.
+	b.refused(http.MethodPost, "/benchmark-runs", with(b.runBody(once("size", 1)), fields{"environment": strings.Repeat("e", 90) + "hdn_proj_a"}), http.StatusBadRequest, "BAD_REQUEST", "environment: must be 100")
+	// The same run again is known by its stored key.
+	if got := b.send(http.MethodPost, "/benchmark-runs", with(all(b.p.APIKey), fields{"measured_at": run.MeasuredAt})); got.Status != http.StatusOK || strings.Contains(string(got.Body), "warning") {
+		t.Errorf("sent again: %d %s", got.Status, got.Body)
 	}
 }
 

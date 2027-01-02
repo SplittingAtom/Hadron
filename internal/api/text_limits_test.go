@@ -32,6 +32,7 @@ var columnFields = map[string]struct {
 	"benchmarks.kind":                 {why: enumColumn},
 	"benchmarks.name":                 {as: "name", in: []any{models.CreateBenchmarkRequest{}, models.UpdateBenchmarkRequest{}}},
 	"benchmarks.target_approved_by":   {as: "approved_by", in: []any{models.BenchmarkApproval{}}},
+	"benchmarks.target_tightened_by":  {as: "agent_id", in: []any{models.BenchmarkApproval{}}},
 	"benchmarks.unit":                 {as: "unit", in: []any{models.CreateBenchmarkRequest{}}},
 	"benchmark_baselines.environment": {as: "environment", in: []any{models.SetBenchmarkBaselineRequest{}, models.SendBenchmarkRunRequest{}}},
 	"benchmark_changes.approved_by":   {as: "approved_by", in: []any{models.BenchmarkApproval{}}},
@@ -43,6 +44,7 @@ var columnFields = map[string]struct {
 	"benchmark_runs.run_key":          {as: "run_key", in: []any{models.SendBenchmarkRunRequest{}}},
 	"benchmark_runs.sent_by":          {as: "agent_id", in: []any{models.SendBenchmarkRunRequest{}}},
 	"benchmark_runs.version":          {as: "version", in: []any{models.SendBenchmarkRunRequest{}}},
+	"benchmark_runs.void_approved_by": {as: "approved_by", in: []any{models.VoidBenchmarkRunRequest{}}},
 	"benchmark_runs.voided_by":        {as: "agent_id", in: []any{models.VoidBenchmarkRunRequest{}}},
 
 	"decisions.asked_by":    {as: "agent_id", in: []any{models.CreateDecisionRequest{}}},

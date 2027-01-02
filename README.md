@@ -615,16 +615,19 @@ and says which are worse. It measures nothing, in this project or another.
   stays where it is, so that a decline of 2 % a run ends as worse. Worse is more than the limit from it: 15 %, and
   5 % for an exact number.
 - Making a baseline, a limit or a target stricter takes a reason. Making one looser, switching a
-  benchmark off, or giving it a new method while it is worse takes the name of the Project Admin or
-  owner who approved it, or the answer is 403 `APPROVAL_REQUIRED`. Both that name and the one that
-  entered it are kept. An API key's word is taken for it; somebody signed in approves as themselves.
+  benchmark off, giving it a new method while it is worse, or voiding a run that shows it worse
+  takes the name of the Project Admin or owner who approved it, or the answer is 403 `APPROVAL_REQUIRED`. Both that name and the one that
+  entered it are kept. An agent key's word is taken for it. Somebody signed in
+  approves as themselves and has to be a Project Admin, a browser with nobody signed in needs an
+  owner key, and a personal key cannot approve.
 - A target is a proposal until it is approved, and a proposal is not missed.
 - A run is sent once: its key makes a retry harmless. It is never changed, only voided with a reason.
+- The list shows one environment, and names every other where the benchmark is worse or over target.
 
 ```bash
 hadron bench define ticket-read --name="Read one ticket" --area=API --unit=ms --better=lower --kind=timed --how="bench/run.sh ticket-read"
 hadron bench send run.json         # the body of POST /benchmark-runs, for a scheduled job
-hadron bench list                  # HDN-B1 [worse] API: Read one ticket (ticket-read) 31 ms, +24.0 % from 25
+hadron bench list                  # HDN-B1 [worse] API: Read one ticket (ticket-read) 31 ms in production, +24.0 % from 25
 ```
 
 A project can be shown to everyone who signs in, so keep hostnames, addresses and secrets out of

@@ -1030,6 +1030,7 @@
   "POST /projects/{slug}/benchmark-runs/{benchmarkRunID}/void": {
     "body": {
       "agent_id": true,
+      "approved_by": true,
       "reason": true
     }
   },

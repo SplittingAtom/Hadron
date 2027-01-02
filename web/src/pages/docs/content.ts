@@ -442,7 +442,7 @@ A benchmark is one number the project watches, such as the time to read one tick
 - The first 3 runs make the baseline, their median. It stays there, so that a slow decline adds up.
 - Worse is more than the limit from the baseline: 15 %, and 5 % for an exact number such as a size. A timed
   benchmark is measured twice in a run, and is worse only when both measurements are.
-- Anyone may make a baseline, a limit or a target stricter, with a reason. Anything looser takes the name of the
+- Anyone may make a baseline, a limit or a target stricter, with a reason. Anything looser, and voiding a run that shows a slowdown, takes the name of the
   Project Admin or owner who approved it, and the history keeps who entered it.
 - A target is a proposal until it is approved.
 

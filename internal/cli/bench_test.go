@@ -45,14 +45,15 @@ func TestBenchCommands(t *testing.T) {
 		t.Errorf("sent in the order\n%s", sent)
 	}
 	contains(t, in.ok(cmdBench, "send", one), "r1 was stored before: ")
-	contains(t, in.ok(cmdBench, "show", "read"), "[steady]", "24 ms, +0.0 % from 24", "environment production (of production), baseline 24 since ",
+	contains(t, in.ok(cmdBench, "show", "read"), "[steady]", "24 ms in production, +0.0 % from 24", "environment production (of production), baseline 24 since ",
 		"latest: 2026-01-03T09:00:00Z production abc3  24 ms (24, 24), method 1, run ")
 
 	in.ok(cmdBench, "send", runFile(t, 4, "r4", both(30, 31)))
-	contains(t, in.ok(cmdBench, "list", "--environment=production"), "[worse] API: Read one ticket (read) 30 ms, +25.0 % from 24, target 20 (proposed)\n")
+	contains(t, in.ok(cmdBench, "list", "--environment=production"), "[worse] API: Read one ticket (read) 30 ms in production, +25.0 % from 24, target 20 (proposed)\n")
 	contains(t, in.refused(cmdBench, "edit", "read", "--limit=30", "--reason=r"), "APPROVAL_REQUIRED")
-	contains(t, in.ok(cmdBench, "edit", "read", "--target=20", "--reason=agreed", "--approved-by=Ada", "--name=Read", "--active=true"), "[worse, over target] API: Read (read)", "target 20\n")
-	contains(t, in.ok(cmdBench, "edit", "read", "--active=false", "--method=2", "--reason=r", "--approved-by=Ada"), "[new, switched off]", "no baseline: 0 of the first 3 runs")
+	contains(t, in.ok(cmdBench, "edit", "read", "--target=20", "--reason=agreed", "--approved-by=Ada", "--name=Read", "--active=true"), "[worse, over target] API: Read (read)", "target 20\n", "target 20 approved by Ada\n")
+	contains(t, in.ok(cmdBench, "edit", "read", "--target=18", "--reason=r"), "target 20 approved by Ada, made stricter by ", ": 18\n")
+	contains(t, in.ok(cmdBench, "edit", "read", "--active=false", "--method=2", "--reason=r", "--approved-by=Ada"), "[new, switched off]", "no baseline: 0 of the first 3 runs", "earlier method 1: ended at 30 ms, baseline 24, +25.0 %\n")
 	contains(t, in.ok(cmdBench, "baseline", "read", "--value=22.5", "--environment=production", "--reason=r", "--approved-by=Ada"), "baseline 22.5 since")
 
 	// The name the other commands use holds the hostname.
@@ -67,10 +68,25 @@ func TestBenchCommands(t *testing.T) {
 	var runs page[models.BenchmarkRun]
 	in.get("/benchmark-runs", &runs)
 	newest := runs.Items[0].ID.String()
-	contains(t, in.ok(cmdBench, "void", newest, "--reason=the wrong server"), newest, "voided: the wrong server\n")
+	contains(t, in.ok(cmdBench, "void", newest, "--reason=the wrong server", "--approved-by=Ada"), newest, "voided: the wrong server (approved by Ada, entered by ")
+	changed := in.ok(cmdBench, "send", runFile(t, 1, "r1", both(3, 3)))
+	contains(t, changed, "r1 was stored before: ", "warning: ", "r1.json: run_key r1 was sent before with other content")
 	contains(t, in.ok(cmdBench, "history", "read", "--limit=1"), ", voided: the wrong server, method 1")
-	contains(t, in.ok(cmdBench, "runs", "--environment=production"), "abc4, 1 results, voided: the wrong server\n", "abc1, 1 results\n")
+	contains(t, in.ok(cmdBench, "runs", "--environment=production"), "abc4, 1 results, voided: the wrong server (approved by Ada", "abc1, 1 results\n")
 	contains(t, in.refused(cmdBench, "void", newest), "reason")
+}
+
+// A newer run elsewhere leaves a slowdown in the list.
+func TestBenchListNamesEveryBadEnvironment(t *testing.T) {
+	in := newInstance(t)
+	in.ok(cmdBench, "define", "read", "--name=Read", "--area=API", "--unit=ms", "--better=lower", "--kind=timed", "--how=x", "--target=35", "--reason=r", "--approved-by=Ada")
+	for day, value := range []float64{20, 20, 20, 40} {
+		in.ok(cmdBench, "send", runFile(t, day+1, fmt.Sprint("r", day), both(value, value)))
+	}
+	in.post("/benchmark-runs", map[string]any{"run_key": "h", "environment": "heavy", "version": "v", "measured_at": "2026-01-09T09:00:00Z",
+		"results": []map[string]any{{"key": "read", "method": 1, "error": "no answer"}}})
+	contains(t, in.ok(cmdBench, "list"), "[failed] API: Read (read) not measured: no answer in heavy, target 35; worse in production; over target in production\n")
+	contains(t, in.ok(cmdBench, "list", "--environment=production"), "40 ms in production, +100.0 % from 20, target 35\n")
 }
 
 // What has no value, or is not compared, says why.

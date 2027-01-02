@@ -7,7 +7,9 @@
 ALTER TABLE projects ADD COLUMN benchmark_seq INTEGER NOT NULL DEFAULT 0;
 
 -- key, unit, better and kind never change. A target counts once it has been
--- approved; until then it is a proposal.
+-- approved; until then it is a proposal. approved_target is the value that was
+-- approved: target differs from it once somebody has made it stricter, and
+-- target_tightened_by is then who did.
 CREATE TABLE benchmarks (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id         UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -23,6 +25,9 @@ CREATE TABLE benchmarks (
     target_reason      TEXT NOT NULL DEFAULT '',
     target_approved_by VARCHAR(255),
     target_approved_at TIMESTAMPTZ,
+    approved_target    DOUBLE PRECISION,
+    target_tightened_by VARCHAR(255),
+    target_tightened_at TIMESTAMPTZ,
     how                TEXT NOT NULL,
     method             INTEGER NOT NULL DEFAULT 1 CHECK (method > 0),
     active             BOOLEAN NOT NULL DEFAULT TRUE,
@@ -35,7 +40,8 @@ CREATE TABLE benchmarks (
 );
 
 -- run_key is the id of the job that measured, so that a run sent twice is
--- stored once. A run is never changed; a bad one is voided.
+-- stored once. A run is never changed; a bad one is voided. void_approved_by is
+-- who approved that, where it took approval, and voided_by who entered it.
 CREATE TABLE benchmark_runs (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id   UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -52,6 +58,7 @@ CREATE TABLE benchmark_runs (
     voided_by    VARCHAR(255),
     voided_by_id UUID,
     void_reason  TEXT,
+    void_approved_by VARCHAR(255),
     UNIQUE (project_id, run_key)
 );
 CREATE INDEX idx_benchmark_runs_measured ON benchmark_runs(project_id, measured_at DESC);

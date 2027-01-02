@@ -14,7 +14,7 @@ cannot hold to their limits.
   `POST /benchmark-runs`; Hadron compares it with a baseline, the median of the first 3 runs, and says whether
   each benchmark is steady, better, worse or failed, and whether it misses its target. New: `/benchmarks`, with
   `/{ref}`, `/{ref}/history` and `/{ref}/baseline`; `/benchmark-runs`, with `/{id}` and `/{id}/void`; and `hadron bench`.
-  A benchmark is named `HDN-B3`, by its key or by its UUID. What makes one looser needs `approved_by`, or gets
+  A benchmark is named `HDN-B3`, by its key or by its UUID. What makes one looser, and voiding a run that shows one worse, needs `approved_by`, or gets
   403 `APPROVAL_REQUIRED`. A project export carries all of it. They are not in the web UI, the briefing or MCP yet.
 - **Coordinator's notes** (HDN-168): with the new setting `coordinator_notes` on, a project's memories have a
   reference (`HDN-N12`), a title, a type, a status, a pin, a review date and a history. New under `/memories`:

@@ -24,7 +24,7 @@ type ResponseMeta struct {
 	Timestamp time.Time `json:"timestamp"`
 	// Warnings says what the caller should know about a request that
 	// succeeded: "over agent cap 3/2" on a run started over its lane's cap.
-	Warnings []string `json:"warnings,omitempty" doc:"What the caller should know about a request that succeeded. POST /runs sets it when the run was started over its lane's agent cap: over agent cap 3/2 in lane HDN-L1 (3 running, a cap of 2)."`
+	Warnings []string `json:"warnings,omitempty" doc:"What the caller should know about a request that succeeded. POST /runs sets it when the run was started over its lane's agent cap: over agent cap 3/2 in lane HDN-L1 (3 running, a cap of 2). POST /benchmark-runs sets it when the run_key was known and the run differs from the stored one."`
 }
 
 // PaginatedResponse wraps a list with pagination metadata.

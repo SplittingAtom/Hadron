@@ -245,7 +245,7 @@ func bodySamples() map[string]bodySample {
 		},
 		"POST /api/v1/projects/{slug}/benchmark-runs/{benchmarkRunID}/void": func(ts *testServer, p testProject) (string, map[string]any) {
 			_, run := benchmark(ts, p)
-			return base(p) + "/benchmark-runs/" + run + "/void", map[string]any{"reason": "r", "agent_id": "sampler"}
+			return base(p) + "/benchmark-runs/" + run + "/void", map[string]any{"reason": "r", "approved_by": "Ada", "agent_id": "sampler"}
 		},
 		"POST /api/v1/projects/{slug}/decisions": func(ts *testServer, p testProject) (string, map[string]any) {
 			return base(p) + "/decisions", map[string]any{

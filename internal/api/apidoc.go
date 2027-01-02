@@ -136,8 +136,8 @@ const (
 
 const (
 	looserSays = "Anyone who works in the project may make a baseline, a limit or a target stricter. What makes one looser is 403 APPROVAL_REQUIRED without approved_by, the Project Admin or owner who approved it. " +
-		"The caller is kept beside it as entered_by. Somebody signed in approves in their own name, and has to be a Project Admin. "
-	standingSays = "How it stands is worked out when it is read, from the benchmark's own newest result in the environment with the current method. A newer run without the benchmark says nothing about it. Voided runs and history are left out, and results with too few samples are passed over. "
+		"The caller is kept beside it as entered_by. Somebody signed in approves in their own name, and has to be a Project Admin; with nobody signed in, a browser needs an owner key; a personal key cannot approve. "
+	standingSays = "How it stands is worked out when it is read, from the benchmark's own newest result in the environment with the current method. A newer run without the benchmark says nothing about it. Voided runs and history are left out, and results with too few samples are passed over. worse_in and over_target_in name every environment where it is worse or over target, so that a newer run in another hides none. "
 )
 
 // environmentQuery describes the environment parameter of a benchmark's reads.
@@ -664,7 +664,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"POST " + projectPath + "/benchmark-runs": {
 		Summary: "Send a run: what a job measured",
-		Description: "All or nothing. A run_key the project has already is 200 with the stored run, and stores nothing. An unknown key, or a method that is not the benchmark's current one, refuses the whole run with 400, naming each. " +
+		Description: "All or nothing. A run_key the project has already is 200 with the stored run, and stores nothing; when what was sent differs, warning says so. An unknown key, or a method that is not the benchmark's current one, refuses the whole run with 400, naming each. " +
 			"The result that counts is the better of first and second. A timed result with fewer than 5 samples in either, and an observed one with fewer than 5 events, is stored and not compared. " +
 			"The third compared run of a benchmark in an environment makes its baseline, the median of the first 3 by the time they were measured, which then stays: send runs in the order they were measured.",
 		Body: typeOf[models.SendBenchmarkRunRequest](),
@@ -682,7 +682,7 @@ var routeDocs = map[string]routeDoc{
 	},
 	"POST " + benchmarkRunPath + "/void": {
 		Summary:     "Void a bad run",
-		Description: "It stays to be seen, with the reason, and is not compared from now on. A baseline that was made from it stays. Voiding cannot be undone; a run that is voided already stays as it is, with 200.",
+		Description: "It stays to be seen, with the reason, and is not compared from now on. It is 403 APPROVAL_REQUIRED without approved_by when that would end or ease that a benchmark is worse or over target in the run's environment, or would remove a compared result while its benchmark has no baseline there for its method. Any other takes a reason only. A baseline that was made from it stays. Voiding cannot be undone; a run that is voided already stays as it is, with 200.",
 		Body:        typeOf[models.VoidBenchmarkRunRequest](),
 		Data:        typeOf[models.BenchmarkRunDetail](),
 	},
@@ -1356,7 +1356,7 @@ var errorCodes = []openapi.ErrorCode{
 	{Code: "NOTE_CHANGED", Status: http.StatusConflict, Meaning: "Somebody changed the note since the version the request names. Read it and try again."},
 	{Code: "NOTE_NOT_ACCEPTED", Status: http.StatusConflict, Meaning: "Only an accepted note can be pinned."},
 	{Code: "PIN_LIMIT_REACHED", Status: http.StatusConflict, Meaning: "The project has 10 pinned notes. Unpin one first."},
-	{Code: "APPROVAL_REQUIRED", Status: http.StatusForbidden, Meaning: "The change makes a benchmark looser, and the request does not say which Project Admin or owner approved it. The message says what is looser."},
+	{Code: "APPROVAL_REQUIRED", Status: http.StatusForbidden, Meaning: "The change makes a benchmark looser, or voids a run that shows a slowdown or a missed target, and the request does not say which Project Admin or owner approved it. The message says what it is."},
 	{Code: "DUPLICATE_BENCHMARK_KEY", Status: http.StatusConflict, Meaning: "The project already has a benchmark with this key."},
 	{Code: "METRICS_UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "GET /api/v1/metrics could not read its figures from the database in time. Scrape again."},
 	{Code: "UNAVAILABLE", Status: http.StatusServiceUnavailable, Meaning: "The key, the project or the ticket could not be looked up, because the database did not answer or for another fault. It says nothing about the key or the record. Try again."},
