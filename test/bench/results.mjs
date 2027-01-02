@@ -64,7 +64,7 @@ export async function measureTwice({
   const known = (ended) => {
     const results = benchmarks.map((benchmark) => result(benchmark, passes, size));
     const changed = results.find((r) => r.error?.startsWith("the version changed"));
-    return run({ at, key, environment, version: measured, note: changed?.error ?? (ended ? "" : "the run ended early"), results });
+    return run({ at, key, environment, version: measured, note: [changed?.error, !ended && "the run ended early"].filter(Boolean).join("; "), results });
   };
 
   for (const [nth, pass] of passes.entries()) {

@@ -85,11 +85,13 @@ test("what cannot be measured, in either measurement, is an error and the others
 
 test("a version that changes between the measurements fails what was measured twice", async () => {
   let now = "a".repeat(40);
-  const run = await go({ version: async () => now, pause: async () => void (now = "b".repeat(40)) });
+  const kept = [];
+  const run = await go({ version: async () => now, pause: async () => void (now = "b".repeat(40)), keep: (r) => kept.push(r) });
   const error = "the version changed from aaaaaaaaaaaa to bbbbbbbbbbbb during the run";
   assert.deepEqual(errors(run), { read: error, list: error });
   assert.equal(run.version, "a".repeat(40));
   assert.equal(run.note, error);
+  assert.equal(kept.at(-2).note, `${error}; the run ended early`, "a run that is stopped as well says both");
   assert.equal(run.results[1].first.value, 1234, "the size is of the first version alone");
 });
 

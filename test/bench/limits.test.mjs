@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { browser } from "./browser.mjs";
 import { benchmarks } from "./measure.mjs";
 import { AT_ONCE, reader } from "./read.mjs";
+import { runEnded } from "./store.mjs";
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -168,6 +169,67 @@ test("Chrome that starts and never says its address is given up and killed", asy
 
 // ---- a run that is stopped ----
 
+const script = fileURLToPath(new URL("measure.mjs", import.meta.url));
+const command = (env) => spawn(process.execPath, [script], { stdio: "ignore", env: { ...process.env, BENCH_PROJECT: "demo", ...env } });
+
+// The pause is longer than the quiet time this test allows, and the quiet time longer than the
+// 10 seconds between two signs of life.
+test("a pause is not silence, and the file is replaced and never written over", async (t) => {
+  const dir = folder(t);
+  const [out, alive, before] = ["results.json", "alive", "before.json"].map((name) => path.join(dir, name));
+  writeFileSync(before, "an earlier run");
+  linkSync(before, out); // one file with two names: writing over results.json would change both
+  const base = await server(t, (req, res) => {
+    if (req.url.endsWith("/version")) return send(res, { commit: "abc123" });
+    if (req.url.startsWith("/api/")) return send(res, { ...listOf(200), sign_in: "required" });
+    res.end('<script type="module" src="/main.js"></script>');
+  });
+  const run = command({ BENCH_URL: base, BENCH_OUT: out, BENCH_ALIVE: alive, BENCH_PAUSE_MINUTES: "0.5" });
+  t.after(() => run.kill());
+  const start = Date.now();
+  assert.equal(await runEnded(alive, { stop: AbortSignal.timeout(90_000), quiet: 18_000, every: 100 }), "ended");
+  assert.ok(Date.now() - start > 30_000);
+  const { note, results } = JSON.parse(readFileSync(out, "utf8"));
+  assert.equal(note, "");
+  assert.ok(results.find((r) => r.key === "ticket-read").second);
+  assert.equal(readFileSync(before, "utf8"), "an earlier run");
+});
+
+for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) {
+  test(`a command that gets ${signal} ends its Chrome`, async (t) => {
+    const dir = folder(t);
+    const pidFile = path.join(dir, "pid");
+    const chrome = path.join(dir, "chrome");
+    writeFileSync(chrome, `#!/bin/sh\necho $$ > "${pidFile}"\nexec "${process.env.CHROME ?? "google-chrome"}" "$@"\n`);
+    chmodSync(chrome, 0o755);
+    let opened;
+    const visit = new Promise((done) => (opened = done));
+    const base = await server(t, (req, res) => {
+      if (req.url.endsWith("/version")) return send(res, { commit: "abc123" });
+      if (req.url.startsWith("/api/")) return send(res, { sign_in: "off" });
+      opened(); // the page is never answered: Chrome is in the middle of a visit
+    });
+    const run = command({ BENCH_URL: base, BENCH_OUT: path.join(dir, "results.json"), CHROME: chrome });
+    const gone = once(run, "exit");
+    await ends(20_000, visit);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    process.kill(pid, 0); // it runs
+    run.kill(signal);
+    await ends(5000, gone);
+    const running = () => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 40 && running(); i++) await sleep(50);
+    const left = running();
+    if (left) process.kill(pid, "SIGKILL");
+    assert.ok(!left, "Chrome still runs");
+  });
+}
+
 for (const signal of ["SIGKILL", "SIGTERM"]) {
   test(`a command that gets ${signal} leaves a whole file with what it had measured`, async (t) => {
     const dir = folder(t);
@@ -179,8 +241,7 @@ for (const signal of ["SIGKILL", "SIGTERM"]) {
       if (req.url.startsWith("/api/")) return send(res, { ...listOf(200), sign_in: "required" });
       res.end('<script type="module" src="/main.js"></script>');
     });
-    const script = fileURLToPath(new URL("measure.mjs", import.meta.url));
-    const run = spawn(process.execPath, [script], { stdio: "ignore", env: { ...process.env, BENCH_URL: base, BENCH_PROJECT: "demo", BENCH_OUT: out, BENCH_ALIVE: alive } });
+    const run = command({ BENCH_URL: base, BENCH_OUT: out, BENCH_ALIVE: alive });
     const gone = once(run, "exit");
     for (let i = 0; i < 200 && !(existsSync(out) && readFileSync(out, "utf8").includes("the first was")); i++) await sleep(50);
     run.kill(signal);

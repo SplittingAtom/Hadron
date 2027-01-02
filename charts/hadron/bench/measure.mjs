@@ -155,7 +155,8 @@ if (isCommand(import.meta)) {
   tell("running");
   setInterval(() => tell("running"), 10_000).unref();
   process.once("exit", () => tell("ended"));
-  process.once("SIGTERM", () => process.exit(143));
+  // Ends by exit(), so that a browser that is open is ended too (browser.mjs).
+  for (const [signal, status] of [["SIGHUP", 129], ["SIGINT", 130], ["SIGTERM", 143]]) process.once(signal, () => process.exit(status));
   try {
     console.log(JSON.stringify(await main(process.env), null, 2));
   } catch (err) {

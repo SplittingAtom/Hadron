@@ -90,6 +90,8 @@ spec:
             benchmark-run: "true"
         spec:
           restartPolicy: Never
+          # Long enough for every try of store.mjs when the Job's deadline stops the run.
+          terminationGracePeriodSeconds: 180
           serviceAccountName: {{ $name }}
           automountServiceAccountToken: false
           {{- with .Values.imagePullSecrets }}

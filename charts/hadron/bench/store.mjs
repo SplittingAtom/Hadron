@@ -9,7 +9,9 @@ import { readFileSync, statSync } from "node:fs";
 import https from "node:https";
 import { isCommand } from "./read.mjs";
 
-const ACCOUNT = "/var/run/secrets/kubernetes.io/serviceaccount";
+const ACCOUNT = process.env.STORE_ACCOUNT || "/var/run/secrets/kubernetes.io/serviceaccount";
+const TRIES = 5;
+export const ANSWER_MS = 20_000; // the most one try takes
 
 export function configMap(text, { prefix, instance }) {
   const { run_key } = JSON.parse(text);
@@ -25,8 +27,9 @@ export function configMap(text, { prefix, instance }) {
   };
 }
 
-// The same run again is not an error: its name is its id, so 409 means that it is kept.
-export async function store(body, { send, tries = 5, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
+// Together the tries and the waits take less than the time the pod has to stop
+// (terminationGracePeriodSeconds in the chart). The same run again is not an error: its name is its id, so 409 means that it is kept.
+export async function store(body, { send, tries = TRIES, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   for (let i = 1; ; i++) {
     const status = await send(JSON.stringify(body)).catch((err) => err.code ?? err.name);
     if (status === 201 || status === 409) return body.metadata.name;
@@ -58,12 +61,11 @@ function toKubernetes(body) {
   return new Promise((done, failed) => {
     const req = https.request(
       {
-        host, port, method: "POST", path: `/api/v1/namespaces/${read("namespace")}/configmaps`, ca: read("ca.crt"), timeout: 20_000,
+        host, port, method: "POST", path: `/api/v1/namespaces/${read("namespace")}/configmaps`, ca: read("ca.crt"), signal: AbortSignal.timeout(ANSWER_MS),
         headers: { Authorization: `Bearer ${read("token")}`, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
       },
       (res) => res.resume().on("end", () => done(res.statusCode)).on("error", failed),
     );
-    req.on("timeout", () => req.destroy(Object.assign(new Error(), { code: "ETIMEDOUT" })));
     req.on("error", failed);
     req.end(body);
   });

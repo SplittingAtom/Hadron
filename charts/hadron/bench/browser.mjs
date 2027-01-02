@@ -58,11 +58,23 @@ export async function browser(base, { key = "", left = () => PAGE_MS } = {}) {
     chrome.once("error", done);
   });
 
+  // When this process ends without close(), Chrome ends with it.
+  const abandon = () => {
+    chrome.kill("SIGKILL");
+    try {
+      rmSync(profile, { recursive: true, force: true });
+    } catch {
+      // Chrome's other processes may still be writing there.
+    }
+  };
+  process.once("exit", abandon);
+
   async function close() {
     const late = setTimeout(() => chrome.kill("SIGKILL"), CLEAN_UP_MS);
     if (socket?.readyState === WebSocket.OPEN) send("Browser.close").catch(() => {});
     else chrome.kill();
     await gone;
+    process.off("exit", abandon);
     chrome.stderr?.destroy(); // a process it left behind may hold the other end
     clearTimeout(late);
     try {
