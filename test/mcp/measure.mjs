@@ -16,7 +16,7 @@
 // Tokens are counted with the o200k_base encoding, as the targets were.
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { definitions as benchmarks, run } from "../bench/results.mjs";
+import { definitions as ownBenchmarks, run } from "../bench/results.mjs";
 const { encode } = createRequire(process.env.TOKENIZER_DIR + "/")("gpt-tokenizer/encoding/o200k_base");
 
 const { TARGET, HADRON_API_KEY: KEY, SLUG, BENCH_OUT, BENCH_VERSION } = process.env;
@@ -286,7 +286,7 @@ for (const [name, measured, target] of [
 }
 // Only for the project this script fills: in another the figure depends on the task that was next.
 if (BENCH_OUT && seeded) {
-  const { key, method } = benchmarks.find((b) => b.key === "mcp-ticket-tokens");
+  const { key, method } = ownBenchmarks.find((b) => b.key === "mcp-ticket-tokens");
   const results = [{ key, method, first: { value: definitions + responses, samples: 1 } }];
   writeFileSync(BENCH_OUT, `${JSON.stringify(run({ at: startedAt, environment: "ci", version: BENCH_VERSION || "unknown", results }), null, 2)}\n`);
 }
