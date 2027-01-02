@@ -1,4 +1,4 @@
-.PHONY: build build-full release run dev test test-integration migrate-up migrate-down docker-up docker-down clean
+.PHONY: build build-full release run dev test test-integration migrate-up migrate-down docker-up docker-down bench-chart clean
 
 DATABASE_URL ?= postgres://hadron:hadron_dev@localhost:18880/hadron?sslmode=disable
 PORT ?= 18881
@@ -44,6 +44,13 @@ docker-up:
 
 docker-down:
 	docker compose down
+
+# The chart cannot read files outside its folder, so it has copies of the benchmark scripts.
+# Run this after changing one in test/bench; charts/hadron/tests/render.sh fails when they differ.
+BENCH_FILES = benchmarks.json browser.mjs measure.mjs read.mjs results.mjs store.mjs
+bench-chart:
+	mkdir -p charts/hadron/bench
+	cp $(addprefix test/bench/,$(BENCH_FILES)) charts/hadron/bench/
 
 clean:
 	rm -rf bin/

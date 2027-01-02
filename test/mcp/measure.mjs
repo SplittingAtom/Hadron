@@ -10,11 +10,17 @@
 // a coordinator's key from its plan to its gate, counting the calls of the coordinator and of the
 // agents. Last it turns on coordinator's notes and pins ten. Without --seed it takes the next ready task of the project it is given and completes it.
 //
+// With BENCH_OUT, a --seed run also writes the total of the work loop there, as the benchmark
+// mcp-ticket-tokens in the format of test/bench. BENCH_VERSION is the commit it measured.
+//
 // Tokens are counted with the o200k_base encoding, as the targets were.
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { definitions as benchmarks, run } from "../bench/results.mjs";
 const { encode } = createRequire(process.env.TOKENIZER_DIR + "/")("gpt-tokenizer/encoding/o200k_base");
 
-const { TARGET, HADRON_API_KEY: KEY, SLUG } = process.env;
+const { TARGET, HADRON_API_KEY: KEY, SLUG, BENCH_OUT, BENCH_VERSION } = process.env;
+const startedAt = new Date();
 const REVISION = "2026-07-28";
 const TARGETS = { reader: 350, definitions: 1000, responses: 1500, loop: 2500, response: 2000, all: 2200, resume: 800, calls: 25, brief: 800 };
 const tokens = (text) => encode(text).length;
@@ -255,5 +261,11 @@ for (const [name, measured, target] of [
   const over = measured > target;
   failed ||= over;
   console.log(`${over ? "OVER" : "ok  "}  ${name}: ${measured} (target ${target})`);
+}
+// Only for the project this script fills: in another the figure depends on the task that was next.
+if (BENCH_OUT && seeded) {
+  const { key, method } = benchmarks.find((b) => b.key === "mcp-ticket-tokens");
+  const results = [{ key, method, first: { value: definitions + responses, samples: 1 } }];
+  writeFileSync(BENCH_OUT, `${JSON.stringify(run({ at: startedAt, environment: "ci", version: BENCH_VERSION || "unknown", results }), null, 2)}\n`);
 }
 process.exit(failed ? 1 : 0);

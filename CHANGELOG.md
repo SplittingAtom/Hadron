@@ -16,6 +16,9 @@ cannot hold to their limits.
   `/{ref}`, `/{ref}/history` and `/{ref}/baseline`; `/benchmark-runs`, with `/{id}` and `/{id}/void`; and `hadron bench`.
   A benchmark is named `HDN-B3`, by its key or by its UUID. What makes one looser, and voiding a run that shows one worse, needs `approved_by`, or gets
   403 `APPROVAL_REQUIRED`. A project export carries all of it. They are not in the web UI, the briefing or MCP yet.
+- **Hadron's own benchmarks** (HDN-201): `test/bench` measures a running Hadron without writing to it, and the
+  chart's `bench.enabled` creates a CronJob that does so once a week and keeps each run as a ConfigMap. Off by default.
+  CI keeps the tokens of one ticket over MCP as the build artifact `bench-mcp-tokens`.
 - **Coordinator's notes** (HDN-168): with the new setting `coordinator_notes` on, a project's memories have a
   reference (`HDN-N12`), a title, a type, a status, a pin, a review date and a history. New under `/memories`:
   `GET /counts`, `GET` and `PATCH /{id}`, `GET /{id}/history`, and `POST /{id}/accept`, `/pin`, `/unpin`,

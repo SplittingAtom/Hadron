@@ -1,0 +1,205 @@
+{{- if (.Values.bench | default dict).enabled }}
+{{- $bench := .Values.bench -}}
+{{- $name := printf "%s-bench" (include "hadron.fullname" .) -}}
+{{- /*
+The benchmarks: measures this release on a schedule, or when somebody starts it with
+`kubectl create job --from=cronjob/<name>`, and keeps each run as a ConfigMap. test/bench/README.md.
+
+Two containers share nothing but results.json. The first measures: it may hold Hadron's read-only key
+and has no Kubernetes token. The second keeps the file: it has a token that may create ConfigMaps in
+this namespace and nothing else, and no key. They run side by side, so that a run that is killed, or
+stopped at the Job's deadline, leaves what it had measured.
+
+The scripts are copies of those in test/bench, which `make bench-chart` writes.
+*/ -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bench
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bench
+rules:
+  # Not get, list, update or delete: it cannot read or change anything that exists.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bench
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-scripts
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bench
+data:
+  {{- (.Files.Glob "bench/*").AsConfig | nindent 2 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "hadron.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bench
+spec:
+  schedule: {{ $bench.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ $bench.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ $bench.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $bench.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "hadron.labels" . | nindent 8 }}
+        app.kubernetes.io/component: bench
+    spec:
+      # A failed run is not retried: it would load the system again at another hour.
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $bench.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "hadron.labels" . | nindent 12 }}
+            app.kubernetes.io/component: bench
+            benchmark-run: "true"
+        spec:
+          restartPolicy: Never
+          # Long enough for every try of store.mjs when the Job's deadline stops the run.
+          terminationGracePeriodSeconds: 180
+          serviceAccountName: {{ $name }}
+          automountServiceAccountToken: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          # One run at a time in the whole cluster, whoever started it: Forbid above does not count
+          # Jobs started by hand. Every Linux node has the same value of this label, so the pod stays
+          # pending until no other pod that says it is a benchmark run is running.
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/os
+                  namespaceSelector: {}
+                  labelSelector:
+                    matchLabels:
+                      benchmark-run: "true"
+          securityContext:
+            {{- include "hadron.podSecurityContext" . | nindent 12 }}
+          containers:
+            - name: measure
+              image: {{ printf "%s@%s" $bench.image.repository $bench.image.digest }}
+              imagePullPolicy: IfNotPresent # a digest does not move
+              command: ["node", "/bench/measure.mjs"]
+              securityContext:
+                {{- include "hadron.containerSecurityContext" . | nindent 16 }}
+              env:
+                - name: BENCH_URL
+                  value: {{ $bench.url | default (printf "http://%s:%v" (include "hadron.fullname" .) .Values.service.port) | quote }}
+                - name: BENCH_PROJECT
+                  value: {{ required "bench.project is required when bench.enabled is true: the slug of the project whose data is measured" $bench.project | quote }}
+                - name: BENCH_TICKET
+                  value: {{ $bench.ticket | quote }}
+                - name: BENCH_ENVIRONMENT
+                  value: {{ $bench.environment | quote }}
+                - name: BENCH_PAUSE_MINUTES
+                  value: {{ $bench.pauseMinutes | quote }}
+                - name: BENCH_OUT
+                  value: /results/results.json
+                - name: BENCH_ALIVE
+                  value: /results/alive
+                {{- with $bench.key.existingSecret }}
+                - name: BENCH_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ . }}
+                      key: {{ $bench.key.key }}
+                {{- end }}
+                # Chrome writes its profile below these.
+                - name: HOME
+                  value: /tmp
+                - name: TMPDIR
+                  value: /tmp
+              volumeMounts:
+                - { name: scripts, mountPath: /bench, readOnly: true }
+                - { name: results, mountPath: /results }
+                - { name: tmp, mountPath: /tmp }
+              resources:
+                {{- toYaml $bench.resources | nindent 16 }}
+            - name: store
+              image: {{ printf "%s@%s" $bench.image.repository $bench.image.digest }}
+              imagePullPolicy: IfNotPresent # a digest does not move
+              command: ["node", "/bench/store.mjs"]
+              securityContext:
+                {{- include "hadron.containerSecurityContext" . | nindent 16 }}
+              env:
+                - name: BENCH_OUT
+                  value: /results/results.json
+                - name: BENCH_ALIVE
+                  value: /results/alive
+                - name: STORE_PREFIX
+                  value: {{ $name }}
+                - name: STORE_INSTANCE
+                  value: {{ .Release.Name }}
+              volumeMounts:
+                - { name: scripts, mountPath: /bench, readOnly: true }
+                - { name: results, mountPath: /results, readOnly: true }
+                - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+              resources:
+                requests: { cpu: 20m, memory: 64Mi }
+                limits: { cpu: 200m, memory: 128Mi }
+          volumes:
+            - name: scripts
+              configMap:
+                name: {{ $name }}-scripts
+            - name: results
+              emptyDir: { sizeLimit: 1Mi }
+            - name: tmp
+              emptyDir: { sizeLimit: 1Gi }
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: 7200
+                  - configMap:
+                      name: kube-root-ca.crt
+                      items: [{ key: ca.crt, path: ca.crt }]
+                  - downwardAPI:
+                      items:
+                        - path: namespace
+                          fieldRef: { fieldPath: metadata.namespace }
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

@@ -314,6 +314,52 @@ auditLog:
       cpu: 200m
       memory: 128Mi
 
+# The benchmarks: a CronJob that measures this release once a week and after a deployment, when
+# somebody starts it, and keeps each run as a ConfigMap in the release namespace. It only reads
+# Hadron. Off by default. test/bench/README.md says what is measured and how to collect it.
+bench:
+  enabled: false
+  # Required when enabled: the slug of the project whose data is measured.
+  project: ""
+  # The ticket that is read and opened, such as DMO-12. Empty: the project's oldest. Another ticket
+  # is another measurement, so keep the one you choose.
+  ticket: ""
+  # The name the results are compared under.
+  environment: production
+  # The address that is measured. Empty: this release's Service, which leaves out the ingress, TLS
+  # and the network before them. The pods must be able to reach it.
+  url: ""
+  # A Secret in the release namespace that holds, under `key`, a read-only API key of the project.
+  # Needed only where reads need a key. It is never a value.
+  key:
+    existingSecret: ""
+    key: key
+  # Once a week at a fixed hour, in five-field cron; the cluster's time zone, usually UTC.
+  schedule: "23 4 * * 0"
+  # The minutes between the two measurements. Each takes at most 10.
+  pauseMinutes: 30
+  # An image with Node and Chrome, by digest: another Chrome can change the page times. This is
+  # Playwright's v1.66.1-noble, for amd64 and arm64. It is large, about 1 GB to pull.
+  image:
+    repository: mcr.microsoft.com/playwright
+    digest: sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+  # A run waits while another pod with the label `benchmark-run: "true"` is running anywhere in the
+  # cluster. The wait counts here, so this leaves room for one run before it.
+  activeDeadlineSeconds: 7200
+  # A run that could not start within this of its time is skipped.
+  startingDeadlineSeconds: 3600
+  # Finished Jobs kept, for their logs. The results do not depend on them.
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # Chrome draws the pages in this pod: less CPU than it needs makes them slower.
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 1536Mi
+
 networkPolicy:
   enabled: true
   # The ingress controller's pods, admitted to the API.

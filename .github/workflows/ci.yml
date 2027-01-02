@@ -126,7 +126,31 @@ jobs:
       # Tokens of the tool definitions and of one task worked through /mcp, against the targets in
       # Specs/Hadron-MCP-server.md.
       - name: MCP token targets
+        env:
+          BENCH_OUT: mcp-results.json
+          BENCH_VERSION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: sh test/mcp/measure.sh
+      # The ninth benchmark of test/bench, for `hadron bench send`: send the one of a push to main.
+      - name: Keep the tokens of one ticket as a benchmark result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-mcp-tokens
+          path: mcp-results.json
+          if-no-files-found: error
+          retention-days: 90
+
+  bench:
+    name: Benchmarks (the script and that it only reads)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # In the runner's own Chrome, against servers the tests start themselves.
+      - run: node --test test/bench/*.test.mjs
 
   chart:
     name: Chart (lint, render)
@@ -288,7 +312,7 @@ jobs:
   release:
     name: Release (CLI binaries and notes)
     if: github.ref_type == 'tag'
-    needs: [go, web, mcp, chart, image]
+    needs: [go, web, mcp, bench, chart, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
