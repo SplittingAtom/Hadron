@@ -98,9 +98,14 @@ var QueryParams = map[string][]QueryParam{
 	"GET " + projectRoute + "/ignite":            params("agent", "format"),
 	"GET " + projectRoute + "/memories": {intParam("limit", 1, 200), intParam("page", 1, maxPage),
 		enumParam("status", models.NoteStatus("")), enumParam("out_of_date", outOfDateParam(""))},
-	"DELETE " + projectRoute + "/memories/{memoryID}": join([]QueryParam{enumParam("reason", models.NoteRemovalReason(""))}, actorParam),
-	"GET " + projectRoute + "/analytics":              {intParam("days", 1, 365)},
-	"GET " + projectRoute + "/telemetry":              {intParam("days", 1, service.MaxTelemetryDays)},
+	"DELETE " + projectRoute + "/memories/{memoryID}":    join([]QueryParam{enumParam("reason", models.NoteRemovalReason(""))}, actorParam),
+	"GET " + projectRoute + "/analytics":                 {intParam("days", 1, 365)},
+	"GET " + projectRoute + "/telemetry":                 {intParam("days", 1, service.MaxTelemetryDays)},
+	"GET " + projectRoute + "/benchmarks":                join(params("environment"), pageParams),
+	"GET " + projectRoute + "/benchmarks/{benchmarkRef}": params("environment"),
+	"GET " + projectRoute + "/benchmarks/{benchmarkRef}/history": {
+		param("environment"), intParam("limit", 1, maxHistoryLimit)},
+	"GET " + projectRoute + "/benchmark-runs": join(params("environment"), pageParams),
 	"GET " + projectRoute + "/decisions": join([]QueryParam{
 		param("q"), enumParam("status", models.DecisionStatus("")), param("key"),
 		param("ticket_id"), param("spec_id"), param("lane_id"),

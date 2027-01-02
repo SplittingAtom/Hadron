@@ -5,11 +5,17 @@ changes in a release is its merged pull requests.
 
 ## Unreleased
 
-Migrations 028 to 035 are additive. 035 changes indexes only, and blocks writes to tickets and their log while it builds them. Reversing 034 keeps the text, author and date of every memory, brings deleted ones back and drops the rest of coordinator's notes. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
+Migrations 028 to 036 are additive. Reversing 036 drops all benchmark data. 035 changes indexes only, and blocks writes to tickets and their log while it builds them. Reversing 034 keeps the text, author and date of every memory, brings deleted ones back and drops the rest of coordinator's notes. 033 is an index on the audit log. Reversing 032 forgets the count of unsigned callers. Reversing 031 ends provisioning keys and keeps what they made. Reversing 028 revokes personal and read-only keys, which the older schema
 cannot hold to their limits.
 
 ### Added
 
+- **Benchmarks** (HDN-198): numbers a project watches. A job measures them and sends a run to
+  `POST /benchmark-runs`; Hadron compares it with a baseline, the median of the first 3 runs, and says whether
+  each benchmark is steady, better, worse or failed, and whether it misses its target. New: `/benchmarks`, with
+  `/{ref}`, `/{ref}/history` and `/{ref}/baseline`; `/benchmark-runs`, with `/{id}` and `/{id}/void`; and `hadron bench`.
+  A benchmark is named `HDN-B3`, by its key or by its UUID. What makes one looser, and voiding a run that shows one worse, needs `approved_by`, or gets
+  403 `APPROVAL_REQUIRED`. A project export carries all of it. They are not in the web UI, the briefing or MCP yet.
 - **Hadron's own benchmarks** (HDN-201): `test/bench` measures a running Hadron without writing to it, and the
   chart's `bench.enabled` creates a CronJob that does so once a week and keeps each run as a ConfigMap. Off by default.
   CI keeps the tokens of one ticket over MCP as the build artifact `bench-mcp-tokens`.

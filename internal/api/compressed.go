@@ -20,6 +20,7 @@ import (
 // session, and does not repeat what the request said. Left out for that:
 //
 //   - /tickets/search repeats the query, and /ignite the ?agent= it was asked as
+//   - /benchmarks and /benchmarks/{ref} repeat the ?environment= they were asked for
 //   - /keys and /provisioning-keys list keys; the audit log tells of them
 //   - /me, /members, /members/search and /unsigned-callers say who people are
 //
@@ -47,6 +48,10 @@ var compressedRoutes = map[string]bool{
 	projectPath + "/memories":                    true,
 	projectPath + "/memories/{memoryID}":         true,
 	projectPath + "/memories/{memoryID}/history": true,
+
+	projectPath + "/benchmarks/{benchmarkRef}/history": true,
+	projectPath + "/benchmark-runs":                    true,
+	projectPath + "/benchmark-runs/{benchmarkRunID}":   true,
 
 	projectPath + "/decisions":              true,
 	projectPath + "/decisions/{decisionID}": true,

@@ -69,6 +69,8 @@ func Run(args []string) error {
 		return cmdMemories(client, base, args[1:], os.Stdout)
 	case "forget":
 		return cmdForget(client, base, args[1:], os.Stdout)
+	case "bench":
+		return cmdBench(client, base, args[1:], os.Stdout)
 	case "memory":
 		return cmdMemory(client, base, args[1:], os.Stdout)
 	case "ticket":
@@ -130,6 +132,9 @@ Client commands (require HADRON_API_URL, HADRON_API_KEY, HADRON_PROJECT):
   memory show|history|edit|accept|pin|unpin|restore|erase <note>, memory counts
                                     Read and sort coordinator's notes, where the project uses
                                     them; restore a deleted memory in any (see: hadron memory)
+  bench list|show|history|define|edit|baseline|send|runs|void
+                                    Benchmarks: the numbers the project watches, and the runs
+                                    that measured them (see: hadron bench)
   note <ticket-id> "message"        Post agent notes
   criterion <tid> <cid> <pass|fail> ["notes"]  Report criterion
   cost <ticket-id> --tokens-in=N --tokens-out=N --dollars=N [--model=M] [--measured]

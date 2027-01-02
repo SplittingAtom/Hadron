@@ -215,7 +215,8 @@ func TestWebStrictServerRefusesOnlyWhatTheServerRefuses(t *testing.T) {
 		"{laneID}":   laneID,
 		"{waveID}":   waveID,
 		// No such memory: the value is checked before it is looked for.
-		"{memoryID}": uuid.NewString(),
+		"{memoryID}":     uuid.NewString(),
+		"{benchmarkRef}": "no-such-benchmark",
 	}
 
 	// ask sends one value of one parameter and returns the status, and

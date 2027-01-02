@@ -137,6 +137,7 @@ func BuildRouter(pool *pgxpool.Pool, staticFS fs.FS, signIn ...*signin.Service) 
 		MetricsHandler:    handlers.NewMetricsHandler(service.NewMetricsService(repository.NewTelemetryRepo(pool))),
 		IgniteHandler:     handlers.NewIgniteHandler(igniteSvc),
 		MemoryHandler:     handlers.NewMemoryHandler(memorySvc, auditSvc),
+		BenchmarkHandler:  handlers.NewBenchmarkHandler(service.NewBenchmarkService(tx, repository.NewBenchmarkRepo(pool), shortRefs)),
 		DecisionHandler:   handlers.NewDecisionHandler(decisionSvc),
 		LaneHandler:       handlers.NewLaneHandler(laneSvc),
 		WaveHandler:       handlers.NewWaveHandler(laneSvc),

@@ -48,6 +48,7 @@ var dataUpgrades = map[string]dataUpgrade{
 	"033_audit_log_at":               nil,               // an index
 	"034_coordinators_notes":         numberNotes,       // and a new table; the database titles a note that has no title
 	"035_indexes":                    nil,               // indexes
+	"036_benchmarks":                 nil,               // new tables and a counter; an older project has no benchmarks and numbers its first 1
 	"029_reader_tool_set":            nil,               // one more value; a read-only key sees the reader tools whatever it has
 }
 

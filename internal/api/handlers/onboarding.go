@@ -361,6 +361,7 @@ curl http://localhost:18881/api/v1/projects/my-project/analytics/export \
 | **Execution Log** | Timestamped agent action log per ticket. |
 | **Project Memory** | Durable insight/convention shown at the top of every ignite briefing. |
 | **Coordinator's note** | What a memory is in a project with the setting ` + "`" + `coordinator_notes` + "`" + `: it has a reference (HDN-N12), a status and a history, and a coordinator or a person accepts, edits and pins it, in the web UI on the project's Notes page. Pinned notes open the briefing. |
+| **Benchmark** | One number the project watches, such as the time to read one ticket (HDN-B3). A job measures it and sends runs; Hadron compares them with a fixed baseline and says whether it is steady, better or worse. |
 | **Lane** | A planned stretch of work with a goal, made of waves. Run by a coordinator. |
 | **Wave** | A batch of a lane's tickets, in rank order, built and merged together. |
 | **Agent Run** | One launch of a sub-agent: role, model, ticket, outcome and token usage. |
@@ -496,6 +497,9 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | GET | /projects/{slug}/memories | List project memories |
 | DELETE | /projects/{slug}/memories/{id} | Delete a project memory; POST /projects/{slug}/memories/{id}/restore brings it back |
 | PATCH | /projects/{slug}/memories/{id} | Edit a note, where the project uses coordinator's notes; also /accept, /pin, /unpin and /history below it |
+| POST | /projects/{slug}/benchmarks | Define a benchmark; GET lists them, each with how it stands |
+| PATCH | /projects/{slug}/benchmarks/{id} | Change one, by reference, key or UUID; also GET, /history and /baseline below it |
+| POST | /projects/{slug}/benchmark-runs | Send a run with its results; GET lists the runs, and /benchmark-runs/{uuid}/void voids one |
 | POST | /projects/{slug}/memories/{id}/erase | Delete a memory and its history for good (owner key) |
 | GET | /projects/{slug}/analytics | Get analytics summary |
 | GET | /projects/{slug}/analytics/export | Export tickets as CSV |
@@ -537,6 +541,7 @@ endpoint with its body, and ` + "`" + `GET /api/v1/openapi.json` + "`" + ` every
 | ` + "`" + `hadron remember "insight"` + "`" + ` | Store a durable project memory |
 | ` + "`" + `hadron memories` + "`" + ` | List project memories |
 | ` + "`" + `hadron forget <memory-id>` + "`" + ` | Delete a project memory; ` + "`" + `hadron memory restore <memory-id> --coordinator` + "`" + ` brings it back |
+| ` + "`" + `hadron bench <command>` + "`" + ` | Benchmarks: list, show, history, define, edit, baseline, send, runs, void |
 | ` + "`" + `hadron memory <command>` + "`" + ` | Read and sort coordinator's notes: show, history, counts, edit, accept, pin, unpin, restore, erase |
 | ` + "`" + `hadron log <id> [--kind=K] "message"` + "`" + ` | Append log entry; kind is info (default), warning, decision, queue_drop or flake |
 | ` + "`" + `hadron close <id>... [--pr N]` + "`" + ` | Close tickets from their merged pull request (needs ` + "`" + `gh` + "`" + `) |
